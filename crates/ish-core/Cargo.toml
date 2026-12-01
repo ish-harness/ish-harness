@@ -1,0 +1,58 @@
+[package]
+name = "ish-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Rust agent execution runtime and shared ISH harness core."
+documentation = "https://docs.rs/ish-core"
+readme = "README.md"
+keywords = ["agents", "llm", "harness", "async"]
+categories = ["api-bindings", "asynchronous", "development-tools"]
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[features]
+default = ["wasm"]
+wasm = ["ish-caps/wasm"]
+
+[dependencies]
+ish-caps = { version = "0.1.0", path = "../ish-caps", default-features = false }
+ish-context = { version = "0.1.0", path = "../ish-context" }
+ish-data-plane = { version = "0.1.0", path = "../ish-data-plane" }
+ish-engine = { version = "0.1.0", path = "../ish-engine" }
+ish-eval = { version = "0.1.0", path = "../ish-eval" }
+ish-models = { version = "0.1.0", path = "../ish-models" }
+ish-storage = { version = "0.1.0", path = "../ish-storage" }
+ish-testkit = { version = "0.1.0", path = "../ish-testkit" }
+ish-workflows = { version = "0.1.0", path = "../ish-workflows" }
+base64.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+rusqlite.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+sha2.workspace = true
+hex.workspace = true
+dashmap.workspace = true
+parking_lot.workspace = true
+libc.workspace = true
+thiserror.workspace = true
+async-trait.workspace = true
+futures.workspace = true
+reqwest.workspace = true
+url.workspace = true
+eventsource-stream.workspace = true
+encoding_rs.workspace = true
+regex.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile = "3.10"
+proptest = "1.6"

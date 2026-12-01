@@ -1,0 +1,57 @@
+{
+  "name": "ish-harness",
+  "version": "0.1.0",
+  "description": "TypeScript and Node.js bindings for the ISH Rust runtime over its C ABI",
+  "license": "Apache-2.0",
+  "homepage": "https://ish-harness.github.io/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ish-harness/ish-harness.git",
+    "directory": "sdks/typescript"
+  },
+  "bugs": {
+    "url": "https://github.com/ish-harness/ish-harness/issues"
+  },
+  "keywords": ["ai", "agents", "harness", "workflows", "llm", "tools", "rust"],
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "native/darwin-arm64/ish_node.node",
+    "native/darwin-arm64/libish_core.dylib",
+    "native/linux-x64/ish_node.node",
+    "native/linux-x64/libish_core.so",
+    "native/linux-arm64/ish_node.node",
+    "native/linux-arm64/libish_core.so",
+    "native/win32-x64/ish_node.node",
+    "native/win32-x64/ish_core.dll",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "build:native": "node scripts/build-native.mjs",
+    "check:package": "node scripts/verify-package.mjs",
+    "prepack": "npm run check:package",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test --test-concurrency=1 test/*.test.mjs",
+    "example": "npm run build && node examples/operations.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "koffi": "^3.3.8"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "typescript": "^5.9.3"
+  }
+}

@@ -1,0 +1,4820 @@
+{
+  "abi_version": "1.16",
+  "schema_dialect": "https://json-schema.org/draft/2020-12/schema",
+  "coverage": "partial",
+  "covered_operation_count": 79,
+  "enforcement": "request validation is available through abi.validate; normal calls retain compatibility defaults",
+  "operations": {
+    "abi.schema": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH abi.schema request payload",
+        "type": "object",
+        "properties": {
+          "operation": {
+            "type": "string",
+            "description": "Return only the named operation schema; omit to return the full catalog."
+          }
+        },
+        "additionalProperties": true
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH abi.schema response data",
+        "type": "object",
+        "required": [
+          "abi_version"
+        ],
+        "properties": {
+          "abi_version": {
+            "type": "string"
+          },
+          "operation": {
+            "type": "string"
+          },
+          "schema": {
+            "type": "object"
+          },
+          "schema_dialect": {
+            "type": "string"
+          },
+          "coverage": {
+            "type": "string"
+          },
+          "enforcement": {
+            "type": "string"
+          },
+          "covered_operation_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "operations": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "abi.validate": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH abi.validate request payload",
+        "type": "object",
+        "required": [
+          "operation",
+          "payload"
+        ],
+        "properties": {
+          "operation": {
+            "type": "string"
+          },
+          "payload": {}
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH abi.validate response data",
+        "type": "object",
+        "required": [
+          "operation",
+          "schema_available",
+          "valid",
+          "errors"
+        ],
+        "properties": {
+          "operation": {
+            "type": "string"
+          },
+          "schema_available": {
+            "type": "boolean"
+          },
+          "valid": {
+            "type": "boolean"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "agent.resume.plan": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH agent.resume.plan request payload",
+        "type": "object",
+        "required": [
+          "snapshot"
+        ],
+        "properties": {
+          "snapshot": {
+            "type": "object"
+          },
+          "approved": {
+            "type": "boolean",
+            "default": true
+          },
+          "feedback": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH agent.resume.plan response data",
+        "type": "object",
+        "required": [
+          "snapshot_id",
+          "trace_id",
+          "history",
+          "actions",
+          "approved",
+          "status",
+          "step_index"
+        ],
+        "properties": {
+          "snapshot_id": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "approved": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string",
+            "const": "resumed"
+          },
+          "step_index": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "agent.run": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH agent.run request payload",
+        "type": "object",
+        "properties": {
+          "model": {
+            "type": "object",
+            "properties": {
+              "provider": {
+                "type": "string",
+                "enum": [
+                  "openai_chat",
+                  "openai_responses",
+                  "anthropic",
+                  "gemini"
+                ],
+                "default": "openai_chat"
+              },
+              "name": {
+                "type": "string",
+                "default": "gpt-4o-mini"
+              },
+              "base_url": {
+                "type": "string",
+                "default": "https://api.openai.com/v1"
+              },
+              "api_key": {
+                "type": "string"
+              },
+              "temperature": {
+                "type": "number",
+                "default": 0.7
+              },
+              "retry_attempts": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10,
+                "default": 3
+              },
+              "prompt_cost_per_million_tokens": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "completion_cost_per_million_tokens": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "cost_rate_provenance": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "required": [
+                  "source",
+                  "revision",
+                  "expires_at_unix"
+                ],
+                "properties": {
+                  "source": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "revision": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "expires_at_unix": {
+                    "type": "number"
+                  }
+                }
+              },
+              "providers": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "provider",
+                    "model"
+                  ],
+                  "properties": {
+                    "provider": {
+                      "type": "string",
+                      "enum": [
+                        "openai_chat",
+                        "openai_responses",
+                        "anthropic",
+                        "gemini"
+                      ]
+                    },
+                    "model": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "base_url": {
+                      "type": "string"
+                    },
+                    "api_key": {
+                      "type": "string"
+                    },
+                    "temperature": {
+                      "type": "number"
+                    },
+                    "timeout": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "retry_attempts": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 10,
+                      "default": 3
+                    },
+                    "prompt_cost_per_million_tokens": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "minimum": 0
+                    },
+                    "completion_cost_per_million_tokens": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "minimum": 0
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            },
+            "additionalProperties": true
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "operation"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "operation": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": {
+                  "type": "string"
+                },
+                "parameters": {
+                  "type": "object"
+                },
+                "base_payload": {
+                  "type": "object"
+                },
+                "requires_approval": {
+                  "type": "boolean"
+                },
+                "secret_inputs": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "raw_handles": {
+                  "type": "boolean"
+                },
+                "read_only": {
+                  "type": "boolean"
+                },
+                "mutates": {
+                  "type": "boolean"
+                },
+                "parallel_safe": {
+                  "type": "boolean"
+                },
+                "exposed_to_model": {
+                  "type": "boolean",
+                  "default": true
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "max_turns": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 256,
+            "default": 20
+          },
+          "agent_name": {
+            "type": "string",
+            "default": "agent"
+          },
+          "trace_id": {
+            "type": "string"
+          },
+          "system_prompt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "user_prompt": {
+            "type": "string",
+            "default": ""
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "role"
+              ],
+              "properties": {
+                "role": {
+                  "type": "string"
+                },
+                "content": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "tool_call_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "tool_calls": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "name",
+                      "arguments"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "arguments": {}
+                    },
+                    "additionalProperties": true
+                  }
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "approved_actions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "arguments"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "arguments": {
+                  "type": "object"
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "timeout": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "max_cost_usd": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "cost_rate_provenance": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "source",
+              "revision",
+              "expires_at_unix"
+            ],
+            "properties": {
+              "source": {
+                "type": "string",
+                "minLength": 1
+              },
+              "revision": {
+                "type": "string",
+                "minLength": 1
+              },
+              "expires_at_unix": {
+                "type": "number"
+              }
+            }
+          },
+          "prompt_cost_per_million_tokens": {
+            "type": "number",
+            "minimum": 0,
+            "default": 5
+          },
+          "completion_cost_per_million_tokens": {
+            "type": "number",
+            "minimum": 0,
+            "default": 15
+          },
+          "max_total_tokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "structured_output_schema": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "JSON Schema used by the Rust runner to validate final structured output and construct bounded repair prompts."
+          },
+          "structured_output_retries": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5,
+            "default": 1,
+            "description": "Maximum Rust-owned structured-output repair attempts after the initial model response."
+          },
+          "on_budget_exceeded": {
+            "type": "string",
+            "default": "summarize_and_exit"
+          },
+          "auto_virtualize": {
+            "type": "boolean",
+            "default": false
+          },
+          "virtualize_threshold": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 600
+          },
+          "tombstone_observations": {
+            "type": "boolean",
+            "default": false
+          },
+          "tombstone_threshold": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 150
+          },
+          "context_compaction": {
+            "type": "boolean",
+            "default": false
+          },
+          "compaction_turn_threshold": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 15
+          },
+          "enable_circuit_breaker": {
+            "type": "boolean",
+            "default": false
+          },
+          "skip_rust_deref": {
+            "type": "boolean",
+            "default": false
+          },
+          "resolve_source_data_in_rust": {
+            "type": "boolean",
+            "default": false
+          },
+          "sanitize_literal_arguments": {
+            "type": "boolean",
+            "default": false,
+            "description": "Apply the configured custom data-policy sanitizer to literal string values in tool arguments before handle resolution."
+          },
+          "max_unfolded_calls": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 32
+          },
+          "known_secrets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "expected_artifacts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "artifact_barrier": {
+            "type": "boolean"
+          },
+          "max_artifact_retries": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "initial_source_data": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "inherited_source_data": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "worker_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Optional execution worker scope used to isolate source registers."
+          },
+          "guardrails": {
+            "type": "object",
+            "properties": {
+              "input": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "denied_commands": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "blocked_keywords": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "tool_input": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "denied_commands": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "blocked_keywords": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "tool_output": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "denied_commands": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "blocked_keywords": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "output": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "denied_commands": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "blocked_keywords": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "blob_table_handle": {
+            "type": "string"
+          },
+          "object_table_handle": {
+            "type": "string"
+          },
+          "persistence_handle": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional durable conversation history key. Session load and append are handled by the Rust core when persistence_handle is supplied."
+          },
+          "data_policy_handle": {
+            "type": "string"
+          },
+          "secret_masker_handle": {
+            "type": "string"
+          },
+          "data_plane_policy": {
+            "type": "object"
+          },
+          "checkpoint_run_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "Stable identifier for a durable runner checkpoint."
+          },
+          "resume_checkpoint": {
+            "type": "boolean",
+            "default": false
+          },
+          "execution_fingerprint": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Stable host callback/model identity; secrets must not be included."
+          },
+          "trace_context": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "traceparent"
+            ],
+            "properties": {
+              "traceparent": {
+                "type": "string",
+                "minLength": 55,
+                "maxLength": 55
+              },
+              "tracestate": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 512
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": true
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH agent.run response data",
+        "type": "object",
+        "required": [
+          "trace_id",
+          "content",
+          "history",
+          "tool_calls_count",
+          "duration_ms",
+          "total_tokens",
+          "prompt_tokens",
+          "completion_tokens",
+          "total_cost_usd"
+        ],
+        "properties": {
+          "trace_id": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "history": {
+            "type": "array"
+          },
+          "tool_calls_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "duration_ms": {
+            "type": "number",
+            "minimum": 0
+          },
+          "total_tokens": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "prompt_tokens": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "completion_tokens": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "total_cost_usd": {
+            "type": "number",
+            "minimum": 0
+          },
+          "cost_is_estimate": {
+            "type": "boolean"
+          },
+          "model_usages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "estimated_cost_usd": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "cost_rate_provenance": {
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "data": {}
+        },
+        "additionalProperties": true
+      }
+    },
+    "approval.resume.begin": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH approval.resume.begin request payload",
+        "type": "object",
+        "required": [
+          "handle",
+          "snapshot_id"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string"
+          },
+          "snapshot_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "approved": {
+            "type": "boolean"
+          },
+          "feedback": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH approval.resume.begin response data",
+        "type": "object",
+        "required": [
+          "snapshot",
+          "plan",
+          "revision",
+          "claim_token"
+        ],
+        "properties": {
+          "snapshot": {
+            "type": "object"
+          },
+          "plan": {
+            "type": "object"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "claim_token": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "async_jobs.cancel_claimed": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH async_jobs.cancel_claimed request payload",
+        "type": "object",
+        "required": [
+          "handle",
+          "job_id",
+          "worker_id",
+          "claim_token"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string"
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "worker_id": {
+            "type": "string"
+          },
+          "claim_token": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH async_jobs.cancel_claimed response data",
+        "type": "object",
+        "required": [
+          "job"
+        ],
+        "properties": {
+          "job": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "async_jobs.claim": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH async_jobs.claim request payload",
+        "type": "object",
+        "required": [
+          "handle",
+          "worker_id",
+          "lease_seconds"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string"
+          },
+          "worker_id": {
+            "type": "string"
+          },
+          "lease_seconds": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 86400
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH async_jobs.claim response data",
+        "type": "object",
+        "required": [
+          "job"
+        ],
+        "properties": {
+          "job": {
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "async_jobs.complete_claimed": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH async_jobs.complete_claimed request payload",
+        "type": "object",
+        "required": [
+          "handle",
+          "job_id",
+          "worker_id",
+          "claim_token",
+          "result"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string"
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "worker_id": {
+            "type": "string"
+          },
+          "claim_token": {
+            "type": "string"
+          },
+          "result": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH async_jobs.complete_claimed response data",
+        "type": "object",
+        "required": [
+          "job"
+        ],
+        "properties": {
+          "job": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "async_jobs.create": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH async_jobs.create request payload",
+        "type": "object",
+        "required": [],
+        "properties": {
+          "db_path": {
+            "type": "string",
+            "description": "File path for durable SQLite state; omitted for in-memory storage."
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH async_jobs.create response data",
+        "type": "object",
+        "additionalProperties": true
+      }
+    },
+    "async_jobs.fail_claimed": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH async_jobs.fail_claimed request payload",
+        "type": "object",
+        "required": [
+          "handle",
+          "job_id",
+          "worker_id",
+          "claim_token",
+          "error"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string"
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "worker_id": {
+            "type": "string"
+          },
+          "claim_token": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH async_jobs.fail_claimed response data",
+        "type": "object",
+        "required": [
+          "job"
+        ],
+        "properties": {
+          "job": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "async_jobs.reconcile": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH async_jobs.reconcile request payload",
+        "type": "object",
+        "required": [
+          "handle",
+          "job_id",
+          "outcome",
+          "detail"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string"
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "completed",
+              "failed",
+              "cancelled"
+            ]
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH async_jobs.reconcile response data",
+        "type": "object",
+        "additionalProperties": true
+      }
+    },
+    "async_jobs.release": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH async_jobs.release request payload",
+        "type": "object",
+        "required": [
+          "handle",
+          "job_id",
+          "worker_id",
+          "claim_token"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string"
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "worker_id": {
+            "type": "string"
+          },
+          "claim_token": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH async_jobs.release response data",
+        "type": "object",
+        "required": [
+          "released"
+        ],
+        "properties": {
+          "released": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "async_jobs.renew": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH async_jobs.renew request payload",
+        "type": "object",
+        "required": [
+          "handle",
+          "job_id",
+          "worker_id",
+          "claim_token",
+          "lease_seconds"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string"
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "worker_id": {
+            "type": "string"
+          },
+          "claim_token": {
+            "type": "string"
+          },
+          "lease_seconds": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 86400
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH async_jobs.renew response data",
+        "type": "object",
+        "required": [
+          "job"
+        ],
+        "properties": {
+          "job": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "async_jobs.update_claimed": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH async_jobs.update_claimed request payload",
+        "type": "object",
+        "required": [
+          "handle",
+          "job_id",
+          "worker_id",
+          "claim_token",
+          "message"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string"
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "worker_id": {
+            "type": "string"
+          },
+          "claim_token": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH async_jobs.update_claimed response data",
+        "type": "object",
+        "required": [
+          "job"
+        ],
+        "properties": {
+          "job": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "context.agent_tools": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH context.agent_tools request payload",
+        "type": "object",
+        "required": [
+          "handle"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1
+          },
+          "agent_name": {
+            "type": "string"
+          },
+          "default_key": {
+            "type": "string"
+          },
+          "storage_dir": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH context.agent_tools response data",
+        "type": "object",
+        "required": [
+          "tools"
+        ],
+        "properties": {
+          "tools": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "context.blackboard.action": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH context.blackboard.action request payload",
+        "type": "object",
+        "required": [
+          "handle",
+          "action"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1
+          },
+          "agent_name": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "list",
+              "inspect",
+              "search",
+              "compare",
+              "grep",
+              "read",
+              "full_read",
+              "section",
+              "project",
+              "remember",
+              "evidence",
+              "write",
+              "append",
+              "replace_lines",
+              "patch",
+              "delete"
+            ]
+          }
+        },
+        "additionalProperties": true
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH context.blackboard.action response data",
+        "type": "object",
+        "required": [
+          "output"
+        ],
+        "properties": {
+          "output": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "context.list_formatted": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH context.list_formatted request payload",
+        "type": "object",
+        "required": [
+          "handle"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH context.list_formatted response data",
+        "type": "object",
+        "required": [
+          "output"
+        ],
+        "properties": {
+          "output": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "context.offload_output": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH context.offload_output request payload",
+        "type": "object",
+        "required": [
+          "output"
+        ],
+        "properties": {
+          "output": {
+            "type": "string"
+          },
+          "max_bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "directory": {
+            "type": "string"
+          },
+          "entity_name": {
+            "type": "string"
+          },
+          "span_id": {
+            "type": "string"
+          },
+          "preview_chars": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH context.offload_output response data",
+        "type": "object",
+        "required": [
+          "offloaded"
+        ],
+        "properties": {
+          "offloaded": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "context.read_formatted": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH context.read_formatted request payload",
+        "type": "object",
+        "required": [
+          "handle",
+          "key"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1
+          },
+          "key": {
+            "type": "string",
+            "minLength": 1
+          },
+          "start_line": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "end_line": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH context.read_formatted response data",
+        "type": "object",
+        "required": [
+          "output"
+        ],
+        "properties": {
+          "output": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "context.search_formatted": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH context.search_formatted request payload",
+        "type": "object",
+        "required": [
+          "handle",
+          "key",
+          "query"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1
+          },
+          "key": {
+            "type": "string",
+            "minLength": 1
+          },
+          "query": {
+            "type": "string"
+          },
+          "use_regex": {
+            "type": "boolean"
+          },
+          "max_matches": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH context.search_formatted response data",
+        "type": "object",
+        "required": [
+          "output"
+        ],
+        "properties": {
+          "output": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "context.storage.create": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH context.storage.create request payload",
+        "type": "object",
+        "required": [
+          "storage_dir"
+        ],
+        "properties": {
+          "storage_dir": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH context.storage.create response data",
+        "type": "object",
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "context.tool_action": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH context.tool_action request payload",
+        "type": "object",
+        "required": [
+          "handle",
+          "tool"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1
+          },
+          "tool": {
+            "type": "string",
+            "enum": [
+              "write_context",
+              "read_context",
+              "list_context",
+              "grep_context",
+              "read_context_slice"
+            ]
+          },
+          "agent_name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH context.tool_action response data",
+        "type": "object",
+        "required": [
+          "output"
+        ],
+        "properties": {
+          "output": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "crypto.info": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH crypto.info request payload",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH crypto.info response data",
+        "type": "object",
+        "required": [
+          "backend",
+          "cpu_features"
+        ],
+        "properties": {
+          "backend": {
+            "type": "string"
+          },
+          "cpu_features": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "crypto.sha256": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH crypto.sha256 request payload",
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "default": ""
+          }
+        },
+        "additionalProperties": true
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH crypto.sha256 response data",
+        "type": "object",
+        "required": [
+          "sha256"
+        ],
+        "properties": {
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "eval.aggregate": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH eval.aggregate request payload",
+        "type": "object",
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "default": []
+          }
+        },
+        "additionalProperties": true
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH eval.aggregate response data",
+        "type": "object",
+        "required": [
+          "total",
+          "passed",
+          "failed",
+          "accuracy_pct",
+          "avg_duration_ms",
+          "total_tokens",
+          "total_cost_usd"
+        ],
+        "properties": {
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "passed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "failed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "accuracy_pct": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "avg_duration_ms": {
+            "type": "number",
+            "minimum": 0
+          },
+          "total_tokens": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "total_cost_usd": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "eval.aggregate_by_tag": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH eval.aggregate_by_tag request payload",
+        "type": "object",
+        "required": [
+          "artifact"
+        ],
+        "properties": {
+          "artifact": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH eval.aggregate_by_tag response data",
+        "type": "object",
+        "required": [
+          "groups",
+          "tag_count"
+        ],
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "tag",
+                "case_ids",
+                "aggregate"
+              ],
+              "properties": {
+                "tag": {
+                  "type": "string"
+                },
+                "case_ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "aggregate": {
+                  "type": "object"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "tag_count": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "eval.assert": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH eval.assert request payload",
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "string",
+            "default": ""
+          },
+          "turns": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 1
+          },
+          "total_tokens": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0
+          },
+          "tools_called": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "expected_tools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "expected_tool_sequence": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Exact ordered sequence of tool calls expected in the run."
+          },
+          "expected_tool_calls": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "arguments"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "arguments": {
+                  "type": "object"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "observed_tool_calls": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "name",
+                "arguments"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "arguments": {
+                  "type": "object"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "forbidden_tools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "expected_output_contains": {
+            "type": "string"
+          },
+          "expected_regex": {
+            "type": "string"
+          },
+          "expected_output_schema": {
+            "type": "object",
+            "description": "JSON Schema subset checked against the output parsed as JSON."
+          },
+          "max_turns": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "max_tokens": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": true
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH eval.assert response data",
+        "type": "object",
+        "required": [
+          "passed",
+          "failures"
+        ],
+        "properties": {
+          "passed": {
+            "type": "boolean"
+          },
+          "failures": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "eval.case": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH eval.case request payload",
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "string",
+            "default": ""
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "duration_ms": {
+            "type": "number",
+            "minimum": 0,
+            "default": 0
+          },
+          "total_tokens": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0
+          },
+          "total_cost_usd": {
+            "type": "number",
+            "minimum": 0,
+            "default": 0
+          },
+          "expected_tools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "expected_tool_sequence": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Exact ordered sequence of tool calls expected in the run."
+          },
+          "expected_tool_calls": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "arguments"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "arguments": {
+                  "type": "object"
+                }
+              },
+              "additionalProperties": false
+            },
+            "description": "Exact ordered tool call names and JSON arguments; generated call IDs are ignored."
+          },
+          "forbidden_tools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "expected_output_contains": {
+            "type": "string"
+          },
+          "expected_regex": {
+            "type": "string"
+          },
+          "expected_output_schema": {
+            "type": "object",
+            "description": "JSON Schema subset checked against the output parsed as JSON."
+          },
+          "max_turns": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "max_tokens": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": true
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH eval.case response data",
+        "type": "object",
+        "required": [
+          "passed",
+          "turns",
+          "duration_ms",
+          "tokens",
+          "cost_usd",
+          "tools_called",
+          "failure_reasons",
+          "output"
+        ],
+        "properties": {
+          "passed": {
+            "type": "boolean"
+          },
+          "turns": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "duration_ms": {
+            "type": "number",
+            "minimum": 0
+          },
+          "tokens": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "cost_usd": {
+            "type": "number",
+            "minimum": 0
+          },
+          "tools_called": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "failure_reasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "output": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "eval.case_id": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH eval.case_id request payload",
+        "type": "object",
+        "properties": {
+          "input": {
+            "type": "string",
+            "default": ""
+          }
+        },
+        "additionalProperties": true
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH eval.case_id response data",
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "eval.diff": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH eval.diff request payload",
+        "type": "object",
+        "required": [
+          "before_artifact_json",
+          "after_artifact_json"
+        ],
+        "properties": {
+          "before_artifact_json": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 16777216
+          },
+          "after_artifact_json": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 16777216
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH eval.diff response data",
+        "type": "object",
+        "required": [
+          "diff_version",
+          "added",
+          "removed",
+          "changed",
+          "unchanged",
+          "aggregate_delta"
+        ],
+        "properties": {
+          "diff_version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1
+          },
+          "before_input_sha256": {
+            "type": "string",
+            "minLength": 64,
+            "maxLength": 64
+          },
+          "after_input_sha256": {
+            "type": "string",
+            "minLength": 64,
+            "maxLength": 64
+          },
+          "before_report_sha256": {
+            "type": "string",
+            "minLength": 64,
+            "maxLength": 64
+          },
+          "after_report_sha256": {
+            "type": "string",
+            "minLength": 64,
+            "maxLength": 64
+          },
+          "added": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "removed": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "changed": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "unchanged": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "aggregate_delta": {
+            "type": "object",
+            "required": [
+              "total",
+              "passed",
+              "failed",
+              "accuracy_pct",
+              "avg_duration_ms",
+              "total_tokens",
+              "total_cost_usd"
+            ],
+            "properties": {
+              "total": {
+                "type": "number"
+              },
+              "passed": {
+                "type": "number"
+              },
+              "failed": {
+                "type": "number"
+              },
+              "accuracy_pct": {
+                "type": "number"
+              },
+              "avg_duration_ms": {
+                "type": "number"
+              },
+              "total_tokens": {
+                "type": "number"
+              },
+              "total_cost_usd": {
+                "type": "number"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "eval.quality_gate": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH eval.quality_gate request payload",
+        "type": "object",
+        "required": [
+          "artifact",
+          "policy"
+        ],
+        "properties": {
+          "artifact": {
+            "type": "object"
+          },
+          "policy": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH eval.quality_gate response data",
+        "type": "object",
+        "required": [
+          "gate_version",
+          "passed",
+          "total",
+          "passed_cases",
+          "failed_cases",
+          "pass_rate_pct",
+          "failed_case_ids",
+          "checks",
+          "cases"
+        ],
+        "properties": {
+          "gate_version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1
+          },
+          "passed": {
+            "type": "boolean"
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "passed_cases": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "failed_cases": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "pass_rate_pct": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "failed_case_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "cases": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "eval.run.claim": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH eval.run.claim request payload",
+        "type": "object",
+        "required": [
+          "handle",
+          "run_id"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1
+          },
+          "run_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "claimed_at": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH eval.run.claim response data",
+        "type": "object",
+        "required": [
+          "claimed",
+          "run_id"
+        ],
+        "properties": {
+          "claimed": {
+            "type": "boolean"
+          },
+          "run_id": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "eval.run.get": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH eval.run.get request payload",
+        "type": "object",
+        "required": [
+          "handle",
+          "run_id"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1
+          },
+          "run_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH eval.run.get response data",
+        "type": "object",
+        "required": [
+          "artifact_json"
+        ],
+        "properties": {
+          "artifact_json": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "eval.run.list": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH eval.run.list request payload",
+        "type": "object",
+        "required": [
+          "handle"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 100
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH eval.run.list response data",
+        "type": "object",
+        "required": [
+          "runs"
+        ],
+        "properties": {
+          "runs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "run_id",
+                "input_sha256",
+                "report_sha256",
+                "total",
+                "passed",
+                "failed",
+                "created_at"
+              ],
+              "properties": {
+                "run_id": {
+                  "type": "string"
+                },
+                "input_sha256": {
+                  "type": "string",
+                  "minLength": 64,
+                  "maxLength": 64
+                },
+                "report_sha256": {
+                  "type": "string",
+                  "minLength": 64,
+                  "maxLength": 64
+                },
+                "total": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "passed": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "failed": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "created_at": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "eval.run.release": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH eval.run.release request payload",
+        "type": "object",
+        "required": [
+          "handle",
+          "run_id"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1
+          },
+          "run_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH eval.run.release response data",
+        "type": "object",
+        "required": [
+          "released",
+          "run_id"
+        ],
+        "properties": {
+          "released": {
+            "type": "boolean"
+          },
+          "run_id": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "eval.run.save": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH eval.run.save request payload",
+        "type": "object",
+        "required": [
+          "handle",
+          "run_id",
+          "artifact_json"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1
+          },
+          "run_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "artifact_json": {
+            "type": "string",
+            "minLength": 2
+          },
+          "created_at": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH eval.run.save response data",
+        "type": "object",
+        "required": [
+          "saved",
+          "run_id"
+        ],
+        "properties": {
+          "saved": {
+            "type": "boolean"
+          },
+          "run_id": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "eval.run.save_claimed": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH eval.run.save_claimed request payload",
+        "type": "object",
+        "required": [
+          "handle",
+          "run_id",
+          "artifact_json"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1
+          },
+          "run_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "artifact_json": {
+            "type": "string",
+            "minLength": 2
+          },
+          "created_at": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH eval.run.save_claimed response data",
+        "type": "object",
+        "required": [
+          "saved",
+          "run_id"
+        ],
+        "properties": {
+          "saved": {
+            "type": "boolean"
+          },
+          "run_id": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "eval.suite": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH eval.suite request payload",
+        "type": "object",
+        "required": [
+          "cases"
+        ],
+        "properties": {
+          "cases": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "observed",
+                "expected"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "input": {
+                  "type": "string"
+                },
+                "observed": {
+                  "type": "object"
+                },
+                "expected": {
+                  "type": "object"
+                },
+                "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "maxItems": 32
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH eval.suite response data",
+        "type": "object",
+        "required": [
+          "artifact_version",
+          "input_sha256",
+          "report_sha256",
+          "source_cases",
+          "aggregate",
+          "cases"
+        ],
+        "properties": {
+          "artifact_version": {
+            "const": 2
+          },
+          "input_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "report_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "source_cases": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "aggregate": {
+            "type": "object"
+          },
+          "cases": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "result"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "result": {
+                  "type": "object"
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "eval.validate_cases": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH eval.validate_cases request payload",
+        "type": "object",
+        "required": [
+          "cases"
+        ],
+        "properties": {
+          "cases": {
+            "type": "array",
+            "maxItems": 1000,
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH eval.validate_cases response data",
+        "type": "object",
+        "required": [
+          "cases"
+        ],
+        "properties": {
+          "cases": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "events.durable_mailbox.ack": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH durable mailbox ack request",
+        "type": "object",
+        "required": [
+          "handle",
+          "seq",
+          "lease_token"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string"
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "lease_token": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH durable mailbox ack response",
+        "type": "object",
+        "required": [
+          "acknowledged"
+        ],
+        "properties": {
+          "acknowledged": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "events.durable_mailbox.claim": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH durable mailbox claim request",
+        "type": "object",
+        "required": [
+          "handle"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string"
+          },
+          "lease_seconds": {
+            "type": "number",
+            "minimum": 1e-06,
+            "maximum": 86400
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH durable mailbox claim response",
+        "type": "object",
+        "required": [
+          "claim"
+        ],
+        "properties": {
+          "claim": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "message": {
+                "type": "object",
+                "properties": {
+                  "seq": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "class": {
+                    "type": "string",
+                    "const": "DurableMailboxMessages"
+                  },
+                  "topic": {
+                    "type": "string"
+                  },
+                  "payload": {
+                    "type": "string"
+                  },
+                  "size_bytes": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "timestamp": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "seq",
+                  "class",
+                  "topic",
+                  "payload",
+                  "size_bytes",
+                  "timestamp"
+                ],
+                "additionalProperties": false
+              },
+              "lease_token": {
+                "type": "string"
+              },
+              "lease_until": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "message",
+              "lease_token",
+              "lease_until"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "events.durable_mailbox.close": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH events.durable_mailbox.close request payload",
+        "type": "object",
+        "required": [
+          "handle"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string",
+            "description": "Handle returned by events.durable_mailbox.open."
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH events.durable_mailbox.close response data",
+        "type": "object",
+        "required": [
+          "closed"
+        ],
+        "properties": {
+          "closed": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "events.durable_mailbox.open": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH events.durable_mailbox.open request payload",
+        "type": "object",
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Filesystem path to the persistent SQLite mailbox."
+          },
+          "max_queue_messages": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 1000
+          },
+          "max_queue_bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 10485760
+          },
+          "max_message_bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 1048576
+          },
+          "max_tenant_backlog_bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 52428800
+          },
+          "tenant_id": {
+            "type": "string",
+            "description": "Optional quota aggregation key shared by mailboxes for this tenant in the current Rust process. Omission isolates this mailbox."
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH events.durable_mailbox.open response data",
+        "type": "object",
+        "required": [
+          "handle"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "events.durable_mailbox.pop": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH events.durable_mailbox.pop request payload",
+        "type": "object",
+        "required": [
+          "handle"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string",
+            "description": "Handle returned by events.durable_mailbox.open."
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH events.durable_mailbox.pop response data",
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "properties": {
+          "message": {
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "events.durable_mailbox.send": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH events.durable_mailbox.send request payload",
+        "type": "object",
+        "required": [
+          "handle",
+          "topic",
+          "payload"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string",
+            "description": "Handle returned by events.durable_mailbox.open."
+          },
+          "topic": {
+            "type": "string"
+          },
+          "payload": {}
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH events.durable_mailbox.send response data",
+        "type": "object",
+        "required": [
+          "sequence"
+        ],
+        "properties": {
+          "sequence": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "events.durable_mailbox.stats": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH events.durable_mailbox.stats request payload",
+        "type": "object",
+        "required": [
+          "handle"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string",
+            "description": "Handle returned by events.durable_mailbox.open."
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH events.durable_mailbox.stats response data",
+        "type": "object",
+        "required": [
+          "len",
+          "current_bytes"
+        ],
+        "properties": {
+          "len": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "current_bytes": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "events.mailbox.create": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH events.mailbox.create request payload",
+        "type": "object",
+        "properties": {
+          "max_queue_messages": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 1000
+          },
+          "max_queue_bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 10485760
+          },
+          "max_message_bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 1048576
+          },
+          "max_tenant_backlog_bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 52428800
+          },
+          "overflow_policy": {
+            "type": "string",
+            "enum": [
+              "DropOldest",
+              "DropNewest",
+              "Reject",
+              "Block"
+            ],
+            "default": "DropOldest"
+          },
+          "tenant_id": {
+            "type": "string",
+            "description": "Optional in-process quota aggregation key. Omission isolates this mailbox."
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH events.mailbox.create response data",
+        "type": "object",
+        "required": [
+          "handle"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "id.generate": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH id.generate request payload",
+        "type": "object",
+        "properties": {
+          "prefix": {
+            "type": "string",
+            "default": ""
+          },
+          "hex_chars": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 32,
+            "default": 32
+          }
+        },
+        "additionalProperties": true
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH id.generate response data",
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "mcp.client.catalog": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH mcp.client.catalog request payload",
+        "type": "object",
+        "required": [
+          "result",
+          "kind"
+        ],
+        "properties": {
+          "result": {
+            "type": "object"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "tools",
+              "resources",
+              "prompts"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH mcp.client.catalog response data",
+        "type": "object",
+        "additionalProperties": true
+      }
+    },
+    "mcp.client.catalog_continue": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH mcp.client.catalog_continue request payload",
+        "type": "object",
+        "required": [
+          "seen_cursors",
+          "pages_returned"
+        ],
+        "properties": {
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "seen_cursors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "pages_returned": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH mcp.client.catalog_continue response data",
+        "type": "object",
+        "required": [
+          "continue"
+        ],
+        "properties": {
+          "continue": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "mcp.client.catalog_page": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH mcp.client.catalog_page request payload",
+        "type": "object",
+        "required": [
+          "result",
+          "kind"
+        ],
+        "properties": {
+          "result": {
+            "type": "object"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "tools",
+              "resources",
+              "prompts"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH mcp.client.catalog_page response data",
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {}
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "mcp.server.complete_result": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH mcp.server.complete_result request payload",
+        "type": "object",
+        "required": [
+          "id",
+          "result"
+        ],
+        "properties": {
+          "id": {},
+          "result": {
+            "type": "object"
+          },
+          "modern": {
+            "type": "boolean"
+          },
+          "server_name": {
+            "type": "string"
+          },
+          "server_version": {
+            "type": "string"
+          },
+          "cacheable": {
+            "type": "boolean",
+            "default": false
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "generic",
+              "resource",
+              "prompt",
+              "completion"
+            ],
+            "default": "generic"
+          },
+          "resource_uri": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "prompt_description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH mcp.server.complete_result response data",
+        "type": "object",
+        "additionalProperties": true
+      }
+    },
+    "mcp.server.dispatch": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH mcp.server.dispatch request payload",
+        "type": "object",
+        "required": [
+          "request"
+        ],
+        "properties": {
+          "request": {
+            "type": "object"
+          },
+          "server_name": {
+            "type": "string"
+          },
+          "server_version": {
+            "type": "string"
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "resources": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "resource_templates": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "Static MCP resource templates with uriTemplate, name, and optional description and mimeType."
+          },
+          "prompts": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "instructions": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH mcp.server.dispatch response data",
+        "type": "object",
+        "additionalProperties": true
+      }
+    },
+    "mcp.server.error": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH mcp.server.error request payload",
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {},
+          "code": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH mcp.server.error response data",
+        "type": "object",
+        "additionalProperties": true
+      }
+    },
+    "otel.export_payload": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH otel.export_payload request payload",
+        "type": "object",
+        "required": [
+          "spans"
+        ],
+        "properties": {
+          "service_name": {
+            "type": "string",
+            "default": "ish-agent"
+          },
+          "spans": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH otel.export_payload response data",
+        "type": "object",
+        "required": [
+          "resourceSpans"
+        ],
+        "properties": {
+          "resourceSpans": {
+            "type": "array"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "otel.lifecycle_span": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH otel.lifecycle_span request payload",
+        "type": "object",
+        "required": [
+          "context"
+        ],
+        "properties": {
+          "service_name": {
+            "type": "string",
+            "default": "ish-agent"
+          },
+          "mode": {
+            "type": "string",
+            "default": "digest"
+          },
+          "context": {
+            "type": "object"
+          },
+          "genai": {
+            "type": "boolean",
+            "default": false
+          },
+          "attributes": {
+            "type": "object"
+          },
+          "now_ns": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": true
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH otel.lifecycle_span response data",
+        "type": "object",
+        "required": [
+          "traceId",
+          "spanId",
+          "name",
+          "attributes",
+          "status"
+        ],
+        "properties": {
+          "traceId": {
+            "type": "string"
+          },
+          "spanId": {
+            "type": "string"
+          },
+          "parentSpanId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "integer"
+          },
+          "startTimeUnixNano": {
+            "type": "string"
+          },
+          "endTimeUnixNano": {
+            "type": "string"
+          },
+          "attributes": {
+            "type": "array"
+          },
+          "status": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "otel.project": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH otel.project request payload",
+        "type": "object",
+        "properties": {
+          "value": {},
+          "mode": {
+            "type": "string",
+            "default": "digest"
+          }
+        },
+        "additionalProperties": true
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH otel.project response data",
+        "type": "object",
+        "required": [
+          "projected"
+        ],
+        "properties": {
+          "projected": {}
+        },
+        "additionalProperties": false
+      }
+    },
+    "persistence.intent.claim_irreversible": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH persistence.intent.claim_irreversible request payload",
+        "type": "object",
+        "required": [
+          "handle",
+          "intent"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string"
+          },
+          "intent": {
+            "type": "object",
+            "required": [
+              "intent_id",
+              "step_id",
+              "idempotency_key",
+              "tool_name",
+              "arguments_json",
+              "capability_tier",
+              "status",
+              "created_at",
+              "updated_at"
+            ],
+            "properties": {
+              "intent_id": {
+                "type": "string"
+              },
+              "step_id": {
+                "type": "string"
+              },
+              "idempotency_key": {
+                "type": "string"
+              },
+              "tool_name": {
+                "type": "string"
+              },
+              "arguments_json": {
+                "type": "string"
+              },
+              "capability_tier": {
+                "type": "string",
+                "enum": [
+                  "Neither"
+                ]
+              },
+              "status": {
+                "type": "string"
+              },
+              "created_at": {
+                "type": "number"
+              },
+              "updated_at": {
+                "type": "number"
+              },
+              "result_json": {},
+              "error_message": {}
+            },
+            "additionalProperties": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH persistence.intent.claim_irreversible response data",
+        "type": "object",
+        "required": [
+          "claimed",
+          "completed_result_json"
+        ],
+        "properties": {
+          "claimed": {
+            "type": "boolean"
+          },
+          "completed_result_json": {}
+        },
+        "additionalProperties": false
+      }
+    },
+    "persistence.snapshot.claim_resume": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH persistence.snapshot.claim_resume request payload",
+        "type": "object",
+        "required": [
+          "handle",
+          "snapshot_id",
+          "expected_revision",
+          "claim_token"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string"
+          },
+          "snapshot_id": {
+            "type": "string"
+          },
+          "claim_token": {
+            "type": "string"
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH persistence.snapshot.claim_resume response data",
+        "type": "object",
+        "required": [
+          "claimed"
+        ],
+        "properties": {
+          "claimed": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "persistence.snapshot.finish_resume": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH persistence.snapshot.finish_resume request payload",
+        "type": "object",
+        "required": [
+          "handle",
+          "snapshot_id",
+          "claim_token",
+          "status"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string"
+          },
+          "snapshot_id": {
+            "type": "string"
+          },
+          "claim_token": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "completed",
+              "uncertain"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH persistence.snapshot.finish_resume response data",
+        "type": "object",
+        "required": [
+          "finished"
+        ],
+        "properties": {
+          "finished": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "persistence.snapshot.get": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH persistence.snapshot.get request payload",
+        "type": "object",
+        "required": [
+          "handle",
+          "snapshot_id"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string"
+          },
+          "snapshot_id": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH persistence.snapshot.get response data",
+        "type": "object",
+        "required": [
+          "payload",
+          "revision"
+        ],
+        "properties": {
+          "payload": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "revision": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "persistence.snapshot.get_resume_claim": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH persistence.snapshot.get_resume_claim request payload",
+        "type": "object",
+        "required": [
+          "handle",
+          "snapshot_id"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string"
+          },
+          "snapshot_id": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH persistence.snapshot.get_resume_claim response data",
+        "type": "object",
+        "required": [
+          "claim"
+        ],
+        "properties": {
+          "claim": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "status": {
+                "type": "string"
+              },
+              "updated_at": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "status",
+              "updated_at"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "persistence.snapshot.reconcile_resume": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH persistence.snapshot.reconcile_resume request payload",
+        "type": "object",
+        "required": [
+          "handle",
+          "snapshot_id",
+          "resolution",
+          "process_stopped"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string"
+          },
+          "snapshot_id": {
+            "type": "string"
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "retry",
+              "completed"
+            ]
+          },
+          "process_stopped": {
+            "type": "boolean"
+          },
+          "safe_to_retry": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH persistence.snapshot.reconcile_resume response data",
+        "type": "object",
+        "required": [
+          "reconciled"
+        ],
+        "properties": {
+          "reconciled": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "persistence.snapshot.save_claimed": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH persistence.snapshot.save_claimed request payload",
+        "type": "object",
+        "required": [
+          "handle",
+          "snapshot_id",
+          "expected_revision",
+          "claim_token",
+          "payload"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string"
+          },
+          "snapshot_id": {
+            "type": "string"
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "claim_token": {
+            "type": "string"
+          },
+          "payload": {
+            "type": [
+              "object",
+              "array",
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "updated_at": {
+            "type": "number"
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH persistence.snapshot.save_claimed response data",
+        "type": "object",
+        "required": [
+          "saved",
+          "revision"
+        ],
+        "properties": {
+          "saved": {
+            "type": "boolean"
+          },
+          "revision": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "persistence.span.list": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH persistence.span.list request payload",
+        "type": "object",
+        "required": [
+          "handle",
+          "trace_id"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1
+          },
+          "trace_id": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH persistence.span.list response data",
+        "type": "object",
+        "required": [
+          "spans"
+        ],
+        "properties": {
+          "spans": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "span_id",
+                "trace_id",
+                "parent_span_id",
+                "name",
+                "entity_type",
+                "output_json",
+                "duration_ms"
+              ],
+              "properties": {
+                "span_id": {
+                  "type": "string"
+                },
+                "trace_id": {
+                  "type": "string"
+                },
+                "parent_span_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "name": {
+                  "type": "string"
+                },
+                "entity_type": {
+                  "type": "string"
+                },
+                "output_json": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "duration_ms": {
+                  "type": "number"
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "persistence.span.log": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH persistence.span.log request payload",
+        "type": "object",
+        "required": [
+          "handle",
+          "span_id",
+          "trace_id",
+          "name"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1
+          },
+          "span_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "trace_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "entity_type": {
+            "type": "string"
+          },
+          "parent_span_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 32
+          },
+          "output": {},
+          "duration_ms": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH persistence.span.log response data",
+        "type": "object",
+        "required": [
+          "logged"
+        ],
+        "properties": {
+          "logged": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "prompt.assemble": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH prompt.assemble request payload",
+        "type": "object",
+        "properties": {
+          "base_instructions": {
+            "type": "string",
+            "default": ""
+          }
+        },
+        "additionalProperties": true
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH prompt.assemble response data",
+        "type": "object",
+        "required": [
+          "prompt"
+        ],
+        "properties": {
+          "prompt": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "runner.checkpoint.get": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH runner.checkpoint.get request payload",
+        "type": "object",
+        "required": [
+          "handle",
+          "run_id"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1
+          },
+          "run_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH runner.checkpoint.get response data",
+        "type": "object",
+        "properties": {
+          "checkpoint": {
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "checkpoint"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "runner.checkpoint.reconcile": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH runner.checkpoint.reconcile request payload",
+        "type": "object",
+        "required": [
+          "handle",
+          "run_id",
+          "expected_revision",
+          "sequence",
+          "state"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1
+          },
+          "run_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "sequence": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "state": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH runner.checkpoint.reconcile response data",
+        "type": "object",
+        "properties": {
+          "checkpoint": {
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "checkpoint"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "sandbox.assess": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH sandbox.assess request payload",
+        "type": "object",
+        "required": [
+          "profile",
+          "capabilities"
+        ],
+        "properties": {
+          "profile": {
+            "type": "object"
+          },
+          "capabilities": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH sandbox.assess response data",
+        "type": "object",
+        "required": [
+          "profile",
+          "backend",
+          "accepted",
+          "unsupported",
+          "isolation_level"
+        ],
+        "properties": {
+          "profile": {
+            "type": "object"
+          },
+          "backend": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "accepted": {
+            "type": "boolean"
+          },
+          "unsupported": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "isolation_level": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "sandbox.wasm.execute": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH sandbox.wasm.execute request payload",
+        "type": "object",
+        "required": [
+          "profile",
+          "module_b64"
+        ],
+        "properties": {
+          "profile": {
+            "type": "object"
+          },
+          "module_b64": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 11184812
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1024
+          },
+          "env": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "stdin_b64": {
+            "type": "string",
+            "maxLength": 22369624
+          },
+          "fuel_limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 10000000000000
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH sandbox.wasm.execute response data",
+        "type": "object",
+        "required": [
+          "exit_code",
+          "timed_out",
+          "output_truncated",
+          "stdout_b64",
+          "stderr_b64"
+        ],
+        "properties": {
+          "exit_code": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "timed_out": {
+            "type": "boolean"
+          },
+          "output_truncated": {
+            "type": "boolean"
+          },
+          "stdout_b64": {
+            "type": "string"
+          },
+          "stderr_b64": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "server.validate_bind": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH server.validate_bind request payload",
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string",
+            "default": "127.0.0.1"
+          },
+          "has_auth_token": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "additionalProperties": true
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH server.validate_bind response data",
+        "type": "object",
+        "required": [
+          "allowed"
+        ],
+        "properties": {
+          "allowed": {
+            "const": true
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "server.validate_request": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH server.validate_request request payload",
+        "type": "object",
+        "properties": {
+          "auth_token": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "authorization": {
+            "type": "string",
+            "default": ""
+          },
+          "content_length": {
+            "type": "integer",
+            "default": 0
+          },
+          "max_body_bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 1048576
+          }
+        },
+        "additionalProperties": true
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH server.validate_request response data",
+        "type": "object",
+        "required": [
+          "allowed",
+          "status"
+        ],
+        "properties": {
+          "allowed": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "subagent.task.normalize": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH subagent.task.normalize request payload",
+        "type": "object",
+        "required": [
+          "arguments"
+        ],
+        "properties": {
+          "arguments": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH subagent.task.normalize response data",
+        "type": "object",
+        "required": [
+          "subagent_name",
+          "prompt",
+          "context"
+        ],
+        "properties": {
+          "subagent_name": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "context": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "subagent.task.schema": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH subagent.task.schema request payload",
+        "type": "object",
+        "required": [
+          "subagents"
+        ],
+        "properties": {
+          "subagents": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH subagent.task.schema response data",
+        "type": "object",
+        "required": [
+          "parameters"
+        ],
+        "properties": {
+          "parameters": {
+            "type": "object",
+            "required": [
+              "subagent_name",
+              "prompt"
+            ],
+            "properties": {
+              "type": {
+                "type": "string"
+              },
+              "properties": {
+                "type": "object"
+              },
+              "required": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "tool.accepts_secret_path": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH tool.accepts_secret_path request payload",
+        "type": "object",
+        "properties": {
+          "secret_input_paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": []
+          },
+          "schema": {},
+          "path": {
+            "type": "string",
+            "default": ""
+          }
+        },
+        "additionalProperties": true
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH tool.accepts_secret_path response data",
+        "type": "object",
+        "required": [
+          "accepted"
+        ],
+        "properties": {
+          "accepted": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "trace.context.child": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH trace.context.child request payload",
+        "type": "object",
+        "required": [
+          "traceparent",
+          "child_span_id"
+        ],
+        "properties": {
+          "traceparent": {
+            "type": "string",
+            "minLength": 55,
+            "maxLength": 55
+          },
+          "tracestate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 512
+          },
+          "child_span_id": {
+            "type": "string",
+            "minLength": 16,
+            "maxLength": 16
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH trace.context.child response data",
+        "type": "object",
+        "required": [
+          "traceparent",
+          "tracestate"
+        ],
+        "properties": {
+          "traceparent": {
+            "type": "object",
+            "required": [
+              "version",
+              "trace_id",
+              "parent_id",
+              "trace_flags"
+            ],
+            "properties": {
+              "version": {
+                "type": "string",
+                "const": "00"
+              },
+              "trace_id": {
+                "type": "string",
+                "minLength": 32,
+                "maxLength": 32
+              },
+              "parent_id": {
+                "type": "string",
+                "minLength": 16,
+                "maxLength": 16
+              },
+              "trace_flags": {
+                "type": "string",
+                "minLength": 2,
+                "maxLength": 2
+              }
+            },
+            "additionalProperties": false
+          },
+          "tracestate": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "trace.context.parse": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH trace.context.parse request payload",
+        "type": "object",
+        "required": [
+          "traceparent"
+        ],
+        "properties": {
+          "traceparent": {
+            "type": "string",
+            "minLength": 55,
+            "maxLength": 55
+          },
+          "tracestate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 512
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH trace.context.parse response data",
+        "type": "object",
+        "required": [
+          "traceparent",
+          "tracestate"
+        ],
+        "properties": {
+          "traceparent": {
+            "type": "object",
+            "required": [
+              "version",
+              "trace_id",
+              "parent_id",
+              "trace_flags"
+            ],
+            "properties": {
+              "version": {
+                "type": "string",
+                "const": "00"
+              },
+              "trace_id": {
+                "type": "string",
+                "minLength": 32,
+                "maxLength": 32
+              },
+              "parent_id": {
+                "type": "string",
+                "minLength": 16,
+                "maxLength": 16
+              },
+              "trace_flags": {
+                "type": "string",
+                "minLength": 2,
+                "maxLength": 2
+              }
+            },
+            "additionalProperties": false
+          },
+          "tracestate": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "workflow.reconcile_claim": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH workflow.reconcile_claim request payload",
+        "type": "object",
+        "required": [
+          "handle",
+          "workflow_id",
+          "step_name",
+          "step_key",
+          "resolution",
+          "process_stopped"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1
+          },
+          "workflow_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "step_name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "step_key": {
+            "type": "string",
+            "minLength": 1
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "completed",
+              "retry"
+            ]
+          },
+          "output": {},
+          "process_stopped": {
+            "type": "boolean"
+          },
+          "safe_to_retry": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH workflow.reconcile_claim response data",
+        "type": "object",
+        "required": [
+          "resolved",
+          "resolution",
+          "snapshot_id"
+        ],
+        "properties": {
+          "resolved": {
+            "type": "boolean"
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "completed",
+              "retry"
+            ]
+          },
+          "snapshot_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  }
+}

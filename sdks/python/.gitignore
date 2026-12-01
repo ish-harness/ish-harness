@@ -1,0 +1,57 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Distribution / packaging
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Virtual Environments
+.venv/
+venv/
+ENV/
+env/
+
+# Testing & Linting
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local databases & logs (SQLite WAL)
+*.db
+*.db-wal
+*.db-shm
+*.wal
+*.shm
+memory-shm
+memory-wal
+*.sqlite
+*.sqlite3
+*.log
+
+# Environment & local secrets
+.env
+.env.local
+.env.*.local
+
+# IDE & Editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Operating System files
+.DS_Store
+Thumbs.db
+
+# Documentation / Reference PDFs
+*.pdf
+
+# Future SDK ignores (Node / Rust)
+node_modules/
+target/

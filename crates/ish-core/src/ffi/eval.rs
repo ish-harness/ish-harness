@@ -1,0 +1,1847 @@
+use super::handles::{EvalRunState, UniversalHandleRegistry};
+use crate::protocols::{
+    aggregate_eval_results, evaluate_case_assertions, evaluate_case_execution_failure,
+    evaluate_case_result, evaluate_case_suite, validate_eval_cases,
+};
+use serde_json::{json, Value};
+
+const MAX_ACTIVE_EVAL_TIMERS: usize = 16_384;
+const EVAL_TIMER_RETENTION: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+const MAX_ACTIVE_EVAL_RUNS: usize = 4_096;
+const EVAL_RUN_RETENTION: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+
+fn start_eval_timer(reg: &UniversalHandleRegistry) -> Result<String, String> {
+    let now = std::time::Instant::now();
+    reg.eval_timers
+        .retain(|_, started| started.elapsed() < EVAL_TIMER_RETENTION);
+    if reg.eval_timers.len() >= MAX_ACTIVE_EVAL_TIMERS {
+        return Err("Too many active evaluation case timers".into());
+    }
+    let handle = format!("evaltimer_{}", uuid::Uuid::new_v4().simple());
+    reg.eval_timers.insert(handle.clone(), now);
+    Ok(handle)
+}
+
+fn finish_eval_timer(reg: &UniversalHandleRegistry, handle: &str) -> Result<f64, String> {
+    let (_, started) = reg
+        .eval_timers
+        .remove(handle)
+        .ok_or_else(|| "Invalid or expired evaluation case timer".to_string())?;
+    Ok(started.elapsed().as_secs_f64() * 1_000.0)
+}
+
+fn next_eval_assignment(state: &mut EvalRunState) -> Option<Value> {
+    if state.next_index >= state.cases.len() || state.assignments.len() >= state.concurrency {
+        return None;
+    }
+    let index = state.next_index;
+    state.next_index += 1;
+    let assignment_id = format!("evalcase_{}", uuid::Uuid::new_v4().simple());
+    state.assignments.insert(assignment_id.clone(), index);
+    Some(json!({
+        "assignment_id": assignment_id,
+        "index": index,
+        "case": state.cases[index],
+    }))
+}
+
+fn evaluation_run_handle(reg: &UniversalHandleRegistry) -> Result<String, String> {
+    let mut current = reg
+        .eval_run_count
+        .load(std::sync::atomic::Ordering::Acquire);
+    loop {
+        if current >= MAX_ACTIVE_EVAL_RUNS {
+            return Err("Too many active evaluation runs".into());
+        }
+        match reg.eval_run_count.compare_exchange_weak(
+            current,
+            current + 1,
+            std::sync::atomic::Ordering::AcqRel,
+            std::sync::atomic::Ordering::Acquire,
+        ) {
+            Ok(_) => break,
+            Err(actual) => current = actual,
+        }
+    }
+    Ok(format!("evalrun_{}", uuid::Uuid::new_v4().simple()))
+}
+
+fn release_eval_run_slot(reg: &UniversalHandleRegistry) {
+    let previous = reg
+        .eval_run_count
+        .fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+    debug_assert!(previous > 0, "evaluation run slot underflow");
+}
+
+fn reap_expired_eval_runs(reg: &UniversalHandleRegistry) {
+    let expired: Vec<_> = reg
+        .eval_runs
+        .iter()
+        .filter_map(|entry| {
+            let state = entry.value().clone();
+            let state_guard = state.lock();
+            (state_guard.created_at.elapsed() >= EVAL_RUN_RETENTION)
+                .then(|| (entry.key().clone(), state.clone()))
+        })
+        .collect();
+    for (handle, state_arc) in expired {
+        let mut state = state_arc.lock();
+        if state.created_at.elapsed() < EVAL_RUN_RETENTION || state.terminal || state.finalizing {
+            continue;
+        }
+        if let (Some(persistence_handle), Some(run_id)) =
+            (state.persistence_handle.as_deref(), state.run_id.as_deref())
+        {
+            let Some(logger) = reg.persistence.get(persistence_handle) else {
+                continue;
+            };
+            if logger.release_eval_run_claim(run_id).is_err() {
+                continue;
+            }
+        }
+        state.terminal = true;
+        if reg.eval_runs.remove(&handle).is_some() {
+            release_eval_run_slot(reg);
+        }
+    }
+}
+
+fn unix_time_seconds() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs_f64())
+        .unwrap_or(0.0)
+}
+
+pub(super) fn dispatch(
+    op: &str,
+    args: &Value,
+    reg: &UniversalHandleRegistry,
+) -> Option<Result<Value, String>> {
+    if !matches!(
+        op,
+        "eval.case_id"
+            | "eval.normalize_concurrency"
+            | "eval.validate_cases"
+            | "eval.parse_jsonl"
+            | "eval.format_scoreboard"
+            | "eval.replay_artifact"
+            | "eval.case"
+            | "eval.aggregate"
+            | "eval.suite"
+            | "eval.diff"
+            | "eval.quality_gate"
+            | "eval.aggregate_by_tag"
+            | "eval.run.claim"
+            | "eval.run.release"
+            | "eval.run.save"
+            | "eval.run.save_claimed"
+            | "eval.run.prepare"
+            | "eval.run.record_case"
+            | "eval.run.finish"
+            | "eval.run.get"
+            | "eval.run.list"
+            | "eval.assert"
+    ) {
+        return None;
+    }
+
+    Some((|| match op {
+        "eval.parse_jsonl" => {
+            let text = args
+                .get("text")
+                .and_then(Value::as_str)
+                .ok_or("eval.parse_jsonl requires text")?;
+            let mut cases = Vec::new();
+            for (index, line) in text.lines().enumerate() {
+                let line = line.trim();
+                if line.is_empty() || line.starts_with('#') {
+                    continue;
+                }
+                let value: Value = serde_json::from_str(line).map_err(|error| {
+                    format!("Invalid evaluation JSONL at line {}: {error}", index + 1)
+                })?;
+                if !value.is_object() || !value.get("input").is_some_and(Value::is_string) {
+                    return Err(format!(
+                        "Evaluation JSONL line {} must be an object with string input",
+                        index + 1
+                    ));
+                }
+                cases.push(value);
+            }
+            Ok(json!({"cases": validate_eval_cases(&cases)?}))
+        }
+        "eval.format_scoreboard" => {
+            let suite = args
+                .get("suite")
+                .ok_or("eval.format_scoreboard requires suite")?;
+            let headers = [
+                "Case ID",
+                "Status",
+                "Turns",
+                "Duration",
+                "Tokens",
+                "Tools Called",
+                "Notes",
+            ];
+            let rows = suite
+                .get("results")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|row| {
+                    let strings = |key: &str| {
+                        row.get(key).and_then(Value::as_array).map(|a| {
+                            a.iter()
+                                .filter_map(Value::as_str)
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        })
+                    };
+                    vec![
+                        row.get("case_id")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_string(),
+                        if row.get("passed").and_then(Value::as_bool).unwrap_or(false) {
+                            "PASS"
+                        } else {
+                            "FAIL"
+                        }
+                        .to_string(),
+                        row.get("turns")
+                            .map(Value::to_string)
+                            .unwrap_or_else(|| "0".into()),
+                        format!(
+                            "{:.1}ms",
+                            row.get("duration_ms")
+                                .and_then(Value::as_f64)
+                                .unwrap_or(0.0)
+                        ),
+                        row.get("tokens")
+                            .map(Value::to_string)
+                            .unwrap_or_else(|| "0".into()),
+                        strings("tools_called")
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or_else(|| "-".into()),
+                        strings("failure_reasons")
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or_else(|| "All assertions met".into()),
+                    ]
+                })
+                .collect::<Vec<_>>();
+            let widths = (0..headers.len())
+                .map(|i| {
+                    rows.iter()
+                        .map(|r| r[i].len())
+                        .fold(headers[i].len(), usize::max)
+                })
+                .collect::<Vec<_>>();
+            let render = |cells: &[String]| {
+                format!(
+                    "| {} |",
+                    cells
+                        .iter()
+                        .enumerate()
+                        .map(|(i, cell)| format!("{cell:<width$}", width = widths[i]))
+                        .collect::<Vec<_>>()
+                        .join(" | ")
+                )
+            };
+            let header = headers.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+            let divider = format!(
+                "| {} |",
+                widths
+                    .iter()
+                    .map(|w| "-".repeat(*w))
+                    .collect::<Vec<_>>()
+                    .join(" | ")
+            );
+            let summary = format!(
+                "{}/{} passed ({:.1}%) | Avg latency: {:.1}ms | Total tokens: {}",
+                suite.get("passed").and_then(Value::as_u64).unwrap_or(0),
+                suite.get("total").and_then(Value::as_u64).unwrap_or(0),
+                suite
+                    .get("accuracy_pct")
+                    .and_then(Value::as_f64)
+                    .unwrap_or(0.0),
+                suite
+                    .get("avg_duration_ms")
+                    .and_then(Value::as_f64)
+                    .unwrap_or(0.0),
+                suite
+                    .get("total_tokens")
+                    .map(Value::to_string)
+                    .unwrap_or_else(|| "0".into())
+            );
+            let mut table = vec![render(&header), divider];
+            table.extend(rows.iter().map(|row| render(row)));
+            table.push(String::new());
+            table.push(summary);
+            Ok(json!({"scoreboard": table.join("\n")}))
+        }
+        "eval.replay_artifact" => {
+            let require_replayable = match args.get("require_replayable") {
+                None | Some(Value::Null) => false,
+                Some(Value::Bool(value)) => *value,
+                Some(_) => return Err("require_replayable must be a boolean".into()),
+            };
+            let artifact = args
+                .get("artifact")
+                .ok_or("eval.replay_artifact requires artifact")?;
+            let version = artifact
+                .get("artifact_version")
+                .and_then(Value::as_u64)
+                .ok_or("Unsupported evaluation artifact version")?;
+            if version == 1 {
+                return Err(
+                    "Evaluation artifact version 1 lacks replay inputs and cannot be replayed"
+                        .into(),
+                );
+            }
+            if version != 2 {
+                return Err("Unsupported evaluation artifact version".into());
+            }
+            let cases = artifact
+                .get("source_cases")
+                .and_then(Value::as_array)
+                .ok_or("Evaluation artifact version 2 requires source_cases")?;
+            if require_replayable
+                && cases
+                    .iter()
+                    .any(|case| !case.get("input").is_some_and(Value::is_string))
+            {
+                return Err("re-execution requires an artifact created with input capture".into());
+            }
+            let replayed = evaluate_case_suite(cases)?;
+            let input_digest_matches = replayed.get("input_sha256") == artifact.get("input_sha256");
+            let report_digest_matches =
+                replayed.get("report_sha256") == artifact.get("report_sha256");
+            let mut supplied_body = artifact.clone();
+            let mut replayed_body = replayed.clone();
+            if let Some(body) = supplied_body.as_object_mut() {
+                body.remove("report_sha256");
+            }
+            if let Some(body) = replayed_body.as_object_mut() {
+                body.remove("report_sha256");
+            }
+            let report_body_matches = normalize_integral_eval_numbers(&supplied_body)
+                == normalize_integral_eval_numbers(&replayed_body);
+            if !input_digest_matches || !report_digest_matches || !report_body_matches {
+                return Err("Evaluation artifact replay digest mismatch".into());
+            }
+            let mut replay_cases = Vec::with_capacity(cases.len());
+            for (index, source) in cases.iter().enumerate() {
+                let Some(input) = source.get("input").and_then(Value::as_str) else {
+                    return Ok(json!({"artifact": replayed, "replayable": false, "cases": []}));
+                };
+                let id = source.get("id").and_then(Value::as_str).ok_or_else(|| {
+                    format!("Evaluation source case at index {index} lacks a captured string id")
+                })?;
+                let expected = source
+                    .get("expected")
+                    .and_then(Value::as_object)
+                    .ok_or_else(|| {
+                        format!("Evaluation source case '{id}' has invalid expected assertions")
+                    })?;
+                let allowed = [
+                    "expected_tools",
+                    "forbidden_tools",
+                    "expected_output_contains",
+                    "expected_regex",
+                    "max_turns",
+                    "max_tokens",
+                    "expected_output_schema",
+                    "expected_tool_sequence",
+                    "expected_tool_calls",
+                ];
+                let unsupported = expected
+                    .keys()
+                    .filter(|key| !allowed.contains(&key.as_str()))
+                    .cloned()
+                    .collect::<Vec<_>>();
+                if !unsupported.is_empty() {
+                    return Err(format!(
+                        "Evaluation source case '{id}' has unsupported assertions: {}",
+                        unsupported.join(", ")
+                    ));
+                }
+                let mut normalized = serde_json::Map::new();
+                normalized.insert("id".into(), Value::String(id.to_string()));
+                normalized.insert("input".into(), Value::String(input.to_string()));
+                for (key, value) in expected {
+                    normalized.insert(key.clone(), value.clone());
+                }
+                replay_cases.push(Value::Object(normalized));
+            }
+            Ok(
+                json!({"artifact": replayed, "replayable": true, "cases": validate_eval_cases(&replay_cases)?}),
+            )
+        }
+        "eval.normalize_concurrency" => {
+            let concurrency = crate::eval::normalize_suite_concurrency(args.get("concurrency"))?;
+            Ok(json!({"concurrency": concurrency}))
+        }
+        "eval.case_id" => {
+            let input = args.get("input").and_then(Value::as_str).unwrap_or("");
+            Ok(json!({"id": crate::protocols::evaluation_case_id(input)}))
+        }
+        "eval.validate_cases" => {
+            let cases = args
+                .get("cases")
+                .and_then(Value::as_array)
+                .ok_or_else(|| "Evaluation cases must be an array".to_string())?;
+            Ok(json!({"cases": validate_eval_cases(cases)?}))
+        }
+        "eval.case" => {
+            if let (Some(raw), Some(case)) = (
+                args.get("agent_result").or_else(|| args.get("result")),
+                args.get("case"),
+            ) {
+                let duration = args
+                    .get("duration_ms")
+                    .and_then(Value::as_f64)
+                    .or_else(|| raw.get("duration_ms").and_then(Value::as_f64))
+                    .unwrap_or(0.0);
+                let case_id = case.get("id").and_then(Value::as_str).unwrap_or("unknown");
+                let expected = case
+                    .as_object()
+                    .map(|fields| {
+                        Value::Object(
+                            fields
+                                .iter()
+                                .filter(|(key, value)| {
+                                    key.as_str() != "id"
+                                        && key.as_str() != "input"
+                                        && !value.is_null()
+                                })
+                                .map(|(key, value)| (key.clone(), value.clone()))
+                                .collect(),
+                        )
+                    })
+                    .unwrap_or_else(|| json!({}));
+                let cancelled = raw.get("cancelled").and_then(Value::as_bool) == Some(true);
+                if cancelled || raw.get("execution_error").and_then(Value::as_str).is_some() {
+                    let error = raw
+                        .get("execution_error")
+                        .and_then(Value::as_str)
+                        .filter(|_| !cancelled)
+                        .unwrap_or("Evaluation cancelled");
+                    let mut result =
+                        evaluate_case_execution_failure(Some(case_id), error, duration);
+                    let observed = json!({"content":"","history":[],"duration_ms":duration,"total_tokens":0,"total_cost_usd":0.0,"execution_error":result.get("execution_error")});
+                    result["case_id"] = json!(case_id);
+                    return Ok(json!({"result":result,"observed":observed,"expected":expected}));
+                }
+                let content = raw.get("content").and_then(Value::as_str).unwrap_or("");
+                let history: Vec<crate::types::ChatMessage> = serde_json::from_value(
+                    raw.get("history").cloned().unwrap_or_else(|| json!([])),
+                )
+                .map_err(|error| error.to_string())?;
+                let expected_tools =
+                    case.get("expected_tools")
+                        .and_then(Value::as_array)
+                        .map(|xs| {
+                            xs.iter()
+                                .filter_map(Value::as_str)
+                                .map(str::to_owned)
+                                .collect::<Vec<_>>()
+                        });
+                let forbidden_tools =
+                    case.get("forbidden_tools")
+                        .and_then(Value::as_array)
+                        .map(|xs| {
+                            xs.iter()
+                                .filter_map(Value::as_str)
+                                .map(str::to_owned)
+                                .collect::<Vec<_>>()
+                        });
+                let expected_tool_sequence = case
+                    .get("expected_tool_sequence")
+                    .and_then(Value::as_array)
+                    .map(|xs| {
+                        xs.iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_owned)
+                            .collect::<Vec<_>>()
+                    });
+                let expected_tool_calls: Option<Vec<crate::protocols::ExpectedToolCall>> = case
+                    .get("expected_tool_calls")
+                    .filter(|value| !value.is_null())
+                    .cloned()
+                    .map(serde_json::from_value)
+                    .transpose()
+                    .map_err(|error| format!("Invalid expected_tool_calls: {error}"))?;
+                let mut result = evaluate_case_result(
+                    content,
+                    &history,
+                    duration,
+                    raw.get("total_tokens").and_then(Value::as_u64).unwrap_or(0) as usize,
+                    raw.get("total_cost_usd")
+                        .and_then(Value::as_f64)
+                        .unwrap_or(0.0),
+                    expected_tools.as_deref(),
+                    forbidden_tools.as_deref(),
+                    case.get("expected_output_contains").and_then(Value::as_str),
+                    case.get("expected_regex").and_then(Value::as_str),
+                    case.get("expected_output_schema")
+                        .filter(|value| !value.is_null()),
+                    expected_tool_sequence.as_deref(),
+                    expected_tool_calls.as_deref(),
+                    case.get("max_turns")
+                        .and_then(Value::as_u64)
+                        .map(|v| v as usize),
+                    case.get("max_tokens")
+                        .and_then(Value::as_u64)
+                        .map(|v| v as usize),
+                );
+                result["case_id"] = json!(case_id);
+                let observed = json!({"content":content,"history":raw.get("history").cloned().unwrap_or_else(||json!([])),"duration_ms":duration,"total_tokens":raw.get("total_tokens").cloned().unwrap_or(json!(0)),"total_cost_usd":raw.get("total_cost_usd").cloned().unwrap_or(json!(0.0))});
+                return Ok(json!({"result":result,"observed":observed,"expected":expected}));
+            }
+            if let Some(execution_error) = args.get("execution_error").and_then(Value::as_str) {
+                return Ok(evaluate_case_execution_failure(
+                    args.get("case_id").and_then(Value::as_str),
+                    execution_error,
+                    args.get("duration_ms")
+                        .and_then(Value::as_f64)
+                        .unwrap_or(0.0),
+                ));
+            }
+            let content = args.get("content").and_then(Value::as_str).unwrap_or("");
+            let history: Vec<crate::types::ChatMessage> =
+                serde_json::from_value(args.get("history").cloned().unwrap_or_else(|| json!([])))
+                    .map_err(|error| error.to_string())?;
+            let expected_tools =
+                args.get("expected_tools")
+                    .and_then(Value::as_array)
+                    .map(|array| {
+                        array
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_string)
+                            .collect::<Vec<_>>()
+                    });
+            let forbidden_tools =
+                args.get("forbidden_tools")
+                    .and_then(Value::as_array)
+                    .map(|array| {
+                        array
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_string)
+                            .collect::<Vec<_>>()
+                    });
+            let expected_tool_sequence = args
+                .get("expected_tool_sequence")
+                .and_then(Value::as_array)
+                .map(|array| {
+                    array
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect::<Vec<_>>()
+                });
+            let expected_tool_calls: Option<Vec<crate::protocols::ExpectedToolCall>> = args
+                .get("expected_tool_calls")
+                .cloned()
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(|error| format!("Invalid expected_tool_calls: {error}"))?;
+            Ok(evaluate_case_result(
+                content,
+                &history,
+                args.get("duration_ms")
+                    .and_then(Value::as_f64)
+                    .unwrap_or(0.0),
+                args.get("total_tokens")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0) as usize,
+                args.get("total_cost_usd")
+                    .and_then(Value::as_f64)
+                    .unwrap_or(0.0),
+                expected_tools.as_deref(),
+                forbidden_tools.as_deref(),
+                args.get("expected_output_contains").and_then(Value::as_str),
+                args.get("expected_regex").and_then(Value::as_str),
+                args.get("expected_output_schema"),
+                expected_tool_sequence.as_deref(),
+                expected_tool_calls.as_deref(),
+                args.get("max_turns")
+                    .and_then(Value::as_u64)
+                    .map(|value| value as usize),
+                args.get("max_tokens")
+                    .and_then(Value::as_u64)
+                    .map(|value| value as usize),
+            ))
+        }
+        "eval.aggregate" => {
+            let results = args
+                .get("results")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            Ok(aggregate_eval_results(&results))
+        }
+        "eval.suite" => {
+            let cases = args
+                .get("cases")
+                .and_then(Value::as_array)
+                .ok_or_else(|| "eval.suite requires a cases array".to_string())?;
+            // Finalize a host-scheduled run in Rust. Host SDKs may execute agent
+            // callbacks concurrently, but they return captures keyed by case id;
+            // Rust restores canonical input order, assembles the artifact source,
+            // aggregates results, and performs claimed persistence.
+            if let Some(captures) = args.get("captures").and_then(Value::as_array) {
+                let normalized = validate_eval_cases(cases)?;
+                if captures.len() != normalized.len() {
+                    return Err("eval.suite captures must contain one entry per case".into());
+                }
+                let mut by_id = std::collections::HashMap::with_capacity(captures.len());
+                for capture in captures {
+                    let id = capture
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .ok_or("eval.suite capture requires id")?;
+                    if by_id.insert(id, capture).is_some() {
+                        return Err(format!(
+                            "eval.suite contains duplicate capture for case '{id}'"
+                        ));
+                    }
+                }
+                let capture_inputs = args
+                    .get("capture_inputs")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
+                let mut source_cases = Vec::with_capacity(normalized.len());
+                for case in &normalized {
+                    let id = case.get("id").and_then(Value::as_str).unwrap_or_default();
+                    let capture = by_id
+                        .remove(id)
+                        .ok_or_else(|| format!("eval.suite is missing capture for case '{id}'"))?;
+                    let observed = capture
+                        .get("observed")
+                        .filter(|v| v.is_object())
+                        .ok_or_else(|| {
+                            format!("eval.suite capture for '{id}' requires observed object")
+                        })?;
+                    let mut source = json!({
+                        "id": id,
+                        "observed": observed,
+                        "expected": case.as_object().map(|fields| Value::Object(fields.iter()
+                            .filter(|(key, value)| !matches!(key.as_str(), "id" | "input" | "tags") && !value.is_null())
+                            .map(|(key, value)| (key.clone(), value.clone())).collect())).unwrap_or_else(|| json!({}))
+                    });
+                    if capture_inputs {
+                        if let Some(input) = case.get("input") {
+                            source["input"] = input.clone();
+                        }
+                    }
+                    if let Some(tags) = case.get("tags") {
+                        source["tags"] = tags.clone();
+                    }
+                    source_cases.push(source);
+                }
+                if !by_id.is_empty() {
+                    return Err("eval.suite received captures for unknown cases".into());
+                }
+                let include_artifact = args
+                    .get("capture_artifact")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+                    || args.get("handle").is_some();
+                let mut finalized = evaluate_case_suite(&source_cases)?;
+                let ordered_results = finalized["cases"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|item| {
+                        let mut result = item.get("result")?.clone();
+                        result["case_id"] = item.get("id")?.clone();
+                        Some(result)
+                    })
+                    .collect::<Vec<_>>();
+                let mut output = aggregate_eval_results(&ordered_results);
+                output["results"] = Value::Array(ordered_results);
+                let mut artifact = include_artifact.then_some(finalized.clone());
+                match (
+                    args.get("handle").and_then(Value::as_str),
+                    args.get("run_id").and_then(Value::as_str),
+                ) {
+                    (Some(handle), Some(run_id)) => {
+                        let logger = reg
+                            .persistence
+                            .get(handle)
+                            .ok_or("Invalid persistence handle")?;
+                        let encoded = serde_json::to_string(&finalized).map_err(|error| {
+                            format!("Could not serialize evaluation artifact: {error}")
+                        })?;
+                        let created_at = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|duration| duration.as_secs_f64())
+                            .unwrap_or(0.0);
+                        let saved = logger.save_claimed_eval_run(run_id, &encoded, created_at)?;
+                        finalized = serde_json::from_str(&saved).map_err(|error| {
+                            format!("Could not decode saved evaluation artifact: {error}")
+                        })?;
+                        artifact = Some(finalized.clone());
+                        output["run_id"] = json!(run_id);
+                    }
+                    (None, None) => {}
+                    _ => {
+                        return Err(
+                            "eval.suite requires both handle and run_id to save a run".into()
+                        );
+                    }
+                }
+                if let Some(artifact) = artifact {
+                    output["artifact"] = artifact;
+                }
+                return Ok(output);
+            }
+            let artifact = evaluate_case_suite(cases)?;
+            match (
+                args.get("handle").and_then(Value::as_str),
+                args.get("run_id").and_then(Value::as_str),
+            ) {
+                (Some(handle), Some(run_id)) => {
+                    let logger = reg
+                        .persistence
+                        .get(handle)
+                        .ok_or("Invalid persistence handle")?;
+                    let encoded = serde_json::to_string(&artifact).map_err(|error| {
+                        format!("Could not serialize evaluation artifact: {error}")
+                    })?;
+                    let created_at = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|duration| duration.as_secs_f64())
+                        .unwrap_or(0.0);
+                    logger.save_eval_run(run_id, &encoded, created_at)?;
+                }
+                (None, None) => {}
+                _ => return Err("eval.suite requires both handle and run_id to save a run".into()),
+            }
+            Ok(artifact)
+        }
+        "eval.diff" => {
+            let (before, after) = match (args.get("before_cases"), args.get("after_cases")) {
+                (Some(before), Some(after)) => (
+                    evaluate_case_suite(before.as_array().ok_or("before_cases must be an array")?)?,
+                    evaluate_case_suite(after.as_array().ok_or("after_cases must be an array")?)?,
+                ),
+                (None, None) => {
+                    let before_json = args.get("before_artifact_json").and_then(Value::as_str)
+                        .ok_or("eval.diff requires before_cases and after_cases, or both artifact JSON strings")?;
+                    let after_json = args
+                        .get("after_artifact_json")
+                        .and_then(Value::as_str)
+                        .ok_or("eval.diff requires both artifact JSON strings")?;
+                    if before_json.len() > crate::eval_diff::MAX_EVAL_ARTIFACT_JSON_BYTES
+                        || after_json.len() > crate::eval_diff::MAX_EVAL_ARTIFACT_JSON_BYTES
+                    {
+                        return Err(format!(
+                            "eval.diff artifacts exceed {} bytes",
+                            crate::eval_diff::MAX_EVAL_ARTIFACT_JSON_BYTES
+                        ));
+                    }
+                    (
+                        serde_json::from_str(before_json).map_err(|error| {
+                            format!("Invalid before evaluation artifact JSON: {error}")
+                        })?,
+                        serde_json::from_str(after_json).map_err(|error| {
+                            format!("Invalid after evaluation artifact JSON: {error}")
+                        })?,
+                    )
+                }
+                _ => return Err("eval.diff requires both before_cases and after_cases".into()),
+            };
+            crate::eval_diff::diff_eval_artifacts(&before, &after)
+        }
+        "eval.quality_gate" => {
+            let artifact = args
+                .get("artifact")
+                .ok_or("eval.quality_gate requires artifact")?;
+            let artifact_bytes = serde_json::to_vec(artifact)
+                .map_err(|error| format!("Invalid eval.quality_gate artifact: {error}"))?;
+            if artifact_bytes.len() > crate::eval_diff::MAX_EVAL_ARTIFACT_JSON_BYTES {
+                return Err(format!(
+                    "eval.quality_gate artifact exceeds {} bytes",
+                    crate::eval_diff::MAX_EVAL_ARTIFACT_JSON_BYTES
+                ));
+            }
+            let policy = args
+                .get("policy")
+                .ok_or("eval.quality_gate requires policy")?;
+            crate::eval_quality::evaluate_eval_quality_gate(artifact, policy)
+        }
+        "eval.aggregate_by_tag" => {
+            let artifact = args
+                .get("artifact")
+                .ok_or("eval.aggregate_by_tag requires artifact")?;
+            crate::eval_aggregate::aggregate_eval_artifact_by_tag(artifact)
+        }
+        "eval.run.save" => {
+            let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
+            let logger = reg
+                .persistence
+                .get(handle)
+                .ok_or("Invalid persistence handle")?;
+            let run_id = args.get("run_id").and_then(Value::as_str).unwrap_or("");
+            let artifact_json = args
+                .get("artifact_json")
+                .and_then(Value::as_str)
+                .ok_or("eval.run.save requires artifact_json string")?;
+            let created_at = match args.get("created_at") {
+                None => std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|duration| duration.as_secs_f64())
+                    .unwrap_or(0.0),
+                Some(value) => value
+                    .as_f64()
+                    .ok_or("eval.run.save created_at must be a finite non-negative number")?,
+            };
+            logger.save_eval_run(run_id, artifact_json, created_at)?;
+            Ok(json!({"saved": true, "run_id": run_id}))
+        }
+        "eval.run.claim" => {
+            let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
+            let logger = reg
+                .persistence
+                .get(handle)
+                .ok_or("Invalid persistence handle")?;
+            let run_id = args.get("run_id").and_then(Value::as_str).unwrap_or("");
+            let claimed_at = match args.get("claimed_at") {
+                None => std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|duration| duration.as_secs_f64())
+                    .unwrap_or(0.0),
+                Some(value) => value
+                    .as_f64()
+                    .ok_or("eval.run.claim claimed_at must be a finite non-negative number")?,
+            };
+            logger.claim_eval_run(run_id, claimed_at)?;
+            Ok(json!({"claimed": true, "run_id": run_id}))
+        }
+        "eval.run.release" => {
+            let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
+            let logger = reg
+                .persistence
+                .get(handle)
+                .ok_or("Invalid persistence handle")?;
+            let run_id = args.get("run_id").and_then(Value::as_str).unwrap_or("");
+            let released = logger.release_eval_run_claim(run_id)?;
+            Ok(json!({"released": released, "run_id": run_id}))
+        }
+        "eval.run.save_claimed" => {
+            let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
+            let logger = reg
+                .persistence
+                .get(handle)
+                .ok_or("Invalid persistence handle")?;
+            let run_id = args.get("run_id").and_then(Value::as_str).unwrap_or("");
+            let artifact_json = args
+                .get("artifact_json")
+                .and_then(Value::as_str)
+                .ok_or("eval.run.save_claimed requires artifact_json string")?;
+            let created_at = match args.get("created_at") {
+                None => std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|duration| duration.as_secs_f64())
+                    .unwrap_or(0.0),
+                Some(value) => value.as_f64().ok_or(
+                    "eval.run.save_claimed created_at must be a finite non-negative number",
+                )?,
+            };
+            let canonical_artifact_json =
+                logger.save_claimed_eval_run(run_id, artifact_json, created_at)?;
+            Ok(json!({
+                "saved": true,
+                "run_id": run_id,
+                "artifact_json": canonical_artifact_json,
+            }))
+        }
+        "eval.run.prepare" => {
+            let cases = args
+                .get("cases")
+                .and_then(Value::as_array)
+                .ok_or("eval.run.prepare requires a cases array")?;
+            let cases = validate_eval_cases(cases)?;
+            let concurrency = crate::eval::normalize_suite_concurrency(args.get("concurrency"))?;
+            let scheduler = args.get("scheduler").and_then(Value::as_bool) == Some(true);
+            let handle = args.get("handle").and_then(Value::as_str);
+            let run_id = args.get("run_id").and_then(Value::as_str);
+            if handle.is_some() != run_id.is_some() {
+                return Err(
+                    "eval.run.prepare requires both handle and run_id to claim a persisted run"
+                        .into(),
+                );
+            }
+            let logger = match handle {
+                Some(handle) => Some(
+                    reg.persistence
+                        .get(handle)
+                        .ok_or("Invalid persistence handle")?
+                        .value()
+                        .clone(),
+                ),
+                None => None,
+            };
+            let claimed_at = if handle.is_some() {
+                Some(match args.get("claimed_at") {
+                    None => unix_time_seconds(),
+                    Some(value) => value
+                        .as_f64()
+                        .filter(|v| v.is_finite() && *v >= 0.0)
+                        .ok_or(
+                            "eval.run.prepare claimed_at must be a finite non-negative number",
+                        )?,
+                })
+            } else {
+                None
+            };
+            // Reserve capacity before claiming persistence so a saturated run
+            // registry cannot strand a persisted run claim.
+            reap_expired_eval_runs(reg);
+            let reserved_handle = scheduler.then(|| evaluation_run_handle(reg)).transpose()?;
+            if let (Some(logger), Some(run_id), Some(claimed_at)) =
+                (logger.as_ref(), run_id, claimed_at)
+            {
+                if let Err(error) = logger.claim_eval_run(run_id, claimed_at) {
+                    if scheduler {
+                        release_eval_run_slot(reg);
+                    }
+                    return Err(error);
+                }
+            }
+            let capture_artifact = args
+                .get("capture_artifact")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+                || handle.is_some();
+            let capture_inputs = args
+                .get("capture_inputs")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            let (run_handle, assignments) = if scheduler {
+                let run_handle =
+                    reserved_handle.ok_or("Evaluation run handle reservation failed")?;
+                let mut state = EvalRunState {
+                    captures: vec![None; cases.len()],
+                    cases: cases.clone(),
+                    concurrency,
+                    next_index: 0,
+                    assignments: std::collections::HashMap::new(),
+                    capture_artifact,
+                    capture_inputs,
+                    persistence_handle: handle.map(str::to_owned),
+                    run_id: run_id.map(str::to_owned),
+                    terminal: false,
+                    finalizing: false,
+                    created_at: std::time::Instant::now(),
+                };
+                let mut assignments = Vec::with_capacity(concurrency.min(cases.len()));
+                for _ in 0..concurrency.min(cases.len()) {
+                    if let Some(assignment) = next_eval_assignment(&mut state) {
+                        assignments.push(assignment);
+                    }
+                }
+                reg.eval_runs.insert(
+                    run_handle.clone(),
+                    std::sync::Arc::new(parking_lot::Mutex::new(state)),
+                );
+                (Some(run_handle), assignments)
+            } else {
+                (None, Vec::new())
+            };
+            let mut response = json!({
+                "cases": cases,
+                "concurrency": concurrency,
+                "capture_artifact": capture_artifact,
+                "capture_inputs": capture_inputs,
+                "run_id": run_id,
+                "claimed": handle.is_some(),
+            });
+            if let Some(run_handle) = run_handle {
+                response["run_handle"] = json!(run_handle);
+                response["assignments"] = json!(assignments);
+            }
+            Ok(response)
+        }
+        "eval.run.record_case" => {
+            if args.get("start_timer").and_then(Value::as_bool) == Some(true) {
+                return Ok(json!({"timer_handle": start_eval_timer(reg)?}));
+            }
+            let duration_ms = match args.get("timer_handle").and_then(Value::as_str) {
+                Some(handle) => finish_eval_timer(reg, handle)?,
+                None => args
+                    .get("duration_ms")
+                    .and_then(Value::as_f64)
+                    .or_else(|| {
+                        args.get("agent_result")
+                            .or_else(|| args.get("result"))
+                            .and_then(|raw| raw.get("duration_ms"))
+                            .and_then(Value::as_f64)
+                    })
+                    .unwrap_or(0.0),
+            };
+            let raw = args
+                .get("agent_result")
+                .or_else(|| args.get("result"))
+                .ok_or("eval.run.record_case requires agent_result")?;
+            if let Some(run_handle) = args.get("run_handle").and_then(Value::as_str) {
+                let state = reg
+                    .eval_runs
+                    .get(run_handle)
+                    .ok_or("Invalid or completed evaluation run handle")?;
+                let assignment_id = args
+                    .get("assignment_id")
+                    .and_then(Value::as_str)
+                    .ok_or("eval.run.record_case requires assignment_id")?;
+                let mut state = state.lock();
+                if state.terminal || state.finalizing {
+                    return Err("Evaluation run is already terminal or finalizing".into());
+                }
+                let index = state
+                    .assignments
+                    .remove(assignment_id)
+                    .ok_or("Invalid or already recorded evaluation assignment")?;
+                let case = state.cases[index].clone();
+                let case_output = dispatch(
+                    "eval.case",
+                    &json!({"case": case, "agent_result": raw, "duration_ms": duration_ms}),
+                    reg,
+                )
+                .ok_or("eval.case operation is unavailable")??;
+                let case_id = case
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .ok_or("Evaluation case is missing normalized id")?
+                    .to_owned();
+                let observed = case_output
+                    .get("observed")
+                    .cloned()
+                    .ok_or("eval.case did not return observed data")?;
+                let result = case_output
+                    .get("result")
+                    .cloned()
+                    .ok_or("eval.case did not return a result")?;
+                let capture = json!({"id": case_id, "observed": observed});
+                state.captures[index] = Some(capture.clone());
+                let next_assignment = next_eval_assignment(&mut state);
+                Ok(json!({
+                    "id": case_id,
+                    "result": result,
+                    "capture": capture,
+                    "next_assignment": next_assignment,
+                    "completed": state.next_index == state.cases.len() && state.assignments.is_empty(),
+                }))
+            } else {
+                let raw_case = args
+                    .get("case")
+                    .ok_or("eval.run.record_case requires case")?;
+                let normalized_cases = validate_eval_cases(std::slice::from_ref(raw_case))?;
+                let case = normalized_cases
+                    .first()
+                    .ok_or("eval.run.record_case requires a valid case")?;
+                let case_output = dispatch(
+                    "eval.case",
+                    &json!({"case": case, "agent_result": raw, "duration_ms": duration_ms}),
+                    reg,
+                )
+                .ok_or("eval.case operation is unavailable")??;
+                let case_id = case
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .ok_or("eval.run.record_case requires a normalized case id")?;
+                let observed = case_output
+                    .get("observed")
+                    .cloned()
+                    .ok_or("eval.case did not return observed data")?;
+                let result = case_output
+                    .get("result")
+                    .cloned()
+                    .ok_or("eval.case did not return a result")?;
+                Ok(json!({
+                    "id": case_id,
+                    "result": result,
+                    "capture": {"id": case_id, "observed": observed},
+                }))
+            }
+        }
+        "eval.run.finish" => {
+            let status = args
+                .get("status")
+                .and_then(Value::as_str)
+                .unwrap_or("completed");
+            if !matches!(status, "completed" | "failed" | "cancelled") {
+                return Err(
+                    "eval.run.finish status must be completed, failed, or cancelled".into(),
+                );
+            }
+            if let Some(run_handle) = args.get("run_handle").and_then(Value::as_str) {
+                let state_arc = reg
+                    .eval_runs
+                    .get(run_handle)
+                    .map(|state| state.clone())
+                    .ok_or("Invalid or completed evaluation run handle")?;
+                let mut state = state_arc.lock();
+                if state.terminal || state.finalizing {
+                    return Err("Evaluation run is already terminal or finalizing".into());
+                }
+                let handle = state.persistence_handle.clone();
+                let run_id = state.run_id.clone();
+                if status != "completed" {
+                    let released = match (handle.as_deref(), run_id.as_deref()) {
+                        (Some(handle), Some(run_id)) => reg
+                            .persistence
+                            .get(handle)
+                            .ok_or("Invalid persistence handle")?
+                            .release_eval_run_claim(run_id)?,
+                        (None, None) => false,
+                        _ => return Err("Invalid evaluation persistence claim state".into()),
+                    };
+                    state.terminal = true;
+                    reg.eval_runs.remove(run_handle);
+                    drop(state);
+                    release_eval_run_slot(reg);
+                    return Ok(
+                        json!({"finished": false, "status": status, "released": released, "run_id": run_id}),
+                    );
+                }
+                if state.next_index != state.cases.len()
+                    || !state.assignments.is_empty()
+                    || state.captures.iter().any(Option::is_none)
+                {
+                    return Err(
+                        "Cannot complete evaluation run before all assigned cases are recorded"
+                            .into(),
+                    );
+                }
+                state.finalizing = true;
+                let captures = state
+                    .captures
+                    .iter()
+                    .filter_map(Clone::clone)
+                    .collect::<Vec<_>>();
+                let suite_args = json!({
+                    "cases": state.cases.clone(),
+                    "captures": captures,
+                    "capture_artifact": state.capture_artifact,
+                    "capture_inputs": state.capture_inputs,
+                    "handle": handle,
+                    "run_id": run_id,
+                });
+                drop(state);
+                let finalized = dispatch("eval.suite", &suite_args, reg)
+                    .ok_or("eval.suite operation is unavailable")?;
+                return match finalized {
+                    Ok(output) => {
+                        if let Some(state) = reg.eval_runs.get(run_handle) {
+                            state.lock().terminal = true;
+                        }
+                        reg.eval_runs.remove(run_handle);
+                        release_eval_run_slot(reg);
+                        Ok(json!({"finished": true, "status": "completed", "result": output}))
+                    }
+                    Err(error) => {
+                        if let Some(state) = reg.eval_runs.get(run_handle) {
+                            state.lock().finalizing = false;
+                        }
+                        Err(error)
+                    }
+                };
+            }
+            let handle = args.get("handle").and_then(Value::as_str);
+            let run_id = args.get("run_id").and_then(Value::as_str);
+            if status != "completed" {
+                let released = match (handle, run_id) {
+                    (Some(handle), Some(run_id)) => {
+                        let logger = reg
+                            .persistence
+                            .get(handle)
+                            .ok_or("Invalid persistence handle")?;
+                        logger.release_eval_run_claim(run_id)?
+                    }
+                    (None, None) => false,
+                    _ => return Err("eval.run.finish requires both handle and run_id".into()),
+                };
+                return Ok(
+                    json!({"finished": false, "status": status, "released": released, "run_id": run_id}),
+                );
+            }
+            let suite_args = json!({
+                "cases": args.get("cases").cloned().ok_or("eval.run.finish requires cases")?,
+                "captures": args.get("captures").cloned().ok_or("eval.run.finish requires captures")?,
+                "capture_artifact": args.get("capture_artifact").and_then(Value::as_bool).unwrap_or(false) || handle.is_some(),
+                "capture_inputs": args.get("capture_inputs").and_then(Value::as_bool).unwrap_or(true),
+                "handle": handle,
+                "run_id": run_id,
+            });
+            let finalized = dispatch("eval.suite", &suite_args, reg)
+                .ok_or("eval.suite operation is unavailable")?;
+            match finalized {
+                Ok(output) => {
+                    Ok(json!({"finished": true, "status": "completed", "result": output}))
+                }
+                Err(error) => {
+                    if let (Some(handle), Some(run_id)) = (handle, run_id) {
+                        if let Some(logger) = reg.persistence.get(handle) {
+                            let _ = logger.release_eval_run_claim(run_id);
+                        }
+                    }
+                    Err(error)
+                }
+            }
+        }
+        "eval.run.get" => {
+            let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
+            let logger = reg
+                .persistence
+                .get(handle)
+                .ok_or("Invalid persistence handle")?;
+            let run_id = args.get("run_id").and_then(Value::as_str).unwrap_or("");
+            let artifact_json = logger.get_eval_run(run_id)?;
+            Ok(json!({"artifact_json": artifact_json}))
+        }
+        "eval.run.list" => {
+            let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
+            let logger = reg
+                .persistence
+                .get(handle)
+                .ok_or("Invalid persistence handle")?;
+            let limit = match args.get("limit") {
+                None => 100,
+                Some(value) => value
+                    .as_u64()
+                    .ok_or("eval.run.list limit must be an integer between 1 and 1000")?
+                    as usize,
+            };
+            let runs = logger.list_eval_runs(limit)?;
+            Ok(json!({"runs": runs}))
+        }
+        "eval.assert" => {
+            let content = args.get("content").and_then(|v| v.as_str()).unwrap_or("");
+            let turns = args.get("turns").and_then(|v| v.as_u64()).unwrap_or(1) as usize;
+            let tokens = args
+                .get("total_tokens")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0) as usize;
+            let called: Vec<String> = args
+                .get("tools_called")
+                .and_then(|v| v.as_array())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| x.as_str().map(String::from))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let string_list = |key: &str| -> Option<Vec<String>> {
+                args.get(key).and_then(Value::as_array).map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect()
+                })
+            };
+            let expected_tools = string_list("expected_tools");
+            let forbidden_tools = string_list("forbidden_tools");
+            let expected_output = args.get("expected_output_contains").and_then(Value::as_str);
+            let expected_regex = args.get("expected_regex").and_then(Value::as_str);
+            let expected_output_schema = args.get("expected_output_schema");
+            let expected_tool_sequence = string_list("expected_tool_sequence");
+            let expected_tool_calls: Option<Vec<crate::protocols::ExpectedToolCall>> = args
+                .get("expected_tool_calls")
+                .cloned()
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(|error| format!("Invalid expected_tool_calls: {error}"))?;
+            let observed_tool_calls: Option<Vec<crate::types::ToolCall>> = args
+                .get("observed_tool_calls")
+                .cloned()
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(|error| format!("Invalid observed_tool_calls: {error}"))?;
+            let max_turns = args
+                .get("max_turns")
+                .and_then(Value::as_u64)
+                .map(|v| v as usize);
+            let max_tokens = args
+                .get("max_tokens")
+                .and_then(Value::as_u64)
+                .map(|v| v as usize);
+            let mut failures = evaluate_case_assertions(
+                content,
+                turns,
+                tokens,
+                &called,
+                expected_tools.as_deref(),
+                forbidden_tools.as_deref(),
+                expected_output,
+                expected_regex,
+                expected_output_schema,
+                expected_tool_sequence.as_deref(),
+                max_turns,
+                max_tokens,
+            );
+            if let Some(expected) = expected_tool_calls.as_deref() {
+                failures.extend(crate::protocols::evaluate_expected_tool_calls(
+                    observed_tool_calls.as_deref().unwrap_or_default(),
+                    expected,
+                ));
+            }
+            Ok(json!({"passed": failures.is_empty(), "failures": failures}))
+        }
+        _ => unreachable!("operation name was checked above"),
+    })())
+}
+
+fn normalize_integral_eval_numbers(value: &Value) -> Value {
+    match value {
+        Value::Array(items) => {
+            Value::Array(items.iter().map(normalize_integral_eval_numbers).collect())
+        }
+        Value::Object(items) => Value::Object(
+            items
+                .iter()
+                .map(|(key, item)| (key.clone(), normalize_integral_eval_numbers(item)))
+                .collect(),
+        ),
+        Value::Number(number) if number.is_f64() => {
+            let float = number.as_f64().unwrap_or_default();
+            if float.is_finite() && float.fract() == 0.0 && float >= 0.0 && float < u64::MAX as f64
+            {
+                serde_json::Number::from(float as u64).into()
+            } else if float.is_finite()
+                && float.fract() == 0.0
+                && float >= i64::MIN as f64
+                && float < 0.0
+            {
+                serde_json::Number::from(float as i64).into()
+            } else {
+                value.clone()
+            }
+        }
+        _ => value.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{dispatch, unix_time_seconds, EVAL_RUN_RETENTION, MAX_ACTIVE_EVAL_RUNS};
+    use crate::ffi::handles::UniversalHandleRegistry;
+    use serde_json::{json, Value};
+
+    #[test]
+    fn replay_artifact_owns_required_input_check() {
+        let registry = UniversalHandleRegistry::default();
+        let error = dispatch(
+            "eval.replay_artifact",
+            &json!({
+                "require_replayable": true,
+                "artifact": {
+                    "artifact_version": 2,
+                    "source_cases": [{"id":"case-1","expected":{}}]
+                }
+            }),
+            &registry,
+        )
+        .expect("eval.replay_artifact is registered")
+        .unwrap_err();
+        assert_eq!(
+            error,
+            "re-execution requires an artifact created with input capture"
+        );
+    }
+
+    #[test]
+    fn eval_case_returns_rust_normalized_expected_assertions() {
+        let registry = UniversalHandleRegistry::default();
+        let outcome = dispatch(
+            "eval.case",
+            &json!({
+                "case": {
+                    "id": "case-1",
+                    "input": "prompt",
+                    "expected_output_contains": "answer",
+                    "expected_tools": ["lookup"],
+                    "max_tokens": 12,
+                    "unused": null
+                },
+                "agent_result": {"content": "answer", "history": [], "total_tokens": 2},
+                "duration_ms": 1.25
+            }),
+            &registry,
+        )
+        .expect("eval.case is registered")
+        .expect("eval.case succeeds");
+
+        assert_eq!(
+            outcome["expected"],
+            json!({
+                "expected_output_contains": "answer",
+                "expected_tools": ["lookup"],
+                "max_tokens": 12
+            })
+        );
+        assert_eq!(outcome["observed"]["duration_ms"], json!(1.25));
+    }
+
+    #[test]
+    fn eval_case_owns_cancellation_failure_message() {
+        let registry = UniversalHandleRegistry::default();
+        let outcome = dispatch(
+            "eval.case",
+            &json!({
+                "case": {"id": "cancelled-case", "input": "prompt"},
+                "agent_result": {"cancelled": true},
+                "duration_ms": 3.0
+            }),
+            &registry,
+        )
+        .expect("eval.case is registered")
+        .expect("eval.case accepts cancellation marker");
+
+        assert_eq!(outcome["result"]["execution_error"], "Evaluation cancelled");
+        assert_eq!(
+            outcome["observed"]["execution_error"],
+            "Evaluation cancelled"
+        );
+        assert_eq!(outcome["observed"]["duration_ms"], 3.0);
+    }
+
+    #[test]
+    fn eval_suite_finalizes_host_captures_in_case_order() {
+        let registry = UniversalHandleRegistry::default();
+        let outcome = dispatch("eval.suite", &json!({
+            "cases": [
+                {"id":"first", "input":"one", "expected_output_contains":"1"},
+                {"id":"second", "input":"two", "expected_output_contains":"2"}
+            ],
+            "captures": [
+                {"id":"second", "result":{"case_id":"second", "passed":true, "duration_ms":20.0}, "observed":{"content":"2","history":[],"duration_ms":20.0}},
+                {"id":"first", "result":{"case_id":"first", "passed":false, "duration_ms":10.0}, "observed":{"content":"0","history":[],"duration_ms":10.0}}
+            ],
+            "capture_artifact":true,
+            "capture_inputs":false
+        }), &registry).unwrap().unwrap();
+
+        assert_eq!(outcome["results"][0]["case_id"], "first");
+        assert_eq!(outcome["results"][1]["case_id"], "second");
+        assert_eq!(outcome["total"], 2);
+        assert_eq!(outcome["passed"], 1);
+        let source = outcome["artifact"]["source_cases"].as_array().unwrap();
+        assert_eq!(source[0]["id"], "first");
+        assert!(source[0].get("input").is_none());
+    }
+
+    #[test]
+    fn eval_suite_rejects_missing_or_duplicate_host_captures() {
+        let registry = UniversalHandleRegistry::default();
+        let base = json!({"cases":[{"id":"case-1","input":"x"}], "captures":[]});
+        assert!(dispatch("eval.suite", &base, &registry).unwrap().is_err());
+        let duplicate = json!({"cases":[{"id":"case-1","input":"x"}], "captures":[
+            {"id":"case-1","result":{},"observed":{}},
+            {"id":"case-1","result":{},"observed":{}}
+        ]});
+        assert!(dispatch("eval.suite", &duplicate, &registry)
+            .unwrap()
+            .is_err());
+    }
+
+    #[test]
+    fn eval_run_prepare_normalizes_cases_and_concurrency() {
+        let registry = UniversalHandleRegistry::default();
+        let prepared = dispatch(
+            "eval.run.prepare",
+            &json!({
+                "cases": [{"input":"hello", "expected_output_contains":"world"}],
+                "concurrency": 2,
+                "capture_artifact": true,
+                "capture_inputs": false
+            }),
+            &registry,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(prepared["concurrency"], 2);
+        assert_eq!(prepared["cases"][0]["id"], "case_2cf24dba");
+        assert!(prepared["capture_artifact"].as_bool().unwrap());
+        assert!(!prepared["capture_inputs"].as_bool().unwrap());
+        assert!(!prepared["claimed"].as_bool().unwrap());
+    }
+
+    #[test]
+    fn eval_run_scheduler_orders_results_and_keeps_incomplete_runs_abortable() {
+        let registry = UniversalHandleRegistry::default();
+        let prepared = dispatch(
+            "eval.run.prepare",
+            &json!({
+                "scheduler": true,
+                "concurrency": 2,
+                "cases": [
+                    {"id":"first", "input":"one", "expected_output_contains":"one"},
+                    {"id":"second", "input":"two", "expected_output_contains":"two"},
+                    {"id":"third", "input":"three", "expected_output_contains":"three"}
+                ]
+            }),
+            &registry,
+        )
+        .unwrap()
+        .unwrap();
+        let run_handle = prepared["run_handle"].as_str().unwrap();
+        let assignments = prepared["assignments"].as_array().unwrap();
+        assert_eq!(assignments.len(), 2);
+        assert_eq!(assignments[0]["index"], 0);
+        assert_eq!(assignments[1]["index"], 1);
+
+        let record = |assignment: &Value, output: &str| {
+            dispatch(
+                "eval.run.record_case",
+                &json!({
+                    "run_handle": run_handle,
+                    "assignment_id": assignment["assignment_id"],
+                    "agent_result": {"content": output, "history": []},
+                    "duration_ms": 1.0
+                }),
+                &registry,
+            )
+            .unwrap()
+            .unwrap()
+        };
+        let second = record(&assignments[1], "two");
+        assert_eq!(second["next_assignment"]["index"], 2);
+        let first = record(&assignments[0], "one");
+        assert!(first["next_assignment"].is_null());
+        assert!(dispatch(
+            "eval.run.record_case",
+            &json!({
+                "run_handle": run_handle,
+                "assignment_id": assignments[0]["assignment_id"],
+                "agent_result": {"content":"one", "history":[]},
+                "duration_ms": 1.0
+            }),
+            &registry,
+        )
+        .unwrap()
+        .is_err());
+        let third = record(&second["next_assignment"], "three");
+        assert!(third["completed"].as_bool().unwrap());
+
+        let finished = dispatch(
+            "eval.run.finish",
+            &json!({"run_handle":run_handle}),
+            &registry,
+        )
+        .unwrap()
+        .unwrap();
+        let results = finished["result"]["results"].as_array().unwrap();
+        assert_eq!(results[0]["case_id"], "first");
+        assert_eq!(results[1]["case_id"], "second");
+        assert_eq!(results[2]["case_id"], "third");
+        assert_eq!(
+            registry
+                .eval_run_count
+                .load(std::sync::atomic::Ordering::Acquire),
+            0
+        );
+
+        let incomplete = dispatch(
+            "eval.run.prepare",
+            &json!({
+                "scheduler": true, "cases": [{"input":"pending"}]
+            }),
+            &registry,
+        )
+        .unwrap()
+        .unwrap();
+        let pending_handle = incomplete["run_handle"].as_str().unwrap();
+        assert!(dispatch(
+            "eval.run.finish",
+            &json!({"run_handle":pending_handle}),
+            &registry
+        )
+        .unwrap()
+        .is_err());
+        assert!(registry.eval_runs.contains_key(pending_handle));
+        let aborted = dispatch(
+            "eval.run.finish",
+            &json!({"run_handle":pending_handle,"status":"cancelled"}),
+            &registry,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(aborted["status"], "cancelled");
+        assert!(!registry.eval_runs.contains_key(pending_handle));
+        assert_eq!(
+            registry
+                .eval_run_count
+                .load(std::sync::atomic::Ordering::Acquire),
+            0
+        );
+    }
+
+    #[test]
+    fn eval_run_scheduler_capacity_rejection_does_not_claim_persistence() {
+        let registry = UniversalHandleRegistry::default();
+        let logger = crate::persistence::SqliteWalLogger::in_memory().unwrap();
+        registry
+            .persistence
+            .insert("wal_eval_capacity".into(), logger.clone());
+        registry
+            .eval_run_count
+            .store(MAX_ACTIVE_EVAL_RUNS, std::sync::atomic::Ordering::Release);
+        let result = dispatch(
+            "eval.run.prepare",
+            &json!({
+                "scheduler": true,
+                "handle": "wal_eval_capacity",
+                "run_id": "capacity-rejected",
+                "cases": [{"input":"x"}],
+            }),
+            &registry,
+        )
+        .unwrap();
+        assert!(result.is_err());
+        assert!(logger
+            .claim_eval_run("capacity-rejected", unix_time_seconds())
+            .is_ok());
+        logger.release_eval_run_claim("capacity-rejected").unwrap();
+        registry
+            .eval_run_count
+            .store(0, std::sync::atomic::Ordering::Release);
+    }
+
+    #[test]
+    fn eval_run_scheduler_reaps_abandoned_run_and_releases_claim() {
+        let registry = UniversalHandleRegistry::default();
+        let logger = crate::persistence::SqliteWalLogger::in_memory().unwrap();
+        registry
+            .persistence
+            .insert("wal_eval_reaper".into(), logger.clone());
+        let prepared = dispatch(
+            "eval.run.prepare",
+            &json!({
+                "scheduler": true, "handle":"wal_eval_reaper", "run_id":"abandoned",
+                "cases":[{"input":"wait"}]
+            }),
+            &registry,
+        )
+        .unwrap()
+        .unwrap();
+        let old_handle = prepared["run_handle"].as_str().unwrap();
+        let state = registry.eval_runs.get(old_handle).unwrap().clone();
+        state.lock().created_at = std::time::Instant::now() - EVAL_RUN_RETENTION;
+
+        let fresh = dispatch(
+            "eval.run.prepare",
+            &json!({
+                "scheduler": true, "cases":[{"input":"fresh"}]
+            }),
+            &registry,
+        )
+        .unwrap()
+        .unwrap();
+        assert!(!registry.eval_runs.contains_key(old_handle));
+        assert!(logger
+            .claim_eval_run("abandoned", unix_time_seconds())
+            .is_ok());
+        logger.release_eval_run_claim("abandoned").unwrap();
+        dispatch(
+            "eval.run.finish",
+            &json!({
+                "run_handle": fresh["run_handle"], "status":"cancelled"
+            }),
+            &registry,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            registry
+                .eval_run_count
+                .load(std::sync::atomic::Ordering::Acquire),
+            0
+        );
+    }
+
+    #[test]
+    fn eval_run_record_case_uses_canonical_case_and_observation_logic() {
+        let registry = UniversalHandleRegistry::default();
+        let prepared = dispatch(
+            "eval.run.prepare",
+            &json!({"cases":[{"id":"case-1","input":"answer","expected_output_contains":"42"}],"concurrency":4}),
+            &registry,
+        )
+        .unwrap()
+        .unwrap();
+        let recorded = dispatch(
+            "eval.run.record_case",
+            &json!({
+                "case": prepared["cases"][0],
+                "agent_result": {"content":"The answer is 42", "history":[], "total_tokens":3, "total_cost_usd":0.25},
+                "duration_ms":12.5
+            }),
+            &registry,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(recorded["id"], "case-1");
+        assert!(recorded["result"]["passed"].as_bool().unwrap());
+        assert_eq!(recorded["capture"]["observed"]["duration_ms"], 12.5);
+        assert_eq!(recorded["capture"]["observed"]["total_tokens"], 3);
+
+        let raw_case = dispatch(
+            "eval.run.record_case",
+            &json!({
+                "case": {"input":"single case", "expected_output_contains":"yes"},
+                "agent_result": {"content":"yes", "history":[]}
+            }),
+            &registry,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            raw_case["id"],
+            crate::protocols::evaluation_case_id("single case")
+        );
+    }
+
+    #[test]
+    fn eval_run_finish_canonicalizes_order_and_releases_failed_run_claims() {
+        let registry = UniversalHandleRegistry::default();
+        let prepared = dispatch(
+            "eval.run.prepare",
+            &json!({"cases":[{"id":"first","input":"one"},{"id":"second","input":"two"}],"concurrency":2}),
+            &registry,
+        )
+        .unwrap()
+        .unwrap();
+        let first = dispatch(
+            "eval.run.record_case",
+            &json!({"case":prepared["cases"][0],"agent_result":{"content":"one","history":[]},"duration_ms":1.0}),
+            &registry,
+        )
+        .unwrap()
+        .unwrap();
+        let second = dispatch(
+            "eval.run.record_case",
+            &json!({"case":prepared["cases"][1],"agent_result":{"content":"two","history":[]},"duration_ms":2.0}),
+            &registry,
+        )
+        .unwrap()
+        .unwrap();
+        let finished = dispatch(
+            "eval.run.finish",
+            &json!({
+                "cases":prepared["cases"],
+                "captures":[second["capture"], first["capture"]],
+                "capture_artifact":true
+            }),
+            &registry,
+        )
+        .unwrap()
+        .unwrap();
+        assert!(finished["finished"].as_bool().unwrap());
+        assert_eq!(finished["result"]["results"][0]["case_id"], "first");
+        assert_eq!(finished["result"]["results"][1]["case_id"], "second");
+
+        let aborted = dispatch("eval.run.finish", &json!({"status":"cancelled"}), &registry)
+            .unwrap()
+            .unwrap();
+        assert_eq!(aborted["status"], "cancelled");
+        assert!(!aborted["released"].as_bool().unwrap());
+    }
+
+    #[test]
+    fn eval_run_prepare_and_finish_claim_and_persist_atomically() {
+        let registry = UniversalHandleRegistry::default();
+        registry.persistence.insert(
+            "wal_eval_run_test".into(),
+            crate::persistence::SqliteWalLogger::in_memory().unwrap(),
+        );
+        let prepared = dispatch(
+            "eval.run.prepare",
+            &json!({
+                "handle":"wal_eval_run_test",
+                "run_id":"run-1",
+                "cases":[{"id":"case-1","input":"hello"}],
+                "concurrency":1
+            }),
+            &registry,
+        )
+        .unwrap()
+        .unwrap();
+        assert!(prepared["claimed"].as_bool().unwrap());
+
+        let recorded = dispatch(
+            "eval.run.record_case",
+            &json!({
+                "case":prepared["cases"][0],
+                "agent_result":{"content":"world","history":[]},
+                "duration_ms":5.0
+            }),
+            &registry,
+        )
+        .unwrap()
+        .unwrap();
+        let finished = dispatch(
+            "eval.run.finish",
+            &json!({
+                "handle":"wal_eval_run_test",
+                "run_id":"run-1",
+                "cases":prepared["cases"],
+                "captures":[recorded["capture"]]
+            }),
+            &registry,
+        )
+        .unwrap()
+        .unwrap();
+        assert!(finished["finished"].as_bool().unwrap());
+        assert_eq!(finished["result"]["run_id"], "run-1");
+        let logger = registry.persistence.get("wal_eval_run_test").unwrap();
+        assert!(logger.get_eval_run("run-1").unwrap().is_some());
+        assert!(!logger.release_eval_run_claim("run-1").unwrap());
+    }
+
+    #[test]
+    fn eval_run_record_case_owns_monotonic_duration_and_consumes_timer_once() {
+        let registry = UniversalHandleRegistry::default();
+        let timer = dispatch(
+            "eval.run.record_case",
+            &json!({"start_timer":true}),
+            &registry,
+        )
+        .unwrap()
+        .unwrap()["timer_handle"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        let recorded = dispatch(
+            "eval.run.record_case",
+            &json!({
+                "case":{"id":"timed","input":"prompt"},
+                "agent_result":{"content":"done","history":[],"total_tokens":1},
+                "timer_handle":timer.clone()
+            }),
+            &registry,
+        )
+        .unwrap()
+        .unwrap();
+        let duration = recorded["capture"]["observed"]["duration_ms"]
+            .as_f64()
+            .unwrap();
+        assert!(duration >= 1.0, "Rust timer recorded only {duration} ms");
+        assert!(!registry.eval_timers.contains_key(&timer));
+        assert!(dispatch(
+            "eval.run.record_case",
+            &json!({
+                "case":{"id":"timed","input":"prompt"},
+                "agent_result":{"content":"done"},"timer_handle":timer
+            }),
+            &registry,
+        )
+        .unwrap()
+        .is_err());
+    }
+}

@@ -1,0 +1,31 @@
+[package]
+name = "ish-node"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish = false
+repository.workspace = true
+description = "Node-API bindings for the ISH Rust agent runtime."
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+async-trait.workspace = true
+futures.workspace = true
+ish-data-plane = { version = "0.1.0", path = "../ish-data-plane" }
+ish-core = { version = "0.1.0", path = "../ish-core" }
+ish-engine = { version = "0.1.0", path = "../ish-engine" }
+ish-models = { version = "0.1.0", path = "../ish-models" }
+ish-workflows = { version = "0.1.0", path = "../ish-workflows" }
+napi = { version = "3", features = ["async", "tokio_rt", "napi6"] }
+napi-derive = "3"
+serde_json.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+uuid.workspace = true
+
+[build-dependencies]
+napi-build = "2"
