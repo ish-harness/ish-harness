@@ -364,7 +364,7 @@ pub fn workflow_graph_run_py(
                 &logger,
                 &workflow_id,
                 state,
-                &graph_json,
+                graph_json,
                 &handler,
             ))
         })

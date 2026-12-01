@@ -514,6 +514,11 @@ jobs:
         run: dotnet run --project sdks/csharp/tests/Ish.Tests.csproj --configuration Release
       - name: Exercise Java native loader
         run: mvn -f sdks/java/pom.xml test
+      - name: Print Windows JVM crash dump on failure
+        if: failure()
+        shell: bash
+        run: |
+          find . -maxdepth 4 \( -name 'hs_err_pid*.log' -o -name '*.dump*' \) -print -exec head -n 80 {} +
       - name: Exercise Go native loader
         run: go vet ./... && go test ./...
         working-directory: sdks/go
