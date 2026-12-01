@@ -374,7 +374,13 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: ish-c-abi-${{ matrix.platform }}
-          path: target/release
+          path: .ci-c-abi
+      - name: Stage shared Rust runtime
+        shell: bash
+        run: |
+          mkdir -p target/release
+          cp ".ci-c-abi/${{ matrix.library }}" "${{ matrix.library }}"
+          rm -rf .ci-c-abi
       - name: Install Python SDK and test dependencies
         run: uv sync --locked --extra all --extra dev
         working-directory: sdks/python
