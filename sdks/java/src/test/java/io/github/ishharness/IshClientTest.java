@@ -399,13 +399,20 @@ class IshClientTest {
     String library = System.getenv("ISH_NATIVE_LIBRARY");
     Assumptions.assumeTrue(library != null && Files.isRegularFile(Path.of(library)));
     ObjectMapper mapper = new ObjectMapper();
+    Thread callerThread = Thread.currentThread();
+    AtomicReference<Thread> callbackThread = new AtomicReference<>();
     try (var ish = new IshClient(Path.of(library));
         var store = PersistenceStore.fromConnector(ish, new MemoryStorageConnector(), "Memory", 32, "Reject")) {
       var graph = new DurableWorkflow(ish, "java-graph-test", store).entry("start")
           .addNode("start", "echo").addEdge("start", "END");
       assertTrue(graph.validate().path("valid").asBoolean());
-      JsonNode result = graph.run(mapper.readTree("{\"value\":42}"), (name, input) -> input);
+      JsonNode result = graph.run(mapper.readTree("{\"value\":42}"), (name, input) -> {
+        callbackThread.set(Thread.currentThread());
+        return input;
+      });
       assertEquals(42, result.path("state").path("value").asInt());
+      assertTrue(callbackThread.get() != callerThread,
+          "Rust dispatches workflow callbacks on a worker thread; the FFM upcall arena must be shared");
     }
   }
 

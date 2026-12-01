@@ -481,6 +481,7 @@ public final class IshClient implements AutoCloseable {
       String persistenceHandle, DurableWorkflow.StepHandler step) {
     ensureOpen();
     Objects.requireNonNull(step, "step");
+    // Rust invokes host step callbacks from Tokio's blocking pool.
     try (Arena arena = Arena.ofShared()) {
       JsonNode graph = JSON.readTree(graphJson);
       Map<String, ToolInvoker> handlers = new LinkedHashMap<>();
@@ -872,7 +873,9 @@ public final class IshClient implements AutoCloseable {
     Objects.requireNonNull(evaluator, "evaluator");
     if (request.lifecycleHook() != null)
       return runAgentCallbacksV2(request, evaluator, cancellationToken);
-    try (Arena arena = Arena.ofConfined()) {
+    // ISH may invoke these stubs on Tokio worker threads, so their lifetime
+    // must not be confined to the Java thread making the downcall.
+    try (Arena arena = Arena.ofShared()) {
       PolicyDecisionBridge bridge = new PolicyDecisionBridge(evaluator);
       MemorySegment callback = bridge.stub(arena);
       MemorySegment release = bridge.releaseStub(arena);
@@ -942,7 +945,7 @@ public final class IshClient implements AutoCloseable {
     Objects.requireNonNull(evaluator, "evaluator");
     if (request.lifecycleHook() != null)
       return streamCallbacksV2(request, onEvent, evaluator, cancellationToken);
-    try (Arena arena = Arena.ofConfined()) {
+    try (Arena arena = Arena.ofShared()) {
       CallbackBridge events = new CallbackBridge(onEvent);
       PolicyDecisionBridge policyBridge = new PolicyDecisionBridge(evaluator);
       MemorySegment eventStub = callbackStub(arena, events);
@@ -1018,7 +1021,7 @@ public final class IshClient implements AutoCloseable {
       PolicyDecisionEvaluator evaluator,
       CancellationToken cancellationToken) {
     ensureOpen();
-    try (Arena arena = Arena.ofConfined()) {
+    try (Arena arena = Arena.ofShared()) {
       MemorySegment payload = arena.allocateFrom(JSON.writeValueAsString(request.toJson(this)));
       LifecycleBridge lifecycle = new LifecycleBridge(request.lifecycleHook());
       MemorySegment lifecycleStub = lifecycle.stub(arena);
@@ -1085,7 +1088,7 @@ public final class IshClient implements AutoCloseable {
       PolicyDecisionEvaluator evaluator,
       CancellationToken cancellationToken) {
     ensureOpen();
-    try (Arena arena = Arena.ofConfined()) {
+    try (Arena arena = Arena.ofShared()) {
       CallbackBridge events = new CallbackBridge(onEvent);
       MemorySegment eventStub = callbackStub(arena, events);
       LifecycleBridge lifecycle = new LifecycleBridge(request.lifecycleHook());
@@ -1154,7 +1157,7 @@ public final class IshClient implements AutoCloseable {
 
   private JsonNode runAgentWithTools(AgentRequest request) {
     ensureOpen();
-    try (Arena callArena = Arena.ofConfined()) {
+    try (Arena callArena = Arena.ofShared()) {
       MemorySegment payload = callArena.allocateFrom(JSON.writeValueAsString(request.toJson(this)));
       HostToolBridge bridge = new HostToolBridge(request.hostTools(), null);
       MemorySegment callback = bridge.toolStub(callArena);
@@ -1173,7 +1176,7 @@ public final class IshClient implements AutoCloseable {
 
   private JsonNode runAgentWithTools(AgentRequest request, CancellationToken cancellationToken) {
     ensureOpen();
-    try (Arena arena = Arena.ofConfined()) {
+    try (Arena arena = Arena.ofShared()) {
       MemorySegment payload = arena.allocateFrom(JSON.writeValueAsString(request.toJson(this)));
       HostToolBridge bridge = new HostToolBridge(request.hostTools(), cancellationToken);
       MemorySegment callback = bridge.toolStub(arena);
@@ -1200,7 +1203,7 @@ public final class IshClient implements AutoCloseable {
     if (request.lifecycleHook() != null || request.hasModelProvider())
       return streamCallbacksV2(request, onEvent, null, null);
     if (request.hasHostTools()) return streamAgentWithTools(request, onEvent, null);
-    try (Arena callArena = Arena.ofConfined()) {
+    try (Arena callArena = Arena.ofShared()) {
       CallbackBridge bridge = new CallbackBridge(onEvent);
       MemorySegment callback = callbackStub(callArena, bridge);
       MemorySegment payload = callArena.allocateFrom(JSON.writeValueAsString(request.toJson(this)));
@@ -1229,7 +1232,7 @@ public final class IshClient implements AutoCloseable {
     ensureOpen();
     Objects.requireNonNull(request, "request");
     Objects.requireNonNull(onEvent, "onEvent");
-    try (Arena callArena = Arena.ofConfined()) {
+    try (Arena callArena = Arena.ofShared()) {
       CallbackBridge events = new CallbackBridge(onEvent);
       MemorySegment eventStub = callbackStub(callArena, events);
       HostToolBridge tools = new HostToolBridge(request.hostTools(), cancellationToken);
@@ -1291,7 +1294,7 @@ public final class IshClient implements AutoCloseable {
     if (request.lifecycleHook() != null || request.hasModelProvider())
       return streamCallbacksV2(request, onEvent, null, cancellationToken);
     if (request.hasHostTools()) return streamAgentWithTools(request, onEvent, cancellationToken);
-    try (Arena callArena = Arena.ofConfined()) {
+    try (Arena callArena = Arena.ofShared()) {
       CallbackBridge bridge = new CallbackBridge(onEvent);
       MemorySegment callback = callbackStub(callArena, bridge);
       MemorySegment payload = callArena.allocateFrom(JSON.writeValueAsString(request.toJson(this)));
