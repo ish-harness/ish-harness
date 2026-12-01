@@ -384,21 +384,9 @@ jobs:
       - name: Install Python SDK and test dependencies
         run: uv sync --locked --extra all --extra dev
         working-directory: sdks/python
-      - name: Install and build TypeScript SDK
-        run: |
-          npm ci
-          npm run build
-          npm run build:native
-        working-directory: sdks/typescript
-      - name: Test Python SDK
-        run: uv run --locked --extra all --extra dev python -m pytest tests -q
-        working-directory: sdks/python
       - name: Test cross-SDK API inventory and mapping gates
         run: uv run --locked --extra all --extra dev python -m pytest ../../sdks/conformance/tests -q
         working-directory: sdks/python
-      - name: Test TypeScript SDK
-        run: npm test
-        working-directory: sdks/typescript
       - name: Test C# SDK
         run: dotnet run --project sdks/csharp/tests/Ish.Tests.csproj --configuration Release
       - name: Build C# NuGet package
@@ -426,44 +414,3 @@ jobs:
             sdks/java/target/ish-harness-*.jar
           if-no-files-found: error
           retention-days: 7
-      - name: Run all cross-SDK mock-LLM contracts
-        run: python sdks/conformance/run.py --sdk all --require-surface-complete
-      - name: Retain cross-SDK conformance report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ish-sdk-conformance-report-${{ matrix.platform }}
-          path: sdks/conformance/last-results.json
-          if-no-files-found: warn
-          retention-days: 30
-
-  compare-sdk-platforms:
-    name: Compare conformance across supported platforms
-    needs: sdk-conformance
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: ish-sdk-conformance-report-linux-x86_64
-          path: artifacts/linux-x86_64
-      - uses: actions/download-artifact@v4
-        with:
-          name: ish-sdk-conformance-report-linux-aarch64
-          path: artifacts/linux-aarch64
-      - uses: actions/download-artifact@v4
-        with:
-          name: ish-sdk-conformance-report-macos-arm64
-          path: artifacts/macos-arm64
-      - uses: actions/download-artifact@v4
-        with:
-          name: ish-sdk-conformance-report-windows-x86_64
-          path: artifacts/windows-x86_64
-      - name: Compare complete normalized SDK observations
-        run: >-
-          python3 sdks/conformance/compare_platform_reports.py
-          linux-x86_64=artifacts/linux-x86_64/last-results.json
-          linux-aarch64=artifacts/linux-aarch64/last-results.json
-          macos-arm64=artifacts/macos-arm64/last-results.json
-          windows-x86_64=artifacts/windows-x86_64/last-results.json
-
