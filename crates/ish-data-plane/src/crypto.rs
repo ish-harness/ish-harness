@@ -9,7 +9,7 @@ pub struct CryptoBackendInfo {
     pub payload_bytes: usize,
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", test))]
 fn commoncrypto_oneshot_accepts_len(len: usize) -> bool {
     len <= u32::MAX as usize
 }
