@@ -1,0 +1,21 @@
+[package]
+name = "ish_conformance_runner"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[profile.release]
+panic = "abort"
+
+[dependencies]
+async-trait = "0.1"
+ish-core = { path = "../../../crates/ish-core" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = { version = "1.0", features = ["float_roundtrip"] }
+tokio = { version = "1.38", features = ["full"] }
+reqwest = { version = "0.12", features = ["json", "stream", "blocking"] }
+base64 = "0.22.1"
+uuid = { version = "1.8", features = ["v4", "fast-rng"] }
+parking_lot = "0.12"

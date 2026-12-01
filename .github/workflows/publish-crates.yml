@@ -1,0 +1,71 @@
+name: Publish Rust crates
+
+on:
+  push:
+    tags:
+      - "crates-v*"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Confirm upload of all publishable workspace crates to crates.io"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: crates-io-publish
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify crate release set
+    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.publish }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify package archives and isolated builds
+        run: python3 sdks/conformance/check_rust_packages.py
+      - name: Show release order
+        run: python3 sdks/conformance/publish_crates.py --dry-run
+
+  publish:
+    name: Publish crates.io packages
+    if: ${{ github.event_name == 'push' || inputs.publish }}
+    runs-on: ubuntu-latest
+    environment: crates-io
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify package archives and isolated builds
+        run: python3 sdks/conformance/check_rust_packages.py
+      - name: Require initial crates.io publishing token
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          if [ -z "$CARGO_REGISTRY_TOKEN" ]; then
+            echo "The crates-io environment needs a CARGO_REGISTRY_TOKEN secret for the first publication of these crate names."
+            exit 1
+          fi
+      - name: Publish workspace crates in dependency order
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/crates-v* ]]; then
+            version="${GITHUB_REF_NAME#crates-v}"
+            python3 sdks/conformance/publish_crates.py --expected-version "$version"
+          else
+            python3 sdks/conformance/publish_crates.py
+          fi

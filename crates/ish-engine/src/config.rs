@@ -1,0 +1,1477 @@
+use super::*;
+use crate::barrier::ArtifactBarrierConfig;
+use crate::data_plane::{BlobTable, ObjectTable};
+use crate::permissions::SecretMasker;
+use crate::persistence::SqliteWalLogger;
+use crate::types::{ChatMessage, CostRateProvenance, ModelUsage, VerificationReport};
+use ish_context::ContextStore;
+use std::collections::HashMap;
+use std::sync::Arc;
+
+/// Default turn-count trigger for shared conversation compaction.
+pub const DEFAULT_COMPACTION_TURN_THRESHOLD: usize = 20;
+
+/// Shared policy for replacing oversized tool observations with a preview and
+/// durable local artifact reference. The SDKs only construct this value; the
+/// runner applies the same policy after output guardrails in every language.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct ContextOffloadConfig {
+    pub max_bytes: usize,
+    pub offload_dir: String,
+    pub preview_chars: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum TerminationPolicy {
+    /// Immediate exit on empty tool calls (legacy / minimalist default).
+    #[default]
+    ImmediateOnEmptyTools,
+    /// Requires an explicit completion token or state barrier before halting.
+    ExplicitFinality,
+}
+
+#[derive(Clone)]
+pub struct RunnerConfig {
+    pub max_turns: usize,
+    pub auto_virtualize: bool,
+    pub virtualize_threshold: usize,
+    pub context_offload: Option<ContextOffloadConfig>,
+    pub tombstone_observations: bool,
+    pub tombstone_threshold: usize,
+    pub context_compaction: bool,
+    pub compaction_turn_threshold: usize,
+    /// Optional model context limit. When set, runner history is compacted
+    /// proactively using observed provider prompt usage and a conservative
+    /// serialized-history estimate.
+    pub context_window_tokens: Option<usize>,
+    /// Optional largest configured completion limit used to reserve reply
+    /// capacity before context compaction.
+    pub context_max_output_tokens: Option<usize>,
+    pub enable_circuit_breaker: bool,
+    pub max_cost_usd: Option<f64>,
+    /// Estimated USD per million prompt tokens, used for budgets and result accounting.
+    pub prompt_cost_per_million_tokens: f64,
+    /// Estimated USD per million completion tokens, used for budgets and result accounting.
+    pub completion_cost_per_million_tokens: f64,
+    /// Optional USD per million prompt-cache read tokens for fallback pricing.
+    pub cached_prompt_cost_per_million_tokens: Option<f64>,
+    /// Optional USD per million prompt-cache write tokens for fallback pricing.
+    pub cache_write_cost_per_million_tokens: Option<f64>,
+    /// Provenance for the agent-level fallback rates. Monetary budgets require
+    /// a fresh card for every rate source that may be selected.
+    pub cost_rate_provenance: Option<CostRateProvenance>,
+    pub max_total_tokens: Option<usize>,
+    pub on_budget_exceeded: String,
+    pub skip_rust_deref: bool,
+    /// Resolve portable `$SOURCE_DATA` references in Rust while leaving opaque
+    /// host object/blob handles for the language adapter.
+    pub resolve_source_data_in_rust: bool,
+    pub blob_table: Option<BlobTable>,
+    pub object_table: Option<ObjectTable>,
+    pub secret_masker: Option<SecretMasker>,
+    pub wal_logger: Option<SqliteWalLogger>,
+    /// Optional provider-backed model used for one read-only tool prefetch.
+    /// Host model objects remain owned by their language adapter.
+    pub speculative_draft_model: Option<Arc<dyn ModelBackend>>,
+    pub speculative_gate: String,
+    pub artifact_barrier: Option<ArtifactBarrierConfig>,
+    pub data_plane_policy: Option<crate::permissions::NativeDataPlanePolicy>,
+    pub data_plane_access_control: Option<Arc<dyn crate::permissions::DataPlaneAccessControl>>,
+    pub async_data_plane_access_control:
+        Option<Arc<dyn crate::permissions::AsyncDataPlaneAccessControl>>,
+    /// Run custom host-policy sanitizers over ordinary literal strings in
+    /// model-supplied tool arguments. Handle-backed values use their resolver.
+    pub sanitize_literal_arguments: bool,
+    /// Shared Rust-owned lifecycle callback. Presence disables speculative
+    /// read-only batching so hook order matches serial tool execution.
+    pub lifecycle_observer: Option<Arc<dyn crate::interceptors::LifecycleObserver>>,
+    pub agent_name: String,
+    pub max_unfolded_calls: usize,
+    pub initial_source_data: HashMap<String, String>,
+    pub inherited_source_data: HashMap<String, String>,
+    /// Optional shared context destination for accepted tool results. The core
+    /// adapter resolves the handle; the engine only receives a cloned store.
+    pub context_store: Option<ContextStore>,
+    /// Tool names whose results are owned by orchestration rather than shared
+    /// as ordinary tool observations (for example subagent dispatch tools).
+    pub context_publish_excluded_tools: Vec<String>,
+    /// Worker scope captured from the host execution context. Register maps
+    /// are initialized and mutated per run, so cached runners remain safe for
+    /// concurrent worker invocations.
+    pub worker_id: Option<i64>,
+    pub guardrails: GuardrailStages,
+    pub guardrail_config_error: Option<String>,
+    pub cost_config_error: Option<String>,
+    /// JSON Schema for the final assistant response when a host requests a
+    /// typed result. The host still materializes the validated JSON value.
+    pub structured_output_schema: Option<serde_json::Value>,
+    /// Number of repair turns allowed after the initial invalid response.
+    pub structured_output_retries: usize,
+    pub structured_output_config_error: Option<String>,
+    pub termination_policy: TerminationPolicy,
+}
+
+/// Per-invocation checkpoint controls. `execution_fingerprint` is an opaque
+/// host identity for model/tool callback implementations that Rust cannot
+/// inspect; Rust combines it with the request, runner configuration, and tool
+/// schemas before accepting a resume.
+#[derive(Clone, Debug)]
+pub struct RunnerCheckpointOptions {
+    pub run_id: String,
+    pub resume: bool,
+    pub execution_fingerprint: String,
+}
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RunnerCheckpointStateV1 {
+    #[serde(rename = "checkpoint_version")]
+    pub(crate) version: u32,
+    pub(crate) sequence: u64,
+    pub(crate) identity_sha256: String,
+    pub(crate) trace_id: String,
+    pub(crate) history: Vec<ChatMessage>,
+    pub(crate) source_data: HashMap<String, String>,
+    pub(crate) next_turn: usize,
+    pub(crate) total_tool_calls: usize,
+    pub(crate) prompt_tokens: u64,
+    pub(crate) completion_tokens: u64,
+    #[serde(default)]
+    pub(crate) reasoning_tokens: u64,
+    pub(crate) model_usages: Vec<ModelUsage>,
+    pub(crate) total_cost_usd: f64,
+    #[serde(default = "crate::types::default_true")]
+    pub(crate) cost_estimate_complete: bool,
+    pub(crate) final_content: String,
+    pub(crate) call_sig_history: Vec<(String, String)>,
+    pub(crate) barrier_retries: usize,
+    pub(crate) budget_exit: bool,
+    pub(crate) structured_output_retries: usize,
+    pub(crate) accumulated_duration_ms: f64,
+    pub(crate) completed_result: Option<AgentResult>,
+}
+
+pub(crate) fn checkpoint_identity(
+    execution_fingerprint: &str,
+    system_prompt: Option<&str>,
+    user_prompt: &str,
+    history: &[ChatMessage],
+    config: &RunnerConfig,
+    tools: &HashMap<String, Arc<dyn ToolBackend>>,
+) -> String {
+    let mut schemas: Vec<_> = tools
+        .values()
+        .filter(|tool| tool.exposed_to_model() && tool.available_to_model())
+        .filter_map(|tool| tool.openai_schema_json())
+        .collect();
+    schemas.sort_by(|a, b| {
+        a.pointer("/function/name")
+            .and_then(serde_json::Value::as_str)
+            .cmp(
+                &b.pointer("/function/name")
+                    .and_then(serde_json::Value::as_str),
+            )
+    });
+    let value = serde_json::json!({
+        "execution_fingerprint": execution_fingerprint,
+        "system_prompt": system_prompt, "user_prompt": user_prompt, "history": history,
+        "tool_schemas": schemas, "max_turns": config.max_turns, "max_cost_usd": config.max_cost_usd,
+        "max_total_tokens": config.max_total_tokens, "on_budget_exceeded": config.on_budget_exceeded,
+        "agent_name": config.agent_name, "auto_virtualize": config.auto_virtualize,
+        "virtualize_threshold": config.virtualize_threshold, "context_compaction": config.context_compaction,
+        "context_offload": config.context_offload,
+        "compaction_turn_threshold": config.compaction_turn_threshold, "tombstone_observations": config.tombstone_observations,
+        "context_window_tokens": config.context_window_tokens,
+        "context_max_output_tokens": config.context_max_output_tokens,
+        "tombstone_threshold": config.tombstone_threshold, "structured_output_schema": config.structured_output_schema,
+        "structured_output_retries": config.structured_output_retries, "guardrails": config.guardrails,
+        "artifact_barrier": config.artifact_barrier.as_ref().map(|barrier| serde_json::json!({"enabled": barrier.enabled, "max_retries": barrier.max_retries})),
+        "initial_source_data": config.initial_source_data, "inherited_source_data": config.inherited_source_data,
+        "worker_id": config.worker_id, "skip_rust_deref": config.skip_rust_deref,
+        "resolve_source_data_in_rust": config.resolve_source_data_in_rust,
+        "sanitize_literal_arguments": config.sanitize_literal_arguments,
+    });
+    let bytes = serde_json::to_vec(&value).unwrap_or_default();
+    crate::crypto::hash_sha256(&bytes)
+}
+
+pub struct RunnerCheckpointRequest {
+    pub(crate) options: RunnerCheckpointOptions,
+    pub(crate) identity_sha256: String,
+}
+
+pub(crate) struct RunnerCheckpointRuntime {
+    pub(crate) logger: SqliteWalLogger,
+    pub(crate) run_id: String,
+    pub(crate) record: Option<crate::persistence::RunnerCheckpointRecord>,
+    pub(crate) state: RunnerCheckpointStateV1,
+}
+
+impl RunnerCheckpointRuntime {
+    pub(crate) async fn save(
+        &mut self,
+        status: crate::persistence::RunnerCheckpointStatus,
+    ) -> Result<(), String> {
+        let state_json = serde_json::to_string(&self.state)
+            .map_err(|error| format!("RunnerCheckpointError: {error}"))?;
+        let logger = self.logger.clone();
+        let run_id = self.run_id.clone();
+        let sequence = self.state.sequence;
+        let updated_at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs_f64())
+            .unwrap_or(0.0);
+        let expected_revision = self.record.as_ref().map(|record| record.revision);
+        let record = run_sqlite_blocking("write runner checkpoint", move || {
+            logger.save_runner_checkpoint(
+                &run_id,
+                expected_revision,
+                sequence,
+                status,
+                &state_json,
+                updated_at,
+            )
+        })
+        .await
+        .map_err(|error| format!("RunnerCheckpointError: {error}"))?;
+        self.record = Some(record);
+        Ok(())
+    }
+}
+
+/// Run synchronous SQLite work away from Tokio's async executor threads.
+pub(crate) async fn run_sqlite_blocking<T, F>(operation: &'static str, work: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+{
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|error| format!("SQLite task failed while trying to {operation}: {error}"))?
+}
+
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+#[serde(deny_unknown_fields)]
+pub struct GuardrailStages {
+    /// Checks user input before the first model request.
+    pub input: Vec<crate::interceptors::GuardrailChecker>,
+    /// Checks normalized tool arguments before backend dispatch.
+    pub tool_input: Vec<crate::interceptors::GuardrailChecker>,
+    /// Checks tool results before they enter model history or source registers.
+    pub tool_output: Vec<crate::interceptors::GuardrailChecker>,
+    /// Checks every assistant text response before it is emitted or executed.
+    pub output: Vec<crate::interceptors::GuardrailChecker>,
+}
+
+impl GuardrailStages {
+    fn normalize(&mut self) {
+        self.input
+            .iter_mut()
+            .chain(self.tool_input.iter_mut())
+            .chain(self.tool_output.iter_mut())
+            .chain(self.output.iter_mut())
+            .for_each(crate::interceptors::GuardrailChecker::normalize);
+    }
+
+    pub(crate) fn check_typed(
+        &self,
+        stage: &str,
+        text: &str,
+    ) -> Result<(), GuardrailViolationDetails> {
+        let checkers = match stage {
+            "input" => &self.input,
+            "tool_input" => &self.tool_input,
+            "tool_output" => &self.tool_output,
+            "output" => &self.output,
+            _ => return Ok(()),
+        };
+        match crate::interceptors::check_guardrail_checkers(checkers, stage, text) {
+            Some((stage, violation_type, message)) => Err(GuardrailViolationDetails {
+                stage,
+                violation_type,
+                message,
+            }),
+            None => Ok(()),
+        }
+    }
+
+    pub(crate) fn check(&self, stage: &str, text: &str) -> Result<(), String> {
+        self.check_typed(stage, text)
+            .map_err(|details| CoreRunnerError::GuardrailViolation(details).to_string())
+    }
+}
+
+/// Extract validated JSON text so native adapters can decode it into host types.
+pub fn extract_structured_json(content: &str) -> Result<&str, String> {
+    structured_json_candidate(content).map(|(candidate, _)| candidate)
+}
+
+pub(crate) fn parse_structured_json(content: &str) -> Result<serde_json::Value, String> {
+    structured_json_candidate(content).map(|(_, value)| value)
+}
+
+fn structured_json_candidate(content: &str) -> Result<(&str, serde_json::Value), String> {
+    let trimmed = content.trim();
+    if let Ok(value) = serde_json::from_str(trimmed) {
+        return Ok((trimmed, value));
+    }
+    if let Some(fence_start) = trimmed.find("```") {
+        let after_fence = &trimmed[fence_start + 3..];
+        if let Some(fence_end) = after_fence.find("```") {
+            let body = after_fence[..fence_end].trim();
+            let candidate = body.strip_prefix("json").unwrap_or(body).trim();
+            if let Ok(value) = serde_json::from_str(candidate) {
+                return Ok((candidate, value));
+            }
+            if let Some((_, body)) = body.split_once('\n') {
+                let candidate = body.trim();
+                if let Ok(value) = serde_json::from_str(candidate) {
+                    return Ok((candidate, value));
+                }
+            }
+        }
+    }
+    let starts = [trimmed.find('{'), trimmed.find('[')]
+        .into_iter()
+        .flatten()
+        .min();
+    let ends = [trimmed.rfind('}'), trimmed.rfind(']')]
+        .into_iter()
+        .flatten()
+        .max();
+    match (starts, ends) {
+        (Some(start), Some(end)) if start <= end => {
+            let candidate = &trimmed[start..=end];
+            serde_json::from_str(candidate)
+                .map(|value| (candidate, value))
+                .map_err(|error| format!("response is not valid JSON: {error}"))
+        }
+        _ => Err("response does not contain a JSON object or array".to_string()),
+    }
+}
+
+pub(crate) fn verification_report(
+    config: &RunnerConfig,
+    content: &str,
+    budget_exit: bool,
+) -> VerificationReport {
+    let structured_output_configured = config.structured_output_schema.is_some();
+    let structured_output_validated = if budget_exit {
+        false
+    } else if let Some(schema) = config.structured_output_schema.as_ref() {
+        parse_structured_json(content)
+            .map(|value| validate_structured_schema(&value, schema).is_empty())
+            .unwrap_or(false)
+    } else {
+        false
+    };
+    let expected_artifacts = config
+        .artifact_barrier
+        .as_ref()
+        .filter(|barrier| barrier.enabled)
+        .map(|barrier| barrier.expected_artifacts.clone())
+        .unwrap_or_default();
+    let missing_artifacts = config
+        .artifact_barrier
+        .as_ref()
+        .filter(|barrier| barrier.enabled)
+        .map(|barrier| barrier.find_missing())
+        .unwrap_or_default();
+    let configured = structured_output_configured || !expected_artifacts.is_empty();
+    VerificationReport {
+        status: if !configured {
+            "not_configured".to_string()
+        } else if structured_output_configured && !structured_output_validated
+            || !missing_artifacts.is_empty()
+        {
+            "incomplete".to_string()
+        } else {
+            "passed".to_string()
+        },
+        structured_output_configured,
+        structured_output_validated,
+        expected_artifacts,
+        missing_artifacts,
+    }
+}
+
+fn validate_structured_schema_definition(schema: &serde_json::Value) -> Result<(), String> {
+    const SUPPORTED: &[&str] = &[
+        "$schema",
+        "$id",
+        "$defs",
+        "definitions",
+        "$ref",
+        "title",
+        "description",
+        "default",
+        "examples",
+        "deprecated",
+        "readOnly",
+        "writeOnly",
+        "type",
+        "enum",
+        "const",
+        "allOf",
+        "anyOf",
+        "oneOf",
+        "properties",
+        "patternProperties",
+        "required",
+        "additionalProperties",
+        "items",
+        "additionalItems",
+        "minItems",
+        "maxItems",
+        "uniqueItems",
+        "minProperties",
+        "maxProperties",
+        "minLength",
+        "maxLength",
+        "pattern",
+        "format",
+        "minimum",
+        "maximum",
+        "exclusiveMinimum",
+        "exclusiveMaximum",
+        "multipleOf",
+    ];
+
+    fn visit(
+        schema: &serde_json::Value,
+        root: &serde_json::Value,
+        visited_refs: &mut std::collections::HashSet<String>,
+        depth: usize,
+    ) -> Result<(), String> {
+        if depth > 64 {
+            return Err("schema reference depth exceeds 64".to_string());
+        }
+        let Some(object) = schema.as_object() else {
+            return if schema.is_boolean() {
+                Ok(())
+            } else {
+                Err("schema nodes must be objects or booleans".to_string())
+            };
+        };
+        if let Some(keyword) = object.keys().find(|key| !SUPPORTED.contains(&key.as_str())) {
+            return Err(format!("unsupported JSON Schema constraint '{keyword}'"));
+        }
+        if object.contains_key("format")
+            && !object
+                .get("format")
+                .is_some_and(serde_json::Value::is_string)
+        {
+            return Err("JSON Schema format must be a string".to_string());
+        }
+        if let Some(format) = object.get("format").and_then(serde_json::Value::as_str) {
+            if ![
+                "email",
+                "uri",
+                "url",
+                "date-time",
+                "date",
+                "time",
+                "uuid",
+                "ipv4",
+                "ipv6",
+            ]
+            .contains(&format)
+            {
+                return Err(format!("unsupported JSON Schema format '{format}'"));
+            }
+        }
+        if let Some(type_value) = object.get("type") {
+            let known_type = |value: &serde_json::Value| {
+                value.as_str().is_some_and(|name| {
+                    [
+                        "object", "array", "string", "integer", "number", "boolean", "null",
+                    ]
+                    .contains(&name)
+                })
+            };
+            if !(known_type(type_value)
+                || type_value
+                    .as_array()
+                    .is_some_and(|types| types.iter().all(known_type)))
+            {
+                return Err("unsupported or malformed JSON Schema type".to_string());
+            }
+        }
+        if object.contains_key("pattern") {
+            let Some(pattern) = object.get("pattern").and_then(serde_json::Value::as_str) else {
+                return Err("JSON Schema pattern must be a string".to_string());
+            };
+            regex::Regex::new(pattern)
+                .map_err(|error| format!("invalid JSON Schema pattern: {error}"))?;
+        }
+        if let Some(reference) = object.get("$ref").and_then(serde_json::Value::as_str) {
+            if visited_refs.insert(reference.to_string()) {
+                let Some(target) = reference
+                    .strip_prefix('#')
+                    .and_then(|pointer| root.pointer(pointer))
+                else {
+                    return Err(format!("unresolved JSON Schema reference '{reference}'"));
+                };
+                visit(target, root, visited_refs, depth + 1)?;
+            }
+        }
+        for keyword in ["$defs", "definitions", "properties", "patternProperties"] {
+            if let Some(children) = object.get(keyword).and_then(serde_json::Value::as_object) {
+                for (name, child) in children {
+                    if keyword == "patternProperties" {
+                        regex::Regex::new(name).map_err(|error| {
+                            format!("invalid patternProperties expression '{name}': {error}")
+                        })?;
+                    }
+                    visit(child, root, visited_refs, depth + 1)?;
+                }
+            }
+        }
+        for keyword in ["items", "additionalItems", "additionalProperties"] {
+            if let Some(child) = object.get(keyword) {
+                if let Some(items) = child.as_array() {
+                    for item in items {
+                        visit(item, root, visited_refs, depth + 1)?;
+                    }
+                } else if child.is_object() || child.is_boolean() {
+                    visit(child, root, visited_refs, depth + 1)?;
+                }
+            }
+        }
+        for keyword in ["allOf", "anyOf", "oneOf"] {
+            if let Some(branches) = object.get(keyword).and_then(serde_json::Value::as_array) {
+                for branch in branches {
+                    visit(branch, root, visited_refs, depth + 1)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    visit(schema, schema, &mut std::collections::HashSet::new(), 0)
+}
+
+pub(crate) fn validate_structured_schema(
+    value: &serde_json::Value,
+    schema: &serde_json::Value,
+) -> Vec<String> {
+    fn check(
+        value: &serde_json::Value,
+        schema: &serde_json::Value,
+        root: &serde_json::Value,
+        path: &str,
+        depth: usize,
+    ) -> Vec<String> {
+        if depth > 64 {
+            return vec![format!("{path}: schema reference depth exceeded")];
+        }
+        if schema == true {
+            return Vec::new();
+        }
+        if schema == false {
+            return vec![format!("{path}: value is not allowed")];
+        }
+        let Some(object) = schema.as_object() else {
+            return vec![format!("{path}: invalid schema node")];
+        };
+        if let Some(keyword) = object.keys().find(|keyword| {
+            ![
+                "$schema",
+                "$id",
+                "$defs",
+                "definitions",
+                "$ref",
+                "title",
+                "description",
+                "default",
+                "examples",
+                "deprecated",
+                "readOnly",
+                "writeOnly",
+                "type",
+                "enum",
+                "const",
+                "allOf",
+                "anyOf",
+                "oneOf",
+                "properties",
+                "patternProperties",
+                "required",
+                "additionalProperties",
+                "items",
+                "additionalItems",
+                "minItems",
+                "maxItems",
+                "uniqueItems",
+                "minProperties",
+                "maxProperties",
+                "minLength",
+                "maxLength",
+                "pattern",
+                "format",
+                "minimum",
+                "maximum",
+                "exclusiveMinimum",
+                "exclusiveMaximum",
+                "multipleOf",
+            ]
+            .contains(&keyword.as_str())
+        }) {
+            return vec![format!(
+                "{path}: unsupported JSON Schema constraint '{keyword}'"
+            )];
+        }
+
+        let mut errors = Vec::new();
+        if let Some(reference) = object.get("$ref").and_then(serde_json::Value::as_str) {
+            let Some(target) = reference
+                .strip_prefix('#')
+                .and_then(|pointer| root.pointer(pointer))
+            else {
+                return vec![format!("{path}: unresolved schema reference '{reference}'")];
+            };
+            errors.extend(check(value, target, root, path, depth + 1));
+        }
+
+        for keyword in ["allOf", "anyOf", "oneOf"] {
+            if let Some(branches) = object.get(keyword).and_then(serde_json::Value::as_array) {
+                let outcomes: Vec<Vec<String>> = branches
+                    .iter()
+                    .map(|branch| check(value, branch, root, path, depth + 1))
+                    .collect();
+                let matching = outcomes.iter().filter(|errors| errors.is_empty()).count();
+                let valid = match keyword {
+                    "allOf" => matching == outcomes.len(),
+                    "anyOf" => matching > 0,
+                    _ => matching == 1,
+                };
+                if !valid {
+                    return vec![format!("{path}: value does not satisfy {keyword}")];
+                }
+            }
+        }
+
+        if let Some(expected) = object.get("type") {
+            let matches = |type_name: &str| match type_name {
+                "object" => value.is_object(),
+                "array" => value.is_array(),
+                "string" => value.is_string(),
+                "integer" => value.as_i64().is_some() || value.as_u64().is_some(),
+                "number" => value.is_number(),
+                "boolean" => value.is_boolean(),
+                "null" => value.is_null(),
+                _ => true,
+            };
+            let matches_expected = expected
+                .as_str()
+                .map(matches)
+                .or_else(|| {
+                    expected.as_array().map(|types| {
+                        types
+                            .iter()
+                            .filter_map(serde_json::Value::as_str)
+                            .any(matches)
+                    })
+                })
+                .unwrap_or(true);
+            if !matches_expected {
+                return vec![format!("{path}: value has the wrong JSON type")];
+            }
+        }
+        if object
+            .get("enum")
+            .and_then(serde_json::Value::as_array)
+            .is_some_and(|values| !values.contains(value))
+        {
+            return vec![format!("{path}: value is not in the allowed enum")];
+        }
+        if object
+            .get("const")
+            .is_some_and(|expected| expected != value)
+        {
+            return vec![format!(
+                "{path}: value does not match the required constant"
+            )];
+        }
+
+        if let Some(properties) = value.as_object() {
+            if let Some(required) = object.get("required").and_then(serde_json::Value::as_array) {
+                for key in required.iter().filter_map(serde_json::Value::as_str) {
+                    if !properties.contains_key(key) {
+                        errors.push(format!("{path}.{key}: required property is missing"));
+                    }
+                }
+            }
+            let declared = object
+                .get("properties")
+                .and_then(serde_json::Value::as_object);
+            if let Some(declared) = declared {
+                for (key, child) in declared {
+                    if let Some(child_value) = properties.get(key) {
+                        errors.extend(check(
+                            child_value,
+                            child,
+                            root,
+                            &format!("{path}.{key}"),
+                            depth + 1,
+                        ));
+                    }
+                }
+            }
+            if let Some(pattern_properties) = object
+                .get("patternProperties")
+                .and_then(serde_json::Value::as_object)
+            {
+                for (pattern, child_schema) in pattern_properties {
+                    match regex::Regex::new(pattern) {
+                        Ok(regex) => {
+                            for (key, child_value) in properties {
+                                if regex.is_match(key) {
+                                    errors.extend(check(
+                                        child_value,
+                                        child_schema,
+                                        root,
+                                        &format!("{path}.{key}"),
+                                        depth + 1,
+                                    ));
+                                }
+                            }
+                        }
+                        Err(error) => errors.push(format!(
+                            "{path}: invalid patternProperties expression '{pattern}': {error}"
+                        )),
+                    }
+                }
+            }
+            if object.get("additionalProperties") == Some(&serde_json::Value::Bool(false)) {
+                for key in properties.keys() {
+                    let pattern_matched = object
+                        .get("patternProperties")
+                        .and_then(serde_json::Value::as_object)
+                        .is_some_and(|patterns| {
+                            patterns.keys().any(|pattern| {
+                                regex::Regex::new(pattern).is_ok_and(|regex| regex.is_match(key))
+                            })
+                        });
+                    if !declared.is_some_and(|declared| declared.contains_key(key))
+                        && !pattern_matched
+                    {
+                        errors.push(format!("{path}.{key}: additional property is not allowed"));
+                    }
+                }
+            } else if let Some(extra_schema) = object
+                .get("additionalProperties")
+                .filter(|schema| schema.is_object() || schema.is_boolean())
+            {
+                for (key, child_value) in properties {
+                    if !declared.is_some_and(|declared| declared.contains_key(key)) {
+                        errors.extend(check(
+                            child_value,
+                            extra_schema,
+                            root,
+                            &format!("{path}.{key}"),
+                            depth + 1,
+                        ));
+                    }
+                }
+            }
+            if object
+                .get("minProperties")
+                .and_then(serde_json::Value::as_u64)
+                .is_some_and(|min| properties.len() < min as usize)
+            {
+                errors.push(format!("{path}: object has fewer than minProperties"));
+            }
+            if object
+                .get("maxProperties")
+                .and_then(serde_json::Value::as_u64)
+                .is_some_and(|max| properties.len() > max as usize)
+            {
+                errors.push(format!("{path}: object has more than maxProperties"));
+            }
+        }
+        if let Some(items) = value.as_array() {
+            if let Some(min) = object.get("minItems").and_then(serde_json::Value::as_u64) {
+                if items.len() < min as usize {
+                    errors.push(format!("{path}: array has fewer than minItems"));
+                }
+            }
+            if let Some(max) = object.get("maxItems").and_then(serde_json::Value::as_u64) {
+                if items.len() > max as usize {
+                    errors.push(format!("{path}: array has more than maxItems"));
+                }
+            }
+            if object.get("uniqueItems") == Some(&serde_json::Value::Bool(true)) {
+                for (index, item) in items.iter().enumerate() {
+                    if items[..index].contains(item) {
+                        errors.push(format!("{path}[{index}]: array item is not unique"));
+                        break;
+                    }
+                }
+            }
+            if let Some(item_schema) = object.get("items") {
+                if let Some(tuple_schemas) = item_schema.as_array() {
+                    for (index, (item, item_schema)) in items.iter().zip(tuple_schemas).enumerate()
+                    {
+                        errors.extend(check(
+                            item,
+                            item_schema,
+                            root,
+                            &format!("{path}[{index}]"),
+                            depth + 1,
+                        ));
+                    }
+                    if items.len() > tuple_schemas.len() {
+                        match object.get("additionalItems") {
+                            Some(serde_json::Value::Bool(false)) => {
+                                errors
+                                    .push(format!("{path}: array has disallowed additional items"));
+                            }
+                            Some(additional_schema)
+                                if additional_schema.is_object()
+                                    || additional_schema.is_boolean() =>
+                            {
+                                for (index, item) in
+                                    items.iter().enumerate().skip(tuple_schemas.len())
+                                {
+                                    errors.extend(check(
+                                        item,
+                                        additional_schema,
+                                        root,
+                                        &format!("{path}[{index}]"),
+                                        depth + 1,
+                                    ));
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                } else {
+                    for (index, item) in items.iter().enumerate() {
+                        errors.extend(check(
+                            item,
+                            item_schema,
+                            root,
+                            &format!("{path}[{index}]"),
+                            depth + 1,
+                        ));
+                    }
+                }
+            }
+        }
+        if let Some(text) = value.as_str() {
+            let length = text.chars().count() as u64;
+            if object
+                .get("minLength")
+                .and_then(serde_json::Value::as_u64)
+                .is_some_and(|min| length < min)
+            {
+                errors.push(format!("{path}: string is shorter than minLength"));
+            }
+            if object
+                .get("maxLength")
+                .and_then(serde_json::Value::as_u64)
+                .is_some_and(|max| length > max)
+            {
+                errors.push(format!("{path}: string is longer than maxLength"));
+            }
+            if let Some(pattern) = object.get("pattern").and_then(serde_json::Value::as_str) {
+                match regex::Regex::new(pattern) {
+                    Ok(regex) if !regex.is_match(text) => {
+                        errors.push(format!("{path}: string does not match pattern"));
+                    }
+                    Err(error) => errors.push(format!("{path}: invalid schema pattern: {error}")),
+                    _ => {}
+                }
+            }
+            if let Some(format) = object.get("format").and_then(serde_json::Value::as_str) {
+                let valid = match format {
+                    "email" => regex::Regex::new(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+                        .is_ok_and(|regex| regex.is_match(text)),
+                    "uri" | "url" => regex::Regex::new(r"^[A-Za-z][A-Za-z0-9+.-]*:")
+                        .is_ok_and(|regex| regex.is_match(text)),
+                    "date-time" => chrono::DateTime::parse_from_rfc3339(text).is_ok(),
+                    "date" => chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d").is_ok(),
+                    "time" => {
+                        chrono::NaiveTime::parse_from_str(text, "%H:%M:%S%.f").is_ok()
+                            || chrono::NaiveTime::parse_from_str(text, "%H:%M:%S").is_ok()
+                    }
+                    "uuid" => uuid::Uuid::parse_str(text).is_ok(),
+                    "ipv4" => text.parse::<std::net::Ipv4Addr>().is_ok(),
+                    "ipv6" => text.parse::<std::net::Ipv6Addr>().is_ok(),
+                    _ => return vec![format!("{path}: unsupported JSON Schema format '{format}'")],
+                };
+                if !valid {
+                    errors.push(format!("{path}: string does not match format '{format}'"));
+                }
+            }
+        }
+        if let Some(number) = value.as_f64() {
+            if object
+                .get("minimum")
+                .and_then(serde_json::Value::as_f64)
+                .is_some_and(|bound| number < bound)
+            {
+                errors.push(format!("{path}: value violates minimum"));
+            }
+            if object
+                .get("maximum")
+                .and_then(serde_json::Value::as_f64)
+                .is_some_and(|bound| number > bound)
+            {
+                errors.push(format!("{path}: value violates maximum"));
+            }
+            for keyword in ["exclusiveMinimum", "exclusiveMaximum"] {
+                if object
+                    .get(keyword)
+                    .and_then(serde_json::Value::as_f64)
+                    .is_some_and(|bound| {
+                        if keyword == "exclusiveMinimum" {
+                            number <= bound
+                        } else {
+                            number >= bound
+                        }
+                    })
+                {
+                    errors.push(format!("{path}: value violates {keyword}"));
+                }
+            }
+            if let Some(divisor) = object.get("multipleOf").and_then(serde_json::Value::as_f64) {
+                if divisor <= 0.0 || ((number / divisor) - (number / divisor).round()).abs() > 1e-9
+                {
+                    errors.push(format!("{path}: value violates multipleOf"));
+                }
+            }
+        }
+        errors
+    }
+
+    check(value, schema, schema, "$", 0)
+}
+
+impl Default for RunnerConfig {
+    fn default() -> Self {
+        Self {
+            max_turns: 20,
+            auto_virtualize: false,
+            virtualize_threshold: 600,
+            context_offload: None,
+            tombstone_observations: false,
+            tombstone_threshold: 150,
+            context_compaction: false,
+            compaction_turn_threshold: DEFAULT_COMPACTION_TURN_THRESHOLD,
+            context_window_tokens: None,
+            context_max_output_tokens: None,
+            enable_circuit_breaker: false,
+            max_cost_usd: None,
+            prompt_cost_per_million_tokens: 5.0,
+            completion_cost_per_million_tokens: 15.0,
+            cached_prompt_cost_per_million_tokens: None,
+            cache_write_cost_per_million_tokens: None,
+            cost_rate_provenance: None,
+            max_total_tokens: None,
+            on_budget_exceeded: "summarize_and_exit".to_string(),
+            skip_rust_deref: false,
+            resolve_source_data_in_rust: false,
+            blob_table: None,
+            object_table: None,
+            secret_masker: None,
+            wal_logger: None,
+            speculative_draft_model: None,
+            speculative_gate: "read_only".to_string(),
+            artifact_barrier: None,
+            data_plane_policy: None,
+            data_plane_access_control: None,
+            async_data_plane_access_control: None,
+            sanitize_literal_arguments: false,
+            lifecycle_observer: None,
+            agent_name: "agent".to_string(),
+            max_unfolded_calls: 32,
+            initial_source_data: HashMap::new(),
+            inherited_source_data: HashMap::new(),
+            context_store: None,
+            context_publish_excluded_tools: Vec::new(),
+            worker_id: None,
+            guardrails: GuardrailStages::default(),
+            guardrail_config_error: None,
+            cost_config_error: None,
+            structured_output_schema: None,
+            structured_output_retries: 1,
+            structured_output_config_error: None,
+            termination_policy: TerminationPolicy::ImmediateOnEmptyTools,
+        }
+    }
+}
+
+impl RunnerConfig {
+    pub(crate) fn cost_validation_error(&self) -> Option<String> {
+        if let Some(error) = &self.cost_config_error {
+            return Some(error.clone());
+        }
+        for (field, value) in [
+            ("max_cost_usd", self.max_cost_usd),
+            (
+                "prompt_cost_per_million_tokens",
+                Some(self.prompt_cost_per_million_tokens),
+            ),
+            (
+                "completion_cost_per_million_tokens",
+                Some(self.completion_cost_per_million_tokens),
+            ),
+            (
+                "cached_prompt_cost_per_million_tokens",
+                self.cached_prompt_cost_per_million_tokens,
+            ),
+            (
+                "cache_write_cost_per_million_tokens",
+                self.cache_write_cost_per_million_tokens,
+            ),
+        ] {
+            if value.is_some_and(|number| !number.is_finite() || number < 0.0) {
+                return Some(format!("{field} must be a finite non-negative number"));
+            }
+        }
+        None
+    }
+
+    pub(crate) fn cost_budget_provenance_error(&self, model: &dyn ModelBackend) -> Option<String> {
+        let limit = self.max_cost_usd?;
+        let now_unix = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_secs_f64())
+            .unwrap_or(f64::INFINITY);
+        let requirements = model.cost_rate_requirements();
+        let requirements = if requirements.is_empty() {
+            vec![CostRateRequirement::AgentFallback]
+        } else {
+            requirements
+        };
+        for requirement in requirements {
+            let provenance = match requirement {
+                CostRateRequirement::AgentFallback => self.cost_rate_provenance.clone(),
+                CostRateRequirement::ProviderSpecific(provenance) => provenance,
+            };
+            let Some(provenance) = provenance.as_ref() else {
+                return Some(format!(
+                    "max_cost_usd={limit} requires cost_rate_provenance for every selectable model price"
+                ));
+            };
+            if let Err(error) = provenance.validate(now_unix) {
+                return Some(format!(
+                    "max_cost_usd={limit} cannot use stale or invalid pricing: {error}"
+                ));
+            }
+        }
+        None
+    }
+
+    pub fn from_json(json_str: &str) -> Self {
+        if let Ok(mut val) = serde_json::from_str::<serde_json::Value>(json_str) {
+            if let Err(error) = crate::agent_presets::apply_agent_preset(&mut val) {
+                return Self {
+                    guardrail_config_error: Some(error),
+                    ..Self::default()
+                };
+            }
+            let (mut guardrails, mut guardrail_config_error) = match val.get("guardrails") {
+                None => (GuardrailStages::default(), None),
+                Some(raw) => match serde_json::from_value::<GuardrailStages>(raw.clone()) {
+                    Ok(mut stages) => {
+                        stages.normalize();
+                        (stages, None)
+                    }
+                    Err(error) => (GuardrailStages::default(), Some(error.to_string())),
+                },
+            };
+            let cost_config_error = validate_cost_config(&val).err();
+            let (structured_output_schema, structured_output_config_error) =
+                match val.get("structured_output_schema") {
+                    None | Some(serde_json::Value::Null) => (None, None),
+                    Some(schema @ serde_json::Value::Object(_)) => {
+                        match validate_structured_schema_definition(schema) {
+                            Ok(()) => (Some(schema.clone()), None),
+                            Err(error) => (None, Some(error)),
+                        }
+                    }
+                    Some(_) => (
+                        None,
+                        Some("structured_output_schema must be a JSON object".to_string()),
+                    ),
+                };
+            let pol = val.get("data_plane_policy").and_then(|v| {
+                serde_json::from_value::<crate::permissions::NativeDataPlanePolicy>(v.clone()).ok()
+            });
+            let resolve_source_data_in_rust = val
+                .get("resolve_source_data_in_rust")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or_else(|| {
+                    ["initial_source_data", "inherited_source_data"]
+                        .iter()
+                        .any(|key| {
+                            val.get(*key)
+                                .and_then(serde_json::Value::as_object)
+                                .is_some_and(|entries| !entries.is_empty())
+                        })
+                });
+            let speculative_draft_model = val
+                .get("speculative_draft_model")
+                .filter(|value| !value.is_null())
+                .map(crate::speculative::draft_model);
+            let speculative_draft_model = match speculative_draft_model {
+                Some(Ok(model)) => Some(model),
+                Some(Err(error)) => {
+                    guardrail_config_error.get_or_insert_with(|| error.clone());
+                    None
+                }
+                None => None,
+            };
+            let agent_name = val
+                .get("agent_name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("agent")
+                .to_string();
+            let sovereign = shared_sovereign_default(
+                val.get("sovereign").and_then(|value| value.as_bool()),
+                std::env::var("ISH_SOVEREIGN").ok().as_deref(),
+            );
+            let masker = val
+                .get("known_secrets")
+                .and_then(|v| serde_json::from_value::<Vec<String>>(v.clone()).ok())
+                .map(crate::permissions::SecretMasker::new)
+                .or_else(|| sovereign.then(crate::permissions::SecretMasker::default));
+            let local_persistence = if sovereign
+                || val.get("preset").and_then(|value| value.as_str()) == Some("nano")
+            {
+                match SqliteWalLogger::in_memory() {
+                    Ok(logger) => Some(logger),
+                    Err(error) => {
+                        guardrail_config_error.get_or_insert_with(|| {
+                            format!("Could not create local in-memory persistence: {error}")
+                        });
+                        None
+                    }
+                }
+            } else {
+                None
+            };
+            let artifact_barrier = val
+                .get("artifact_barrier")
+                .and_then(|v| v.as_bool())
+                .filter(|enabled| *enabled)
+                .map(|_| {
+                    crate::barrier::ArtifactBarrierConfig::new(
+                        val.get("expected_artifacts")
+                            .and_then(|v| serde_json::from_value::<Vec<String>>(v.clone()).ok())
+                            .unwrap_or_default(),
+                        val.get("max_artifact_retries")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(2) as usize,
+                    )
+                });
+            Self {
+                max_turns: val.get("max_turns").and_then(|v| v.as_u64()).unwrap_or(20) as usize,
+                auto_virtualize: val
+                    .get("auto_virtualize")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false),
+                virtualize_threshold: val
+                    .get("virtualize_threshold")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(600) as usize,
+                context_offload: val.get("context_offload").and_then(|value| {
+                    if value == false || value.is_null() {
+                        None
+                    } else if value == true {
+                        Some(ContextOffloadConfig {
+                            max_bytes: 10_240,
+                            offload_dir: ".offload".to_string(),
+                            preview_chars: 500,
+                        })
+                    } else if let Some(max_bytes) = value
+                        .as_i64()
+                        .map(|v| v.max(0) as u64)
+                        .or_else(|| value.as_u64())
+                    {
+                        (max_bytes != 0).then(|| ContextOffloadConfig {
+                            max_bytes: usize::try_from(max_bytes).unwrap_or(usize::MAX),
+                            offload_dir: ".offload".to_string(),
+                            preview_chars: 500,
+                        })
+                    } else {
+                        Some(ContextOffloadConfig {
+                            max_bytes: value
+                                .get("max_bytes")
+                                .and_then(|v| v.as_i64())
+                                .map(|v| v.max(0) as usize)
+                                .unwrap_or(10_240),
+                            offload_dir: value
+                                .get("offload_dir")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or(".offload")
+                                .to_string(),
+                            preview_chars: value
+                                .get("preview_chars")
+                                .and_then(|v| v.as_i64())
+                                .map(|v| v.max(0) as usize)
+                                .unwrap_or(500),
+                        })
+                    }
+                }),
+                tombstone_observations: val
+                    .get("tombstone_observations")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false),
+                tombstone_threshold: val
+                    .get("tombstone_threshold")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(150) as usize,
+                context_compaction: val
+                    .get("context_compaction")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false),
+                compaction_turn_threshold: val
+                    .get("compaction_turn_threshold")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(DEFAULT_COMPACTION_TURN_THRESHOLD as u64)
+                    as usize,
+                context_window_tokens: val
+                    .get("context_window_tokens")
+                    .and_then(|v| v.as_u64())
+                    .filter(|v| *v > 0)
+                    .map(|v| v as usize),
+                context_max_output_tokens: val
+                    .get("context_max_output_tokens")
+                    .and_then(|v| v.as_u64())
+                    .filter(|v| *v > 0)
+                    .map(|v| v as usize),
+                enable_circuit_breaker: val
+                    .get("enable_circuit_breaker")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false),
+                max_cost_usd: val.get("max_cost_usd").and_then(|v| v.as_f64()),
+                prompt_cost_per_million_tokens: val
+                    .get("prompt_cost_per_million_tokens")
+                    .and_then(|v| v.as_f64())
+                    .filter(|v| v.is_finite() && *v >= 0.0)
+                    .unwrap_or(5.0),
+                completion_cost_per_million_tokens: val
+                    .get("completion_cost_per_million_tokens")
+                    .and_then(|v| v.as_f64())
+                    .filter(|v| v.is_finite() && *v >= 0.0)
+                    .unwrap_or(15.0),
+                cached_prompt_cost_per_million_tokens: val
+                    .get("cached_prompt_cost_per_million_tokens")
+                    .and_then(|v| v.as_f64())
+                    .filter(|v| v.is_finite() && *v >= 0.0),
+                cache_write_cost_per_million_tokens: val
+                    .get("cache_write_cost_per_million_tokens")
+                    .and_then(|v| v.as_f64())
+                    .filter(|v| v.is_finite() && *v >= 0.0),
+                cost_rate_provenance: val
+                    .get("cost_rate_provenance")
+                    .and_then(|value| serde_json::from_value(value.clone()).ok()),
+                max_total_tokens: val
+                    .get("max_total_tokens")
+                    .and_then(|v| v.as_u64())
+                    .map(|v| v as usize),
+                on_budget_exceeded: val
+                    .get("on_budget_exceeded")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("summarize_and_exit")
+                    .to_string(),
+                skip_rust_deref: val
+                    .get("skip_rust_deref")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false),
+                resolve_source_data_in_rust,
+                sanitize_literal_arguments: val
+                    .get("sanitize_literal_arguments")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false),
+                secret_masker: masker,
+                wal_logger: local_persistence,
+                speculative_draft_model,
+                speculative_gate: val
+                    .get("speculative_gate")
+                    .and_then(|value| value.as_str())
+                    .unwrap_or("read_only")
+                    .to_string(),
+                artifact_barrier,
+                data_plane_policy: pol,
+                data_plane_access_control: None,
+                async_data_plane_access_control: None,
+                agent_name,
+                max_unfolded_calls: val
+                    .get("max_unfolded_calls")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(32) as usize,
+                initial_source_data: val
+                    .get("initial_source_data")
+                    .and_then(|v| serde_json::from_value(v.clone()).ok())
+                    .unwrap_or_default(),
+                inherited_source_data: val
+                    .get("inherited_source_data")
+                    .and_then(|v| serde_json::from_value(v.clone()).ok())
+                    .unwrap_or_default(),
+                context_store: None,
+                context_publish_excluded_tools: Vec::new(),
+                worker_id: val.get("worker_id").and_then(|v| v.as_i64()),
+                guardrails: std::mem::take(&mut guardrails),
+                guardrail_config_error,
+                cost_config_error,
+                structured_output_schema,
+                structured_output_retries: val
+                    .get("structured_output_retries")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(1)
+                    .min(5) as usize,
+                structured_output_config_error,
+                termination_policy: match val.get("termination_policy").and_then(|v| v.as_str()) {
+                    Some("explicit") | Some("ExplicitFinality") => {
+                        TerminationPolicy::ExplicitFinality
+                    }
+                    _ => TerminationPolicy::ImmediateOnEmptyTools,
+                },
+                ..Default::default()
+            }
+        } else {
+            Self::default()
+        }
+    }
+}
+
+fn shared_sovereign_default(explicit: Option<bool>, environment_value: Option<&str>) -> bool {
+    explicit.unwrap_or(environment_value == Some("1"))
+}
+
+#[cfg(test)]
+mod shared_sovereign_default_tests {
+    use super::shared_sovereign_default;
+
+    #[test]
+    fn explicit_setting_overrides_shared_environment_default() {
+        assert!(shared_sovereign_default(None, Some("1")));
+        assert!(!shared_sovereign_default(None, Some("0")));
+        assert!(!shared_sovereign_default(Some(false), Some("1")));
+        assert!(shared_sovereign_default(Some(true), Some("0")));
+    }
+}
+
+fn validate_cost_config(value: &serde_json::Value) -> Result<(), String> {
+    for key in [
+        "prompt_cost_per_million_tokens",
+        "completion_cost_per_million_tokens",
+        "cached_prompt_cost_per_million_tokens",
+        "cache_write_cost_per_million_tokens",
+        "max_cost_usd",
+    ] {
+        if let Some(raw) = value.get(key).filter(|raw| !raw.is_null()) {
+            if !raw
+                .as_f64()
+                .is_some_and(|number| number.is_finite() && number >= 0.0)
+            {
+                return Err(format!("{key} must be a finite non-negative number"));
+            }
+        }
+    }
+    if let Some(raw) = value
+        .get("cost_rate_provenance")
+        .filter(|raw| !raw.is_null())
+    {
+        let provenance: CostRateProvenance = serde_json::from_value(raw.clone()).map_err(|_| {
+            "cost_rate_provenance must contain source, revision, and expires_at_unix".to_string()
+        })?;
+        if provenance.source.trim().is_empty() {
+            return Err("cost_rate_provenance.source must be non-empty".into());
+        }
+        if provenance.revision.trim().is_empty() {
+            return Err("cost_rate_provenance.revision must be non-empty".into());
+        }
+        if !provenance.expires_at_unix.is_finite() {
+            return Err("cost_rate_provenance.expires_at_unix must be finite".into());
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod context_offload_config_tests {
+    use super::{RunnerConfig, DEFAULT_COMPACTION_TURN_THRESHOLD};
+
+    #[test]
+    fn shared_context_offload_accepts_defaults_and_explicit_options() {
+        let defaults = RunnerConfig::from_json(r#"{"context_offload":true}"#)
+            .context_offload
+            .unwrap();
+        assert_eq!(defaults.max_bytes, 10_240);
+        assert_eq!(defaults.offload_dir, ".offload");
+        assert_eq!(defaults.preview_chars, 500);
+
+        let shorthand = RunnerConfig::from_json(r#"{"context_offload":2048}"#)
+            .context_offload
+            .unwrap();
+        assert_eq!(shorthand.max_bytes, 2048);
+        assert_eq!(shorthand.offload_dir, ".offload");
+        assert_eq!(shorthand.preview_chars, 500);
+        assert!(RunnerConfig::from_json(r#"{"context_offload":0}"#)
+            .context_offload
+            .is_none());
+
+        let configured = RunnerConfig::from_json(
+            r#"{"context_offload":{"max_bytes":64,"offload_dir":"artifacts","preview_chars":12}}"#,
+        )
+        .context_offload
+        .unwrap();
+        assert_eq!(configured.max_bytes, 64);
+        assert_eq!(configured.offload_dir, "artifacts");
+        assert_eq!(configured.preview_chars, 12);
+        assert!(RunnerConfig::from_json(r#"{"context_offload":false}"#)
+            .context_offload
+            .is_none());
+    }
+
+    #[test]
+    fn negative_agent_thresholds_use_rust_fallbacks_and_clamps() {
+        let config = RunnerConfig::from_json(
+            r#"{
+                "virtualize_threshold":-1,
+                "context_offload":{"max_bytes":-1,"offload_dir":"artifacts","preview_chars":-1},
+                "tombstone_threshold":-1,
+                "context_compaction":true,
+                "compaction_turn_threshold":-1,
+                "artifact_barrier":true,
+                "expected_artifacts":["required.txt"],
+                "max_artifact_retries":-1
+            }"#,
+        );
+
+        assert_eq!(config.virtualize_threshold, 600);
+        let offload = config.context_offload.unwrap();
+        assert_eq!(offload.max_bytes, 0);
+        assert_eq!(offload.preview_chars, 0);
+        assert_eq!(config.tombstone_threshold, 150);
+        assert_eq!(
+            config.compaction_turn_threshold,
+            DEFAULT_COMPACTION_TURN_THRESHOLD
+        );
+        let barrier = config.artifact_barrier.unwrap();
+        assert_eq!(barrier.expected_artifacts, ["required.txt"]);
+        assert_eq!(barrier.max_retries, 2);
+    }
+}
+
+#[cfg(test)]
+mod literal_sanitization_config_tests {
+    use super::RunnerConfig;
+
+    #[test]
+    fn literal_argument_sanitization_defaults_off_and_accepts_opt_in() {
+        assert!(!RunnerConfig::default().sanitize_literal_arguments);
+        assert!(!RunnerConfig::from_json("{}").sanitize_literal_arguments);
+        assert!(
+            RunnerConfig::from_json(r#"{"sanitize_literal_arguments":true}"#)
+                .sanitize_literal_arguments
+        );
+    }
+}

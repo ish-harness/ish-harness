@@ -1,0 +1,51 @@
+[workspace]
+members = [
+    "crates/*",
+]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.97"
+authors = ["Harish Mashetty"]
+license = "Apache-2.0"
+repository = "https://github.com/ish-harness/ish-harness"
+
+[workspace.dependencies]
+base64 = "0.22.1"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = { version = "1.0", features = ["float_roundtrip"] }
+serde_yaml = "0.9"
+tokio = { version = "1.38", features = ["full"] }
+tokio-util = "0.7"
+rusqlite = { version = "0.41", features = ["bundled", "fallible_uint"] }
+uuid = { version = "1.8", features = ["v4", "fast-rng"] }
+chrono = { version = "0.4", features = ["serde"] }
+sha2 = "0.10"
+hex = "0.4"
+dashmap = "6.0"
+parking_lot = "0.12"
+libc = "0.2"
+thiserror = "1.0"
+async-trait = "0.1"
+futures = "0.3"
+reqwest = { version = "0.12", features = ["json", "stream", "blocking"] }
+url = "2.5.9"
+eventsource-stream = "0.2"
+encoding_rs = "0.8"
+regex = "1.10"
+tracing = "0.1"
+wasmtime = { version = "50.0.3", default-features = false, features = ["cranelift", "runtime", "std", "wat"] }
+wasmtime-wasi = { version = "50.0.3", default-features = false, features = ["p1"] }
+pyo3 = { version = "0.30", features = ["abi3-py311"] }
+pyo3-async-runtimes = { version = "0.30", features = ["tokio-runtime"] }
+pythonize = "0.30"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+

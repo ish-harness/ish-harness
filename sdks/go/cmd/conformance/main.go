@@ -1,0 +1,2599 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	ish "github.com/ish-harness/ish-harness/sdks/go"
+)
+
+func invoke(client *ish.IshClient, op string, payload map[string]any) (map[string]any, error) {
+	if payload == nil {
+		payload = map[string]any{}
+	}
+	return client.Invoke(op, payload)
+}
+
+func encodeJSON(v any) (string, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return "", err
+	}
+	return strings.TrimSuffix(buf.String(), "\n"), nil
+}
+
+func decodeJSON(raw string, target any) error {
+	dec := json.NewDecoder(strings.NewReader(raw))
+	dec.UseNumber()
+	return dec.Decode(target)
+}
+
+func canonicalJSONString(v any) string {
+	s, err := encodeJSON(v)
+	if err != nil {
+		return ""
+	}
+	return s
+}
+
+func cloneMap(src map[string]any) map[string]any {
+	if src == nil {
+		return map[string]any{}
+	}
+	out := make(map[string]any, len(src))
+	for k, v := range src {
+		out[k] = cloneValue(v)
+	}
+	return out
+}
+
+func cloneValue(v any) any {
+	switch tv := v.(type) {
+	case map[string]any:
+		return cloneMap(tv)
+	case []any:
+		out := make([]any, len(tv))
+		for i, item := range tv {
+			out[i] = cloneValue(item)
+		}
+		return out
+	default:
+		return v
+	}
+}
+
+func asMap(v any) map[string]any {
+	if m, ok := v.(map[string]any); ok {
+		return m
+	}
+	return nil
+}
+
+func asSlice(v any) []any {
+	if s, ok := v.([]any); ok {
+		return s
+	}
+	return []any{}
+}
+
+func asString(v any) string {
+	if s, ok := v.(string); ok {
+		return s
+	}
+	return ""
+}
+
+func asBool(v any) (bool, bool) {
+	b, ok := v.(bool)
+	return b, ok
+}
+
+func asInt64(v any) (int64, bool) {
+	switch tv := v.(type) {
+	case json.Number:
+		if i, err := tv.Int64(); err == nil {
+			return i, true
+		}
+		if f, err := tv.Float64(); err == nil {
+			return int64(f), true
+		}
+		return 0, false
+	case int:
+		return int64(tv), true
+	case int64:
+		return tv, true
+	case uint64:
+		return int64(tv), true
+	case float64:
+		return int64(tv), true
+	default:
+		return 0, false
+	}
+}
+
+func asFloat64(v any) (float64, bool) {
+	switch tv := v.(type) {
+	case json.Number:
+		f, err := tv.Float64()
+		return f, err == nil
+	case float64:
+		return tv, true
+	case int:
+		return float64(tv), true
+	case int64:
+		return float64(tv), true
+	case uint64:
+		return float64(tv), true
+	default:
+		return 0, false
+	}
+}
+
+func nowSecs() float64 {
+	return float64(time.Now().UnixNano()) / 1e9
+}
+
+func nowNs() uint64 {
+	return uint64(time.Now().UnixNano())
+}
+
+func uniqueTempDir(prefix string) (string, error) {
+	return os.MkdirTemp("", prefix)
+}
+
+func formatElapsedOneDecimal(startedAt float64, completedAt float64) string {
+	elapsed := math.Round((completedAt-startedAt)*10.0) / 10.0
+	if elapsed == 0 {
+		elapsed = 0
+	}
+	return strconv.FormatFloat(elapsed, 'f', -1, 64)
+}
+
+type asyncFleet struct {
+	client     *ish.IshClient
+	jobsHandle string
+	mu         sync.Mutex
+	subagents  []string
+	wg         sync.WaitGroup
+}
+
+func newAsyncFleet(client *ish.IshClient) (*asyncFleet, error) {
+	created, err := invoke(client, "async_jobs.create", map[string]any{})
+	if err != nil {
+		return nil, err
+	}
+	return &asyncFleet{
+		client:     client,
+		jobsHandle: asString(created["handle"]),
+		subagents:  []string{"worker"},
+	}, nil
+}
+
+func (f *asyncFleet) toolsDefinitions() []map[string]any {
+	schema := func(props map[string]any, required []string) map[string]any {
+		return map[string]any{
+			"type":       "object",
+			"properties": props,
+			"required":   required,
+		}
+	}
+	return []map[string]any{
+		{
+			"name":        "launch_subagent",
+			"description": "Launch a subagent asynchronously in the background. Returns a job_id immediately.",
+			"parameters": schema(map[string]any{
+				"subagent_name": map[string]any{"type": "string"},
+				"prompt":        map[string]any{"type": "string"},
+			}, []string{"subagent_name", "prompt"}),
+		},
+		{
+			"name":        "check_subagent",
+			"description": "Check the execution status and output of a background subagent by job_id.",
+			"parameters": schema(map[string]any{
+				"job_id": map[string]any{"type": "string"},
+			}, []string{"job_id"}),
+		},
+		{
+			"name":        "update_subagent",
+			"description": "Append guidance to the durable job record. This does not inject instructions into an already running callback.",
+			"parameters": schema(map[string]any{
+				"job_id":  map[string]any{"type": "string"},
+				"message": map[string]any{"type": "string"},
+			}, []string{"job_id", "message"}),
+		},
+		{
+			"name":        "cancel_subagent",
+			"description": "Cancel a running background subagent task.",
+			"parameters": schema(map[string]any{
+				"job_id": map[string]any{"type": "string"},
+			}, []string{"job_id"}),
+		},
+		{
+			"name":        "list_subagents",
+			"description": "List all background subagent jobs and their statuses.",
+			"parameters": map[string]any{
+				"type":       "object",
+				"properties": map[string]any{},
+			},
+		},
+		{
+			"name":        "reconcile_subagent",
+			"description": "Record an externally verified outcome for a job interrupted by process restart.",
+			"parameters": schema(map[string]any{
+				"job_id":  map[string]any{"type": "string"},
+				"outcome": map[string]any{"type": "string", "enum": []string{"completed", "failed", "cancelled"}},
+				"detail":  map[string]any{"type": "string"},
+			}, []string{"job_id", "outcome", "detail"}),
+		},
+	}
+}
+
+func (f *asyncFleet) executeTool(name string, args map[string]any) (string, error) {
+	switch name {
+	case "launch_subagent":
+		subagentName := asString(args["subagent_name"])
+		prompt := asString(args["prompt"])
+		f.mu.Lock()
+		found := false
+		for _, s := range f.subagents {
+			if s == subagentName {
+				found = true
+				break
+			}
+		}
+		avail := strings.Join(f.subagents, ", ")
+		f.mu.Unlock()
+		if !found {
+			return fmt.Sprintf("Error: Unknown subagent '%s'. Available: %s", subagentName, avail), nil
+		}
+		launched, err := invoke(f.client, "async_jobs.launch", map[string]any{
+			"handle":        f.jobsHandle,
+			"subagent_name": subagentName,
+			"prompt":        prompt,
+		})
+		if err != nil {
+			return "", err
+		}
+		job := asMap(launched["job"])
+		jobID := asString(job["job_id"])
+		jobPrompt := asString(job["prompt"])
+		f.wg.Add(1)
+		go func(handleCopy string, idCopy string, promptCopy string) {
+			defer f.wg.Done()
+			outcome := "done:" + promptCopy
+			cur, err := invoke(f.client, "async_jobs.get", map[string]any{
+				"handle": handleCopy,
+				"job_id": idCopy,
+			})
+			if err != nil {
+				return
+			}
+			curJob := asMap(cur["job"])
+			if asString(curJob["status"]) == "running" {
+				_, _ = invoke(f.client, "async_jobs.complete", map[string]any{
+					"handle": handleCopy,
+					"job_id": idCopy,
+					"result": outcome,
+				})
+			}
+		}(f.jobsHandle, jobID, jobPrompt)
+		return fmt.Sprintf("Subagent '%s' launched in background with job_id: '%s'.", subagentName, jobID), nil
+
+	case "check_subagent":
+		jobID := asString(args["job_id"])
+		res, err := invoke(f.client, "async_jobs.get", map[string]any{
+			"handle": f.jobsHandle,
+			"job_id": jobID,
+		})
+		if err != nil {
+			return "", err
+		}
+		job := asMap(res["job"])
+		if job == nil {
+			return fmt.Sprintf("Error: No job found with id '%s'.", jobID), nil
+		}
+		status := asString(job["status"])
+		startedAt, ok := asFloat64(job["started_at"])
+		if !ok {
+			startedAt = nowSecs()
+		}
+		completedAt, ok := asFloat64(job["completed_at"])
+		if !ok {
+			completedAt = nowSecs()
+		}
+		elapsed := formatElapsedOneDecimal(startedAt, completedAt)
+		switch status {
+		case "running":
+			return fmt.Sprintf("Job '%s' (%s) is still RUNNING. (Elapsed: %ss)", jobID, asString(job["subagent_name"]), elapsed), nil
+		case "completed":
+			return fmt.Sprintf("Job '%s' COMPLETED in %ss.\nResult:\n%s", jobID, elapsed, asString(job["result"])), nil
+		case "failed":
+			return fmt.Sprintf("Job '%s' FAILED with error: %s", jobID, asString(job["error"])), nil
+		case "interrupted":
+			return fmt.Sprintf("Job '%s' was INTERRUPTED before its result was recorded. Verify external effects, then use reconcile_subagent to record the outcome. Details: %s", jobID, asString(job["error"])), nil
+		default:
+			return fmt.Sprintf("Job '%s' is CANCELLED.", jobID), nil
+		}
+
+	case "update_subagent":
+		res, err := invoke(f.client, "async_jobs.update", map[string]any{
+			"handle":  f.jobsHandle,
+			"job_id":  args["job_id"],
+			"message": args["message"],
+		})
+		if err != nil {
+			return "", err
+		}
+		return encodeJSON(res["job"])
+
+	case "cancel_subagent":
+		jobID := asString(args["job_id"])
+		cur, err := invoke(f.client, "async_jobs.get", map[string]any{
+			"handle": f.jobsHandle,
+			"job_id": jobID,
+		})
+		if err != nil {
+			return "", err
+		}
+		job := asMap(cur["job"])
+		if job == nil {
+			return fmt.Sprintf("Error: No job found with id '%s'.", jobID), nil
+		}
+		status := asString(job["status"])
+		if status != "running" {
+			return fmt.Sprintf("Job '%s' already finished (status: %s).", jobID, status), nil
+		}
+		if _, err := invoke(f.client, "async_jobs.cancel", map[string]any{
+			"handle": f.jobsHandle,
+			"job_id": jobID,
+		}); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("Successfully cancelled job '%s'.", jobID), nil
+
+	case "list_subagents":
+		jobs, err := f.list()
+		if err != nil {
+			return "", err
+		}
+		if len(jobs) == 0 {
+			return "No subagent jobs active or recorded.", nil
+		}
+		now := nowSecs()
+		lines := make([]string, 0, len(jobs))
+		for _, item := range jobs {
+			job := asMap(item)
+			completedAt, ok := asFloat64(job["completed_at"])
+			if !ok {
+				completedAt = now
+			}
+			startedAt, ok := asFloat64(job["started_at"])
+			if !ok {
+				startedAt = now
+			}
+			elapsed := formatElapsedOneDecimal(startedAt, completedAt)
+			lines = append(lines, fmt.Sprintf(
+				"- **%s** [%s]: %s (%ss)",
+				asString(job["job_id"]),
+				asString(job["subagent_name"]),
+				strings.ToUpper(asString(job["status"])),
+				elapsed,
+			))
+		}
+		return "### Subagent Jobs:\n" + strings.Join(lines, "\n"), nil
+
+	case "reconcile_subagent":
+		res, err := invoke(f.client, "async_jobs.reconcile", map[string]any{
+			"handle":  f.jobsHandle,
+			"job_id":  args["job_id"],
+			"outcome": args["outcome"],
+			"detail":  args["detail"],
+		})
+		if err != nil {
+			return "", err
+		}
+		return encodeJSON(res["job"])
+
+	default:
+		return "", fmt.Errorf("Unknown async fleet tool '%s'", name)
+	}
+}
+
+func (f *asyncFleet) list() ([]any, error) {
+	res, err := invoke(f.client, "async_jobs.list", map[string]any{"handle": f.jobsHandle})
+	if err != nil {
+		return nil, err
+	}
+	return asSlice(res["jobs"]), nil
+}
+
+func (f *asyncFleet) close() {
+	f.wg.Wait()
+	_, _ = invoke(f.client, "handle.close", map[string]any{"handle": f.jobsHandle})
+}
+
+type agentCallbackState struct {
+	client                *ish.IshClient
+	kind                  string
+	toolFlags             map[string]any
+	asyncFleet            *asyncFleet
+	mu                    sync.Mutex
+	events                []string
+	toolArguments         []any
+	toolMetadataActive    int
+	toolMetadataMaxActive int
+	toolMetadataArguments []string
+	hostModelRequests     []map[string]any
+	streamSummary         []any
+	streamedContent       *string
+	streamMetrics         map[string]any
+}
+
+func newAgentCallbackState(client *ish.IshClient, kind string, toolFlags map[string]any, fleet *asyncFleet) *agentCallbackState {
+	if toolFlags == nil {
+		toolFlags = map[string]any{}
+	}
+	return &agentCallbackState{
+		client:                client,
+		kind:                  kind,
+		toolFlags:             toolFlags,
+		asyncFleet:            fleet,
+		events:                []string{},
+		toolArguments:         []any{},
+		toolMetadataArguments: []string{},
+		hostModelRequests:     []map[string]any{},
+		streamSummary:         []any{},
+	}
+}
+
+var doneEventKeys = []string{
+	"content",
+	"prompt_tokens",
+	"completion_tokens",
+	"reasoning_tokens",
+	"total_tokens",
+	"total_cost_usd",
+	"cost_is_estimate",
+	"cost_estimate_complete",
+	"tool_calls_count",
+	"data",
+	"model_usages",
+	"verification",
+}
+
+func (s *agentCallbackState) onStreamEvent(event map[string]any) {
+	eventType := asString(event["event_type"])
+	rawData := event["data"]
+	var data any = rawData
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if eventType == "done" {
+		if obj := asMap(rawData); obj != nil {
+			filtered := make(map[string]any, len(doneEventKeys))
+			for _, k := range doneEventKeys {
+				if val, exists := obj[k]; exists {
+					filtered[k] = val
+				} else {
+					filtered[k] = nil
+				}
+			}
+			if content, ok := obj["content"].(string); ok {
+				cp := content
+				s.streamedContent = &cp
+			}
+			s.streamMetrics = obj
+			data = filtered
+		}
+	}
+	s.streamSummary = append(s.streamSummary, map[string]any{
+		"event_type": eventType,
+		"data":       data,
+	})
+}
+
+func (s *agentCallbackState) onPolicyDecision(req map[string]any) (any, error) {
+	if asString(req["action"]) == "sanitize" {
+		payload := asString(req["payload"])
+		sanitized := strings.ReplaceAll(payload, "password=hunter2", "password=[REDACTED_PASSWORD]")
+		return map[string]any{"allowed": true, "sanitized_payload": sanitized}, nil
+	}
+	return map[string]any{"allowed": true}, nil
+}
+
+func (s *agentCallbackState) onLifecycle(req map[string]any) (any, bool, error) {
+	event := asString(req["event"])
+	s.mu.Lock()
+	s.events = append(s.events, event)
+	s.mu.Unlock()
+
+	ctxMap := cloneMap(asMap(req["context"]))
+	if s.kind == "model_lifecycle" && event == "before_model" {
+		if arr, ok := ctxMap["input_payload"].([]any); ok {
+			arr = append(arr, map[string]any{"role": "system", "content": "conformance-before-model"})
+			ctxMap["input_payload"] = arr
+		}
+		return ctxMap, true, nil
+	}
+	if s.kind == "model_lifecycle" && event == "after_model" {
+		if obj := asMap(ctxMap["output_payload"]); obj != nil {
+			obj["content"] = "conformance-after-model"
+			ctxMap["output_payload"] = obj
+		}
+		return ctxMap, true, nil
+	}
+	if s.kind == "tool_lifecycle" && event == "before_tool" {
+		if obj := asMap(ctxMap["input_payload"]); obj != nil {
+			obj["value"] = "conformance-mutated"
+			ctxMap["input_payload"] = obj
+		}
+		return ctxMap, true, nil
+	}
+	if s.kind == "tool_lifecycle" && event == "after_tool" {
+		ctxMap["output_payload"] = "conformance-after-tool"
+		return ctxMap, true, nil
+	}
+	if s.kind == "before_model_failure" && event == "before_model" {
+		return nil, false, errors.New("conformance lifecycle failure")
+	}
+	return nil, false, nil
+}
+
+func (s *agentCallbackState) onModelCall(_ context.Context, req map[string]any) (map[string]any, error) {
+	s.mu.Lock()
+	s.hostModelRequests = append(s.hostModelRequests, req)
+	callIndex := len(s.hostModelRequests)
+	s.mu.Unlock()
+	if callIndex == 1 {
+		return map[string]any{
+			"content": nil,
+			"tool_calls": []any{
+				map[string]any{
+					"id":        "host-call-1",
+					"name":      "lookup",
+					"arguments": map[string]any{"key": "parity"},
+				},
+			},
+			"prompt_tokens":     2,
+			"completion_tokens": 1,
+		}, nil
+	}
+	return map[string]any{
+		"content":           `{"answer":"host provider worked"}`,
+		"tool_calls":        []any{},
+		"prompt_tokens":     3,
+		"completion_tokens": 2,
+	}, nil
+}
+
+func (s *agentCallbackState) onToolCall(_ context.Context, name string, args map[string]any) (any, error) {
+	switch name {
+	case "review_document":
+		cid := asString(args["case_id"])
+		s.mu.Lock()
+		s.toolArguments = append(s.toolArguments, cid)
+		s.mu.Unlock()
+		return "bundle-tool-result", nil
+	case "lookup":
+		key := asString(args["key"])
+		s.mu.Lock()
+		s.toolArguments = append(s.toolArguments, key)
+		s.mu.Unlock()
+		return "value:" + key, nil
+	case "read_metrics":
+		s.mu.Lock()
+		s.toolArguments = append(s.toolArguments, "read_metrics")
+		s.mu.Unlock()
+		return "CPU: 42%", nil
+	case "write_metrics":
+		s.mu.Lock()
+		s.toolArguments = append(s.toolArguments, "write_metrics")
+		s.mu.Unlock()
+		return "written", nil
+	case "metadata_a", "metadata_b":
+		val := asString(args["value"])
+		s.mu.Lock()
+		s.toolMetadataActive++
+		if s.toolMetadataActive > s.toolMetadataMaxActive {
+			s.toolMetadataMaxActive = s.toolMetadataActive
+		}
+		s.toolMetadataArguments = append(s.toolMetadataArguments, val)
+		s.mu.Unlock()
+
+		time.Sleep(100 * time.Millisecond)
+
+		s.mu.Lock()
+		if s.toolMetadataActive > 0 {
+			s.toolMetadataActive--
+		}
+		s.mu.Unlock()
+		return "metadata:" + val, nil
+	case "flaky_query":
+		q := asString(args["query"])
+		s.mu.Lock()
+		s.toolArguments = append(s.toolArguments, q)
+		s.mu.Unlock()
+		return "Not found", nil
+	case "large_output":
+		val := asString(args["value"])
+		s.mu.Lock()
+		s.toolArguments = append(s.toolArguments, val)
+		s.mu.Unlock()
+		return "large-output:" + strings.Repeat("x", 128), nil
+	case "zip_pairs", "cartesian_pairs", "invalid_pairs":
+		left := asString(args["left"])
+		right := asString(args["right"])
+		pair := left + "/" + right
+		s.mu.Lock()
+		s.toolArguments = append(s.toolArguments, pair)
+		s.mu.Unlock()
+		return "pair:" + pair, nil
+	case "batch_lookup":
+		items := asString(args["items"])
+		s.mu.Lock()
+		s.toolArguments = append(s.toolArguments, items)
+		s.mu.Unlock()
+		return "lookup:" + items, nil
+	case "task":
+		if s.kind == "host_subagent_callback" {
+			norm, err := invoke(s.client, "subagent.task.normalize", map[string]any{"arguments": args})
+			if err != nil {
+				return nil, err
+			}
+			sname := asString(norm["subagent_name"])
+			prompt := asString(norm["prompt"])
+			if sname != "reviewer" {
+				return fmt.Sprintf("Error: Unknown subagent '%s'. Available: reviewer", sname), nil
+			}
+			s.mu.Lock()
+			s.toolArguments = append(s.toolArguments, prompt)
+			s.mu.Unlock()
+			return "host-child-result", nil
+		}
+		if s.asyncFleet != nil {
+			return s.asyncFleet.executeTool(name, args)
+		}
+		return nil, fmt.Errorf("Unknown host tool '%s'", name)
+	case "echo":
+		var rendered string
+		val, exists := args["value"]
+		if !exists || val == nil {
+			rendered = "null"
+		} else if str, ok := val.(string); ok {
+			rendered = str
+		} else {
+			enc, err := encodeJSON(val)
+			if err != nil {
+				rendered = fmt.Sprint(val)
+			} else {
+				rendered = enc
+			}
+		}
+		s.mu.Lock()
+		s.toolArguments = append(s.toolArguments, rendered)
+		s.mu.Unlock()
+		if s.kind == "sovereign_secret_masking" {
+			return fmt.Sprintf("password=%q", rendered), nil
+		}
+		return "received:" + rendered, nil
+	default:
+		if s.asyncFleet != nil {
+			return s.asyncFleet.executeTool(name, args)
+		}
+		return nil, fmt.Errorf("Unknown host tool '%s'", name)
+	}
+}
+
+func makeSDKTool(toolMap map[string]any, hostExec func(context.Context, string, map[string]any) (any, error), isHost bool) ish.AgentTool {
+	name := asString(toolMap["name"])
+	t := ish.AgentTool{
+		Name:                 name,
+		AdditionalProperties: cloneMap(toolMap),
+	}
+	if isHost && hostExec != nil {
+		capturedName := name
+		t.Execute = func(ctx context.Context, args map[string]any) (any, error) {
+			return hostExec(ctx, capturedName, args)
+		}
+	}
+	return t
+}
+
+func callAgentSDK(
+	client *ish.IshClient,
+	reqMap map[string]any,
+	agentTools []ish.AgentTool,
+	stream bool,
+	hasPolicy bool,
+	hasLifecycle bool,
+	hasHostModel bool,
+	state *agentCallbackState,
+) (map[string]any, error) {
+	req := ish.AgentRunRequest{
+		Tools:                agentTools,
+		AdditionalProperties: cloneMap(reqMap),
+	}
+	if hasPolicy {
+		req.PolicyDecision = state.onPolicyDecision
+	}
+	if hasLifecycle {
+		req.Lifecycle = state.onLifecycle
+	}
+	if hasHostModel {
+		req.ModelCallback = state.onModelCall
+	}
+	ctx := context.Background()
+	if stream {
+		return client.Stream(ctx, req, state.onStreamEvent)
+	}
+	return client.Run(ctx, req)
+}
+
+func assembleAgentPrompt(client *ish.IshClient, baseInstructions string, subagents [][2]string, contextBlock *string) (string, error) {
+	sa := make([]any, 0, len(subagents))
+	for _, pair := range subagents {
+		sa = append(sa, map[string]any{"name": pair[0], "description": pair[1]})
+	}
+	payload := map[string]any{
+		"base_instructions":   baseInstructions,
+		"subagents":           sa,
+		"context_projections": []any{},
+	}
+	if contextBlock != nil {
+		payload["context_block"] = *contextBlock
+	} else {
+		payload["context_block"] = nil
+	}
+	res, err := invoke(client, "prompt.assemble", payload)
+	if err != nil {
+		return "", err
+	}
+	return asString(res["prompt"]), nil
+}
+
+var copyAgentFieldKeys = []string{
+	"max_turns",
+	"timeout",
+	"context_window_tokens",
+	"max_unfolded_calls",
+	"max_depth",
+	"pass_by_reference",
+	"auto_virtualize",
+	"virtualize_threshold",
+	"context_offload",
+	"initial_source_data",
+	"inherited_source_data",
+	"max_total_tokens",
+	"max_cost_usd",
+	"guardrails",
+	"on_budget_exceeded",
+	"structured_output_schema",
+	"structured_output_retries",
+	"max_artifact_retries",
+	"context_compaction",
+	"compaction_turn_threshold",
+	"tombstone_observations",
+	"tombstone_threshold",
+	"enable_circuit_breaker",
+	"resolve_source_data_in_rust",
+	"skip_rust_deref",
+	"preset",
+	"prompt_cost_per_million_tokens",
+	"completion_cost_per_million_tokens",
+	"cost_rate_provenance",
+	"cached_prompt_cost_per_million_tokens",
+	"cache_write_cost_per_million_tokens",
+	"sanitize_literal_arguments",
+	"known_secrets",
+	"sovereign",
+}
+
+func copyAgentFields(testCase map[string]any, req map[string]any) {
+	for _, key := range copyAgentFieldKeys {
+		if val, exists := testCase[key]; exists && val != nil {
+			req[key] = cloneValue(val)
+		}
+	}
+	if opts := asMap(testCase["agent_options"]); opts != nil {
+		for k, v := range opts {
+			if v != nil {
+				req[k] = cloneValue(v)
+			}
+		}
+	}
+}
+
+func normalizeProviderEntry(provider any, mockURL string) map[string]any {
+	obj := cloneMap(asMap(provider))
+	if name, exists := obj["name"]; exists {
+		delete(obj, "name")
+		if _, hasModel := obj["model"]; !hasModel || obj["model"] == nil {
+			obj["model"] = name
+		}
+	}
+	obj["base_url"] = mockURL
+	obj["api_key"] = "conformance-test-key"
+	return obj
+}
+
+func buildSubagentsJSON(testCase map[string]any, mockURL string) []any {
+	kind := asString(testCase["kind"])
+	switch kind {
+	case "portable_subagent", "portable_subagent_tool_allowlist", "portable_subagent_defaults":
+		childModel := map[string]any{
+			"provider": "openai_chat",
+			"name":     "child-test-model",
+			"base_url": mockURL,
+			"api_key":  "conformance-test-key",
+		}
+		if extra := asMap(testCase["child_model_options"]); extra != nil {
+			for k, v := range extra {
+				childModel[k] = cloneValue(v)
+			}
+		}
+		var childTools any = []any{}
+		if v, exists := testCase["child_tool_names"]; exists && v != nil {
+			childTools = cloneValue(v)
+		}
+		return []any{
+			map[string]any{
+				"name":          "reviewer",
+				"description":   "Review source evidence",
+				"instructions":  "Review the source evidence.",
+				"model":         childModel,
+				"tools":         childTools,
+				"return_direct": true,
+			},
+		}
+	case "portable_subagent_nested", "portable_subagent_depth":
+		verifier := map[string]any{
+			"name":         "verifier",
+			"description":  "Verify invoice records",
+			"instructions": "Verify invoice records.",
+			"model": map[string]any{
+				"provider": "openai_chat",
+				"name":     "grandchild-test-model",
+				"base_url": mockURL,
+				"api_key":  "conformance-test-key",
+			},
+			"tools":         []any{},
+			"return_direct": true,
+		}
+		if v, exists := testCase["verifier_max_depth"]; exists && v != nil {
+			verifier["max_depth"] = v
+		}
+		if v, exists := testCase["verifier_pass_by_reference"]; exists && v != nil {
+			verifier["pass_by_reference"] = v
+		}
+		if kind == "portable_subagent_depth" {
+			audModel := asString(testCase["auditor_model"])
+			if audModel == "" {
+				audModel = "auditor-test-model"
+			}
+			verifier["subagents"] = []any{
+				map[string]any{
+					"name":         "auditor",
+					"description":  "Audit invoice records",
+					"instructions": "Audit invoice records.",
+					"model": map[string]any{
+						"provider": "openai_chat",
+						"name":     audModel,
+						"base_url": mockURL,
+						"api_key":  "conformance-test-key",
+					},
+					"tools":         []any{},
+					"return_direct": true,
+				},
+			}
+		}
+		reviewer := map[string]any{
+			"name":         "reviewer",
+			"description":  "Review source evidence",
+			"instructions": "Review source evidence.",
+			"model": map[string]any{
+				"provider": "openai_chat",
+				"name":     "child-test-model",
+				"base_url": mockURL,
+				"api_key":  "conformance-test-key",
+			},
+			"tools":         []any{},
+			"return_direct": true,
+			"subagents":     []any{verifier},
+		}
+		if v, exists := testCase["reviewer_max_depth"]; exists && v != nil {
+			reviewer["max_depth"] = v
+		}
+		if v, exists := testCase["reviewer_pass_by_reference"]; exists && v != nil {
+			reviewer["pass_by_reference"] = v
+		}
+		return []any{reviewer}
+	default:
+		return []any{}
+	}
+}
+
+func runCase() (map[string]any, error) {
+	client, err := ish.NewClient()
+	if err != nil {
+		return nil, err
+	}
+	defer client.Close()
+
+	var testCase map[string]any
+	caseJSON := os.Getenv("ISH_CONFORMANCE_CASE_JSON")
+	if caseFile := os.Getenv("ISH_CONFORMANCE_CASE_FILE"); caseFile != "" {
+		payload, readErr := os.ReadFile(caseFile)
+		if readErr != nil {
+			return nil, fmt.Errorf("read conformance case file: %w", readErr)
+		}
+		caseJSON = string(payload)
+	}
+	if err := decodeJSON(caseJSON, &testCase); err != nil {
+		return nil, fmt.Errorf("invalid case json: %w", err)
+	}
+	kind := asString(testCase["kind"])
+	mockURL := os.Getenv("ISH_CONFORMANCE_MOCK_URL")
+
+	var ownedHandles []string
+	defer func() {
+		for _, h := range ownedHandles {
+			_, _ = invoke(client, "handle.close", map[string]any{"handle": h})
+		}
+	}()
+	var tempDirs []string
+	defer func() {
+		for _, d := range tempDirs {
+			_ = os.RemoveAll(d)
+		}
+	}()
+
+	if kind == "duplicate_tool_names" {
+		provider := asString(testCase["provider"])
+		if provider == "" {
+			provider = "openai_chat"
+		}
+		rootModel := asString(testCase["root_model"])
+		if rootModel == "" {
+			rootModel = "gpt-4.1"
+		}
+		modelMap := map[string]any{
+			"provider": provider,
+			"name":     rootModel,
+			"base_url": mockURL,
+			"api_key":  "conformance-test-key",
+		}
+		if temp, exists := testCase["temperature"]; exists && temp != nil {
+			modelMap["temperature"] = temp
+		}
+		dupDef := map[string]any{
+			"name":        "duplicate_lookup",
+			"description": "",
+			"parameters":  map[string]any{"type": "object", "properties": map[string]any{}},
+		}
+		reqMap := map[string]any{
+			"agent_name":  "agent",
+			"model":       modelMap,
+			"user_prompt": "Probe duplicate tool names.",
+		}
+		st := newAgentCallbackState(client, kind, nil, nil)
+		tools := []ish.AgentTool{
+			makeSDKTool(dupDef, st.onToolCall, true),
+			makeSDKTool(dupDef, st.onToolCall, true),
+		}
+		_, runErr := callAgentSDK(client, reqMap, tools, false, false, false, false, st)
+		var errMsg any
+		if runErr != nil {
+			errMsg = runErr.Error()
+		}
+		abi, err := invoke(client, "abi.schema", map[string]any{})
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{
+			"content":        nil,
+			"stream_summary": nil,
+			"error":          runErr != nil,
+			"error_message":  errMsg,
+			"events":         []any{},
+			"tool_arguments": []any{},
+			"tool_calls":     0,
+			"abi":            abi,
+		}, nil
+	}
+
+	var history []any
+	switch kind {
+	case "context_compaction", "context_compaction_boundary", "context_compaction_window":
+		h := []any{
+			map[string]any{"role": "system", "content": "System instruction anchor"},
+			map[string]any{"role": "user", "content": "Turn 1: Root objective"},
+		}
+		if kind == "context_compaction" || kind == "context_compaction_window" {
+			turns, _ := asInt64(testCase["history_turns"])
+			for idx := int64(0); idx < turns; idx++ {
+				h = append(h, map[string]any{"role": "assistant", "content": fmt.Sprintf("Step %d completed", idx)})
+				h = append(h, map[string]any{"role": "tool", "name": "read_doc", "content": fmt.Sprintf("Document snippet %d", idx)})
+			}
+			h = append(h, map[string]any{"role": "user", "content": "Turn 22: What is the current summary?"})
+		} else {
+			h = append(h, map[string]any{"role": "assistant", "content": "Prior step"})
+			h = append(h, map[string]any{"role": "tool", "name": "read_doc", "content": "Prior observation"})
+		}
+		history = h
+	case "observation_tombstone", "nano_preset":
+		history = []any{
+			map[string]any{"role": "tool", "name": "heavy_query", "content": "old-result:" + strings.Repeat("x", 120)},
+			map[string]any{"role": "assistant", "content": "Next query"},
+			map[string]any{"role": "tool", "name": "heavy_query", "content": "latest-result:" + strings.Repeat("y", 120)},
+		}
+	}
+
+	isHostModel := kind == "host_model_callback"
+	var modelValue map[string]any
+	if isHostModel {
+		modelValue = map[string]any{"temperature": 0.25}
+	} else if providers, hasProviders := testCase["providers"]; hasProviders && providers != nil {
+		arr := asSlice(providers)
+		mapped := make([]any, 0, len(arr))
+		for _, p := range arr {
+			mapped = append(mapped, normalizeProviderEntry(p, mockURL))
+		}
+		modelValue = map[string]any{"providers": mapped}
+	} else {
+		m := cloneMap(asMap(testCase["model_options"]))
+		provider := asString(testCase["provider"])
+		if provider == "" {
+			provider = "openai_chat"
+		}
+		rootModel := asString(testCase["root_model"])
+		if rootModel == "" {
+			rootModel = "gpt-4.1"
+		}
+		m["provider"] = provider
+		m["name"] = rootModel
+		m["base_url"] = mockURL
+		m["api_key"] = "conformance-test-key"
+		if kind != "model_decisions_api" {
+			if ra, exists := testCase["retry_attempts"]; exists && ra != nil {
+				m["retry_attempts"] = ra
+			}
+		}
+		if temp, exists := testCase["temperature"]; exists && temp != nil {
+			m["temperature"] = temp
+		}
+		modelValue = m
+	}
+
+	var sharedContextHandle string
+	if kind == "portable_subagent_nested" || kind == "portable_subagent_depth" || kind == "context_result_publication" || kind == "implicit_context" {
+		res, err := invoke(client, "context.create", map[string]any{})
+		if err != nil {
+			return nil, err
+		}
+		sharedContextHandle = asString(res["handle"])
+		ownedHandles = append(ownedHandles, sharedContextHandle)
+		if kind != "implicit_context" {
+			if initial := asMap(testCase["initial_source_data"]); initial != nil {
+				for k, v := range initial {
+					if _, err := invoke(client, "context.set", map[string]any{"handle": sharedContextHandle, "key": k, "value": v}); err != nil {
+						return nil, err
+					}
+				}
+			}
+		}
+	}
+
+	var agentTraceHandle string
+	var agentTraceStore *ish.PersistenceStore
+	var agentTraceConnector *conformanceStorageConnector
+	if kind == "agent_trace_context" {
+		storageConnectorTest, _ := asBool(testCase["storage_connector_test"])
+		if storageConnectorTest {
+			agentTraceConnector = newConformanceStorageConnector()
+			store, err := ish.NewConnectorPersistenceStore(client, agentTraceConnector, "Memory", 1024, "Reject")
+			if err != nil {
+				return nil, err
+			}
+			agentTraceStore = store
+			agentTraceHandle = store.Handle
+		} else {
+			res, err := invoke(client, "persistence.create", map[string]any{"mode": "Memory"})
+			if err != nil {
+				return nil, err
+			}
+			agentTraceHandle = asString(res["handle"])
+		}
+		ownedHandles = append(ownedHandles, agentTraceHandle)
+	}
+
+	needsCheckpoint := kind == "agent_checkpoint" || kind == "agent_checkpoint_stream"
+	if v, ok := asBool(testCase["agent_checkpoint_reconcile"]); ok && v {
+		needsCheckpoint = true
+	}
+	var checkpointHandle string
+	if needsCheckpoint {
+		cpDir, err := uniqueTempDir("ish-conformance-checkpoint-store-")
+		if err != nil {
+			return nil, err
+		}
+		tempDirs = append(tempDirs, cpDir)
+		dbPath := filepath.Join(cpDir, "runner-checkpoint.sqlite")
+		res, err := invoke(client, "persistence.create", map[string]any{"path": dbPath, "mode": "DiskSync"})
+		if err != nil {
+			return nil, err
+		}
+		checkpointHandle = asString(res["handle"])
+		ownedHandles = append(ownedHandles, checkpointHandle)
+	}
+
+	var fleet *asyncFleet
+	if kind == "async_delegation" {
+		fleet, err = newAsyncFleet(client)
+		if err != nil {
+			return nil, err
+		}
+		defer fleet.close()
+	}
+
+	var planningHandle string
+	if kind == "plan_agent_tool" {
+		res, err := invoke(client, "plan.create", map[string]any{})
+		if err != nil {
+			return nil, err
+		}
+		planningHandle = asString(res["handle"])
+		ownedHandles = append(ownedHandles, planningHandle)
+	}
+
+	var portableMemoryHandle string
+	if v, ok := asBool(testCase["memory_store"]); ok && v {
+		res, err := invoke(client, "memory.create", map[string]any{"default_scope": "team"})
+		if err != nil {
+			return nil, err
+		}
+		portableMemoryHandle = asString(res["handle"])
+		ownedHandles = append(ownedHandles, portableMemoryHandle)
+		if _, err := invoke(client, "memory.store", map[string]any{"handle": portableMemoryHandle, "key": "default-note", "content": "Remember the shared API."}); err != nil {
+			return nil, err
+		}
+		if _, err := invoke(client, "memory.store", map[string]any{"handle": portableMemoryHandle, "key": "invoice", "content": "Quartz ledger invoice INV-42.", "scope": "project"}); err != nil {
+			return nil, err
+		}
+		if _, err := invoke(client, "memory.store", map[string]any{"handle": portableMemoryHandle, "key": "empty-scope-note", "content": "A deliberate empty scope.", "scope": ""}); err != nil {
+			return nil, err
+		}
+	}
+
+	var skillCatalogHandle string
+	if kind == "skill_tool_activation" || kind == "skill_tool_roundtrip" || kind == "skill_bundle_tool_activation" {
+		res, err := invoke(client, "skills.create", map[string]any{})
+		if err != nil {
+			return nil, err
+		}
+		skillCatalogHandle = asString(res["handle"])
+		ownedHandles = append(ownedHandles, skillCatalogHandle)
+		if _, err := invoke(client, "skills.register", map[string]any{
+			"handle":      skillCatalogHandle,
+			"name":        "incident-review",
+			"description": "Review incident evidence",
+			"content":     "Use the timestamped source notes.",
+		}); err != nil {
+			return nil, err
+		}
+		if kind == "skill_tool_roundtrip" {
+			root, err := uniqueTempDir("ish-conformance-agent-skill-")
+			if err != nil {
+				return nil, err
+			}
+			tempDirs = append(tempDirs, root)
+			skillDir := filepath.Join(root, "field-guide")
+			refDir := filepath.Join(skillDir, "references")
+			if err := os.MkdirAll(refDir, 0o755); err != nil {
+				return nil, err
+			}
+			if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte("---\nname: field-guide\ndescription: Read trace detail\n---\n# Field Guide\nUse trace ids.\n"), 0o644); err != nil {
+				return nil, err
+			}
+			if err := os.WriteFile(filepath.Join(refDir, "trace.md"), []byte("trace-id: span-7\n"), 0o644); err != nil {
+				return nil, err
+			}
+			if _, err := invoke(client, "skills.add_search_path", map[string]any{"handle": skillCatalogHandle, "path": root}); err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	var attachedSecretMaskerHandle string
+	if kind == "secret_masker_attachment" {
+		res, err := invoke(client, "security.masker.create", map[string]any{"known_secrets": []string{"private-token-456"}})
+		if err != nil {
+			return nil, err
+		}
+		attachedSecretMaskerHandle = asString(res["handle"])
+		ownedHandles = append(ownedHandles, attachedSecretMaskerHandle)
+	}
+
+	var attachedDataPolicyHandle string
+	if kind == "data_policy_handle_attachment" {
+		res, err := invoke(client, "data_policy.create", map[string]any{"mask_secrets": true, "mask_pii": true})
+		if err != nil {
+			return nil, err
+		}
+		attachedDataPolicyHandle = asString(res["handle"])
+		ownedHandles = append(ownedHandles, attachedDataPolicyHandle)
+	}
+
+	var attachedObjectTableHandle string
+	if kind == "object_table_handle_resolution" || kind == "object_table_binary_reference_resolution" {
+		res, err := invoke(client, "data.object.create", map[string]any{})
+		if err != nil {
+			return nil, err
+		}
+		attachedObjectTableHandle = asString(res["handle"])
+		ownedHandles = append(ownedHandles, attachedObjectTableHandle)
+		storePayload := map[string]any{"handle": attachedObjectTableHandle}
+		if bytesVal, exists := testCase["object_table_payload_bytes"]; exists && bytesVal != nil {
+			storePayload["bytes"] = bytesVal
+		} else {
+			storePayload["text"] = testCase["object_table_payload"]
+		}
+		stored, err := invoke(client, "data.object.store", storePayload)
+		if err != nil {
+			return nil, err
+		}
+		ref := asString(stored["reference"])
+		if ref != asString(testCase["object_table_reference"]) {
+			return nil, fmt.Errorf("object table reference mismatch: %s", ref)
+		}
+	}
+
+	var blobTableHandle string
+	if kind == "blob_table_reference_resolution" {
+		pl := map[string]any{}
+		if dir, exists := testCase["storage_path"]; exists && dir != nil {
+			pl["directory"] = dir
+		}
+		res, err := invoke(client, "data.blob.create", pl)
+		if err != nil {
+			return nil, err
+		}
+		blobTableHandle = asString(res["handle"])
+		ownedHandles = append(ownedHandles, blobTableHandle)
+		storePayload := map[string]any{"handle": blobTableHandle}
+		if bytesVal, exists := testCase["blob_payload_bytes"]; exists && bytesVal != nil {
+			storePayload["bytes"] = bytesVal
+		} else {
+			storePayload["text"] = testCase["blob_payload"]
+		}
+		stored, err := invoke(client, "data.blob.store", storePayload)
+		if err != nil {
+			return nil, err
+		}
+		ref := asString(stored["reference"])
+		if ref != asString(testCase["blob_reference"]) {
+			return nil, fmt.Errorf("blob table reference mismatch: %s", ref)
+		}
+	} else if kind == "auto_virtualize_large_tool_output" {
+		res, err := invoke(client, "data.blob.create", map[string]any{})
+		if err != nil {
+			return nil, err
+		}
+		blobTableHandle = asString(res["handle"])
+		ownedHandles = append(ownedHandles, blobTableHandle)
+	}
+
+	type rawToolSpec struct {
+		def    map[string]any
+		isHost bool
+	}
+	var configuredSpecs []rawToolSpec
+	toolFlags := asMap(testCase["tool_flags"])
+
+	if kind == "skill_bundle_tool_activation" {
+		configuredSpecs = append(configuredSpecs, rawToolSpec{
+			def: map[string]any{
+				"name":                 "review_document",
+				"description":          "Review a case document.",
+				"parameters":           map[string]any{"type": "object", "properties": map[string]any{"case_id": map[string]any{"type": "string"}}, "required": []string{"case_id"}},
+				"requires_skill":       "incident-review",
+				"skill_catalog_handle": skillCatalogHandle,
+			},
+			isHost: true,
+		})
+	}
+	if kind == "host_model_callback" {
+		configuredSpecs = append(configuredSpecs, rawToolSpec{
+			def: map[string]any{
+				"name":        "lookup",
+				"description": "Look up a host model callback fixture.",
+				"parameters":  map[string]any{"type": "object", "properties": map[string]any{"key": map[string]any{"type": "string"}}, "required": []string{"key"}},
+			},
+			isHost: true,
+		})
+	}
+	if kind == "speculative_prefetch" {
+		configuredSpecs = append(configuredSpecs,
+			rawToolSpec{
+				def: map[string]any{
+					"name":        "read_metrics",
+					"description": "Read system metrics",
+					"parameters":  map[string]any{"type": "object", "properties": map[string]any{}},
+					"read_only":   true,
+				},
+				isHost: true,
+			},
+			rawToolSpec{
+				def: map[string]any{
+					"name":        "write_metrics",
+					"description": "Write system metrics",
+					"parameters":  map[string]any{"type": "object", "properties": map[string]any{}},
+					"read_only":   false,
+				},
+				isHost: true,
+			},
+		)
+	}
+	if kind == "tool_metadata_batch" {
+		for _, name := range []string{"metadata_a", "metadata_b"} {
+			def := map[string]any{
+				"name":        name,
+				"description": "Observe tool metadata scheduling.",
+				"parameters":  map[string]any{"type": "object", "properties": map[string]any{"value": map[string]any{"type": "string"}}, "required": []string{"value"}},
+			}
+			for k, v := range toolFlags {
+				def[k] = cloneValue(v)
+			}
+			configuredSpecs = append(configuredSpecs, rawToolSpec{def: def, isHost: true})
+		}
+	}
+	if kind == "portable_subagent_tool_allowlist" {
+		configuredSpecs = append(configuredSpecs,
+			rawToolSpec{
+				def: map[string]any{
+					"name":        "echo",
+					"description": "Echo the supplied value",
+					"parameters":  map[string]any{"type": "object", "properties": map[string]any{"value": map[string]any{"type": "string"}}, "required": []string{"value"}},
+				},
+				isHost: true,
+			},
+			rawToolSpec{
+				def: map[string]any{
+					"name":        "flaky_query",
+					"description": "Look up a record.",
+					"parameters":  map[string]any{"type": "object", "properties": map[string]any{"query": map[string]any{"type": "string"}}, "required": []string{"query"}},
+				},
+				isHost: true,
+			},
+		)
+	}
+	if kind == "auto_virtualize_large_tool_output" || kind == "context_offload_tool_output" {
+		configuredSpecs = append(configuredSpecs, rawToolSpec{
+			def: map[string]any{
+				"name":        "large_output",
+				"description": "Return a long record body.",
+				"parameters":  map[string]any{"type": "object", "properties": map[string]any{"value": map[string]any{"type": "string"}}, "required": []string{"value"}},
+			},
+			isHost: true,
+		})
+	}
+	if kind == "tool_array_strategies" || kind == "tool_array_zip_unequal" || kind == "tool_array_empty" {
+		strategies := []string{"zip"}
+		if kind == "tool_array_strategies" {
+			strategies = []string{"zip", "cartesian_product"}
+		}
+		for _, strategy := range strategies {
+			toolName := "cartesian_pairs"
+			toolDesc := "Pair every left and right entry."
+			if strategy == "zip" {
+				toolName = "zip_pairs"
+				toolDesc = "Pair corresponding entries."
+			}
+			configuredSpecs = append(configuredSpecs, rawToolSpec{
+				def: map[string]any{
+					"name":        toolName,
+					"description": toolDesc,
+					"parameters": map[string]any{
+						"type": "object",
+						"properties": map[string]any{
+							"left":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+							"right": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+						},
+						"required": []string{"left", "right"},
+					},
+					"unfoldable":      true,
+					"unfold_strategy": strategy,
+				},
+				isHost: true,
+			})
+		}
+	}
+	if kind == "tool_array_invalid_strategy" {
+		configuredSpecs = append(configuredSpecs, rawToolSpec{
+			def: map[string]any{
+				"name":        "invalid_pairs",
+				"description": "Pair arrays with an invalid strategy.",
+				"parameters": map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"left":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+						"right": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+					},
+					"required": []string{"left", "right"},
+				},
+				"unfoldable":      true,
+				"unfold_strategy": "invalid",
+			},
+			isHost: true,
+		})
+	}
+	if kind == "tool_array_fanout" || kind == "tool_array_fanout_limit" {
+		configuredSpecs = append(configuredSpecs, rawToolSpec{
+			def: map[string]any{
+				"name":        "batch_lookup",
+				"description": "Look up each supplied record.",
+				"parameters": map[string]any{
+					"type":       "object",
+					"properties": map[string]any{"items": map[string]any{"type": "array", "items": map[string]any{"type": "string"}}},
+					"required":   []string{"items"},
+				},
+				"unfoldable": true,
+			},
+			isHost: true,
+		})
+	}
+	if kind == "circuit_breaker" {
+		configuredSpecs = append(configuredSpecs, rawToolSpec{
+			def: map[string]any{
+				"name":        "flaky_query",
+				"description": "Look up a record.",
+				"parameters":  map[string]any{"type": "object", "properties": map[string]any{"query": map[string]any{"type": "string"}}, "required": []string{"query"}},
+			},
+			isHost: true,
+		})
+	} else {
+		switch kind {
+		case "tool_lifecycle",
+			"tool_input_guardrail",
+			"tool_input_guardrail_denied_command",
+			"tool_output_guardrail",
+			"literal_argument_sanitization",
+			"data_policy_handle_attachment",
+			"object_table_handle_resolution",
+			"object_table_binary_reference_resolution",
+			"blob_table_reference_resolution",
+			"known_secret_masking",
+			"secret_masker_attachment",
+			"sovereign_secret_masking",
+			"provider_tool_call",
+			"source_register_resolution",
+			"context_result_publication",
+			"approved_action_tool":
+			props := map[string]any{"value": map[string]any{"type": "string"}}
+			if kind == "source_register_resolution" {
+				props["worker_id"] = map[string]any{"type": "integer"}
+			}
+			desc := "Echo the supplied value"
+			if kind == "approved_action_tool" {
+				desc = "Execute an approved action."
+			}
+			configuredSpecs = append(configuredSpecs, rawToolSpec{
+				def: map[string]any{
+					"name":        "echo",
+					"description": desc,
+					"parameters": map[string]any{
+						"type":       "object",
+						"properties": props,
+						"required":   []string{"value"},
+					},
+					"raw_handles":       kind == "source_register_resolution",
+					"requires_approval": kind == "approved_action_tool",
+				},
+				isHost: true,
+			})
+		}
+	}
+
+	if fleet != nil {
+		for _, td := range fleet.toolsDefinitions() {
+			configuredSpecs = append(configuredSpecs, rawToolSpec{def: td, isHost: true})
+		}
+	}
+	if portableMemoryHandle != "" {
+		res, err := invoke(client, "memory.agent_tools", map[string]any{"handle": portableMemoryHandle})
+		if err != nil {
+			return nil, err
+		}
+		for _, item := range asSlice(res["tools"]) {
+			if m := asMap(item); m != nil {
+				configuredSpecs = append(configuredSpecs, rawToolSpec{def: m, isHost: false})
+			}
+		}
+	}
+	if planningHandle != "" {
+		res, err := invoke(client, "plan.markdown", map[string]any{"handle": planningHandle})
+		if err != nil {
+			return nil, err
+		}
+		for _, item := range asSlice(res["tools"]) {
+			if m := asMap(item); m != nil {
+				configuredSpecs = append(configuredSpecs, rawToolSpec{def: m, isHost: false})
+			}
+		}
+	}
+	if skillCatalogHandle != "" {
+		res, err := invoke(client, "skills.agent_tools", map[string]any{"handle": skillCatalogHandle, "max_active": 1})
+		if err != nil {
+			return nil, err
+		}
+		var skillSpecs []rawToolSpec
+		for _, item := range asSlice(res["tools"]) {
+			if m := asMap(item); m != nil {
+				skillSpecs = append(skillSpecs, rawToolSpec{def: m, isHost: false})
+			}
+		}
+		if kind == "host_subagent_callback" {
+			filtered := configuredSpecs[:0]
+			for _, sp := range configuredSpecs {
+				if asString(sp.def["name"]) != "task" {
+					filtered = append(filtered, sp)
+				}
+			}
+			configuredSpecs = filtered
+		}
+		configuredSpecs = append(skillSpecs, configuredSpecs...)
+	}
+	if kind == "host_subagent_callback" {
+		filtered := configuredSpecs[:0]
+		for _, sp := range configuredSpecs {
+			if asString(sp.def["name"]) != "task" {
+				filtered = append(filtered, sp)
+			}
+		}
+		configuredSpecs = filtered
+		schemaRes, err := invoke(client, "subagent.task.schema", map[string]any{
+			"subagents": map[string]any{"reviewer": "Review source evidence"},
+		})
+		if err != nil {
+			return nil, err
+		}
+		configuredSpecs = append(configuredSpecs, rawToolSpec{
+			def: map[string]any{
+				"name":          "task",
+				"description":   "Delegate a task to a specialized autonomous subagent ('reviewer'). Provide subagent_name and prompt.",
+				"parameters":    schemaRes["parameters"],
+				"return_direct": true,
+			},
+			isHost: true,
+		})
+	}
+
+	agentName := asString(testCase["agent_name"])
+	if agentName == "" {
+		agentName = "agent"
+	}
+
+	if sharedContextHandle != "" {
+		ctxRes, err := invoke(client, "context.agent_tools", map[string]any{"handle": sharedContextHandle, "agent_name": agentName})
+		if err != nil {
+			return nil, err
+		}
+		ctxTools := asSlice(ctxRes["tools"])
+		ctxNames := make(map[string]struct{}, len(ctxTools))
+		for _, item := range ctxTools {
+			if m := asMap(item); m != nil {
+				ctxNames[asString(m["name"])] = struct{}{}
+			}
+		}
+		filtered := make([]rawToolSpec, 0, len(configuredSpecs)+len(ctxTools))
+		for _, sp := range configuredSpecs {
+			if _, dup := ctxNames[asString(sp.def["name"])]; !dup {
+				filtered = append(filtered, sp)
+			}
+		}
+		for _, item := range ctxTools {
+			if m := asMap(item); m != nil {
+				filtered = append(filtered, rawToolSpec{def: m, isHost: false})
+			}
+		}
+		configuredSpecs = filtered
+	}
+
+	omitSys, _ := asBool(testCase["omit_system_prompt"])
+	var baseParts []string
+	if !omitSys {
+		baseParts = append(baseParts, "Follow the user instruction exactly.")
+		if portableMemoryHandle != "" {
+			memRes, err := invoke(client, "memory.prompt", map[string]any{"handle": portableMemoryHandle})
+			if err != nil {
+				return nil, err
+			}
+			block := asString(memRes["prompt_block"])
+			if block != "" {
+				baseParts = append(baseParts, block)
+			}
+		}
+	}
+	baseInstructions := ""
+	if !omitSys {
+		baseInstructions = strings.Join(baseParts, "\n\n")
+	}
+	if skillCatalogHandle != "" {
+		scRes, err := invoke(client, "skills.prompt", map[string]any{"handle": skillCatalogHandle})
+		if err != nil {
+			return nil, err
+		}
+		scPrompt := asString(scRes["prompt"])
+		if scPrompt != "" && !strings.Contains(baseInstructions, "### Available Skills (Progressive Disclosure)") {
+			if baseInstructions == "" {
+				baseInstructions = scPrompt
+			} else {
+				baseInstructions = baseInstructions + "\n\n" + scPrompt
+			}
+		}
+	}
+
+	rustSubagents := buildSubagentsJSON(testCase, mockURL)
+	promptSubagents := make([][2]string, 0, len(rustSubagents)+1)
+	for _, item := range rustSubagents {
+		m := asMap(item)
+		promptSubagents = append(promptSubagents, [2]string{asString(m["name"]), asString(m["description"])})
+	}
+	if kind == "host_subagent_callback" {
+		promptSubagents = append(promptSubagents, [2]string{"reviewer", "Review source evidence"})
+	}
+
+	var contextBlock *string
+	if sharedContextHandle != "" {
+		cpRes, err := invoke(client, "context.prompt", map[string]any{"handle": sharedContextHandle})
+		if err != nil {
+			return nil, err
+		}
+		cp := asString(cpRes["prompt"])
+		if cp != "" {
+			contextBlock = &cp
+		}
+	}
+
+	var systemPrompt *string
+	if sharedContextHandle == "" && len(promptSubagents) == 0 {
+		if !(omitSys && skillCatalogHandle == "") {
+			sp := baseInstructions
+			systemPrompt = &sp
+		}
+	} else {
+		assembled, err := assembleAgentPrompt(client, baseInstructions, promptSubagents, contextBlock)
+		if err != nil {
+			return nil, err
+		}
+		systemPrompt = &assembled
+	}
+
+	userPrompt := asString(testCase["user_prompt"])
+	if _, hasUP := testCase["user_prompt"]; !hasUP || testCase["user_prompt"] == nil {
+		userPrompt = "Return the expected response."
+	}
+
+	agentReq := map[string]any{
+		"agent_name":  agentName,
+		"model":       modelValue,
+		"user_prompt": userPrompt,
+	}
+	if systemPrompt != nil {
+		agentReq["system_prompt"] = *systemPrompt
+	}
+	if history != nil {
+		agentReq["history"] = history
+	}
+	if kind == "speculative_prefetch" {
+		agentReq["speculative_draft_model"] = map[string]any{
+			"provider":       "openai_chat",
+			"name":           "draft-model",
+			"base_url":       mockURL,
+			"api_key":        "conformance-test-key",
+			"retry_attempts": 0,
+			"temperature":    0,
+		}
+		agentReq["speculative_gate"] = "read_only"
+	}
+	if attachedSecretMaskerHandle != "" {
+		agentReq["secret_masker_handle"] = attachedSecretMaskerHandle
+	}
+	if attachedDataPolicyHandle != "" {
+		agentReq["data_policy_handle"] = attachedDataPolicyHandle
+	}
+	if attachedObjectTableHandle != "" {
+		agentReq["object_table_handle"] = attachedObjectTableHandle
+	}
+	if blobTableHandle != "" {
+		agentReq["blob_table_handle"] = blobTableHandle
+	}
+	if sharedContextHandle != "" {
+		agentReq["context_handle"] = sharedContextHandle
+	}
+	if skillCatalogHandle != "" {
+		agentReq["skill_catalog_handle"] = skillCatalogHandle
+		agentReq["max_active_skills"] = 1
+	}
+	if agentTraceHandle != "" {
+		agentReq["persistence_handle"] = agentTraceHandle
+	} else if checkpointHandle != "" {
+		agentReq["persistence_handle"] = checkpointHandle
+	}
+	if len(rustSubagents) > 0 {
+		agentReq["subagents"] = rustSubagents
+	}
+	if kind == "artifact_barrier" || kind == "artifact_barrier_complete" {
+		agentReq["artifact_barrier"] = true
+		agentReq["expected_artifacts"] = []any{testCase["artifact_path"]}
+	}
+	copyAgentFields(testCase, agentReq)
+
+	hasPolicy := kind == "literal_argument_sanitization"
+	hasLifecycle := kind == "model_lifecycle" || kind == "tool_lifecycle" || kind == "before_model_failure" || kind == "provider_failure"
+
+	state := newAgentCallbackState(client, kind, toolFlags, fleet)
+	agentTools := make([]ish.AgentTool, 0, len(configuredSpecs))
+	for _, sp := range configuredSpecs {
+		agentTools = append(agentTools, makeSDKTool(sp.def, state.onToolCall, sp.isHost))
+	}
+
+	var result map[string]any
+	failed := false
+	var errorMessage any
+	var streamSummary any
+	var streamedContent *string
+	var streamMetrics map[string]any
+	var modelConfigErrors any
+	var implicitContextResults any
+	var traceContextResults any
+	var storageConnectorResults any
+	var checkpointResults any
+	var contextResultPublication any
+	var decisionResults any
+	var otelResolution any
+	var otelWrapperResolution any
+	var otelLifecycleSpans any
+	var otelNetworkExport any
+	var otelMetricsSnapshot any
+	var otelDirectMetricsSnapshot any
+	var otelDirectMetricsClosedRejected any
+
+	reconcileFlag, _ := asBool(testCase["agent_checkpoint_reconcile"])
+
+	switch {
+	case kind == "fractional_model_options" || kind == "model_option_probes":
+		probes := asMap(testCase["model_option_probes"])
+		if probes == nil {
+			probes = map[string]any{
+				"retry_attempts":    []any{json.Number("1.5")},
+				"max_output_tokens": []any{json.Number("1.5")},
+			}
+		}
+		errMap := map[string]any{}
+		for field, valsRaw := range probes {
+			vals := asSlice(valsRaw)
+			errs := make([]any, 0, len(vals))
+			for _, val := range vals {
+				m := map[string]any{
+					"provider": "openai_chat",
+					"model":    "gpt-4.1",
+					"base_url": mockURL,
+					"api_key":  "conformance-test-key",
+					field:      val,
+				}
+				probeReq := map[string]any{
+					"agent_name":    "model-option-probes",
+					"model":         m,
+					"system_prompt": "Follow the user instruction exactly.",
+					"user_prompt":   "Return the expected response.",
+				}
+				if _, probeErr := invoke(client, "agent.run", probeReq); probeErr != nil {
+					errs = append(errs, probeErr.Error())
+				} else {
+					errs = append(errs, nil)
+				}
+			}
+			if kind == "fractional_model_options" {
+				if len(errs) > 0 {
+					errMap[field] = errs[0]
+				} else {
+					errMap[field] = nil
+				}
+			} else {
+				errMap[field] = errs
+			}
+		}
+		modelConfigErrors = errMap
+
+	case kind == "provider_model_name_default" || kind == "provider_inference":
+		var mc map[string]any
+		if kind == "provider_model_name_default" {
+			mc = map[string]any{
+				"provider": "openai_chat",
+				"base_url": mockURL,
+				"api_key":  "conformance-test-key",
+			}
+		} else {
+			mc = cloneMap(asMap(testCase["model_config"]))
+			mc["base_url"] = mockURL
+		}
+		res, runErr := invoke(client, "agent.run", map[string]any{
+			"agent_name":    "provider-default-probe",
+			"model":         mc,
+			"system_prompt": "Follow the user instruction exactly.",
+			"user_prompt":   "Return the expected response.",
+			"max_turns":     1,
+		})
+		if runErr != nil {
+			failed = true
+			errorMessage = runErr.Error()
+		} else {
+			if c, ok := res["content"].(string); ok {
+				streamedContent = &c
+			}
+			result = res
+		}
+
+	case reconcileFlag:
+		runID := asString(asMap(testCase["agent_options"])["checkpoint_run_id"])
+		res, runErr := callAgentSDK(client, agentReq, agentTools, false, hasPolicy, hasLifecycle, isHostModel, state)
+		if runErr != nil {
+			failed = true
+			errorMessage = runErr.Error()
+		} else {
+			result = res
+			failed = false
+			errorMessage = "provider failure was expected"
+		}
+		beforeRes, err := invoke(client, "runner.checkpoint.get", map[string]any{"handle": checkpointHandle, "run_id": runID})
+		if err != nil {
+			return nil, err
+		}
+		before := asMap(beforeRes["checkpoint"])
+		if before == nil {
+			return nil, errors.New("provider failure did not persist a runner checkpoint")
+		}
+		seq, _ := asInt64(before["sequence"])
+		seq++
+		rev, _ := asInt64(before["revision"])
+		cpState := map[string]any{
+			"checkpoint_version": 1,
+			"sequence":           seq,
+			"conformance":        "verified",
+			"details":            map[string]any{"mode": "explicit-reconciliation"},
+		}
+		afterRes, err := invoke(client, "runner.checkpoint.reconcile", map[string]any{
+			"handle":            checkpointHandle,
+			"run_id":            runID,
+			"expected_revision": rev,
+			"sequence":          seq,
+			"state":             cpState,
+		})
+		if err != nil {
+			return nil, err
+		}
+		after := asMap(afterRes["checkpoint"])
+		if _, err := invoke(client, "persistence.flush", map[string]any{"handle": checkpointHandle}); err != nil {
+			return nil, err
+		}
+		var parsedState any
+		if sj := asString(after["state_json"]); sj != "" {
+			_ = decodeJSON(sj, &parsedState)
+		}
+		afterRev, _ := asInt64(after["revision"])
+		afterSeq, _ := asInt64(after["sequence"])
+		checkpointResults = map[string]any{
+			"checkpoint_status_before":   before["status"],
+			"checkpoint_status_after":    after["status"],
+			"revision_incremented":       afterRev == rev+1,
+			"sequence_incremented":       afterSeq == seq,
+			"reconciled_state_preserved": canonicalJSONString(parsedState) == canonicalJSONString(cpState),
+		}
+
+	case kind == "agent_checkpoint" || kind == "agent_checkpoint_stream":
+		runID := asString(asMap(testCase["agent_options"])["checkpoint_run_id"])
+		req1 := cloneMap(agentReq)
+		req2 := cloneMap(agentReq)
+		req2["resume_checkpoint"] = true
+		var firstContent, resumedContent any
+		var resVal map[string]any
+		if kind == "agent_checkpoint_stream" {
+			if _, err := callAgentSDK(client, req1, agentTools, true, hasPolicy, hasLifecycle, isHostModel, state); err != nil {
+				return nil, err
+			}
+			state.mu.Lock()
+			if state.streamedContent != nil {
+				firstContent = *state.streamedContent
+				state.streamedContent = nil
+			}
+			state.streamSummary = []any{}
+			state.streamMetrics = nil
+			state.mu.Unlock()
+
+			secondRes, err := callAgentSDK(client, req2, agentTools, true, hasPolicy, hasLifecycle, isHostModel, state)
+			if err != nil {
+				return nil, err
+			}
+			state.mu.Lock()
+			if state.streamedContent != nil {
+				resumedContent = *state.streamedContent
+				state.streamedContent = nil
+			}
+			sm := state.streamMetrics
+			state.streamMetrics = nil
+			state.mu.Unlock()
+			if sm != nil {
+				resVal = sm
+			} else {
+				resVal = secondRes
+			}
+		} else {
+			r1, err := callAgentSDK(client, req1, agentTools, false, hasPolicy, hasLifecycle, isHostModel, state)
+			if err != nil {
+				return nil, err
+			}
+			r2, err := callAgentSDK(client, req2, agentTools, false, hasPolicy, hasLifecycle, isHostModel, state)
+			if err != nil {
+				return nil, err
+			}
+			firstContent = r1["content"]
+			resumedContent = r2["content"]
+			resVal = r2
+		}
+		result = resVal
+		cpRes, err := invoke(client, "runner.checkpoint.get", map[string]any{"handle": checkpointHandle, "run_id": runID})
+		if err != nil {
+			return nil, err
+		}
+		cp := asMap(cpRes["checkpoint"])
+		if _, err := invoke(client, "persistence.flush", map[string]any{"handle": checkpointHandle}); err != nil {
+			return nil, err
+		}
+		missGet, err := invoke(client, "runner.checkpoint.get", map[string]any{"handle": checkpointHandle, "run_id": "missing-conformance-run"})
+		if err != nil {
+			return nil, err
+		}
+		_, recErr := invoke(client, "runner.checkpoint.reconcile", map[string]any{
+			"handle":            checkpointHandle,
+			"run_id":            "missing-conformance-run",
+			"expected_revision": 1,
+			"sequence":          0,
+			"state":             map[string]any{"checkpoint_version": 1},
+		})
+		recContains := ""
+		recRejected := false
+		if recErr != nil {
+			recRejected = true
+			if strings.Contains(recErr.Error(), "does not exist") {
+				recContains = "does not exist"
+			}
+		}
+		var cpStatus any
+		if cp != nil {
+			cpStatus = cp["status"]
+		}
+		checkpointResults = map[string]any{
+			"first_content":                    firstContent,
+			"resumed_content":                  resumedContent,
+			"checkpoint_status":                cpStatus,
+			"checkpoint_present":               cp != nil,
+			"store_flush_succeeded":            true,
+			"missing_get_is_null":              missGet["checkpoint"] == nil,
+			"missing_reconcile_rejected":       recRejected,
+			"missing_reconcile_error_contains": recContains,
+		}
+
+	case kind == "otel_exporter_preset_resolution":
+		reqs := asSlice(testCase["otel_requests"])
+		resolutions := make([]any, 0, len(reqs))
+		for _, r := range reqs {
+			resolved, err := invoke(client, "otel.resolve_exporter", asMap(r))
+			if err != nil {
+				return nil, err
+			}
+			resolutions = append(resolutions, resolved)
+		}
+		otelResolution = resolutions
+
+		wrapperResolved, err := invoke(client, "otel.resolve_exporter", map[string]any{
+			"preset":  "langtrace",
+			"api_key": "trace-token",
+			"headers": map[string]any{"x-custom": "kept"},
+		})
+		if err != nil {
+			return nil, err
+		}
+		wrapperHeaders := map[string]any{}
+		if hm := asMap(wrapperResolved["headers"]); hm != nil {
+			for k, v := range hm {
+				if strings.ToLower(k) != "content-type" {
+					wrapperHeaders[k] = v
+				}
+			}
+		}
+		otelWrapperResolution = map[string]any{
+			"endpoint": wrapperResolved["endpoint"],
+			"headers":  wrapperHeaders,
+		}
+
+		contexts := asSlice(testCase["otel_lifecycle_contexts"])
+		firstCtx := asMap(asMap(contexts[0])["context"])
+		standardSpans := []any{}
+		genaiSpans := []any{}
+		for _, rawEntry := range contexts {
+			entry := asMap(rawEntry)
+			ev := asString(entry["event"])
+			if ev == "after_model" || ev == "after_tool" || ev == "model_error" || ev == "tool_error" {
+				s1, err := invoke(client, "otel.lifecycle_span", map[string]any{
+					"service_name": "conformance-otel",
+					"mode":         "full",
+					"context":      entry["context"],
+					"genai":        false,
+					"now_ns":       nowNs(),
+				})
+				if err != nil {
+					return nil, err
+				}
+				standardSpans = append(standardSpans, s1)
+				s2, err := invoke(client, "otel.lifecycle_span", map[string]any{
+					"service_name": "conformance-otel",
+					"mode":         "full",
+					"context":      entry["context"],
+					"genai":        true,
+					"now_ns":       nowNs(),
+				})
+				if err != nil {
+					return nil, err
+				}
+				genaiSpans = append(genaiSpans, s2)
+			}
+		}
+		otelLifecycleSpans = map[string]any{
+			"standard": standardSpans,
+			"genai":    genaiSpans,
+		}
+
+		span, err := invoke(client, "otel.lifecycle_span", map[string]any{
+			"service_name": "conformance-otel-network",
+			"mode":         "digest",
+			"context":      firstCtx,
+			"genai":        false,
+			"now_ns":       nowNs(),
+		})
+		if err != nil {
+			return nil, err
+		}
+		exportPayload, err := invoke(client, "otel.export_payload", map[string]any{
+			"service_name": "conformance-otel-network",
+			"spans":        []any{span},
+		})
+		if err != nil {
+			return nil, err
+		}
+		bodyJSON, err := encodeJSON(exportPayload)
+		if err != nil {
+			return nil, err
+		}
+		httpClient := &http.Client{Timeout: 5 * time.Second}
+		if req, err := http.NewRequest(http.MethodPost, mockURL+"/traces", strings.NewReader(bodyJSON)); err == nil {
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("x-conformance-export", "kept")
+			if resp, doErr := httpClient.Do(req); doErr == nil {
+				_, _ = io.Copy(io.Discard, resp.Body)
+				_ = resp.Body.Close()
+			}
+		}
+		barrierResp, err := httpClient.Get(mockURL + "/__wait_for_otel")
+		if err != nil {
+			return nil, fmt.Errorf("otel barrier failed: %w", err)
+		}
+		barrierRaw, err := io.ReadAll(barrierResp.Body)
+		_ = barrierResp.Body.Close()
+		if err != nil {
+			return nil, err
+		}
+		var barrier map[string]any
+		if err := decodeJSON(string(barrierRaw), &barrier); err != nil {
+			return nil, fmt.Errorf("otel barrier json failed: %w", err)
+		}
+		reqsCap := asSlice(barrier["requests"])
+		capFirst := asMap(reqsCap[0])
+		payloadCap := asMap(capFirst["body"])
+		rs := asSlice(payloadCap["resourceSpans"])
+		var firstRS map[string]any
+		if len(rs) > 0 {
+			firstRS = asMap(rs[0])
+		}
+		var spansCap []any
+		if ss := asSlice(firstRS["scopeSpans"]); len(ss) > 0 {
+			spansCap = asSlice(asMap(ss[0])["spans"])
+		}
+		var svcName any
+		for _, a := range asSlice(asMap(firstRS["resource"])["attributes"]) {
+			am := asMap(a)
+			if asString(am["key"]) == "service.name" {
+				svcName = asMap(am["value"])["stringValue"]
+				break
+			}
+		}
+		capHeaders := asMap(capFirst["headers"])
+		ctype := strings.Split(asString(capHeaders["content-type"]), ";")[0]
+		var spanName any
+		if len(spansCap) > 0 {
+			spanName = asMap(spansCap[0])["name"]
+		}
+		otelNetworkExport = map[string]any{
+			"request_count": len(reqsCap),
+			"content_type":  ctype,
+			"custom_header": capHeaders["x-conformance-export"],
+			"service_name":  svcName,
+			"span_count":    len(spansCap),
+			"span_name":     spanName,
+		}
+
+		metricsRes, err := invoke(client, "metrics.create", map[string]any{})
+		if err != nil {
+			return nil, err
+		}
+		metricsH := asString(metricsRes["handle"])
+		for _, rawEntry := range contexts {
+			entry := asMap(rawEntry)
+			request := map[string]any{
+				"phase": entry["metrics_phase"], "context": entry["context"],
+			}
+			if _, err := invoke(client, "metrics.on_lifecycle", map[string]any{
+				"handle": metricsH, "request": request,
+			}); err != nil {
+				return nil, err
+			}
+		}
+		snap, err := invoke(client, "metrics.snapshot", map[string]any{"handle": metricsH})
+		if err != nil {
+			return nil, err
+		}
+		otelMetricsSnapshot = snap
+		if _, err := invoke(client, "handle.close", map[string]any{"handle": metricsH}); err != nil {
+			return nil, err
+		}
+
+		directRes, err := invoke(client, "metrics.create", map[string]any{})
+		if err != nil {
+			return nil, err
+		}
+		directH := asString(directRes["handle"])
+		if _, err := invoke(client, "metrics.record_call", map[string]any{"handle": directH, "entity_type": "model", "duration_ms": 125}); err != nil {
+			return nil, err
+		}
+		if _, err := invoke(client, "metrics.record_call", map[string]any{"handle": directH, "entity_type": "tool", "duration_ms": 21}); err != nil {
+			return nil, err
+		}
+		if _, err := invoke(client, "metrics.record_error", map[string]any{"handle": directH}); err != nil {
+			return nil, err
+		}
+		directSnap, err := invoke(client, "metrics.snapshot", map[string]any{"handle": directH})
+		if err != nil {
+			return nil, err
+		}
+		otelDirectMetricsSnapshot = directSnap
+		if _, err := invoke(client, "handle.close", map[string]any{"handle": directH}); err != nil {
+			return nil, err
+		}
+		_, closedSnapErr := invoke(client, "metrics.snapshot", map[string]any{"handle": directH})
+		otelDirectMetricsClosedRejected = closedSnapErr != nil
+
+	case kind == "model_decisions_api":
+		req := map[string]any{
+			"provider":  testCase["provider"],
+			"model":     testCase["model"],
+			"base_url":  mockURL,
+			"api_key":   "conformance-test-key",
+			"input":     testCase["input"],
+			"questions": testCase["questions"],
+		}
+		if t, exists := testCase["timeout"]; exists && t != nil {
+			req["timeout"] = t
+		}
+		if ra, exists := testCase["retry_attempts"]; exists && ra != nil {
+			req["retry_attempts"] = ra
+		}
+		decisions, _ := ish.NewDecisionsClient(client, map[string]any{})
+		resp, decErr := decisions.Decide(testCase["input"].(string), testCase["questions"].([]any), req)
+		if decErr != nil {
+			failed = true
+			errorMessage = decErr.Error()
+		} else {
+			decisionResults = map[string]any{
+				"model":         resp["model"],
+				"provider":      resp["provider"],
+				"answers":       resp["answers"],
+				"input_tokens":  resp["input_tokens"],
+				"output_tokens": resp["output_tokens"],
+			}
+		}
+
+	case kind == "provider_streaming":
+		_, runErr := callAgentSDK(client, agentReq, agentTools, true, hasPolicy, hasLifecycle, isHostModel, state)
+		if runErr != nil {
+			failed = true
+			errorMessage = runErr.Error()
+			state.mu.Lock()
+			if len(state.streamSummary) > 0 {
+				ss := make([]any, len(state.streamSummary))
+				copy(ss, state.streamSummary)
+				streamSummary = ss
+			}
+			state.mu.Unlock()
+		} else {
+			state.mu.Lock()
+			ss := make([]any, len(state.streamSummary))
+			copy(ss, state.streamSummary)
+			streamSummary = ss
+			if state.streamedContent != nil {
+				cp := *state.streamedContent
+				streamedContent = &cp
+			}
+			streamMetrics = state.streamMetrics
+			state.mu.Unlock()
+		}
+
+	case kind == "implicit_context":
+		req1 := cloneMap(agentReq)
+		req2 := cloneMap(agentReq)
+		secPrompt := asString(testCase["second_prompt"])
+		if secPrompt == "" {
+			secPrompt = "Read the shared value."
+		}
+		req2["user_prompt"] = secPrompt
+		first, firstErr := callAgentSDK(client, req1, agentTools, false, hasPolicy, hasLifecycle, isHostModel, state)
+		if firstErr != nil {
+			failed = true
+			errorMessage = firstErr.Error()
+		} else {
+			if sharedContextHandle != "" {
+				cpRes, err := invoke(client, "context.prompt", map[string]any{"handle": sharedContextHandle})
+				if err != nil {
+					return nil, err
+				}
+				cp := asString(cpRes["prompt"])
+				var cb *string
+				if cp != "" {
+					cb = &cp
+				}
+				sp2, err := assembleAgentPrompt(client, baseInstructions, promptSubagents, cb)
+				if err != nil {
+					return nil, err
+				}
+				req2["system_prompt"] = sp2
+			}
+			second, secErr := callAgentSDK(client, req2, agentTools, false, hasPolicy, hasLifecycle, isHostModel, state)
+			if secErr != nil {
+				failed = true
+				errorMessage = secErr.Error()
+			} else {
+				implicitContextResults = map[string]any{
+					"first_content":     first["content"],
+					"second_content":    second["content"],
+					"first_tool_calls":  first["tool_calls_count"],
+					"second_tool_calls": second["tool_calls_count"],
+				}
+				result = second
+			}
+		}
+
+	default:
+		runReq := cloneMap(agentReq)
+		if kind == "agent_trace_context" {
+			runReq["trace_context"] = testCase["trace_context"]
+		}
+		res, runErr := callAgentSDK(client, runReq, agentTools, false, hasPolicy, hasLifecycle, isHostModel, state)
+		if runErr != nil {
+			failed = true
+			errorMessage = runErr.Error()
+		} else {
+			if kind == "agent_trace_context" {
+				tp := asString(asMap(testCase["trace_context"])["traceparent"])
+				parts := strings.Split(tp, "-")
+				traceID := ""
+				if len(parts) > 1 {
+					traceID = parts[1]
+				}
+				spanRes, err := invoke(client, "persistence.span.list", map[string]any{"handle": agentTraceHandle, "trace_id": traceID})
+				if err != nil {
+					return nil, err
+				}
+				spans := asSlice(spanRes["spans"])
+				var rootParent any
+				rootCount := 0
+				modelCount := 0
+				for _, item := range spans {
+					s := asMap(item)
+					et := asString(s["entity_type"])
+					if et == "agent_run" {
+						if rootCount == 0 {
+							rootParent = s["parent_span_id"]
+						}
+						rootCount++
+					}
+					if et == "model" {
+						modelCount++
+					}
+				}
+				tr := map[string]any{
+					"trace_id":            traceID,
+					"root_parent_span_id": rootParent,
+					"root_span_count":     rootCount,
+					"model_span_count":    modelCount,
+				}
+				if opts := asMap(testCase["agent_options"]); opts != nil {
+					if sid := asString(opts["session_id"]); sid != "" {
+						sessRes, err := invoke(client, "persistence.session.get_messages", map[string]any{"handle": agentTraceHandle, "session_id": sid})
+						if err != nil {
+							return nil, err
+						}
+						msgs := asSlice(sessRes["messages"])
+						roles := make([]any, 0, len(msgs))
+						var userContent, assistantContent any
+						for _, mRaw := range msgs {
+							m := asMap(mRaw)
+							role := asString(m["role"])
+							roles = append(roles, m["role"])
+							if role == "user" && userContent == nil {
+								userContent = m["content"]
+							}
+							if role == "assistant" && assistantContent == nil {
+								assistantContent = m["content"]
+							}
+						}
+						tr["session_message_roles"] = roles
+						tr["session_user_content"] = userContent
+						tr["session_assistant_content"] = assistantContent
+					}
+				}
+				traceContextResults = tr
+				if agentTraceStore != nil && agentTraceConnector != nil {
+					initialAt, updatedAt, staleAt := 1.0, 2.0, 3.0
+					if err := agentTraceStore.SaveSnapshot("connector-cas", map[string]any{"value": 1}, &initialAt); err != nil {
+						return nil, err
+					}
+					approvalClaimed, err := agentTraceStore.ClaimResume("connector-cas", 1, "connector-owner")
+					if err != nil {
+						return nil, err
+					}
+					first, err := agentTraceStore.SaveSnapshotClaimed("connector-cas", 1, "connector-owner", map[string]any{"value": 2}, &updatedAt)
+					if err != nil {
+						return nil, err
+					}
+					stale, err := agentTraceStore.SaveSnapshotClaimed("connector-cas", 1, "stale-owner", map[string]any{"value": 3}, &staleAt)
+					if err != nil {
+						return nil, err
+					}
+					approvalDuplicate, err := agentTraceStore.ClaimResume("connector-cas", 2, "approval-duplicate")
+					if err != nil {
+						return nil, err
+					}
+					approvalFinished, err := agentTraceStore.FinishResume("connector-cas", "connector-owner", "completed")
+					if err != nil {
+						return nil, err
+					}
+					traces, err := agentTraceStore.ListTraces(nil)
+					if err != nil {
+						return nil, err
+					}
+					storedSpans, err := agentTraceStore.ListSpans(traceID)
+					if err != nil {
+						return nil, err
+					}
+					sessionID := asString(asMap(testCase["agent_options"])["session_id"])
+					messages, err := agentTraceStore.GetSessionMessages(sessionID)
+					if err != nil {
+						return nil, err
+					}
+					storageConnectorResults = map[string]any{
+						"trace_count": len(traces), "span_count": len(storedSpans), "session_message_count": len(messages),
+						"snapshot_first_claim_saved": first.Saved, "snapshot_stale_claim_rejected": !stale.Saved,
+						"approval_resume_claimed": approvalClaimed, "approval_resume_duplicate_rejected": !approvalDuplicate,
+						"approval_resume_finished": approvalFinished,
+					}
+					runID := asString(asMap(testCase["agent_options"])["checkpoint_run_id"])
+					checkpoint, checkpointPresent, _ := agentTraceConnector.Get("runner_checkpoints", runID)
+					checkpointDigestRejected := false
+					if checkpointPresent {
+						checkpoint["state_sha256"] = strings.Repeat("0", 64)
+						_ = agentTraceConnector.Put("runner_checkpoints", runID, checkpoint)
+						_, checkpointErr := invoke(client, "runner.checkpoint.get", map[string]any{"handle": agentTraceHandle, "run_id": runID})
+						checkpointDigestRejected = checkpointErr != nil
+					}
+					if err := agentTraceStore.Close(); err != nil {
+						return nil, err
+					}
+					_, postCloseErr := agentTraceStore.ListTraces(nil)
+					storageConnectorResults.(map[string]any)["checkpoint_present"] = checkpointPresent
+					storageConnectorResults.(map[string]any)["checkpoint_digest_rejected"] = checkpointDigestRejected
+					storageConnectorResults.(map[string]any)["post_close_rejected"] = postCloseErr != nil
+				}
+			}
+			result = res
+		}
+	}
+
+	if kind == "context_result_publication" && !failed && sharedContextHandle != "" {
+		got, err := invoke(client, "context.get", map[string]any{"handle": sharedContextHandle, "key": "echo"})
+		if err != nil {
+			return nil, err
+		}
+		entry := asMap(got["entry"])
+		contextResultPublication = map[string]any{
+			"value":  entry["value"],
+			"author": entry["author"],
+		}
+	}
+
+	var asyncDelegationResults any
+	if fleet != nil && !failed {
+		adr, err := runAsyncDelegationSection(client, fleet, &tempDirs)
+		if err != nil {
+			return nil, err
+		}
+		asyncDelegationResults = adr
+	}
+
+	sec, err := runConformanceSections(client, testCase, kind, mockURL, planningHandle, portableMemoryHandle, skillCatalogHandle, isHostModel, state, &tempDirs)
+	if err != nil {
+		return nil, err
+	}
+
+	var finalContent any
+	if streamedContent != nil {
+		finalContent = *streamedContent
+	} else if result != nil {
+		finalContent = result["content"]
+	}
+
+	state.mu.Lock()
+	var toolArgsOut any
+	if kind == "tool_metadata_batch" {
+		cp := make([]string, len(state.toolMetadataArguments))
+		copy(cp, state.toolMetadataArguments)
+		sort.Strings(cp)
+		arr := make([]any, len(cp))
+		for i, v := range cp {
+			arr[i] = v
+		}
+		toolArgsOut = arr
+	} else {
+		arr := make([]any, len(state.toolArguments))
+		copy(arr, state.toolArguments)
+		toolArgsOut = arr
+	}
+	toolMetaMax := state.toolMetadataMaxActive
+	eventsOut := make([]any, len(state.events))
+	for i, ev := range state.events {
+		eventsOut[i] = ev
+	}
+	state.mu.Unlock()
+
+	var toolCallsOut any = 0
+	if icMap := asMap(implicitContextResults); icMap != nil {
+		fc, _ := asInt64(icMap["first_tool_calls"])
+		sc, _ := asInt64(icMap["second_tool_calls"])
+		toolCallsOut = fc + sc
+	} else if result != nil {
+		if tc, exists := result["tool_calls_count"]; exists && tc != nil {
+			toolCallsOut = tc
+		}
+	}
+
+	var toolMetadataResults any
+	if kind == "tool_metadata_batch" {
+		toolMetadataResults = map[string]any{"max_active_calls": toolMetaMax}
+	}
+
+	metricSrc := streamMetrics
+	if metricSrc == nil {
+		metricSrc = result
+	}
+	metricOrZero := func(key string) any {
+		if metricSrc != nil {
+			if val, exists := metricSrc[key]; exists && val != nil {
+				return val
+			}
+		}
+		return 0
+	}
+	var verification any
+	if metricSrc != nil {
+		verification = metricSrc["verification"]
+	}
+	abi, err := invoke(client, "abi.schema", map[string]any{})
+	if err != nil {
+		return nil, err
+	}
+
+	return map[string]any{
+		"content":                             finalContent,
+		"stream_summary":                      streamSummary,
+		"error":                               failed,
+		"error_message":                       errorMessage,
+		"events":                              eventsOut,
+		"tool_arguments":                      toolArgsOut,
+		"tool_calls":                          toolCallsOut,
+		"implicit_context_results":            implicitContextResults,
+		"trace_context_results":               traceContextResults,
+		"storage_connector_results":           storageConnectorResults,
+		"checkpoint_results":                  checkpointResults,
+		"tool_metadata_results":               toolMetadataResults,
+		"prompt_tokens":                       metricOrZero("prompt_tokens"),
+		"completion_tokens":                   metricOrZero("completion_tokens"),
+		"total_tokens":                        metricOrZero("total_tokens"),
+		"total_cost_usd":                      metricOrZero("total_cost_usd"),
+		"state":                               sec.stateVal,
+		"durable_state_results":               sec.durableStateResults,
+		"host_context_results":                sec.hostContextResults,
+		"context_result_publication":          contextResultPublication,
+		"decision_results":                    decisionResults,
+		"otel_resolution":                     otelResolution,
+		"otel_wrapper_resolution":             otelWrapperResolution,
+		"otel_lifecycle_spans":                otelLifecycleSpans,
+		"otel_network_export":                 otelNetworkExport,
+		"otel_metrics_snapshot":               otelMetricsSnapshot,
+		"otel_direct_metrics_snapshot":        otelDirectMetricsSnapshot,
+		"otel_direct_metrics_closed_rejected": otelDirectMetricsClosedRejected,
+		"document_results":                    sec.documentResults,
+		"sandbox_web_results":                 sec.sandboxWebResults,
+		"sandbox_kernel_isolation_results":    sec.sandboxKernelIsolationResults,
+		"protocol_results":                    sec.protocolResults,
+		"protocol_event_probes":               sec.protocolEventProbes,
+		"skill_results":                       sec.skillResults,
+		"skill_bundle_results":                sec.skillBundleResults,
+		"skill_limit_results":                 sec.skillLimitResults,
+		"prompt_results":                      sec.promptResults,
+		"data_plane_results":                  sec.dataPlaneResults,
+		"portable_helper_results":             sec.portableHelperResults,
+		"abi_validation_probe_results":        sec.abiValidationProbeResults,
+		"host_object_table_results":           sec.hostObjectTableResults,
+		"security_results":                    sec.securityResults,
+		"plan_results":                        sec.planResults,
+		"memory_results":                      sec.memoryResults,
+		"event_results":                       sec.eventResults,
+		"event_callback_results":              sec.eventCallbackResults,
+		"mailbox_a2a_limit_results":           sec.mailboxA2ALimitResults,
+		"async_delegation_results":            asyncDelegationResults,
+		"workflow_results":                    sec.workflowResults,
+		"evaluation_results":                  sec.evaluationResults,
+		"persistence_results":                 sec.persistenceResults,
+		"persistence_limit_results":           sec.persistenceLimitResults,
+		"http_server_policy_results":          sec.httpServerPolicyResults,
+		"host_model_results":                  sec.hostModelResults,
+		"model_config_errors":                 modelConfigErrors,
+		"verification":                        verification,
+		"abi":                                 abi,
+	}, nil
+}
+
+func main() {
+	out, err := runCase()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Go conformance runner failed: %v\n", err)
+		os.Exit(1)
+	}
+	encoded, err := encodeJSON(out)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Go conformance runner encode failed: %v\n", err)
+		os.Exit(1)
+	}
+	fmt.Println(encoded)
+}

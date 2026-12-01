@@ -1,0 +1,17 @@
+[package]
+name = "ish-testkit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Shared test harness, deterministic mock LLM, and mock tools for ISH unit and integration testing."
+readme = "README.md"
+
+[dependencies]
+ish-data-plane = { version = "0.1.0", path = "../ish-data-plane" }
+ish-engine = { version = "0.1.0", path = "../ish-engine" }
+ish-models = { version = "0.1.0", path = "../ish-models" }
+serde.workspace = true
+serde_json.workspace = true

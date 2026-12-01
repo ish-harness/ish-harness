@@ -1,0 +1,448 @@
+use async_trait::async_trait;
+use std::collections::HashMap;
+use tokio_util::sync::CancellationToken;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ToolExecutionMetadata {
+    pub read_only: bool,
+    pub mutates: bool,
+    pub parallel_safe: Option<bool>,
+}
+
+/// Normalize descriptor-based tool flags shared by language SDK adapters.
+/// This preserves the established SDK descriptor default (read-only) and the
+/// `mutates`-only shorthand while keeping explicit flags independent.
+pub fn normalize_tool_execution_metadata(
+    descriptor: &serde_json::Value,
+) -> Result<ToolExecutionMetadata, String> {
+    fn flag(descriptor: &serde_json::Value, key: &str) -> Result<Option<bool>, String> {
+        match descriptor.get(key) {
+            None | Some(serde_json::Value::Null) => Ok(None),
+            Some(serde_json::Value::Bool(value)) => Ok(Some(*value)),
+            Some(_) => Err(format!("{key} must be a boolean or None")),
+        }
+    }
+    let read_only = flag(descriptor, "read_only")?;
+    let mutates = flag(descriptor, "mutates")?;
+    let parallel_safe = flag(descriptor, "parallel_safe")?;
+    let read_only = read_only.unwrap_or_else(|| mutates.map(|value| !value).unwrap_or(true));
+    Ok(ToolExecutionMetadata {
+        read_only,
+        mutates: mutates.unwrap_or(!read_only),
+        parallel_safe,
+    })
+}
+
+/// Shared secret-input classification for tool argument paths.
+pub fn accepts_secret_at_path(
+    secret_input_paths: &[String],
+    schema: Option<&serde_json::Value>,
+    path: &str,
+) -> bool {
+    let normalized = path.trim_start_matches("$.");
+    if secret_input_paths.iter().any(|configured| {
+        configured.trim_start_matches("$.") == normalized || configured == "*" || configured == path
+    }) {
+        return true;
+    }
+    let mut parameters = schema;
+    if let Some(value) = parameters.and_then(|schema| schema.get("function")) {
+        parameters = value.get("parameters");
+    }
+    let Some(parameters) = parameters else {
+        return false;
+    };
+    let property_schema = schema_for_argument_path(parameters, normalized);
+    if property_schema
+        .and_then(|property| property.get("x-ish-secret-input"))
+        .and_then(serde_json::Value::as_bool)
+        == Some(true)
+    {
+        return true;
+    }
+    let lower = normalized.to_ascii_lowercase();
+    ["token", "secret", "key", "auth", "password", "credential"]
+        .iter()
+        .any(|marker| lower.contains(marker))
+}
+
+pub fn find_secret_marker_path(value: &serde_json::Value, path: &str) -> Option<(String, String)> {
+    match value {
+        serde_json::Value::String(value) => {
+            let start = value.find("[SECRET:")?;
+            let tail = &value[start..];
+            let end = tail.find(']').map(|index| index + 1).unwrap_or(tail.len());
+            Some((path.to_string(), tail[..end].to_string()))
+        }
+        serde_json::Value::Object(map) => map.iter().find_map(|(key, value)| {
+            let child_path = if path.is_empty() {
+                key.clone()
+            } else {
+                format!("{path}.{key}")
+            };
+            find_secret_marker_path(value, &child_path)
+        }),
+        serde_json::Value::Array(values) => values
+            .iter()
+            .enumerate()
+            .find_map(|(index, value)| find_secret_marker_path(value, &format!("{path}[{index}]"))),
+        _ => None,
+    }
+}
+
+/// Follow a dotted object path (including numeric array indices) through a
+/// JSON Schema parameter definition. Secret annotations belong to the leaf
+/// value, so nested fields such as `credentials.token` and `items[0].key`
+/// must be checked at their actual schema node.
+pub fn schema_for_argument_path<'a>(
+    mut schema: &'a serde_json::Value,
+    path: &str,
+) -> Option<&'a serde_json::Value> {
+    let mut chars = path.char_indices().peekable();
+    let mut segment_start = 0;
+    while let Some((index, ch)) = chars.next() {
+        match ch {
+            '.' => {
+                if index > segment_start {
+                    let key = &path[segment_start..index];
+                    schema = schema.get("properties")?.get(key)?;
+                }
+                segment_start = index + ch.len_utf8();
+            }
+            '[' => {
+                if index > segment_start {
+                    let key = &path[segment_start..index];
+                    schema = schema.get("properties")?.get(key)?;
+                }
+                let (close_index, close) = chars.find(|(_, candidate)| *candidate == ']')?;
+                if close_index <= index + 1
+                    || !path[index + 1..close_index]
+                        .bytes()
+                        .all(|b| b.is_ascii_digit())
+                {
+                    return None;
+                }
+                schema = schema.get("items")?;
+                segment_start = close_index + close.len_utf8();
+            }
+            _ => {}
+        }
+    }
+    if segment_start < path.len() {
+        schema = schema.get("properties")?.get(&path[segment_start..])?;
+    }
+    Some(schema)
+}
+
+/// Per-call state carried between the Rust runner's lifecycle phases.
+/// `arguments` remains the JSON view used by default backends; host adapters
+/// may retain the corresponding non-JSON values behind `adapter_token`.
+#[derive(Clone, Debug)]
+pub struct PreparedToolInvocation {
+    pub arguments: serde_json::Value,
+    pub adapter_token: Option<String>,
+}
+
+/// Per-call context for Rust-owned composite tools. Ordinary adapters keep
+/// their existing contracts through `ToolBackend`'s default implementation.
+pub struct ToolCallContext<'a> {
+    pub source_data: Option<&'a HashMap<String, String>>,
+    pub cancellation: Option<&'a CancellationToken>,
+    pub trace_id: Option<&'a str>,
+    pub parent_span_id: Option<&'a str>,
+}
+
+#[async_trait]
+pub trait ToolBackend: Send + Sync {
+    fn name(&self) -> &str;
+    fn description(&self) -> &str;
+    async fn call(&self, arguments: serde_json::Value) -> Result<String, String>;
+    /// Invoke this tool with a typed failure classification. Existing backends
+    /// keep implementing `call`; the default preserves legacy marker behavior.
+    async fn call_classified(&self, arguments: serde_json::Value) -> Result<String, ToolCallError> {
+        self.call(arguments)
+            .await
+            .map_err(ToolCallError::from_legacy)
+    }
+    /// Invoke a tool with the runner's current portable source register.
+    /// Most tools do not need run context; delegation tools use it to scope
+    /// data passed to child runs without routing that data through a host
+    /// callback or re-entering the C ABI.
+    async fn call_with_source_data(
+        &self,
+        arguments: serde_json::Value,
+        _source_data: &HashMap<String, String>,
+    ) -> Result<String, ToolCallError> {
+        self.call_classified(arguments).await
+    }
+    /// Invoke with source data and cooperative cancellation context. Composite
+    /// tools can pass the same cancellation request into nested runners.
+    async fn call_with_runtime_context(
+        &self,
+        arguments: serde_json::Value,
+        context: ToolCallContext<'_>,
+    ) -> Result<String, ToolCallError> {
+        if let Some(source_data) = context.source_data {
+            self.call_with_source_data(arguments, source_data).await
+        } else {
+            self.call_classified(arguments).await
+        }
+    }
+    /// Opt in to Rust-owned preparation/before-hook/callback ordering. The
+    /// default keeps existing backends on the original single-call contract.
+    fn uses_staged_invocation(&self) -> bool {
+        false
+    }
+    async fn prepare_invocation(
+        &self,
+        arguments: serde_json::Value,
+    ) -> Result<PreparedToolInvocation, ToolCallError> {
+        Ok(PreparedToolInvocation {
+            arguments,
+            adapter_token: None,
+        })
+    }
+    /// Resolve host-only handles and normalize host values after preparation,
+    /// before user before-hooks observe the invocation.
+    async fn normalize_invocation(
+        &self,
+        _invocation: &PreparedToolInvocation,
+    ) -> Result<(), ToolCallError> {
+        Ok(())
+    }
+    async fn before_invocation(
+        &self,
+        _invocation: &PreparedToolInvocation,
+    ) -> Result<(), ToolCallError> {
+        Ok(())
+    }
+    async fn invoke_prepared(
+        &self,
+        invocation: &PreparedToolInvocation,
+    ) -> Result<String, ToolCallError> {
+        self.call_classified(invocation.arguments.clone()).await
+    }
+    /// Run host after-hooks and transforms after the callback has completed.
+    /// Backends without a separate host lifecycle phase keep the callback output.
+    async fn after_invocation(
+        &self,
+        _invocation: &PreparedToolInvocation,
+        output: String,
+    ) -> Result<String, ToolCallError> {
+        Ok(output)
+    }
+    async fn discard_invocation(&self, _invocation: &PreparedToolInvocation) {}
+    /// Commit or discard adapter-owned source publication after Rust has
+    /// checked the final tool observation. Host adapters may stage their
+    /// source value during `call`; they must not publish it before this point.
+    async fn finish_tool_output(&self, _publish: bool) -> Result<(), String> {
+        Ok(())
+    }
+    /// Whether cancelling the runner may interrupt an in-flight call. Backends
+    /// that can perform non-idempotent host work should return `false`; the
+    /// runner then waits for the callback to finish before observing cancel.
+    fn cancellation_interrupts_in_flight(&self) -> bool {
+        true
+    }
+    fn secret_input_paths(&self) -> Vec<String> {
+        Vec::new()
+    }
+    fn schema_json(&self) -> Option<serde_json::Value> {
+        None
+    }
+    fn openai_schema_json(&self) -> Option<serde_json::Value> {
+        self.schema_json().map(|schema| serde_json::json!({"type":"function","function":{"name":self.name(),"description":self.description(),"parameters":schema}}))
+    }
+    fn exposed_to_model(&self) -> bool {
+        true
+    }
+    /// Whether this tool is currently available in the agent's execution
+    /// context. Unlike `exposed_to_model`, availability is dynamic (for
+    /// example, a tool bundled with a skill becomes available only while
+    /// that skill is active). The runner checks this both when building the
+    /// model tool list and before executing a returned tool call.
+    fn available_to_model(&self) -> bool {
+        true
+    }
+    /// Declares who owns opaque handle resolution for this tool.
+    ///
+    /// `Core` means ISH resolves portable `$SOURCE_DATA`/`$DATA` references
+    /// before calling the backend. `HostAdapter` means the adapter needs the
+    /// original markers to perform host-specific dereferencing and identity
+    /// conversion. The runner still validates portable handle access policy
+    /// before either mode crosses the tool boundary. The default maps the
+    /// legacy `raw_handles()` hook so existing tool backends keep their current
+    /// behavior.
+    fn handle_resolution_mode(&self) -> ToolHandleResolutionMode {
+        if self.raw_handles() {
+            ToolHandleResolutionMode::HostAdapter
+        } else {
+            ToolHandleResolutionMode::Core
+        }
+    }
+    /// Legacy compatibility hook. Prefer `handle_resolution_mode()` for new
+    /// tool backends because it documents which side owns handle resolution.
+    fn raw_handles(&self) -> bool {
+        false
+    }
+    /// Whether multiple calls to this tool may be executed concurrently.
+    /// Defaults to false so side-effecting tools keep their ordered behavior.
+    fn read_only(&self) -> bool {
+        false
+    }
+    /// Whether this tool performs side-effects or mutations.
+    /// By default, any tool that is not read_only is considered mutating.
+    fn mutates(&self) -> bool {
+        !self.read_only()
+    }
+    /// Whether host-side work for multiple invocations may overlap. This is
+    /// separate from logical read-only status: adapters with thread-affine or
+    /// otherwise non-parallel-safe callbacks can opt out. Existing backends
+    /// inherit `read_only` behavior.
+    fn parallel_safe(&self) -> bool {
+        self.read_only()
+    }
+    /// Return the tool result as the agent's final answer without another model call.
+    fn return_direct(&self) -> bool {
+        false
+    }
+    fn requires_approval(&self) -> Result<bool, String> {
+        Ok(false)
+    }
+    fn approval_granted(&self) -> bool {
+        false
+    }
+    fn approval_granted_for(&self, _arguments: &serde_json::Value) -> bool {
+        self.approval_granted()
+    }
+    fn accepts_secret_at_path(&self, path: &str) -> bool {
+        accepts_secret_at_path(
+            &self.secret_input_paths(),
+            self.schema_json().as_ref(),
+            path,
+        )
+    }
+
+    fn is_unfoldable(&self) -> bool {
+        if let Some(schema) = self.schema_json() {
+            if schema
+                .get("x-ish-unfoldable")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false)
+            {
+                return true;
+            }
+            if let Some(props) = schema.get("properties").and_then(|p| p.as_object()) {
+                for (_k, v) in props {
+                    if v.get("x-ish-unfoldable")
+                        .and_then(|b| b.as_bool())
+                        .unwrap_or(false)
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    fn unfold_strategy(&self) -> Option<String> {
+        self.schema_json().and_then(|s| {
+            s.get("x-ish-unfold-strategy")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+        })
+    }
+}
+
+/// Owner of host-specific identity conversion for a tool invocation.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ToolHandleResolutionMode {
+    /// Resolve portable handles in the ISH core before tool invocation.
+    #[default]
+    Core,
+    /// Preserve markers for host-specific dereferencing by the adapter.
+    /// Rust still performs portable access-policy checks before invocation.
+    HostAdapter,
+}
+
+/// Classification used by the runner to decide whether a tool failure is safe
+/// to return to the model for recovery or must abort the run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ToolCallError {
+    Recoverable(String),
+    /// A recoverable failure whose text is already formatted as a model
+    /// observation and must not receive the runner's generic tool prefix.
+    RecoverableObservation(String),
+    Fatal(String),
+}
+
+impl ToolCallError {
+    /// Classify a legacy string error from a backend that has not implemented
+    /// typed tool failures yet.
+    pub fn from_legacy(message: String) -> Self {
+        let fatal = message.starts_with("FATAL:")
+            || message.starts_with("Fatal")
+            || message.contains("FatalPythonError")
+            || message.starts_with("ApprovalRequired")
+            || message.contains("ApprovalRequired")
+            || message.contains("PermissionError")
+            || message.contains("AccessControlError")
+            || message.contains("CycleDetectedError")
+            || message.contains("DataPlanePolicyViolationError")
+            || message.contains("SecurityPolicyError");
+        if fatal {
+            Self::Fatal(message)
+        } else {
+            Self::Recoverable(message)
+        }
+    }
+}
+
+#[cfg(test)]
+mod execution_metadata_tests {
+    use super::normalize_tool_execution_metadata;
+    use serde_json::json;
+
+    #[test]
+    fn descriptor_metadata_preserves_read_only_default_and_mutates_shorthand() {
+        assert_eq!(
+            normalize_tool_execution_metadata(&json!({})).unwrap(),
+            super::ToolExecutionMetadata {
+                read_only: true,
+                mutates: false,
+                parallel_safe: None,
+            }
+        );
+        assert_eq!(
+            normalize_tool_execution_metadata(&json!({"mutates": true})).unwrap(),
+            super::ToolExecutionMetadata {
+                read_only: false,
+                mutates: true,
+                parallel_safe: None,
+            }
+        );
+        assert_eq!(
+            normalize_tool_execution_metadata(&json!({"read_only": true, "mutates": true}))
+                .unwrap(),
+            super::ToolExecutionMetadata {
+                read_only: true,
+                mutates: true,
+                parallel_safe: None,
+            }
+        );
+    }
+
+    #[test]
+    fn descriptor_metadata_rejects_non_boolean_flags() {
+        for descriptor in [
+            json!({"read_only": "false"}),
+            json!({"mutates": 1}),
+            json!({"parallel_safe": []}),
+        ] {
+            assert!(normalize_tool_execution_metadata(&descriptor)
+                .unwrap_err()
+                .contains("must be a boolean or None"));
+        }
+    }
+}

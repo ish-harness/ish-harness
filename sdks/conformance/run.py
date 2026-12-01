@@ -1,0 +1,2153 @@
+#!/usr/bin/env python3
+"""Run deterministic agent conformance cases through each language SDK."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import uuid
+import socketserver
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[2]
+HERE = Path(__file__).resolve().parent
+LIBRARY_CANDIDATES = [
+    Path(os.environ["ISH_CONFORMANCE_NATIVE_LIBRARY"]) if os.environ.get("ISH_CONFORMANCE_NATIVE_LIBRARY") else None,
+    ROOT / "target" / "release" / "libish_core.dylib",
+    ROOT / "target" / "release" / "libish_core.so",
+    ROOT / "target" / "release" / "ish_core.dll",
+]
+DEFAULT_LIBRARY = ROOT / "target" / "release" / (
+    "ish_core.dll" if os.name == "nt" else "libish_core.dylib" if sys.platform == "darwin" else "libish_core.so"
+)
+SDK_LIB = next((path for path in LIBRARY_CANDIDATES if path is not None and path.is_file()), DEFAULT_LIBRARY)
+RESULTS = HERE / "last-results.json"
+PREBUILT_COMMANDS = {}
+
+
+class FastThreadingHTTPServer(ThreadingHTTPServer):
+    """Avoid reverse DNS lookups in socketserver.TCPServer.server_bind."""
+
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
+def normalize_otel_spans(value):
+    """Remove clock noise and stabilize Rust's map-backed attribute ordering."""
+    if isinstance(value, list):
+        return [normalize_otel_spans(item) for item in value]
+    if isinstance(value, dict):
+        normalized = {
+            key: normalize_otel_spans(item)
+            for key, item in value.items()
+            if key not in ("startTimeUnixNano", "endTimeUnixNano")
+        }
+        if isinstance(normalized.get("attributes"), list):
+            normalized["attributes"].sort(key=lambda item: item.get("key", ""))
+        return normalized
+    return value
+
+
+class MockState:
+    def __init__(self, case):
+        self.case = case
+        self.requests = []
+        self.request_meta = []
+        self.mcp_http_notifications = []
+        self.otel_requests = []
+        self.otel_event = threading.Event()
+        self.lock = threading.Lock()
+
+
+class MockHandler(BaseHTTPRequestHandler):
+    state: MockState
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", "0"))
+        body = json.loads(self.rfile.read(length))
+        if self.path == "/v1/mcp":
+            method = body.get("method")
+            if "id" not in body:
+                with self.state.lock:
+                    self.state.mcp_http_notifications.append({
+                        "method": method,
+                        "params": body.get("params", {}),
+                    })
+                self.send_response(202)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            if method == "server/discover":
+                result = {"supportedVersions": ["2026-07-28"]}
+            elif method == "ping":
+                with self.state.lock:
+                    notifications = list(self.state.mcp_http_notifications)
+                result = {
+                    "pong": True,
+                    "notifications": notifications,
+                    "customHeaderReceived": self.headers.get("X-ISH-Conformance") == "mcp-http",
+                }
+            elif method == "tools/list":
+                result = {"tools": [{"name": "echo", "description": "Echo a value", "inputSchema": {"type": "object"}}]}
+            elif method == "tools/call":
+                value = body.get("params", {}).get("arguments", {}).get("value")
+                result = {"content": [{"type": "text", "text": f"http:{value}"}]}
+            else:
+                result = {}
+            response = json.dumps({"jsonrpc": "2.0", "id": body["id"], "result": result}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(response)))
+            self.end_headers()
+            self.wfile.write(response)
+            return
+        if self.path == "/v1/traces":
+            with self.state.lock:
+                self.state.otel_requests.append({
+                    "body": body,
+                    "headers": {name.lower(): value for name, value in self.headers.items()},
+                })
+                self.state.otel_event.set()
+            response = b"{}"
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(response)))
+            self.end_headers()
+            self.wfile.write(response)
+            return
+        with self.state.lock:
+            self.state.requests.append(body)
+            self.state.request_meta.append({
+                "path": self.path,
+                "headers": {
+                    name.lower(): value
+                    for name, value in self.headers.items()
+                    if name.lower() in ("content-type", "authorization", "x-api-key", "anthropic-version")
+                    or name.lower().startswith("x-")
+                },
+            })
+            call = len(self.state.requests)
+        case = self.state.case
+        if case["kind"] == "speculative_prefetch":
+            if body.get("model") == "draft-model":
+                message = {"role": "assistant", "content": None, "tool_calls": [{
+                    "id": "conformance-draft-read", "type": "function",
+                    "function": {"name": "read_metrics", "arguments": "{}"},
+                }]}
+            else:
+                message = {"role": "assistant", "content": "primary answer"}
+            response = json.dumps({"choices": [{"message": message}], "usage": {"prompt_tokens": 1, "completion_tokens": 1}}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(response)))
+            self.end_headers()
+            self.wfile.write(response)
+            return
+        if case["kind"] == "model_decisions_api":
+            if case.get("retry_failures", 0) >= call:
+                response = b"{\"error\":{\"message\":\"temporary unavailable\"}}"
+                self.send_response(500)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(response)))
+                self.end_headers()
+                try:
+                    self.wfile.write(response)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+                return
+            if case.get("response_delay_seconds"):
+                time.sleep(case["response_delay_seconds"])
+            provider = case["provider"]
+            provider = {"claude": "anthropic", "typesafe": "jev"}.get(provider, provider)
+            answers = {"is_open": True, "priority": "high", "severity": "critical"}
+            if provider == "anthropic":
+                body = {
+                    "content": [{"type": "tool_use", "name": "submit_decisions", "input": answers}],
+                    "usage": {"input_tokens": 9, "output_tokens": 3},
+                }
+            elif provider == "gemini":
+                body = {
+                    "candidates": [{"content": {"parts": [{"text": json.dumps(answers, separators=(",", ":"))}]}}],
+                    "usageMetadata": {"promptTokenCount": 9, "candidatesTokenCount": 3},
+                }
+            elif provider in ("jev", "typesafe"):
+                body = {
+                    "answers": {
+                        "is_open": {"noul": True},
+                        "priority": {"choice": "high"},
+                        "severity": {"score": "critical"},
+                    },
+                    "usage": {"input_tokens": 9, "output_tokens": 3},
+                }
+            else:
+                body = {
+                    "answers": [
+                        {"name": "is_open", "probability": True, "confidence": 0.95},
+                        {"name": "priority", "choice": "high", "confidence": 0.7,
+                         "probabilities": [
+                             {"value": "high", "probability": 0.7},
+                             {"value": "low", "probability": 0.3},
+                         ]},
+                        {"name": "severity", "score": "critical"},
+                    ],
+                    "usage": {"input_tokens": 9, "output_tokens": 3},
+                }
+            response = json.dumps(body, separators=(",", ":")).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(response)))
+            self.end_headers()
+            try:
+                self.wfile.write(response)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            return
+        if case["kind"] == "provider_streaming" or body.get("stream"):
+            provider = case.get("provider", "openai_chat")
+            if provider == "anthropic":
+                frames = [
+                    'event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":3,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}\n\n',
+                    'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"stream-"}}\n\n',
+                    'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ok"}}\n\n',
+                    'event: message_delta\ndata: {"type":"message_delta","usage":{"output_tokens":2}}\n\n',
+                ]
+            elif provider == "gemini":
+                frames = [
+                    'data: {"candidates":[{"content":{"parts":[{"text":"stream-"}]}}]}\n\n',
+                    'data: {"candidates":[{"content":{"parts":[{"text":"ok"}]}}],"usageMetadata":{"promptTokenCount":3,"candidatesTokenCount":2,"totalTokenCount":5}}\n\n',
+                ]
+            elif provider == "openai_responses":
+                frames = [
+                    'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"stream-"}\n\n',
+                    'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"ok"}\n\n',
+                    'event: response.completed\ndata: {"type":"response.completed","response":{"usage":{"input_tokens":3,"output_tokens":2,"total_tokens":5}}}\n\n',
+                ]
+            else:
+                frames = [
+                    'data: {"choices":[{"delta":{"content":"stream-"}}]}\n\n',
+                    'data: {"choices":[{"delta":{"content":"ok"}}]}\n\n',
+                    'data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":2}}\n\n',
+                    'data: [DONE]\n\n',
+                ]
+            response = "".join(frames).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Content-Length", str(len(response)))
+            self.end_headers()
+            self.wfile.write(response)
+            return
+        should_retry = (
+            case["kind"] == "provider_retry" and call <= case.get("retry_failures", 3)
+        ) or (
+            case["kind"] == "provider_cascade_fallback" and call == 1
+        )
+        if should_retry:
+            response = b"{\"error\":{\"message\":\"temporary unavailable\"}}"
+            self.send_response(500)
+            self.send_header("Content-Type", "application/json")
+            if case.get("retry_after_seconds") is not None:
+                self.send_header("Retry-After", str(case["retry_after_seconds"]))
+            self.send_header("Content-Length", str(len(response)))
+            self.end_headers()
+            self.wfile.write(response)
+            return
+        if case["kind"] == "provider_cascade_exhaustion":
+            response = b"{\"error\":{\"message\":\"all providers unavailable\"}}"
+            self.send_response(500)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(response)))
+            self.end_headers()
+            self.wfile.write(response)
+            return
+        if case["kind"] in ("agent_checkpoint", "agent_checkpoint_stream"):
+            message = {"role": "assistant", "content": "ok"}
+        elif case["kind"] == "plan_agent_tool" and call == 1:
+            message = {"role": "assistant", "content": None, "tool_calls": [{
+                "id": "conformance-plan-update", "type": "function",
+                "function": {"name": "update_plan", "arguments": '{"steps":[{"id":"inspect","title":"Inspect","status":"completed","notes":"evidence checked"},{"id":"implement","title":"Implement","status":"in_progress","notes":"patch pending"}]}'}},
+            ]}
+        elif case["kind"] == "plan_agent_tool":
+            message = {"role": "assistant", "content": "Plan updated and verified."}
+        elif case["kind"] == "provider_tool_call" and call == 1:
+            message = {"role": "assistant", "content": None, "tool_calls": [{
+                "id": "conformance-provider-tool", "type": "function",
+                "function": {"name": "echo", "arguments": '{"value":"via-provider"}'},
+            }]}
+        elif case["kind"] == "approved_action_tool" and call == 1:
+            message = {"role": "assistant", "content": None, "tool_calls": [{
+                "id": "conformance-approved-action", "type": "function",
+                "function": {"name": "echo", "arguments": '{"value":"approved"}'},
+            }]}
+        elif case["kind"] == "approved_action_tool":
+            message = {"role": "assistant", "content": "Approved action completed."}
+        elif case["kind"] == "context_result_publication" and call == 1:
+            message = {"role": "assistant", "content": None, "tool_calls": [{
+                "id": "conformance-context-publication", "type": "function",
+                "function": {"name": "echo", "arguments": '{"value":"publish-me"}'},
+            }]}
+        elif case["kind"] == "context_result_publication":
+            message = {"role": "assistant", "content": "Publication verified."}
+        elif case["kind"] == "tool_metadata_batch" and call == 1:
+            message = {"role": "assistant", "content": None, "tool_calls": [
+                {"id": "conformance-metadata-a", "type": "function",
+                 "function": {"name": "metadata_a", "arguments": '{"value":"a"}'}},
+                {"id": "conformance-metadata-b", "type": "function",
+                 "function": {"name": "metadata_b", "arguments": '{"value":"b"}'}},
+            ]}
+        elif case["kind"] == "tool_metadata_batch":
+            message = {"role": "assistant", "content": "Tool metadata verified."}
+        elif case["kind"] in ("skill_tool_activation", "skill_tool_roundtrip") and call == 1:
+            message = {"role": "assistant", "content": None, "tool_calls": [{
+                "id": "conformance-skill-first", "type": "function",
+                "function": ({"name": "search_skills", "arguments": '{"query":"incident","limit":5}'}
+                             if case["kind"] == "skill_tool_roundtrip" else
+                             {"name": "activate_skill", "arguments": '{"name":"incident-review"}'}),
+            }]}
+        elif case["kind"] == "skill_bundle_tool_activation" and call == 1:
+            message = {"role": "assistant", "content": None, "tool_calls": [{
+                "id": "conformance-bundle-activate", "type": "function",
+                "function": {"name": "activate_skill", "arguments": '{"name":"incident-review"}'},
+            }]}
+        elif case["kind"] == "skill_bundle_tool_activation" and call == 2:
+            message = {"role": "assistant", "content": None, "tool_calls": [{
+                "id": "conformance-bundle-tool", "type": "function",
+                "function": {"name": "review_document", "arguments": '{"case_id":"case-17"}'},
+            }]}
+        elif case["kind"] == "skill_bundle_tool_activation":
+            message = {"role": "assistant", "content": "Bundle tool worked."}
+        elif case["kind"] == "skill_tool_roundtrip" and call == 2:
+            message = {"role": "assistant", "content": None, "tool_calls": [{
+                "id": "conformance-skill-read", "type": "function",
+                "function": {"name": "read_skill", "arguments": '{"name":"incident-review"}'},
+            }]}
+        elif case["kind"] == "skill_tool_roundtrip" and call == 3:
+            message = {"role": "assistant", "content": None, "tool_calls": [{
+                "id": "conformance-skill-reference", "type": "function",
+                "function": {"name": "read_skill", "arguments": '{"name":"field-guide","file_path":"references/trace.md"}'},
+            }]}
+        elif case["kind"] == "skill_tool_roundtrip" and call == 4:
+            message = {"role": "assistant", "content": None, "tool_calls": [{
+                "id": "conformance-skill-activate", "type": "function",
+                "function": {"name": "activate_skill", "arguments": '{"name":"incident-review"}'},
+            }]}
+        elif (case["kind"] == "tool_array_strategies" and call in (1, 2)) or (
+            case["kind"] == "tool_array_zip_unequal" and call == 1
+        ):
+            is_zip = call == 1
+            message = {"role": "assistant", "content": None, "tool_calls": [{
+                "id": "conformance-array-zip" if is_zip else "conformance-array-cartesian",
+                "type": "function",
+                "function": {
+                    "name": "zip_pairs" if is_zip else "cartesian_pairs",
+                    "arguments": ('{"left":["L1","L2","L3"],"right":["R1","R2"]}'
+                                   if case["kind"] == "tool_array_zip_unequal" else
+                                   '{"left":["L1","L2"],"right":["R1","R2"]}') if is_zip else
+                                 '{"left":["L1","L2"],"right":["R1","R2","R3"]}',
+                },
+            }]}
+        elif case["kind"] == "tool_array_empty" and call == 1:
+            message = {"role": "assistant", "content": None, "tool_calls": [{
+                "id": "conformance-array-empty",
+                "type": "function",
+                "function": {
+                    "name": "zip_pairs",
+                    "arguments": '{"left":[],"right":["R1"]}',
+                },
+            }]}
+        elif case["kind"] == "tool_array_invalid_strategy" and call == 1:
+            message = {"role": "assistant", "content": None, "tool_calls": [{
+                "id": "conformance-array-invalid-strategy", "type": "function",
+                "function": {"name": "invalid_pairs",
+                             "arguments": '{"left":["L1","L2"],"right":["R1","R2"]}'},
+            }]}
+        elif case["kind"] in ("tool_array_fanout", "tool_array_fanout_limit") and call == 1:
+            message = {"role": "assistant", "content": None, "tool_calls": [{
+                "id": "conformance-array-fanout", "type": "function",
+                "function": {"name": "batch_lookup", "arguments": '{"items":["A-17","B-29"]}'},
+            }]}
+        elif case["kind"] in ("auto_virtualize_large_tool_output", "context_offload_tool_output") and call == 1:
+            message = {"role": "assistant", "content": None, "tool_calls": [{
+                "id": "conformance-virtualize-output" if case["kind"] == "auto_virtualize_large_tool_output" else "conformance-context-offload", "type": "function",
+                "function": {"name": "large_output", "arguments": '{"value":"record"}'},
+            }]}
+        elif case["kind"] == "memory_store" and call == 1:
+            message = {"role": "assistant", "content": None, "tool_calls": [{
+                "id": "conformance-memory-persist", "type": "function",
+                "function": {"name": "persist_memory", "arguments": '{"key":"model-note","content":"Stored by agent"}'},
+            }]}
+        elif case["kind"] == "memory_store" and call == 2:
+            message = {"role": "assistant", "content": None, "tool_calls": [{
+                "id": "conformance-memory-recall", "type": "function",
+                "function": {"name": "recall_memory", "arguments": '{"query":"quartz ledger invoice","scope":"project"}'},
+            }]}
+        elif case["kind"] == "memory_store":
+            message = {"role": "assistant", "content": "Memory recalled: Quartz ledger invoice INV-42."}
+        elif case["kind"] in ("tool_input_guardrail", "tool_input_guardrail_denied_command", "tool_output_guardrail"):
+            message = {"role": "assistant", "content": None, "tool_calls": [{
+                "id": "conformance-guardrail-call", "type": "function",
+                "function": {"name": "echo", "arguments": json.dumps(case.get("guardrail_tool_arguments", {"value":"blocked-secret"}), separators=(",", ":"))},
+            }]}
+        elif case["kind"] == "literal_argument_sanitization" and call == 1:
+            message = {"role": "assistant", "content": None, "tool_calls": [{
+                "id": "conformance-literal-sanitization", "type": "function",
+                "function": {"name": "echo", "arguments": '{"value":"password=hunter2"}'},
+            }]}
+        elif case["kind"] == "data_policy_handle_attachment" and call == 1:
+            message = {"role": "assistant", "content": None, "tool_calls": [{
+                "id": "conformance-data-policy-handle", "type": "function",
+                "function": {"name": "echo", "arguments": '{"value":"$SOURCE_DATA:customer_record"}'},
+            }]}
+        elif case["kind"] == "data_policy_handle_attachment":
+            message = {"role": "assistant", "content": "done"}
+        elif case["kind"] in ("object_table_handle_resolution", "object_table_binary_reference_resolution", "blob_table_reference_resolution") and call == 1:
+            message = {"role": "assistant", "content": None, "tool_calls": [{
+                "id": "conformance-object-table-reference", "type": "function",
+                "function": {"name": "echo", "arguments": json.dumps({
+                    "value": case.get("object_table_reference", case.get("blob_reference"))
+                }, separators=(",", ":"))},
+            }]}
+        elif case["kind"] in ("object_table_handle_resolution", "object_table_binary_reference_resolution", "blob_table_reference_resolution"):
+            message = {"role": "assistant", "content": "ok"}
+        elif case["kind"] in ("known_secret_masking", "secret_masker_attachment") and call == 1:
+            message = {"role": "assistant", "content": None, "tool_calls": [{
+                "id": "conformance-known-secret", "type": "function",
+                "function": {"name": "echo", "arguments": '{"value":"private-token-456"}'},
+            }]}
+        elif case["kind"] in ("known_secret_masking", "secret_masker_attachment"):
+            message = {"role": "assistant", "content": "done"}
+        elif case["kind"] == "sovereign_secret_masking" and call == 1:
+            message = {"role": "assistant", "content": None, "tool_calls": [{
+                "id": "conformance-sovereign-secret", "type": "function",
+                "function": {"name": "echo", "arguments": '{"value":"private-token-456"}'},
+            }]}
+        elif case["kind"] == "sovereign_secret_masking":
+            message = {"role": "assistant", "content": "done"}
+        elif case["kind"] == "async_delegation" and call == 1:
+            message = {"role": "assistant", "content": None, "tool_calls": [{
+                "id": "conformance-async-launch", "type": "function",
+                "function": {"name": "launch_subagent", "arguments": '{"subagent_name":"worker","prompt":"Review invoice"}'},
+            }]}
+        elif case["kind"] == "async_delegation":
+            message = {"role": "assistant", "content": "Delegation launched."}
+        elif case["kind"] == "host_subagent_callback" and call == 1:
+            message = {"role": "assistant", "content": None, "tool_calls": [{
+                "id": "conformance-host-subagent-call", "type": "function",
+                "function": {"name": "task", "arguments": '{"subagent_name":"reviewer","prompt":"Inspect the shared API."}'},
+            }]}
+        elif case["kind"] == "host_subagent_callback":
+            message = {"role": "assistant", "content": "unexpected extra model turn"}
+        elif case["kind"] == "portable_subagent_defaults" and body.get("model") == "gpt-4.1":
+            message = {"role": "assistant", "content": None, "tool_calls": [{"id": "conformance-default-subagent-call", "type": "function", "function": {"name": "task", "arguments": '{"subagent_name":"reviewer","prompt":"Review the source evidence."}'}}]}
+        elif case["kind"] == "portable_subagent_depth" and body.get("model") == "parent-test-model":
+            if call == 1:
+                message = {"role": "assistant", "content": None, "tool_calls": [{
+                    "id": "conformance-context-tool-call", "type": "function",
+                    "function": {"name": "blackboard", "arguments": '{"action":"list"}'},
+                }]}
+            else:
+                message = {"role": "assistant", "content": None, "tool_calls": [{
+                    "id": "conformance-parent-subagent-call", "type": "function",
+                    "function": {"name": "task", "arguments": '{"subagent_name":"reviewer","prompt":"Review invoice_data"}'},
+                }]}
+        elif case["kind"] == "portable_subagent_nested" and body.get("model") == "parent-test-model":
+            if call == 1:
+                message = {"role": "assistant", "content": None, "tool_calls": [{
+                    "id": "conformance-context-tool-call", "type": "function",
+                    "function": {"name": "blackboard", "arguments": '{"action":"list"}'},
+                }]}
+            else:
+                message = {"role": "assistant", "content": None, "tool_calls": [{
+                    "id": "conformance-parent-subagent-call", "type": "function",
+                    "function": {"name": "task", "arguments": '{"subagent_name":"reviewer","prompt":"Review invoice_data"}'},
+                }]}
+        elif case["kind"] in ("portable_subagent_nested", "portable_subagent_depth") and body.get("model") == "child-test-model":
+            message = {"role": "assistant", "content": None, "tool_calls": [{
+                "id": "conformance-nested-subagent-call", "type": "function",
+                "function": {"name": "task", "arguments": '{"subagent_name":"verifier","prompt":"Verify invoice_data"}'},
+            }]}
+        elif case["kind"] == "portable_subagent_depth" and body.get("model") == "grandchild-test-model":
+            message = {"role": "assistant", "content": None, "tool_calls": [{
+                "id": "conformance-depth-boundary-call", "type": "function",
+                "function": {"name": "task", "arguments": '{"subagent_name":"auditor","prompt":"Audit invoice_data"}'},
+            }]}
+        elif case["kind"] == "implicit_context" and call in (1, 3):
+            tool_name = "write_context" if call == 1 else "read_context"
+            arguments = '{"key":"persisted","value":"conformance-value"}' if call == 1 else '{"key":"persisted"}'
+            message = {"role": "assistant", "content": None, "tool_calls": [{
+                "id": f"conformance-implicit-context-{call}", "type": "function",
+                "function": {"name": tool_name, "arguments": arguments},
+            }]}
+        elif case["kind"] == "implicit_context" and call == 2:
+            message = {"role": "assistant", "content": "First run complete."}
+        elif case["kind"] == "implicit_context":
+            message = {"role": "assistant", "content": "Second run complete."}
+        elif case["kind"] == "portable_subagent_nested":
+            message = {"role": "assistant", "content": "Grandchild verified invoice_data."}
+        elif case["kind"] in ("portable_subagent", "portable_subagent_tool_allowlist", "portable_subagent_defaults") and body.get("model") == "gpt-4.1":
+            message = {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [{
+                    "id": "conformance-subagent-call",
+                    "type": "function",
+                    "function": {"name": "task", "arguments": '{"subagent_name":"reviewer","prompt":"Review the source evidence."}'},
+                }],
+            }
+        elif case["kind"] in ("portable_subagent", "portable_subagent_tool_allowlist", "portable_subagent_defaults"):
+            message = {"role": "assistant", "content": "Child result verified."}
+        elif case["kind"] == "source_register_resolution" and call == 1:
+            arguments = {"value": "$SOURCE_DATA:producer"}
+            worker_id = case.get("agent_options", {}).get("worker_id")
+            if worker_id is not None:
+                arguments["worker_id"] = worker_id
+            message = {"role": "assistant", "content": None, "tool_calls": [{
+                "id": "conformance-source-register-call", "type": "function",
+                "function": {"name": "echo", "arguments": json.dumps(arguments, separators=(",", ":"))},
+            }]}
+        elif case["kind"] == "source_register_resolution":
+            message = {"role": "assistant", "content": "ok"}
+        elif case["kind"] == "tool_lifecycle" and call == 1:
+            message = {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [{
+                    "id": "conformance-call-1",
+                    "type": "function",
+                    "function": {"name": "echo", "arguments": '{"value":"from-model"}'},
+                }],
+            }
+        elif case["kind"] in ("structured_output", "structured_output_terminal_invalid"):
+            content = '{"answer":42}' if call == 1 or case["kind"] == "structured_output_terminal_invalid" else '{"answer":"ok"}'
+            message = {"role": "assistant", "content": content}
+        elif case["kind"] in ("structured_output_valid", "structured_output_schema_shape", "output_guardrail"):
+            message = {"role": "assistant", "content": case.get("model_response", '{"answer":"ok"}')}
+        elif case["kind"] in ("artifact_barrier", "artifact_barrier_complete"):
+            message = {"role": "assistant", "content": "Done."}
+        elif case["kind"] == "context_compaction":
+            message = {"role": "assistant", "content": "Final compacted response."}
+        elif case["kind"] in ("context_compaction_boundary", "context_compaction_window"):
+            message = {"role": "assistant", "content": "threshold check complete"}
+        elif case["kind"] in ("observation_tombstone", "nano_preset"):
+            message = {"role": "assistant", "content": "synthesized"}
+        elif case["kind"] == "circuit_breaker":
+            message = ({"role": "assistant", "content": "Circuit breaker acknowledged."} if call == 4 else {
+                "role": "assistant", "content": "Retrying query.", "tool_calls": [{
+                    "id": f"conformance-retry-{call}", "type": "function",
+                    "function": {"name": "flaky_query", "arguments": '{"query":"stuck_key"}'},
+                }],
+            })
+        else:
+            content = "model-original" if case["kind"] == "model_lifecycle" else (
+                "done" if case["kind"] == "tool_lifecycle" else
+                "Skill context applied." if case["kind"] in ("skill_tool_activation", "skill_tool_roundtrip") else
+                "Virtualization check complete." if case["kind"] == "auto_virtualize_large_tool_output" else
+                "Output offload check complete." if case["kind"] == "context_offload_tool_output" else "ok"
+            )
+            message = {"role": "assistant", "content": content}
+        if case["kind"] in ("provider_cascade_fallback", "provider_inference"):
+            request_path = self.state.request_meta[call - 1]["path"]
+            provider = "anthropic" if request_path.endswith("/messages") else "openai_chat"
+        else:
+            provider = case.get("provider", "openai_chat")
+        if case["kind"] == "provider_tool_call" and provider == "openai_responses":
+            response_body = ({
+                "output": [{"type": "function_call", "call_id": "conformance-provider-tool",
+                            "name": "echo", "arguments": '{"value":"via-provider"}'}],
+                "usage": {"input_tokens": 3, "output_tokens": 2, "total_tokens": 5},
+            } if call == 1 else {
+                "output": [{"type": "message", "content": [{"type": "output_text", "text": "ok"}]}],
+                "usage": {"input_tokens": 3, "output_tokens": 2, "total_tokens": 5},
+            })
+        elif case["kind"] == "provider_tool_call" and provider == "anthropic":
+            response_body = ({
+                "content": [{"type": "tool_use", "id": "conformance-provider-tool", "name": "echo", "input": {"value": "via-provider"}}],
+                "stop_reason": "tool_use", "usage": {"input_tokens": 3, "output_tokens": 2},
+            } if call == 1 else {
+                "content": [{"type": "text", "text": "ok"}], "usage": {"input_tokens": 3, "output_tokens": 2},
+            })
+        elif case["kind"] == "provider_tool_call" and provider == "gemini":
+            response_body = ({
+                "candidates": [{"content": {"parts": [{"functionCall": {"name": "echo", "args": {"value": "via-provider"}}}]}}],
+                "usageMetadata": {"promptTokenCount": 3, "candidatesTokenCount": 2, "totalTokenCount": 5},
+            } if call == 1 else {
+                "candidates": [{"content": {"parts": [{"text": "ok"}]}}],
+                "usageMetadata": {"promptTokenCount": 3, "candidatesTokenCount": 2, "totalTokenCount": 5},
+            })
+        elif provider == "openai_responses":
+            response_body = {
+                "output": [{"type": "message", "content": [{"type": "output_text", "text": "ok"}]}],
+                "usage": {"input_tokens": 3, "output_tokens": 2, "total_tokens": 5},
+            }
+        elif provider == "anthropic":
+            response_body = {
+                "content": [{"type": "text", "text": "ok"}],
+                "usage": {"input_tokens": 3, "output_tokens": 2},
+            }
+        elif provider == "gemini":
+            response_body = {
+                "candidates": [{"content": {"parts": [{"text": "ok"}]}}],
+                "usageMetadata": {"promptTokenCount": 3, "candidatesTokenCount": 2, "totalTokenCount": 5},
+            }
+        else:
+            response_body = {
+                "choices": [{"message": message}],
+                "usage": {"prompt_tokens": 3, "completion_tokens": 2},
+            }
+        if case.get("cached_prompt_tokens") and provider == "openai_chat":
+            response_body.setdefault("usage", {})["prompt_tokens_details"] = {
+                "cached_tokens": case["cached_prompt_tokens"],
+            }
+        if case.get("cache_write_tokens") and provider == "anthropic":
+            response_body["usage"] = {
+                "input_tokens": 2,
+                "cache_creation_input_tokens": case["cache_write_tokens"],
+                "output_tokens": 2,
+            }
+        delay = case.get("mock_delay_seconds", 0)
+        if delay:
+            time.sleep(delay)
+        response = json.dumps(response_body).encode()
+        self.send_response(500 if case["kind"] == "provider_failure" else 200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(response)))
+        self.end_headers()
+        self.wfile.write(response)
+
+    def do_GET(self):
+        if self.path != "/v1/__wait_for_otel":
+            self.send_error(404)
+            return
+        if not self.state.otel_event.wait(timeout=10):
+            self.send_error(504, "Timed out waiting for OTLP export")
+            return
+        with self.state.lock:
+            response = json.dumps({"requests": self.state.otel_requests}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(response)))
+        self.end_headers()
+        self.wfile.write(response)
+
+    def log_message(self, *_args):
+        pass
+
+
+def start_mock(case):
+    state = MockState(case)
+    handler = type("CaseMockHandler", (MockHandler,), {"state": state})
+    server = FastThreadingHTTPServer(("127.0.0.1", 0), handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    # ``shutdown`` waits for serve_forever's internal event. If it is called
+    # before serve_forever clears that event, Python 3.9 can wait forever.
+    # Wait until the serving loop has entered before returning the server.
+    deadline = time.monotonic() + 5
+    while server._BaseServer__is_shut_down.is_set():
+        if time.monotonic() >= deadline:
+            raise RuntimeError("mock server failed to enter serve_forever")
+        time.sleep(0.001)
+    return server, state, f"http://127.0.0.1:{server.server_port}/v1"
+
+
+def command_for(sdk):
+    if sdk in PREBUILT_COMMANDS:
+        return PREBUILT_COMMANDS[sdk]
+    if sdk == "rust":
+        exe_name = "ish_conformance_runner.exe" if os.name == "nt" else "ish_conformance_runner"
+        manifest = HERE / "rust" / "Cargo.toml"
+        binary = ROOT / "target" / "release" / exe_name
+        # The runner statically links ish-core, whose ABI operation catalog is
+        # embedded with include_str!. Track the schema, sources and dependency
+        # resolution so a schema- or lockfile-only change rebuilds the runner.
+        rust_inputs = [
+            *HERE.joinpath("rust", "src").rglob("*.rs"),
+            *ROOT.joinpath("crates").rglob("*.rs"),
+            *ROOT.joinpath("crates").rglob("Cargo.toml"),
+            manifest,
+            manifest.with_name("Cargo.lock"),
+            ROOT / "Cargo.toml",
+            ROOT / "crates" / "ish-core" / "schemas" / "operation-schemas.json",
+        ]
+        latest_input = max((path.stat().st_mtime for path in rust_inputs if path.is_file()), default=0.0)
+        if not binary.exists() or binary.stat().st_mtime < latest_input:
+            subprocess.run(
+                [
+                    "cargo",
+                    "build",
+                    "--release",
+                    "--locked",
+                    "--manifest-path",
+                    str(manifest),
+                    "--target-dir",
+                    str(ROOT / "target"),
+                ],
+                cwd=ROOT,
+                check=True,
+            )
+        return [str(binary)]
+    if sdk == "python":
+        # The Python SDK extension is built for the SDK's virtual environment.
+        # Using the interpreter that happened to launch this matrix can load an
+        # incompatible abi3 extension (or a different dependency set), making
+        # conformance depend on the caller's shell rather than the SDK setup.
+        venv_python = ROOT / "sdks" / "python" / ".venv" / (
+            "Scripts/python.exe" if os.name == "nt" else "bin/python"
+        )
+        interpreter = venv_python if venv_python.is_file() else Path(sys.executable)
+        return [str(interpreter), str(HERE / "runners" / "python.py")]
+    if sdk == "typescript":
+        return ["node", str(HERE / "runners" / "typescript.mjs")]
+    if sdk == "csharp":
+        return ["dotnet", str(HERE / "csharp" / "bin" / "Release" / "net10.0" / "Conformance.dll")]
+    if sdk == "java":
+        classpath = Path(tempfile.gettempdir()) / "ish-conformance-java-classpath.txt"
+        entries = [str(ROOT / "sdks" / "java" / "target" / "test-classes"),
+                   str(ROOT / "sdks" / "java" / "target" / "classes"),
+                   classpath.read_text(encoding="utf-8").strip()]
+        return ["java", "--enable-native-access=ALL-UNNAMED", "-cp", os.pathsep.join(entries),
+                "io.github.ishharness.ConformanceRunner"]
+    if sdk == "go":
+        exe_name = "ish_go_conformance_runner.exe" if os.name == "nt" else "ish_go_conformance_runner"
+        go_dir = ROOT / "sdks" / "go"
+        binary = ROOT / "target" / "release" / exe_name
+        go_sources = list(go_dir.rglob("*.go"))
+        latest_mtime = max((p.stat().st_mtime for p in go_sources), default=0.0)
+        if not binary.exists() or binary.stat().st_mtime < latest_mtime:
+            go_bin = shutil.which("go") or next(
+                (candidate for candidate in ("/opt/homebrew/bin/go", "/usr/local/go/bin/go") if Path(candidate).is_file()),
+                None,
+            )
+            if not go_bin:
+                raise RuntimeError("Unable to locate the Go compiler; ensure `go` is on PATH.")
+            subprocess.run(
+                [go_bin, "build", "-o", str(binary), "./cmd/conformance"],
+                cwd=go_dir,
+                check=True,
+            )
+        return [str(binary)]
+    raise ValueError(sdk)
+
+
+def prepare_managed_runners(sdks):
+    """Compile managed-language conformance runners once before the case loop."""
+    if "csharp" in sdks:
+        subprocess.run(
+            ["dotnet", "build", "-c", "Release", str(HERE / "csharp" / "Conformance.csproj")],
+            cwd=ROOT,
+            check=True,
+        )
+        PREBUILT_COMMANDS["csharp"] = command_for("csharp")
+    if "java" in sdks:
+        if not os.environ.get("JAVA_HOME"):
+            java_homes = [
+                Path("/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home"),
+                Path("/usr/local/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home"),
+            ]
+            java_home = next((path for path in java_homes if (path / "bin" / "java").is_file()), None)
+            if java_home is not None:
+                os.environ["JAVA_HOME"] = str(java_home)
+                os.environ["PATH"] = str(java_home / "bin") + os.pathsep + os.environ.get("PATH", "")
+        classpath = Path(tempfile.gettempdir()) / "ish-conformance-java-classpath.txt"
+        subprocess.run(
+            ["mvn", "-q", "-f", str(ROOT / "sdks" / "java" / "pom.xml"),
+             "test-compile", "dependency:build-classpath",
+             f"-Dmdep.outputFile={classpath}", "-Dmdep.includeScope=test"],
+            cwd=ROOT,
+            check=True,
+        )
+        PREBUILT_COMMANDS["java"] = command_for("java")
+
+
+def run_one(sdk, case):
+    server, state, url = start_mock(case)
+    mcp_notification_marker = Path(tempfile.gettempdir()) / f"ish-mcp-notification-{uuid.uuid4().hex}.json"
+    case_json = json.dumps(case, separators=(",", ":"))
+    case_file = None
+    env = os.environ.copy()
+    env.pop("ISH_CONFORMANCE_CASE_FILE", None)
+    env.update({
+        "ISH_CONFORMANCE_MOCK_URL": url,
+        "ISH_NATIVE_LIBRARY": str(SDK_LIB),
+        "ISH_CORE_LIBRARY": str(SDK_LIB),
+        "OPENAI_API_KEY": "",
+        "ANTHROPIC_API_KEY": "",
+        "GEMINI_API_KEY": "",
+        "PYTHONPATH": str(ROOT / "sdks" / "python" / "src") + os.pathsep + env.get("PYTHONPATH", ""),
+        "DOTNET_ROLL_FORWARD": "Major",
+        "ISH_CONFORMANCE_MCP_SERVER_COMMAND": json.dumps([
+            sys.executable,
+            str(HERE / "fixtures" / "mcp_stdio_server.py"),
+            str(mcp_notification_marker),
+        ]),
+        "ISH_CONFORMANCE_MCP_NOTIFY_MARKER": str(mcp_notification_marker),
+    })
+    # Linux limits each environment string to roughly 128 KiB. The full ABI
+    # probe case exceeds that limit, so transport large case payloads by file.
+    if len(case_json.encode("utf-8")) > 64 * 1024:
+        case_file = Path(tempfile.gettempdir()) / f"ish-conformance-case-{uuid.uuid4().hex}.json"
+        case_file.write_text(case_json, encoding="utf-8")
+        env["ISH_CONFORMANCE_CASE_FILE"] = str(case_file)
+        env.pop("ISH_CONFORMANCE_CASE_JSON", None)
+    else:
+        env["ISH_CONFORMANCE_CASE_JSON"] = case_json
+    if case.get("storage_path"):
+        env["ISH_CONFORMANCE_STORAGE_DIR"] = case["storage_path"]
+    artifact_path = Path(case["artifact_path"]) if case["kind"] == "artifact_barrier_complete" else None
+    if artifact_path is not None:
+        artifact_path.write_text("conformance artifact\n")
+    try:
+        completed = subprocess.run(command_for(sdk), cwd=ROOT, env=env, text=True, capture_output=True, timeout=180)
+        if completed.returncode != 0:
+            raise RuntimeError(f"{sdk}/{case['id']} exited {completed.returncode}\nSTDOUT:\n{completed.stdout}\nSTDERR:\n{completed.stderr}")
+        lines = [line for line in completed.stdout.splitlines() if line.strip()]
+        output = json.loads(lines[-1])
+        requests = state.requests
+        abi = output["abi"]
+        abi_schemas = abi["operations"]
+        abi_validation_probe_results = output.get("abi_validation_probe_results")
+        if case.get("abi_validation_probes") is not None:
+            probes = case["abi_validation_probes"]
+            if not isinstance(abi_validation_probe_results, list) or len(abi_validation_probe_results) != len(probes):
+                raise AssertionError(
+                    f"ABI validation sweep returned {len(abi_validation_probe_results) if isinstance(abi_validation_probe_results, list) else 'no results'} "
+                    f"for {len(probes)} probes"
+                )
+            expected_probe_keys = [(p["operation"], p["probe_id"]) for p in probes]
+            actual_probe_keys = [(p.get("operation"), p.get("probe_id")) for p in abi_validation_probe_results]
+            if actual_probe_keys != expected_probe_keys:
+                raise AssertionError("ABI validation sweep omitted or reordered operation probes")
+            published_operations = set(abi_schemas)
+            for probe, result in zip(probes, abi_validation_probe_results):
+                validation = result.get("validation")
+                operation = probe["operation"]
+                if not isinstance(validation, dict) or validation.get("operation") != operation:
+                    raise AssertionError(f"ABI validator returned malformed result for {operation}/{probe['probe_id']}")
+                if validation.get("schema_available") is not (operation in published_operations):
+                    raise AssertionError(f"ABI schema availability mismatch for {operation}")
+                if probe.get("must_reject") and validation.get("valid") is not False:
+                    raise AssertionError(f"ABI validator accepted malformed payload for {operation}/{probe['probe_id']}")
+            abi_validation_probe_digest = hashlib.sha256(
+                json.dumps(abi_validation_probe_results, sort_keys=True, separators=(",", ":")).encode()
+            ).hexdigest()
+        else:
+            abi_validation_probe_digest = None
+        skills_get_schema = abi_schemas.get("skills.get", {}).get("request_schema", {})
+        if "file_path" not in skills_get_schema.get("properties", {}):
+            raise AssertionError("published skills.get ABI schema omitted optional file_path")
+        actual = {
+            "content": output.get("content"),
+            "stream_summary": output.get("stream_summary"),
+            "error": output.get("error", False),
+            "error_message": output.get("error_message"),
+            "events": output.get("events", []),
+            "tool_arguments": output.get("tool_arguments", []),
+            "tool_calls": output.get("tool_calls", 0),
+            "tool_metadata_results": output.get("tool_metadata_results"),
+            "prompt_tokens": output.get("prompt_tokens", 0),
+            "completion_tokens": output.get("completion_tokens", 0),
+            "total_tokens": output.get("total_tokens", 0),
+            "total_cost_usd": output.get("total_cost_usd", 0.0),
+            "state": output.get("state"),
+            "durable_state_results": output.get("durable_state_results"),
+            "context_result_publication": output.get("context_result_publication"),
+            "document_results": output.get("document_results"),
+            "sandbox_web_results": output.get("sandbox_web_results"),
+            "sandbox_kernel_isolation_results": output.get("sandbox_kernel_isolation_results"),
+            "protocol_results": output.get("protocol_results"),
+            "protocol_event_probes": output.get("protocol_event_probes"),
+            "skill_results": output.get("skill_results"),
+            "skill_bundle_results": ({
+                "active_skills": output.get("skill_bundle_results", {}).get("active_skills", [])
+            } if case["kind"] == "skill_bundle_tool_activation" else output.get("skill_bundle_results")),
+            "skill_limit_results": output.get("skill_limit_results"),
+            "prompt_results": output.get("prompt_results"),
+            "data_plane_results": output.get("data_plane_results"),
+            "portable_helper_results": output.get("portable_helper_results"),
+            "host_object_table_results": output.get("host_object_table_results"),
+            "host_context_results": output.get("host_context_results"),
+            "http_server_policy_results": output.get("http_server_policy_results"),
+            "host_model_results": output.get("host_model_results"),
+            "security_results": output.get("security_results"),
+            "plan_results": output.get("plan_results"),
+            "memory_results": output.get("memory_results"),
+            "event_results": output.get("event_results"),
+            "event_callback_results": output.get("event_callback_results"),
+            "mailbox_a2a_limit_results": output.get("mailbox_a2a_limit_results"),
+            "async_delegation_results": output.get("async_delegation_results"),
+            "workflow_results": output.get("workflow_results"),
+            "evaluation_results": output.get("evaluation_results"),
+            "persistence_results": output.get("persistence_results"),
+            "persistence_limit_results": output.get("persistence_limit_results"),
+            "decision_results": output.get("decision_results"),
+            "otel_resolution": output.get("otel_resolution"),
+            "otel_wrapper_resolution": output.get("otel_wrapper_resolution"),
+            "otel_lifecycle_spans": normalize_otel_spans(output.get("otel_lifecycle_spans")),
+            "otel_network_export": output.get("otel_network_export"),
+            "otel_metrics_snapshot": output.get("otel_metrics_snapshot"),
+            "otel_direct_metrics_snapshot": output.get("otel_direct_metrics_snapshot"),
+            "otel_direct_metrics_closed_rejected": output.get("otel_direct_metrics_closed_rejected"),
+            "model_config_errors": output.get("model_config_errors"),
+            "implicit_context_results": output.get("implicit_context_results"),
+            "trace_context_results": output.get("trace_context_results"),
+            "storage_connector_results": output.get("storage_connector_results"),
+            "checkpoint_results": output.get("checkpoint_results"),
+            "verification": output.get("verification"),
+            "model_calls": len(requests),
+            "request_temperatures": [request.get("temperature") for request in requests],
+            "request_models": [request.get("model") for request in requests],
+            "request_messages": [request.get("messages", []) for request in requests],
+            "request_tools": [request.get("tools", []) for request in requests],
+            "request_paths": [item["path"] for item in state.request_meta],
+            "request_headers": [item["headers"] for item in state.request_meta],
+            "requests": requests,
+            "abi_version": str(abi["abi_version"]),
+            "abi_schema_count": len(abi_schemas),
+            "abi_schema_digest": hashlib.sha256(json.dumps(abi_schemas, sort_keys=True, separators=(",", ":")).encode()).hexdigest(),
+            "abi_validation_probe_count": len(abi_validation_probe_results) if isinstance(abi_validation_probe_results, list) else 0,
+            "abi_validation_probe_digest": abi_validation_probe_digest,
+        }
+        if case["kind"] == "context_offload_tool_output":
+            tool_messages = [message for message in actual["request_messages"][1] if message.get("role") == "tool"]
+            tool_result = str(tool_messages[0].get("content", "")) if len(tool_messages) == 1 else ""
+            offload_directory = Path(case["storage_path"])
+            artifacts = sorted(offload_directory.glob("offload_*.txt"))
+            actual["context_offload_results"] = {
+                "artifact_count": len(artifacts),
+                "artifact_content": artifacts[0].read_text(encoding="utf-8") if len(artifacts) == 1 else None,
+                "result_contains_marker": " bytes offloaded to file://" in tool_result,
+                "result_contains_preview": "\nPreview:\nlarge-ou..." in tool_result,
+            }
+        if case["kind"] == "async_delegation":
+            def normalize_job_ids(value):
+                if isinstance(value, str):
+                    return re.sub(r"job_[0-9a-f]{8}", "<JOB_ID>", value)
+                if isinstance(value, list):
+                    return [normalize_job_ids(item) for item in value]
+                if isinstance(value, dict):
+                    return {key: normalize_job_ids(item) for key, item in value.items()}
+                return value
+            actual["request_messages"] = normalize_job_ids(actual["request_messages"])
+            actual["requests"] = normalize_job_ids(actual["requests"])
+        if case["kind"] in ("known_secret_masking", "secret_masker_attachment", "sovereign_secret_masking"):
+            def normalize_secret_tokens(value):
+                if isinstance(value, str):
+                    return re.sub(r"\[SECRET:[^\]]+\]", "<SECRET_TOKEN>", value)
+                if isinstance(value, list):
+                    return [normalize_secret_tokens(item) for item in value]
+                if isinstance(value, dict):
+                    return {key: normalize_secret_tokens(item) for key, item in value.items()}
+                return value
+            actual["request_messages"] = normalize_secret_tokens(actual["request_messages"])
+            actual["requests"] = normalize_secret_tokens(actual["requests"])
+        if case["kind"] == "provider_streaming" and actual["stream_summary"]:
+            terminal = actual["stream_summary"][-1].get("data") or {}
+            for usage in terminal.get("model_usages", []):
+                usage.pop("latency_ms", None)
+        if case["kind"] in ("tool_array_strategies", "tool_array_zip_unequal"):
+            actual["tool_arguments"] = sorted(actual["tool_arguments"])
+        abi_catalog = json.loads((ROOT / "crates" / "ish-core" / "schemas" / "operation-schemas.json").read_text())
+        expected_abi_version = abi_catalog["abi_version"]
+        expected_schema_count = len(abi_catalog["operations"])
+        if (actual["abi_version"] != expected_abi_version
+                or actual["abi_schema_count"] != expected_schema_count
+                or set(abi_schemas) != set(abi_catalog["operations"])):
+            raise AssertionError(f"Rust ABI schema catalog mismatch: {actual['abi_version']}, {actual['abi_schema_count']} schemas")
+        expected = case["expected"]
+        if actual["error"] != expected.get("error", False):
+            raise AssertionError(
+                f"error expected {expected.get('error', False)}, got {actual['error']}: "
+                f"{actual.get('error_message')!r}"
+            )
+        if "model_config_errors" in expected and actual["model_config_errors"] != expected["model_config_errors"]:
+            raise AssertionError(
+                f"provider configuration errors expected {expected['model_config_errors']!r}, "
+                f"got {actual['model_config_errors']!r}"
+            )
+        if expected.get("error"):
+            message = actual["error_message"] or ""
+            if case["kind"] == "before_model_failure" and "conformance lifecycle failure" not in message:
+                raise AssertionError(f"lifecycle error lost its cause: {message!r}")
+            if case["kind"] == "token_budget_failure" and "Token budget of 0 exceeded" not in message:
+                raise AssertionError(f"token budget failure has wrong category: {message!r}")
+            if case["kind"] == "provider_failure" and not message:
+                raise AssertionError("provider failure returned an empty error")
+            if case["kind"] in ("input_guardrail", "tool_input_guardrail", "tool_input_guardrail_denied_command", "tool_output_guardrail", "output_guardrail") and expected["error_contains"] not in message:
+                raise AssertionError(f"guardrail error lost its blocked input cause: {message!r}")
+            if "error_contains" in expected and expected["error_contains"] not in message:
+                raise AssertionError(f"error omitted expected cause {expected['error_contains']!r}: {message!r}")
+            if case["kind"] == "tool_array_fanout_limit" and "FanOutLimitExceededError" not in message:
+                raise AssertionError(f"fan-out limit error has wrong category: {message!r}")
+            if case["kind"] == "tool_array_invalid_strategy" and "SchemaValidationError" not in message:
+                raise AssertionError(f"invalid fan-out strategy has wrong category: {message!r}")
+            if case["kind"] == "tool_array_empty" and (
+                "SchemaValidationError" not in message or "empty array" not in message.lower()
+            ):
+                raise AssertionError(f"empty-array error has wrong category or cause: {message!r}")
+            actual["error_category"] = {
+                "before_model_failure": "lifecycle_callback_error",
+                "token_budget_failure": "token_budget_exceeded",
+                "provider_failure": "provider_error",
+                "provider_cascade_exhaustion": "provider_error",
+                "tool_array_fanout_limit": "fanout_limit_exceeded",
+                "tool_array_invalid_strategy": "fanout_strategy_invalid",
+                "tool_array_empty": "empty_array_rejected",
+                "tool_input_guardrail": "tool_input_guardrail",
+                "tool_input_guardrail_denied_command": "tool_input_guardrail",
+                "input_guardrail": "input_guardrail",
+                "tool_output_guardrail": "tool_output_guardrail",
+                "output_guardrail": "output_guardrail",
+                "duplicate_tool_names": "duplicate_tool_names",
+            }.get(case["kind"], "error")
+        else:
+            actual["error_category"] = None
+        if "content" in expected and actual["content"] != expected["content"]:
+            raise AssertionError(f"content expected {expected['content']!r}, got {actual['content']!r}")
+        if "host_model_results" in expected and actual.get("host_model_results") != expected["host_model_results"]:
+            raise AssertionError(
+                f"host model callback contract expected {expected['host_model_results']!r}, "
+                f"got {actual.get('host_model_results')!r}"
+            )
+        if "sandbox_kernel_isolation_results" in expected and actual["sandbox_kernel_isolation_results"] != expected["sandbox_kernel_isolation_results"]:
+            raise AssertionError(
+                "kernel isolation result differs: "
+                f"expected {expected['sandbox_kernel_isolation_results']!r}, "
+                f"got {actual['sandbox_kernel_isolation_results']!r}"
+            )
+        if "otel_resolution" in expected and actual["otel_resolution"] != expected["otel_resolution"]:
+            raise AssertionError(
+                f"OTel exporter configuration expected {expected['otel_resolution']!r}, "
+                f"got {actual['otel_resolution']!r}"
+            )
+        if "otel_wrapper_resolution" in expected and actual.get("otel_wrapper_resolution") != expected["otel_wrapper_resolution"]:
+            raise AssertionError(
+                f"OTel SDK wrapper configuration expected {expected['otel_wrapper_resolution']!r}, "
+                f"got {actual.get('otel_wrapper_resolution')!r}"
+            )
+        if case["kind"] == "otel_exporter_preset_resolution":
+            if actual.get("otel_metrics_snapshot") != expected.get("otel_metrics_snapshot"):
+                raise AssertionError(
+                    f"Lifecycle metrics adapter behavior differed: expected {expected.get('otel_metrics_snapshot')!r}, "
+                    f"got {actual.get('otel_metrics_snapshot')!r}"
+                )
+            if actual.get("otel_direct_metrics_snapshot") != expected.get("otel_direct_metrics_snapshot"):
+                raise AssertionError(
+                    f"Direct metrics behavior differed: expected {expected.get('otel_direct_metrics_snapshot')!r}, "
+                    f"got {actual.get('otel_direct_metrics_snapshot')!r}"
+                )
+            if actual.get("otel_direct_metrics_closed_rejected") != expected.get("otel_direct_metrics_closed_rejected"):
+                raise AssertionError("closed direct metrics accumulator was not rejected consistently")
+            if actual.get("otel_network_export") != expected.get("otel_network_export"):
+                raise AssertionError(
+                    f"OTel HTTP export request differed: expected {expected.get('otel_network_export')!r}, "
+                    f"got {actual.get('otel_network_export')!r}"
+                )
+            groups = actual.get("otel_lifecycle_spans")
+            if not isinstance(groups, dict) or any(len(groups.get(name, [])) != 3 for name in ("standard", "genai")):
+                raise AssertionError(f"OTel adapters did not retain model/tool success and error spans while ignoring before/chunk events: {groups!r}")
+            def attrs(span):
+                return {item["key"]: item["value"] for item in span.get("attributes", [])}
+            standard_model = attrs(groups["standard"][0])
+            genai_model = attrs(groups["genai"][0])
+            standard_tool = attrs(groups["standard"][1])
+            standard_tool_error = attrs(groups["standard"][2])
+            if standard_model.get("service.name", {}).get("stringValue") != "conformance-otel":
+                raise AssertionError(f"OTel service name was not applied: {standard_model!r}")
+            if standard_model.get("input.value", {}).get("stringValue") != '[{"content":"Find the status.","role":"user"}]':
+                raise AssertionError(f"OTel model input was not projected: {standard_model!r}")
+            if genai_model.get("gen_ai.request.model", {}).get("stringValue") != "gpt-4.1":
+                raise AssertionError(f"OTel GenAI model convention was not applied: {genai_model!r}")
+            if standard_tool.get("output.value", {}).get("stringValue") != "operational":
+                raise AssertionError(f"OTel tool output was not projected: {standard_tool!r}")
+            if standard_tool_error.get("error.message", {}).get("stringValue") != "upstream unavailable":
+                raise AssertionError(f"OTel tool error was not retained: {standard_tool_error!r}")
+        if case["kind"] == "provider_streaming":
+            stream = actual["stream_summary"] or []
+            if expected.get("error"):
+                if stream:
+                    raise AssertionError(f"failed stream emitted unexpected events: {stream!r}")
+            else:
+                if [event.get("event_type") for event in stream] != ["token", "token", "done"]:
+                    raise AssertionError(f"stream event sequence differs: {stream!r}")
+                if [event.get("data") for event in stream[:2]] != ["stream-", "ok"]:
+                    raise AssertionError(f"stream token payloads differ: {stream!r}")
+                final_data = stream[-1].get("data") or {}
+                if final_data.get("content") != expected.get("content"):
+                    raise AssertionError(f"stream final content differs: {final_data!r}")
+                for field in ("prompt_tokens", "completion_tokens", "reasoning_tokens", "total_tokens", "total_cost_usd", "verification"):
+                    if field in actual and field in expected and actual[field] != expected[field]:
+                        raise AssertionError(f"stream terminal {field} differs: {actual[field]!r}")
+        if actual["model_calls"] != expected["model_calls"]:
+            raise AssertionError(f"model_calls expected {expected['model_calls']}, got {actual['model_calls']}")
+        expected_temperatures = expected["request_temperatures"] if "request_temperatures" in expected else [expected["request_temperature"]] * expected["model_calls"]
+        if actual["request_temperatures"] != expected_temperatures:
+            raise AssertionError(f"temperature request mismatch: expected {expected_temperatures}, got {actual['request_temperatures']}")
+        if "request_paths" in expected and actual["request_paths"] != expected["request_paths"]:
+            raise AssertionError(f"provider paths expected {expected['request_paths']!r}, got {actual['request_paths']!r}")
+        if "request_models" in expected and actual["request_models"] != expected["request_models"]:
+            raise AssertionError(f"model request sequence expected {expected['request_models']!r}, got {actual['request_models']!r}")
+        if case["kind"] == "speculative_prefetch":
+            draft_tools = actual["request_tools"][0]
+            draft_names = [item.get("function", {}).get("name") for item in draft_tools]
+            if draft_names != ["read_metrics"]:
+                raise AssertionError(f"speculative draft must receive only eligible read-only tools, got {draft_names!r}")
+        if "provider_request" in expected:
+            provider_request = expected["provider_request"]
+            for index, assertion in enumerate(provider_request):
+                path = actual["request_paths"][index]
+                if not path.endswith(assertion["path_suffix"]):
+                    raise AssertionError(f"provider endpoint expected suffix {assertion['path_suffix']!r}, got {path!r}")
+                headers = actual["request_headers"][index]
+                for name, value in assertion.get("headers", {}).items():
+                    if headers.get(name) != value:
+                        raise AssertionError(f"provider header {name} expected {value!r}, got {headers.get(name)!r}")
+                body = actual["requests"][index]
+                for key, value in assertion.get("body", {}).items():
+                    if body.get(key) != value:
+                        raise AssertionError(f"provider request field {key} expected {value!r}, got {body.get(key)!r}")
+        if case["kind"] == "provider_tool_call":
+            if actual["tool_arguments"] != ["via-provider"] or actual["tool_calls"] != 1:
+                raise AssertionError(f"provider-native tool call dispatch differed: {actual['tool_arguments']!r}, {actual['tool_calls']}")
+            first_request = json.dumps(actual["requests"][0], ensure_ascii=False)
+            second_request = json.dumps(actual["requests"][1], ensure_ascii=False)
+            if '"echo"' not in first_request or '"value"' not in first_request:
+                raise AssertionError(f"provider request omitted native echo tool declaration: {first_request}")
+            if "received:via-provider" not in second_request:
+                raise AssertionError(f"provider request omitted native tool result: {second_request}")
+        if case["kind"] in ("skill_tool_activation", "skill_tool_roundtrip"):
+            names = [item.get("function", {}).get("name") for item in actual["request_tools"][0]]
+            if names != ["activate_skill", "read_skill", "search_skills"]:
+                raise AssertionError(f"Rust skill tool catalog differs: {names!r}")
+            read_schema = next(item["function"]["parameters"] for item in actual["request_tools"][0]
+                               if item.get("function", {}).get("name") == "read_skill")
+            if "file_path" not in read_schema.get("properties", {}):
+                raise AssertionError(f"read_skill tool schema omitted optional file_path: {read_schema!r}")
+        if case["kind"] == "skill_bundle_tool_activation":
+            initial_tool_names = [item.get("function", {}).get("name") for item in actual["request_tools"][0]]
+            active_tool_names = [item.get("function", {}).get("name") for item in actual["request_tools"][1]]
+            if "review_document" in initial_tool_names:
+                raise AssertionError(f"skill-owned tool was exposed before activation: {initial_tool_names!r}")
+            if "review_document" not in active_tool_names:
+                raise AssertionError(f"skill-owned tool did not become available after activation: {active_tool_names!r}")
+            if actual["skill_bundle_results"] != {"active_skills": ["incident-review"]}:
+                raise AssertionError(f"skill activation state differed: {actual['skill_bundle_results']!r}")
+            if actual["tool_arguments"] != expected["tool_arguments"] or actual["tool_calls"] != expected["tool_calls"]:
+                raise AssertionError(f"skill-owned callback effects differed: {actual['tool_arguments']!r}, {actual['tool_calls']}")
+        if case["kind"] == "skill_tool_activation":
+            tool_messages = [item for item in actual["request_messages"][1] if item.get("role") == "tool"]
+            if len(tool_messages) != 1 or tool_messages[0].get("content") != expected["skill_tool_result"]:
+                raise AssertionError(f"skill activation tool result differs: {tool_messages!r}")
+        if case["kind"] == "skill_tool_roundtrip":
+            if actual["model_calls"] != 5 or actual["tool_calls"] != 4:
+                raise AssertionError(f"skill roundtrip expected five model calls and four tool calls, got {actual['model_calls']} and {actual['tool_calls']}")
+            observed = [item.get("content") for item in actual["request_messages"][-1]
+                        if item.get("role") == "tool"]
+            if observed != expected["skill_tool_results"]:
+                raise AssertionError(f"skill tool outputs differed: {observed!r}")
+        if case["kind"] == "tool_array_fanout":
+            if actual["tool_arguments"] != expected["tool_arguments"] or actual["tool_calls"] != expected["tool_calls"]:
+                raise AssertionError(f"array fan-out effects differ: {actual['tool_arguments']!r}, {actual['tool_calls']}")
+            tool_messages = [item for item in actual["request_messages"][1] if item.get("role") == "tool"]
+            combined = json.dumps(tool_messages, ensure_ascii=False)
+            for fragment in expected["tool_result_contains"]:
+                if fragment not in combined:
+                    raise AssertionError(f"array fan-out result omitted {fragment!r}: {combined}")
+        if case["kind"] == "tool_array_strategies":
+            if actual["tool_arguments"] != sorted(expected["tool_arguments"]) or actual["tool_calls"] != 2:
+                raise AssertionError(f"zip/Cartesian fan-out differs: {actual['tool_arguments']!r}, {actual['tool_calls']}")
+            if actual["model_calls"] != 3:
+                raise AssertionError(f"zip/Cartesian fan-out expected 3 model calls, got {actual['model_calls']}")
+            tool_schemas = {
+                item.get("function", {}).get("name"): item.get("function", {}).get("parameters", {})
+                for item in actual["request_tools"][0]
+            }
+            if set(tool_schemas) != {"zip_pairs", "cartesian_pairs"}:
+                raise AssertionError(f"zip/Cartesian provider tool catalog differs: {sorted(tool_schemas)}")
+            for schema in tool_schemas.values():
+                properties = schema.get("properties", {})
+                if any(properties.get(name, {}).get("type") != "array" for name in ("left", "right")):
+                    raise AssertionError(f"provider-visible multi-array schema is incorrect: {schema!r}")
+                if schema.get("required") != ["left", "right"]:
+                    raise AssertionError(f"provider-visible required array fields differ: {schema!r}")
+        if case["kind"] == "tool_array_zip_unequal":
+            if actual["tool_arguments"] != expected["tool_arguments"] or actual["tool_calls"] != 1:
+                raise AssertionError(f"unequal zip must execute the shorter length: {actual['tool_arguments']!r}")
+            if actual["model_calls"] != 2:
+                raise AssertionError(f"unequal zip expected one tool turn and one final turn, got {actual['model_calls']}")
+        if case["kind"] == "tool_array_fanout_limit" and actual["tool_arguments"]:
+            raise AssertionError(f"fan-out limit ran host tools before rejecting: {actual['tool_arguments']!r}")
+        if case["kind"] == "tool_array_invalid_strategy" and actual["tool_arguments"]:
+            raise AssertionError(f"invalid fan-out strategy ran host tools: {actual['tool_arguments']!r}")
+        if case["kind"] == "tool_array_empty" and actual["tool_arguments"]:
+            raise AssertionError(f"empty array ran host tools before rejection: {actual['tool_arguments']!r}")
+        if case["kind"] == "auto_virtualize_large_tool_output":
+            if actual["tool_arguments"] != ["record"] or actual["tool_calls"] != 1:
+                raise AssertionError(f"virtualization tool dispatch differed: {actual['tool_arguments']!r}, {actual['tool_calls']}")
+            tool_messages = [item for item in actual["request_messages"][1] if item.get("role") == "tool"]
+            if len(tool_messages) != 1:
+                raise AssertionError(f"virtualized tool output did not remain a single result: {tool_messages!r}")
+            try:
+                virtual_ref = json.loads(tool_messages[0].get("content", ""))
+            except json.JSONDecodeError as error:
+                raise AssertionError(f"tool result was not a virtualized data reference: {tool_messages!r}") from error
+            if virtual_ref.get("status") != "stored" or not str(virtual_ref.get("handle", "")).startswith("$DATA:"):
+                raise AssertionError(f"tool result was not stored in the Rust blob table: {virtual_ref!r}")
+        if "events" in expected and actual["events"] != expected["events"]:
+            raise AssertionError(f"lifecycle events expected {expected['events']}, got {actual['events']}")
+        if "tool_argument" in expected and actual["tool_arguments"] != [expected["tool_argument"]]:
+            raise AssertionError(f"tool argument expected {[expected['tool_argument']]}, got {actual['tool_arguments']}")
+        if "tool_arguments" in expected:
+            expected_tool_arguments = sorted(expected["tool_arguments"]) if case["kind"] == "tool_array_strategies" else expected["tool_arguments"]
+            if actual["tool_arguments"] != expected_tool_arguments:
+                raise AssertionError(f"tool arguments expected {expected['tool_arguments']}, got {actual['tool_arguments']}")
+        if expected.get("known_secret_masked_tool_output"):
+            tool_messages = [message for message in actual["request_messages"][1] if message.get("role") == "tool"]
+            if len(tool_messages) != 1:
+                raise AssertionError(f"expected one masked tool observation, got {tool_messages!r}")
+            observation = str(tool_messages[0].get("content", ""))
+            if "private-token-456" in observation or "<SECRET_TOKEN>" not in observation:
+                raise AssertionError(f"known secret was not masked in tool output: {observation!r}")
+        if expected.get("sovereign_secret_masked_tool_output"):
+            tool_messages = [message for message in actual["request_messages"][1] if message.get("role") == "tool"]
+            if len(tool_messages) != 1:
+                raise AssertionError(f"expected one sovereign-mode tool observation, got {tool_messages!r}")
+            observation = str(tool_messages[0].get("content", ""))
+            if "private-token-456" in observation or "<SECRET_TOKEN>" not in observation:
+                raise AssertionError(f"sovereign mode did not mask detected secret in tool output: {observation!r}")
+        if "error_category" in expected and actual.get("error_category") != expected["error_category"]:
+            raise AssertionError(f"error category expected {expected['error_category']}, got {actual.get('error_category')}")
+        if "tool_calls" in expected and actual["tool_calls"] != expected["tool_calls"]:
+            raise AssertionError(f"tool_calls expected {expected['tool_calls']}, got {actual['tool_calls']}")
+        for field in ("prompt_tokens", "completion_tokens", "total_tokens"):
+            if field in expected and actual[field] != expected[field]:
+                raise AssertionError(f"{field} expected {expected[field]}, got {actual[field]}")
+        if "total_cost_usd" in expected and abs(actual["total_cost_usd"] - expected["total_cost_usd"]) > 1e-12:
+            raise AssertionError(f"total_cost_usd expected {expected['total_cost_usd']}, got {actual['total_cost_usd']}")
+        if "structured_output_validated" in expected and actual["verification"].get("structured_output_validated") != expected["structured_output_validated"]:
+            raise AssertionError(f"structured output validation expected {expected['structured_output_validated']}, got {actual['verification']!r}")
+        if "state" in expected and actual["state"] != expected["state"]:
+            raise AssertionError(f"state expected {expected['state']}, got {actual['state']}")
+        if "portable_helper_results" in expected and actual.get("portable_helper_results") != expected["portable_helper_results"]:
+            raise AssertionError(f"portable Rust helper behavior differed: {actual.get('portable_helper_results')!r}")
+        if "context_offload_results" in expected and actual.get("context_offload_results") != expected["context_offload_results"]:
+            raise AssertionError(f"Rust context-output offload behavior differed: {actual.get('context_offload_results')!r}")
+        if "host_object_table_results" in expected and actual.get("host_object_table_results") != expected["host_object_table_results"]:
+            raise AssertionError(f"host object-table behavior differed: {actual.get('host_object_table_results')!r}")
+        if "host_context_results" in expected and actual.get("host_context_results") != expected["host_context_results"]:
+            raise AssertionError(f"host ContextStore behavior differed: {actual.get('host_context_results')!r}")
+        if "event_callback_results" in expected and actual.get("event_callback_results") != expected["event_callback_results"]:
+            raise AssertionError(f"event callback behavior differed: {actual.get('event_callback_results')!r}")
+        if "http_server_policy_results" in expected and actual.get("http_server_policy_results") != expected["http_server_policy_results"]:
+            raise AssertionError(f"HTTP server policy behavior differed: {actual.get('http_server_policy_results')!r}")
+        if "host_subagent_results" in expected and actual.get("host_subagent_results") != expected["host_subagent_results"]:
+            raise AssertionError(f"host subagent callback behavior differed: {actual.get('host_subagent_results')!r}")
+        if case["kind"] == "host_subagent_callback" and actual["request_tools"]:
+            request_tools = actual["request_tools"][0]
+            tool_names = [item.get("function", {}).get("name") for item in request_tools]
+            if tool_names != ["task"]:
+                raise AssertionError(f"host subagent callback must expose the shared task tool, got {tool_names!r}")
+            schema = request_tools[0]["function"].get("parameters", {})
+            if schema.get("properties", {}).get("subagent_name", {}).get("enum") != ["reviewer"]:
+                raise AssertionError(f"host subagent schema differs from the Rust task schema: {schema!r}")
+        if "context_result_publication" in expected and actual["context_result_publication"] != expected["context_result_publication"]:
+            raise AssertionError(f"accepted tool result context publication differed: {actual['context_result_publication']!r}")
+        if "trace_context_results" in expected and actual["trace_context_results"] != expected["trace_context_results"]:
+            raise AssertionError(f"trace context parent/span results differed: {actual['trace_context_results']!r}")
+        if "checkpoint_results" in expected and actual["checkpoint_results"] != expected["checkpoint_results"]:
+            raise AssertionError(f"checkpoint resume results differed: {actual['checkpoint_results']!r}")
+        if "async_status" in expected:
+            delegation = actual["async_delegation_results"] or {}
+            if delegation.get("status") != expected["async_status"] or delegation.get("result") != expected["async_result"]:
+                raise AssertionError(f"async delegation state mismatch: {delegation!r}")
+            if delegation.get("tool_names") != expected["async_tool_names"]:
+                raise AssertionError(f"async delegation tool names differ: {delegation.get('tool_names')!r}")
+            if delegation.get("invalid_name_rejected") is not expected["async_invalid_name_rejected"]:
+                raise AssertionError(f"async delegation invalid-name validation differed: {delegation!r}")
+            if delegation.get("store_contract") != expected["async_store_contract"]:
+                raise AssertionError(f"async job store direct-operation contract differed: {delegation.get('store_contract')!r}")
+            names = [item.get("function", {}).get("name") for item in actual["request_tools"][0]]
+            if set(names) != set(expected["async_tool_names"]):
+                raise AssertionError(f"async delegation provider tool catalog differs: {names!r}")
+        if "workflow_results" in expected and actual["workflow_results"] != expected["workflow_results"]:
+            raise AssertionError(f"workflow approval/resume/replay mismatch: {actual['workflow_results']!r}")
+        if "evaluation_results" in expected and actual["evaluation_results"] != expected["evaluation_results"]:
+            raise AssertionError(f"evaluation artifact/gate mismatch: {actual['evaluation_results']!r}")
+        if "persistence_results" in expected and actual["persistence_results"] != expected["persistence_results"]:
+            raise AssertionError(f"persistence claim/replay mismatch: {actual['persistence_results']!r}")
+        if "persistence_limit_results" in expected and actual["persistence_limit_results"] != expected["persistence_limit_results"]:
+            raise AssertionError(f"persistence numeric limit mismatch: {actual['persistence_limit_results']!r}")
+        if "tool_metadata_results" in expected and actual["tool_metadata_results"] != expected["tool_metadata_results"]:
+            raise AssertionError(f"tool metadata batching mismatch: {actual['tool_metadata_results']!r}")
+        if "document_search_contains" in expected:
+            documents = actual["document_results"] or {}
+            if expected["document_search_contains"] not in str(documents.get("search", "")):
+                raise AssertionError(f"document search missed expected text: {documents}")
+            if expected["document_read_contains"] not in str(documents.get("read", "")):
+                raise AssertionError(f"document line read missed expected text: {documents}")
+            for field, expected_field, output_field in (
+                ("sections", "document_sections_contains", "sections"),
+                ("section", "document_section_contains", "section"),
+                ("index_inspect", "document_index_inspect_contains", "index_inspect"),
+                ("index_search", "document_index_search_contains", "index_search"),
+                ("index_full_read", "document_index_full_read_contains", "index_full_read"),
+            ):
+                if expected[expected_field] not in str(documents.get(output_field, "")):
+                    raise AssertionError(f"document operation {field} missed {expected[expected_field]!r}: {documents}")
+            compare = str(documents.get("index_compare", ""))
+            if not all(fragment in compare for fragment in expected["document_index_compare_contains"]):
+                raise AssertionError(f"document compare omitted a labeled result: {compare!r}")
+            if not isinstance(documents.get("index_stats"), dict) or not documents["index_stats"]:
+                raise AssertionError(f"document index stats are missing: {documents!r}")
+            for field, expected_field in (
+                ("formatted_slice", "document_context_formatted_contains"),
+                ("formatted_search", "document_context_search_contains"),
+                ("list_formatted", "document_context_list_contains"),
+            ):
+                if expected[expected_field] not in str(documents.get(field, "")):
+                    raise AssertionError(f"context operation {field} missed expected text: {documents!r}")
+            for field, expected_field in (
+                ("lines", "document_context_read_lines_contains"),
+                ("bytes", "document_context_read_bytes_contains"),
+            ):
+                if expected[expected_field] not in str((documents.get(field) or {}).get("content", "")):
+                    raise AssertionError(f"context operation {field} missed expected text: {documents!r}")
+            grep_matches = documents.get("grep") or []
+            if len(grep_matches) != 1 or grep_matches[0].get("line_number") != 3:
+                raise AssertionError(f"context grep result differed: {grep_matches!r}")
+            for field, expected_field in (
+                ("patch_revision", "document_context_patch_revision"),
+                ("append_revision", "document_context_append_revision"),
+                ("replace_revision", "document_context_replace_revision"),
+                ("edited_text", "document_context_edited_text"),
+                ("storage_file_content", "document_context_storage_file_content"),
+            ):
+                if documents.get(field) != expected[expected_field]:
+                    raise AssertionError(f"context operation {field} expected {expected[expected_field]!r}, got {documents.get(field)!r}")
+            context_tool_names = documents.get("context_tool_names") or []
+            if "blackboard" not in context_tool_names:
+                raise AssertionError(f"context initialization omitted the Blackboard tool: {context_tool_names!r}")
+            if expected["document_context_blackboard_read_contains"] not in str(documents.get("blackboard_read", "")):
+                raise AssertionError(f"initialized Blackboard tool did not read its write: {documents!r}")
+            if documents.get("revision_conflict_detected") is not expected["document_context_revision_conflict_detected"]:
+                raise AssertionError(f"context optimistic-revision conflict behavior differed: {documents!r}")
+            if documents.get("default_overloads_match_explicit") != expected["document_context_default_overloads_match_explicit"]:
+                raise AssertionError(f"context default/partial overload behavior differed: {documents.get('default_overloads_match_explicit')!r}")
+            if documents.get("negative_limit_errors") != expected["document_context_negative_limit_errors"]:
+                raise AssertionError(f"context negative-limit error text differed: {documents.get('negative_limit_errors')!r}")
+            if documents.get("index_close_idempotent") is not expected["document_index_close_idempotent"]:
+                raise AssertionError(f"DocumentIndex close idempotence differed: {documents!r}")
+            if documents.get("index_post_close_rejected") is not expected["document_index_post_close_rejected"]:
+                raise AssertionError(f"DocumentIndex post-close guard differed: {documents!r}")
+            for field, expected_field in (
+                ("project", "document_context_project_contains"),
+                ("patched_project", "document_context_patched_project_contains"),
+            ):
+                if expected[expected_field] not in str(documents.get(field, "")):
+                    raise AssertionError(f"context operation {field} omitted {expected[expected_field]!r}: {documents!r}")
+        if "filesystem_tool_names" in expected:
+            sandbox = actual["sandbox_web_results"] or {}
+            if sandbox.get("filesystem_tool_names") != expected["filesystem_tool_names"]:
+                raise AssertionError(f"filesystem tool catalog differed: {sandbox!r}")
+            if sandbox.get("web_tool_names") != expected["web_tool_names"]:
+                raise AssertionError(f"web tool catalog differed: {sandbox!r}")
+            if not str(sandbox.get("file_url_error", "")).startswith(expected["file_url_error_prefix"]):
+                raise AssertionError(f"local file URL was not rejected by shared web policy: {sandbox!r}")
+            if sandbox.get("filesystem_boundaries") != expected["filesystem_boundaries"]:
+                raise AssertionError(f"filesystem defaults and boundaries differed: {sandbox!r}")
+            if sandbox.get("filesystem_operations") != expected["filesystem_operations"]:
+                raise AssertionError(f"filesystem operation behavior differed: {sandbox!r}")
+        if "protocol_results" in expected and actual["protocol_results"] != expected["protocol_results"]:
+            raise AssertionError(f"MCP/ACP/A2A/AG-UI observations differed: {actual['protocol_results']!r}")
+        if "mailbox_a2a_limit_results" in expected and actual["mailbox_a2a_limit_results"] != expected["mailbox_a2a_limit_results"]:
+            raise AssertionError(f"mailbox/A2A limit observations differed: {actual['mailbox_a2a_limit_results']!r}")
+        if "protocol_event_probes" in expected and actual.get("protocol_event_probes") != expected["protocol_event_probes"]:
+            raise AssertionError(f"protocol/event wire-state observations differed: {actual.get('protocol_event_probes')!r}")
+        if "catalog_contains" in expected:
+            skills = actual["skill_results"] or {}
+            if expected["catalog_contains"] not in str(skills.get("catalog_prompt", "")):
+                raise AssertionError(f"skill catalog prompt omitted the registered skill: {skills}")
+            if skills.get("catalog_compact_prompt") != expected["catalog_compact_prompt"]:
+                raise AssertionError(f"compact skill catalog prompt differed: {skills!r}")
+            if skills.get("invalid_catalog_format_rejected") is not expected["invalid_catalog_format_rejected"]:
+                raise AssertionError(f"invalid skill catalog format handling differed: {skills!r}")
+            for key in ("search_names", "activation_content", "second_activation_content", "active_skills", "evicted"):
+                if skills.get(key) != expected[key]:
+                    raise AssertionError(f"skill result {key} expected {expected[key]!r}, got {skills.get(key)!r}")
+            for key in ("reference_files", "reference_text", "reference_frontmatter", "reference_body"):
+                if skills.get(key) != expected[key]:
+                    raise AssertionError(f"skill filesystem result {key} expected {expected[key]!r}, got {skills.get(key)!r}")
+            for key in ("loaded_skills", "load_diagnostic_count", "duplicate_loaded_skills",
+                        "removed", "removed_again", "removed_skill_is_missing"):
+                if skills.get(key) != expected[key]:
+                    raise AssertionError(f"skill catalog management result {key} expected {expected[key]!r}, got {skills.get(key)!r}")
+        if "skill_limit_results" in expected:
+            skill_limits = actual["skill_limit_results"] or {}
+            for key, value in expected["skill_limit_results"].items():
+                if skill_limits.get(key) != value:
+                    raise AssertionError(f"skill limit result {key} expected {value!r}, got {skill_limits.get(key)!r}")
+        if "assembled_prompt" in expected:
+            prompts = actual["prompt_results"] or {}
+            if prompts.get("assembled_prompt") != expected["assembled_prompt"]:
+                raise AssertionError(f"assembled prompt expected {expected['assembled_prompt']!r}, got {prompts.get('assembled_prompt')!r}")
+            if prompts.get("cacheable_block") != expected["cacheable_block"]:
+                raise AssertionError(f"cacheable block expected {expected['cacheable_block']!r}, got {prompts.get('cacheable_block')!r}")
+        if "blob_text" in expected:
+            data_plane = actual["data_plane_results"] or {}
+            for key in ("object_text", "blob_text", "blob_mime_type", "blob_default_mime_type", "blob_cache_capacity_bytes",
+                        "blob_cached_bytes_before_clear", "blob_path_matches_metadata", "blob_contains",
+                        "blob_is_handle", "blob_cached_bytes_after_clear", "blob_contains_after_clear",
+                        "blob_override_capacity_bytes", "blob_override_cached_bytes", "blob_override_text",
+                        "blob_max_capacity_bytes", "blob_rejects_negative_capacity", "blob_rejects_unsafe_capacity",
+                        "scratchpad_value", "scratchpad_timestamp", "scratchpad_node_id"):
+                if data_plane.get(key) != expected[key]:
+                    raise AssertionError(f"data-plane result {key} expected {expected[key]!r}, got {data_plane.get(key)!r}")
+        if "security_results" in expected:
+            security = actual["security_results"] or {}
+            for key, expected_value in expected["security_results"].items():
+                if security.get(key) != expected_value:
+                    raise AssertionError(f"security result {key} expected {expected_value!r}, got {security.get(key)!r}")
+        if "plan_steps" in expected:
+            plan = actual["plan_results"] or {}
+            if plan.get("steps") != expected["plan_steps"]:
+                raise AssertionError(f"plan steps expected {expected['plan_steps']!r}, got {plan.get('steps')!r}; tool arguments={actual.get('tool_arguments')!r}")
+            if plan.get("markdown") != expected["plan_markdown"]:
+                raise AssertionError(f"plan markdown expected {expected['plan_markdown']!r}, got {plan.get('markdown')!r}")
+        if "agent_tool_names" in expected:
+            names = [item.get("function", {}).get("name") for item in actual["request_tools"][0]]
+            if names != expected["agent_tool_names"]:
+                raise AssertionError(f"agent tool catalog expected {expected['agent_tool_names']!r}, got {names!r}")
+        if "agents_md_initial" in expected:
+            memory = actual["memory_results"] or {}
+            if memory.get("initial") != expected["agents_md_initial"]:
+                raise AssertionError(f"AGENTS.md initial contents differed: {memory.get('initial')!r}")
+            for fragment in expected["agents_md_contains"]:
+                if fragment not in str(memory.get("final", "")):
+                    raise AssertionError(f"AGENTS.md updated contents omitted {fragment!r}: {memory.get('final')!r}")
+        if "memory_results" in expected:
+            memory = actual["memory_results"] or {}
+            for field, expected_value in expected["memory_results"].items():
+                if field == "recall_contains":
+                    if expected_value not in str(memory.get(field, "")):
+                        raise AssertionError(f"memory recall omitted {expected_value!r}: {memory}")
+                elif field == "prompt_contains":
+                    if expected_value not in str(memory.get(field, "")):
+                        raise AssertionError(f"memory prompt omitted {expected_value!r}: {memory}")
+                elif memory.get(field) != expected_value:
+                    raise AssertionError(f"memory result {field} expected {expected_value!r}, got {memory.get(field)!r}")
+            tool_names = [item.get("function", {}).get("name") for item in actual["request_tools"][0]]
+            if sorted(tool_names) != sorted(expected["memory_results"]["tool_names"]):
+                raise AssertionError(f"agent memory tools expected {expected['memory_results']['tool_names']!r}, got {tool_names!r}")
+            tool_messages = [message for message in actual["request_messages"][2] if message.get("role") == "tool"]
+            if len(tool_messages) != 2 or tool_messages[0].get("content") != '{"ok":true}' or "Quartz ledger invoice INV-42." not in str(tool_messages[1].get("content", "")):
+                raise AssertionError(f"memory tools did not return equivalent persist and recall results: {tool_messages!r}")
+        if "event_topic" in expected:
+            event = actual["event_results"] or {}
+            checks = {
+                "topic": expected["event_topic"],
+                "source": expected["event_source"],
+                "payload": expected["event_payload"],
+                "lagged": expected["event_lagged"],
+                "count": 1,
+                "default_limit_count": expected["event_default_limit_count"],
+                "zero_limit_count": expected["event_zero_limit_count"],
+                "negative_limit_error": expected["event_negative_limit_error"],
+                "inbox_since_zero_count": expected["inbox_since_zero_count"],
+                "inbox_since_future_count": expected["inbox_since_future_count"],
+                "mailbox_stats_len": expected["mailbox_stats_len"],
+                "mailbox_stats_has_bytes": expected["mailbox_stats_has_bytes"],
+                "single_quota_override_len": expected["single_quota_override_len"],
+                "closed_mailbox_rejected": expected["closed_mailbox_rejected"],
+            }
+            if "event_telemetry_tags" in expected:
+                checks["telemetry_tags"] = expected["event_telemetry_tags"]
+            if event != checks:
+                raise AssertionError(f"event bus poll expected {checks!r}, got {event!r}")
+        if "injected_message" in expected:
+            messages = actual["request_messages"][0]
+            if not any(message.get("content") == expected["injected_message"] for message in messages):
+                raise AssertionError("before_model injected message is absent from the captured model request")
+        if "system_prompt" in expected:
+            system_messages = [m.get("content") for m in actual["request_messages"][0] if m.get("role") == "system"]
+            if system_messages != [expected["system_prompt"]]:
+                raise AssertionError(f"system prompt expected {expected['system_prompt']!r}, got {system_messages!r}")
+        if "repair_feedback" in expected:
+            if len(actual["request_messages"]) != expected["model_calls"]:
+                raise AssertionError("repair case did not produce the expected number of requests")
+            if not any(expected["repair_feedback"] in str(message.get("content", ""))
+                       for message in actual["request_messages"][-1]):
+                raise AssertionError(f"repair feedback {expected['repair_feedback']!r} missing from final request")
+        if "compaction_digest" in expected:
+            messages = actual["request_messages"][0]
+            if len(messages) >= 44 or not any(expected["compaction_digest"] in str(message.get("content", "")) for message in messages):
+                raise AssertionError("history compaction failed to reduce the provider context or insert its digest")
+            for anchor in expected["history_anchors"]:
+                if not any(anchor in str(message.get("content", "")) for message in messages):
+                    raise AssertionError(f"compaction removed required history anchor: {anchor}")
+        if "no_compaction_digest" in expected:
+            messages = actual["request_messages"][0]
+            if len(messages) != expected["message_count"] or any(expected["no_compaction_digest"] in str(message.get("content", "")) for message in messages):
+                raise AssertionError("history at the configured threshold was compacted")
+        if "tombstone_marker" in expected:
+            messages = actual["request_messages"][0]
+            tool_contents = [str(message.get("content", "")) for message in messages if message.get("role") == "tool"]
+            if len(tool_contents) != 2 or expected["tombstone_marker"] not in tool_contents[0]:
+                raise AssertionError(f"older tool observation was not tombstoned as expected: {tool_contents}")
+            if expected["recent_observation"] not in tool_contents[1]:
+                raise AssertionError(f"most recent tool observation was not preserved: {tool_contents}")
+        if "circuit_breaker_marker" in expected:
+            messages = actual["request_messages"][-1]
+            if not any(expected["circuit_breaker_marker"] in str(message.get("content", "")) for message in messages):
+                raise AssertionError("circuit-breaker intervention is absent from the next provider request")
+        if "verification_status" in expected:
+            verification = actual["verification"] or {}
+            if verification.get("status") != expected["verification_status"]:
+                raise AssertionError(f"verification status mismatch: {verification}")
+            missing = verification.get("missing_artifacts", [])
+            if len(missing) != expected["missing_artifact_count"]:
+                raise AssertionError(f"expected one missing artifact, got {missing}")
+            if missing and missing != [case["artifact_path"]]:
+                raise AssertionError(f"unexpected missing artifact path: {missing[0]}")
+        if case["kind"] == "tool_lifecycle":
+            if not actual["request_tools"] or actual["request_tools"][0][0]["function"]["name"] != "echo":
+                raise AssertionError("tool schema was not sent as the expected echo function")
+            tool_messages = [m for m in actual["request_messages"][1] if m.get("role") == "tool"]
+            if len(tool_messages) != 1 or tool_messages[0].get("content") != expected.get("tool_result", "received:conformance-mutated"):
+                raise AssertionError(f"mutated tool result absent from second model request: {tool_messages}")
+        if case["kind"] == "approved_action_tool":
+            tool_messages = [m for m in actual["request_messages"][1] if m.get("role") == "tool"]
+            if len(tool_messages) != 1 or tool_messages[0].get("content") != "received:approved":
+                raise AssertionError(f"approved host tool call did not execute exactly once: {tool_messages}")
+        if case["kind"] in ("portable_subagent", "portable_subagent_tool_allowlist", "portable_subagent_defaults"):
+            first_tools = actual["request_tools"][0]
+            if not any(item.get("function", {}).get("name") == "task" for item in first_tools):
+                raise AssertionError("portable subagent dispatch schema was not sent to the parent model")
+            child_user_messages = [m.get("content", "") for m in actual["request_messages"][1] if m.get("role") == "user"]
+            if not any(expected["subagent_prompt"] in str(message) for message in child_user_messages):
+                raise AssertionError(f"subagent prompt was not passed to the child model: {child_user_messages!r}")
+        if case["kind"] == "portable_subagent_tool_allowlist":
+            child_tools = [item.get("function", {}).get("name") for item in actual["request_tools"][1]]
+            if not set(expected["allowed_child_tools"]).issubset(child_tools):
+                raise AssertionError(f"child tool allowlist omitted allowed tools: {child_tools!r}")
+            if set(expected["excluded_child_tools"]) & set(child_tools):
+                raise AssertionError(f"child tool allowlist exposed excluded tools: {child_tools!r}")
+        if case["kind"] in ("portable_subagent_nested", "portable_subagent_depth"):
+            first_tool_names = [item.get("function", {}).get("name") for item in actual["request_tools"][0]]
+            if case["kind"] == "portable_subagent_depth":
+                expected_root_tools = set(expected["context_tool_names"]) | {"task"}
+                if set(first_tool_names) != expected_root_tools or len(first_tool_names) != len(expected_root_tools):
+                    raise AssertionError(f"depth case root tool catalog differed from the exact context/subagent contract: {first_tool_names!r}")
+            elif not set(expected["context_tool_names"]).issubset(first_tool_names):
+                raise AssertionError(f"context attachment did not mount all expected tools: {first_tool_names!r}")
+            parent_tool_messages = [m for m in actual["request_messages"][1] if m.get("role") == "tool"]
+            if not parent_tool_messages or not all(fragment in str(parent_tool_messages[0].get("content", "")) for fragment in expected["context_tool_result_contains"]):
+                raise AssertionError(f"initialized blackboard tool did not return the context keys: {parent_tool_messages!r}")
+        if case["kind"] == "portable_subagent_nested":
+            for index in (2, 3):
+                messages = actual["request_messages"][index]
+                serialized = json.dumps(messages, ensure_ascii=False)
+                if not all(fragment in serialized for fragment in expected["scoped_data_fragments"]):
+                    raise AssertionError(f"nested request {index} omitted relevant source data: {serialized}")
+                if any(fragment in serialized for fragment in expected["excluded_data_fragments"]):
+                    raise AssertionError(f"nested request {index} leaked unrelated source data: {serialized}")
+            child_system = "\n".join(str(message.get("content", "")) for message in actual["request_messages"][2] if message.get("role") == "system")
+            if expected["nested_subagent_prompt"] not in child_system:
+                raise AssertionError(f"nested child system prompt omitted configured verifier: {child_system!r}")
+        if case["kind"] == "portable_subagent_depth":
+            if expected["auditor_model"] in actual["request_models"]:
+                raise AssertionError(f"depth-limited auditor was dispatched: {actual['request_models']!r}")
+            reviewer_request = json.dumps(actual["request_messages"][2], ensure_ascii=False)
+            verifier_request = json.dumps(actual["request_messages"][3], ensure_ascii=False)
+            if expected["reviewer_prompt_marker"] not in reviewer_request:
+                raise AssertionError(f"reviewer did not inherit pass_by_reference: {reviewer_request!r}")
+            if "[Source Data — invoice_data]" in reviewer_request:
+                raise AssertionError("reviewer received inlined data instead of a context reference")
+            if expected["verifier_prompt_marker"] not in verifier_request or expected["verifier_data_fragment"] not in verifier_request:
+                raise AssertionError(f"verifier did not apply pass_by_reference=false override: {verifier_request!r}")
+            if expected["depth_error"] not in str(actual["content"]):
+                raise AssertionError(f"depth boundary error missing from direct subagent result: {actual['content']!r}")
+            if actual["model_calls"] != 4:
+                raise AssertionError(f"depth rejection triggered an unexpected model call: {actual['request_models']!r}")
+        if case["kind"] == "implicit_context":
+            expected_tools = set(expected["context_tool_names"])
+            first_tools = [item.get("function", {}).get("name") for item in actual["request_tools"][0]]
+            if set(first_tools) != expected_tools or len(first_tools) != len(expected_tools):
+                raise AssertionError(f"implicit context did not expose the exact six-tool catalog: {first_tools!r}")
+            if actual["model_calls"] != expected["model_calls"]:
+                raise AssertionError(f"implicit context persistence used {actual['model_calls']} model calls")
+            second_run_tool_results = [
+                message.get("content") for message in actual["request_messages"][3]
+                if message.get("role") == "tool"
+            ]
+            if expected["persisted_value"] not in [str(value) for value in second_run_tool_results]:
+                raise AssertionError(f"implicit context value did not survive between runs: {second_run_tool_results!r}")
+            results = actual.get("implicit_context_results") or {}
+            if results.get("first_content") != expected["first_run_content"]:
+                raise AssertionError(f"first implicit-context run result differed: {results!r}")
+            if results.get("second_content") != expected["content"]:
+                raise AssertionError(f"second implicit-context run result differed: {results!r}")
+        return actual
+    finally:
+        server.shutdown()
+        server.server_close()
+        if case_file is not None:
+            case_file.unlink(missing_ok=True)
+        mcp_notification_marker.unlink(missing_ok=True)
+        if artifact_path is not None:
+            artifact_path.unlink(missing_ok=True)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--sdk", choices=["all", "rust", "python", "typescript", "csharp", "java", "go"], default="all")
+    parser.add_argument("--case", action="append", help="run only the named case; may be repeated")
+    parser.add_argument("--results", type=Path, default=RESULTS,
+                        help="write the conformance report to this path (defaults to sdks/conformance/last-results.json)")
+    parser.add_argument("--require-complete", action="store_true", help="fail unless every portable case ran in every SDK")
+    parser.add_argument("--require-surface-complete", action="store_true", help="also require complete feature, binding API, and Rust API mappings with conformance evidence")
+    args = parser.parse_args()
+    results_path = args.results.expanduser().resolve()
+    if not SDK_LIB.is_file():
+        raise SystemExit(f"Rust native library not found: {SDK_LIB}; build ish-core or set ISH_CONFORMANCE_NATIVE_LIBRARY")
+    if args.require_surface_complete:
+        completed = subprocess.run([sys.executable, str(HERE / "public_api_inventory.py")],
+                                   cwd=ROOT, text=True, capture_output=True)
+        if completed.returncode:
+            raise SystemExit(f"public API inventory regeneration failed:\n{completed.stdout}\n{completed.stderr}")
+        rustdoc_env = os.environ.copy()
+        rustdoc_env["RUSTC_BOOTSTRAP"] = "1"
+        rustdoc_env["RUSTDOCFLAGS"] = "-Z unstable-options --output-format json"
+        completed = subprocess.run(["cargo", "doc", "--workspace", "--no-deps"], cwd=ROOT,
+                                   env=rustdoc_env, text=True, capture_output=True)
+        if completed.returncode:
+            raise SystemExit(f"Rust public API extraction failed:\n{completed.stdout}\n{completed.stderr}")
+        completed = subprocess.run([sys.executable, str(HERE / "rust_public_api_inventory.py")],
+                                   cwd=ROOT, text=True, capture_output=True)
+        if completed.returncode:
+            raise SystemExit(f"Rust API inventory regeneration failed:\n{completed.stdout}\n{completed.stderr}")
+    suite = json.loads((HERE / "cases.json").read_text())
+    capabilities = json.loads((HERE / "capabilities.json").read_text())
+    public_api_inventory = capabilities.get("public_api_inventory")
+    if not isinstance(public_api_inventory, dict) or not public_api_inventory.get("required_for_surface_complete"):
+        raise SystemExit("capabilities.json must declare the exhaustive public API inventory gate")
+    surface_path = HERE / str(public_api_inventory.get("inventory_file", ""))
+    mapping_path = HERE / str(public_api_inventory.get("mapping_file", ""))
+    if not surface_path.is_file() or not mapping_path.is_file():
+        raise SystemExit("public API inventory or mapping file is missing; run public_api_inventory.py")
+    api_surface = json.loads(surface_path.read_text())
+    inventory_counts = {
+        "public_type_count": api_surface.get("public_type_count"),
+        "public_member_count": api_surface.get("public_member_count"),
+        "top_level_declaration_count": api_surface.get("top_level_declaration_count"),
+        "api_item_count": api_surface.get("api_item_count"),
+        "parameterized_api_item_count": api_surface.get("parameterized_api_item_count"),
+        "parameter_count": api_surface.get("parameter_count"),
+        "structured_parameter_inventory_complete": api_surface.get("structured_parameter_inventory_complete"),
+        "unmapped_api_item_count": api_surface.get("unmapped_api_item_count"),
+        "unclassified_item_count": api_surface.get("unclassified_item_count"),
+    }
+    if any(public_api_inventory.get(key) != value for key, value in inventory_counts.items()):
+        raise SystemExit("capabilities.json public API inventory counts are stale; regenerate the inventory")
+    api_map = json.loads(mapping_path.read_text()).get("items", {})
+    current_api_ids = {item.get("id") for item in api_surface.get("api_items", [])}
+    if set(api_map) - current_api_ids:
+        raise SystemExit("public API map contains stale item IDs; regenerate and reconcile the map")
+    rust_inventory_config = capabilities.get("rust_public_api_inventory")
+    if not isinstance(rust_inventory_config, dict) or not rust_inventory_config.get("required_for_surface_complete"):
+        raise SystemExit("capabilities.json must declare the Rust public API inventory gate")
+    rust_surface_path = HERE / str(rust_inventory_config.get("inventory_file", ""))
+    rust_mapping_path = HERE / str(rust_inventory_config.get("mapping_file", ""))
+    if not rust_surface_path.is_file() or not rust_mapping_path.is_file():
+        raise SystemExit("Rust public API inventory or mapping file is missing")
+    rust_surface = json.loads(rust_surface_path.read_text())
+    rust_api_map = json.loads(rust_mapping_path.read_text()).get("items", {})
+    rust_api_ids = {item.get("id") for item in rust_surface.get("items", [])}
+    if set(rust_api_map) - rust_api_ids:
+        raise SystemExit("Rust API map contains stale declaration IDs; regenerate and reconcile the map")
+    if rust_inventory_config.get("public_item_count") != len(rust_api_ids):
+        raise SystemExit("capabilities.json Rust API item count is stale; regenerate the Rust inventory")
+    if rust_inventory_config.get("package_count") != len(rust_surface.get("packages", [])):
+        raise SystemExit("capabilities.json Rust package count is stale; regenerate the Rust inventory")
+    if rust_inventory_config.get("surface_fingerprint") != rust_surface.get("surface_fingerprint"):
+        raise SystemExit("capabilities.json Rust API fingerprint is stale; regenerate the Rust inventory")
+    abi_manifest = json.loads((ROOT / "sdks" / "c" / "abi" / "operations.json").read_text())
+    inventory = capabilities["abi_inventory"]
+    if str(abi_manifest["abi_version"]["major"]) + "." + str(abi_manifest["abi_version"]["minor"]) != inventory["abi_version"]:
+        raise SystemExit("capabilities.json ABI version is stale relative to sdks/c/abi/operations.json")
+    if abi_manifest["operation_count"] != inventory["operation_count"]:
+        raise SystemExit("capabilities.json operation count is stale relative to sdks/c/abi/operations.json")
+    if abi_manifest["operations"] != inventory["operation_manifest"]:
+        raise SystemExit("capabilities.json operation manifest is stale relative to sdks/c/abi/operations.json")
+    abi_schema_catalog = json.loads((ROOT / "crates" / "ish-core" / "schemas" / "operation-schemas.json").read_text())
+    if abi_schema_catalog.get("abi_version") != inventory["abi_version"]:
+        raise SystemExit("Rust ABI operation schema catalog version is stale")
+    if not set(abi_schema_catalog.get("operations", {})).issubset(set(abi_manifest["operations"])):
+        raise SystemExit("Rust ABI schema catalog contains operations absent from the C ABI manifest")
+
+    def schema_accepts_json_type(value, json_type):
+        if json_type == "null":
+            return value is None
+        if json_type == "boolean":
+            return isinstance(value, bool)
+        if json_type == "integer":
+            return isinstance(value, int) and not isinstance(value, bool)
+        if json_type == "number":
+            return isinstance(value, (int, float)) and not isinstance(value, bool)
+        if json_type == "string":
+            return isinstance(value, str)
+        if json_type == "array":
+            return isinstance(value, list)
+        if json_type == "object":
+            return isinstance(value, dict)
+        return True
+
+    def build_abi_validation_probes():
+        """Build deterministic invalid/edge payloads for every manifest operation."""
+        schema_operations = abi_schema_catalog["operations"]
+        probes = []
+        for operation in abi_manifest["operations"]:
+            operation_schema = schema_operations.get(operation, {}).get("request_schema", {})
+            root_types = operation_schema.get("type", "object")
+            root_types = [root_types] if isinstance(root_types, str) else root_types
+            root_types = set(root_types)
+            has_schema = operation in schema_operations
+            for probe_id, payload in (
+                ("empty-object", {}),
+                ("null-root", None),
+                ("array-root", []),
+                ("string-root", "ish-conformance-invalid-root"),
+                ("unknown-property", {"__ish_conformance_unknown_property__": True}),
+            ):
+                must_reject = (not has_schema or (
+                    probe_id in ("null-root", "array-root", "string-root")
+                    and not any(schema_accepts_json_type(payload, t) for t in root_types)
+                ))
+                probes.append({
+                    "operation": operation,
+                    "probe_id": probe_id,
+                    "payload": payload,
+                    "must_reject": must_reject,
+                })
+            properties = operation_schema.get("properties", {})
+            for name, property_schema in sorted(properties.items()):
+                accepted_types = property_schema.get("type")
+                if isinstance(accepted_types, str):
+                    accepted_types = [accepted_types]
+                if accepted_types:
+                    candidate_values = [None, False, 0, 1.5, "ish-conformance-invalid-type", [], {}]
+                    invalid_value = next((
+                        value for value in candidate_values
+                        if not any(schema_accepts_json_type(value, t) for t in accepted_types)
+                    ), None)
+                    if any(schema_accepts_json_type(invalid_value, t) for t in accepted_types):
+                        continue
+                elif property_schema.get("enum"):
+                    invalid_value = "__ish_conformance_invalid_enum__"
+                    if invalid_value in property_schema["enum"]:
+                        continue
+                else:
+                    continue
+                probes.append({
+                    "operation": operation,
+                    "probe_id": f"property-type:{name}",
+                    "payload": {name: invalid_value},
+                    "must_reject": True,
+                })
+        return probes
+
+    abi_validation_probes = build_abi_validation_probes()
+    portable_mapping_problems = []
+    api_items_by_id = {item.get("id"): item for item in api_surface.get("api_items", [])}
+    for item_id, mapping in api_map.items():
+        if (mapping.get("classification") == "portable"
+                and mapping.get("contract_ids") == ["abi.schema-catalog"]
+                and mapping.get("rust_capability") != "abi.schema"):
+            item = api_items_by_id.get(item_id, {})
+            portable_mapping_problems.append(item.get("public_path", item_id))
+    if portable_mapping_problems:
+        raise SystemExit(
+            "portable API declarations cannot use the ABI schema snapshot as their only behavioral evidence: "
+            + ", ".join(sorted(portable_mapping_problems)[:20])
+        )
+    case_ids = [case["id"] for case in suite["cases"]]
+    if len(case_ids) != len(set(case_ids)):
+        raise SystemExit("cases.json contains duplicate case IDs")
+    required_case_ids = list(case_ids)
+    contract_ids = [contract["id"] for contract in capabilities["portable_contracts"]]
+    if len(contract_ids) != len(set(contract_ids)):
+        raise SystemExit("capabilities.json contains duplicate portable contract IDs")
+    contract_id_set = set(contract_ids)
+    feature_ids = [feature["id"] for feature in capabilities["feature_inventory"]]
+    if len(feature_ids) != len(set(feature_ids)):
+        raise SystemExit("capabilities.json contains duplicate feature family IDs")
+    host_contract_id_set = {
+        feature["id"] for feature in capabilities["feature_inventory"]
+        if feature.get("scope") != "portable" and feature.get("cases")
+    }
+    unknown_host_contracts = {
+        contract_id
+        for mapping in api_map.values()
+        for contract_id in mapping.get("host_contract_ids", [])
+        if contract_id not in host_contract_id_set
+    }
+    if unknown_host_contracts:
+        raise SystemExit(f"public API map references undefined host contracts: {sorted(unknown_host_contracts)}")
+    assigned_contracts = set()
+    for feature in capabilities["feature_inventory"]:
+        feature_contracts = feature.get("contract_ids", [])
+        if feature.get("scope") == "portable" and not feature_contracts:
+            raise SystemExit(f"portable feature family has no linked contracts: {feature['id']}")
+        source_files = feature.get("source_files", [])
+        if feature.get("scope") == "portable" and not source_files:
+            raise SystemExit(f"portable feature family has no Rust implementation references: {feature['id']}")
+        missing_sources = [source for source in source_files if not (ROOT / source).is_file()]
+        if missing_sources:
+            raise SystemExit(f"feature family {feature['id']} references missing Rust sources: {missing_sources}")
+        unknown_contracts = set(feature_contracts) - contract_id_set
+        if unknown_contracts:
+            raise SystemExit(f"feature family {feature['id']} references undefined contracts: {sorted(unknown_contracts)}")
+        assigned_contracts.update(feature_contracts)
+    unassigned_contracts = contract_id_set - assigned_contracts
+    if unassigned_contracts:
+        raise SystemExit(f"portable contracts are not mapped to a feature family: {sorted(unassigned_contracts)}")
+    if any(not contract.get("cases") for contract in capabilities["portable_contracts"]):
+        raise SystemExit("every portable contract must reference at least one conformance case")
+    referenced = {case for contract in capabilities["portable_contracts"] for case in contract["cases"] if case != "all_cases"}
+    referenced.update(
+        case for feature in capabilities["feature_inventory"]
+        for case in feature.get("cases", []) if case != "all_cases"
+    )
+    missing_cases = referenced - set(case_ids)
+    if missing_cases:
+        raise SystemExit(f"capability matrix references undefined cases: {sorted(missing_cases)}")
+    if args.case:
+        unknown = set(args.case) - set(case_ids)
+        if unknown:
+            raise SystemExit(f"unknown case IDs: {sorted(unknown)}")
+        selected = set(args.case)
+        suite["cases"] = [case for case in suite["cases"] if case["id"] in selected]
+    sdks = ["rust", "python", "typescript", "csharp", "java", "go"] if args.sdk == "all" else [args.sdk]
+    prepare_managed_runners(sdks)
+    expected_sdks = capabilities["sdk_languages"]
+    expected_cases = required_case_ids
+    report = {"schema_version": 1, "results": {}, "errors": []}
+    for case in suite["cases"]:
+        if case["id"] == "portable_rust_helper_apis":
+            case["abi_validation_probes"] = abi_validation_probes
+        if case["kind"] in ("artifact_barrier", "artifact_barrier_complete"):
+            case["artifact_path"] = str(Path(tempfile.gettempdir()) / f"ish-conformance-artifact-{os.getpid()}-{uuid.uuid4().hex}")
+        if case.get("context_document") or case.get("temporary_directory"):
+            case["storage_path"] = str(Path(tempfile.gettempdir()) / f"ish-conformance-context-{os.getpid()}-{uuid.uuid4().hex}")
+        if case.get("context_offload") and case["context_offload"].get("offload_dir") == "temporary":
+            case["context_offload"]["offload_dir"] = case["storage_path"]
+        results = {}
+        for sdk in sdks:
+            try:
+                results[sdk] = run_one(sdk, case)
+                print(f"PASS {case['id']} {sdk}", flush=True)
+            except Exception as error:
+                report["errors"].append({"case": case["id"], "sdk": sdk, "error": str(error)})
+                print(f"FAIL {case['id']} {sdk}: {error}", file=sys.stderr, flush=True)
+            else:
+                # Cross-SDK equivalence checks compare semantic observations, not runtime metadata.
+                comparable = {key: value for key, value in results[sdk].items() if key != "error_message"}
+                if "canonical" not in report:
+                    report["canonical"] = {}
+                canonical = report["canonical"].setdefault(case["id"], comparable)
+                if comparable != canonical:
+                    report["errors"].append({"case": case["id"], "sdk": sdk,
+                                              "error": "canonical observations differ from first SDK"})
+                    print(f"FAIL {case['id']} {sdk}: canonical observations differ", file=sys.stderr, flush=True)
+        report["results"][case["id"]] = results
+        if case.get("storage_path"):
+            storage_path = Path(case["storage_path"])
+            if storage_path.exists():
+                shutil.rmtree(storage_path)
+    completed_pairs = [
+        {"case": case_id, "sdk": sdk}
+        for case_id, results in report["results"].items()
+        for sdk in results
+    ]
+    completed_set = {(row["case"], row["sdk"]) for row in completed_pairs}
+    expected_pairs = {(case_id, sdk) for case_id in expected_cases for sdk in expected_sdks}
+    missing_pairs = [
+        {"case": case_id, "sdk": sdk}
+        for case_id, sdk in sorted(expected_pairs - completed_set)
+    ]
+    matrix_complete = not missing_pairs and not report["errors"]
+    selected_case_ids = {case["id"] for case in suite["cases"]}
+    contract_coverage = []
+    for contract in capabilities["portable_contracts"]:
+        case_ids_for_contract = expected_cases if "all_cases" in contract["cases"] else contract["cases"]
+        required_contract_pairs = {(case_id, sdk) for case_id in case_ids_for_contract for sdk in expected_sdks}
+        covered_contract_pairs = required_contract_pairs & completed_set
+        contract_coverage.append({
+            "id": contract["id"],
+            "case_count": len(case_ids_for_contract),
+            "selected_case_count": sum(case_id in selected_case_ids for case_id in case_ids_for_contract),
+            "expected_pair_count": len(required_contract_pairs),
+            "completed_pair_count": len(covered_contract_pairs),
+            "complete": required_contract_pairs.issubset(completed_set) and matrix_complete,
+        })
+    unverified_feature_families = [
+        {"id": feature["id"], "differential_status": feature["differential_status"]}
+        for feature in capabilities["feature_inventory"]
+        if feature.get("scope") == "portable" and feature["differential_status"] != "covered"
+    ]
+    feature_contract_coverage = []
+    host_adapter_coverage = []
+    coverage_by_id = {row["id"]: row for row in contract_coverage}
+    for feature in capabilities["feature_inventory"]:
+        if feature.get("scope") != "portable":
+            cases = feature.get("cases", [])
+            if cases:
+                required_feature_pairs = {
+                    (case_id, sdk) for case_id in cases for sdk in expected_sdks
+                }
+                covered_feature_pairs = required_feature_pairs & completed_set
+                sources_exist = all((ROOT / source).is_file() for source in feature.get("source_files", []))
+                host_adapter_coverage.append({
+                    "id": feature["id"],
+                    "cases": cases,
+                    "expected_pair_count": len(required_feature_pairs),
+                    "completed_pair_count": len(covered_feature_pairs),
+                    "source_files_exist": sources_exist,
+                    "complete": required_feature_pairs.issubset(completed_set)
+                    and sources_exist,
+                })
+            continue
+        linked = feature.get("contract_ids", [])
+        linked_complete = all(coverage_by_id[contract_id]["complete"] for contract_id in linked)
+        feature_contract_coverage.append({
+            "id": feature["id"],
+            "contract_ids": linked,
+            "status": feature["differential_status"],
+            "contracts_complete": linked_complete,
+            "complete": linked_complete and feature["differential_status"] == "covered" and matrix_complete,
+        })
+    api_member_rows = []
+    host_coverage_by_id = {row["id"]: row for row in host_adapter_coverage}
+    for item in api_surface.get("api_items", []):
+        item_id = item.get("id")
+        mapping = api_map.get(item_id, {})
+        classification = mapping.get("classification")
+        if classification == "portable":
+            linked = mapping.get("contract_ids", [])
+            linked_complete = bool(linked) and all(
+                contract_id in coverage_by_id and coverage_by_id[contract_id]["complete"]
+                for contract_id in linked
+            )
+            api_member_rows.append({
+                "id": item_id,
+                "sdk": item.get("sdk"),
+                "public_path": item.get("public_path"),
+                "classification": classification,
+                "contract_ids": linked,
+                "complete": linked_complete,
+            })
+        elif classification == "host-specific":
+            linked_host_contracts = mapping.get("host_contract_ids", [])
+            host_contracts_complete = all(
+                contract_id in host_coverage_by_id and host_coverage_by_id[contract_id]["complete"]
+                for contract_id in linked_host_contracts
+            )
+            complete = bool(mapping.get("reason") and mapping.get("error_behavior") and mapping.get("side_effects"))
+            complete = complete and (not linked_host_contracts or host_contracts_complete)
+            api_member_rows.append({
+                "id": item_id,
+                "sdk": item.get("sdk"),
+                "public_path": item.get("public_path"),
+                "classification": classification,
+                "contract_ids": linked_host_contracts,
+                "complete": complete,
+            })
+        else:
+            api_member_rows.append({
+                "id": item_id,
+                "sdk": item.get("sdk"),
+                "public_path": item.get("public_path"),
+                "classification": classification or "unmapped",
+                "contract_ids": [],
+                "complete": False,
+            })
+    api_member_coverage_complete = matrix_complete and all(row["complete"] for row in api_member_rows)
+    api_member_coverage = {
+        "api_item_count": len(api_member_rows),
+        "mapped_portable_count": sum(row["classification"] == "portable" for row in api_member_rows),
+        "classified_host_specific_count": sum(row["classification"] == "host-specific" for row in api_member_rows),
+        "host_specific_with_behavior_contract_count": sum(
+            row["classification"] == "host-specific" and bool(row["contract_ids"])
+            for row in api_member_rows
+        ),
+        "host_specific_without_behavior_contract_count": sum(
+            row["classification"] == "host-specific" and not row["contract_ids"]
+            for row in api_member_rows
+        ),
+        "unclassified_count": sum(row["classification"] == "unmapped" for row in api_member_rows),
+        "mapped_portable_without_complete_contract_evidence_count": sum(
+            row["classification"] == "portable" and not row["complete"] for row in api_member_rows
+        ),
+        "incomplete_host_specific_record_count": sum(
+            row["classification"] == "host-specific" and not row["complete"] for row in api_member_rows
+        ),
+        "unmapped_or_incomplete_count": sum(not row["complete"] for row in api_member_rows),
+        "unmapped_or_incomplete_sample": [row for row in api_member_rows if not row["complete"]][:50],
+        "complete": api_member_coverage_complete,
+    }
+    rust_api_member_rows = []
+    for item in rust_surface.get("items", []):
+        mapping = rust_api_map.get(item.get("id"), {})
+        classification = mapping.get("classification")
+        if classification == "portable":
+            linked = mapping.get("contract_ids", [])
+            linked_complete = bool(linked) and all(
+                contract_id in coverage_by_id and coverage_by_id[contract_id]["complete"]
+                for contract_id in linked
+            )
+            rust_api_member_rows.append({
+                "id": item.get("id"), "crate": item.get("crate"), "source": item.get("source"),
+                "name": item.get("name"), "classification": classification,
+                "contract_ids": linked, "complete": linked_complete,
+            })
+        elif classification == "rust-specific":
+            complete = bool(mapping.get("reason"))
+            rust_api_member_rows.append({
+                "id": item.get("id"), "crate": item.get("crate"), "source": item.get("source"),
+                "name": item.get("name"), "classification": classification,
+                "contract_ids": [], "complete": complete,
+            })
+        else:
+            rust_api_member_rows.append({
+                "id": item.get("id"), "crate": item.get("crate"), "source": item.get("source"),
+                "name": item.get("name"), "classification": classification or "unmapped",
+                "contract_ids": [], "complete": False,
+            })
+    rust_api_member_coverage_complete = (
+        rust_surface.get("complete_mapping") is True
+        and len(rust_api_map) == len(rust_api_member_rows)
+        and all(row["complete"] for row in rust_api_member_rows)
+    )
+    rust_api_member_coverage = {
+        "api_item_count": len(rust_api_member_rows),
+        "mapped_portable_count": sum(row["classification"] == "portable" for row in rust_api_member_rows),
+        "classified_rust_specific_count": sum(row["classification"] == "rust-specific" for row in rust_api_member_rows),
+        "unclassified_count": sum(row["classification"] == "unmapped" for row in rust_api_member_rows),
+        "unmapped_or_incomplete_count": sum(not row["complete"] for row in rust_api_member_rows),
+        "unmapped_or_incomplete_sample": [row for row in rust_api_member_rows if not row["complete"]][:50],
+        "complete": rust_api_member_coverage_complete,
+    }
+    probe_case_results = report["results"].get("portable_rust_helper_apis", {})
+    operation_probe_counts = {
+        sdk: probe_case_results.get(sdk, {}).get("abi_validation_probe_count", 0)
+        for sdk in expected_sdks
+    }
+    operation_probe_complete = (
+        len(abi_validation_probes) > 0
+        and all(count == len(abi_validation_probes) for count in operation_probe_counts.values())
+        and "portable_rust_helper_apis" in selected_case_ids
+        and len({probe_case_results.get(sdk, {}).get("abi_validation_probe_digest") for sdk in expected_sdks}) == 1
+        and not report["errors"]
+    )
+    report["coverage"] = {
+        "expected_cases": expected_cases,
+        "selected_cases": [case["id"] for case in suite["cases"]],
+        "expected_sdks": expected_sdks,
+        "selected_sdks": sdks,
+        "expected_pair_count": len(expected_pairs),
+        "completed_pair_count": len(completed_pairs),
+        "missing_pairs": missing_pairs,
+        "matrix_complete": matrix_complete,
+        "abi_operation_validation": {
+            "manifest_operation_count": len(abi_manifest["operations"]),
+            "published_schema_operation_count": len(abi_schema_catalog["operations"]),
+            "validation_probe_count": len(abi_validation_probes),
+            "completed_probe_counts_by_sdk": operation_probe_counts,
+            "complete": operation_probe_complete,
+        },
+        "portable_contracts": contract_coverage,
+        "portable_contracts_complete": matrix_complete and all(row["complete"] for row in contract_coverage),
+        "portable_feature_families": feature_contract_coverage,
+        "host_adapter_contracts": host_adapter_coverage,
+        "host_adapter_contracts_complete": bool(host_adapter_coverage)
+            and all(row["complete"] for row in host_adapter_coverage),
+        "unverified_feature_families": unverified_feature_families,
+        "public_api_inventory": {
+            "status": public_api_inventory.get("status", "incomplete"),
+            "inventory_file": public_api_inventory.get("inventory_file"),
+            **inventory_counts,
+            "mapping_entry_count": len(api_map),
+            "complete": api_surface.get("complete_mapping") is True
+                and public_api_inventory.get("status") == "complete"
+                and inventory_counts["unmapped_api_item_count"] == 0
+                and inventory_counts["unclassified_item_count"] == 0,
+        },
+        "public_api_member_coverage": api_member_coverage,
+        "rust_public_api_inventory": {
+            "status": rust_inventory_config.get("status", "incomplete"),
+            "inventory_file": rust_inventory_config.get("inventory_file"),
+            "package_count": len(rust_surface.get("packages", [])),
+            "public_item_count": len(rust_api_member_rows),
+            "mapped_item_count": len(rust_api_map),
+            "unmapped_item_count": len(rust_api_member_rows) - len(rust_api_map),
+            "complete": rust_api_member_coverage_complete,
+        },
+        "rust_api_member_coverage": rust_api_member_coverage,
+        "portable_contract_inventory_complete": matrix_complete and not unverified_feature_families
+            and all(row["complete"] for row in feature_contract_coverage)
+            and api_member_coverage_complete
+            and public_api_inventory.get("status") == "complete"
+            and api_surface.get("complete_mapping") is True
+            and inventory_counts["unmapped_api_item_count"] == 0
+            and inventory_counts["unclassified_item_count"] == 0
+            and rust_api_member_coverage_complete
+            and operation_probe_complete,
+        "sdk_behavioral_identity_complete": False,
+        "sdk_behavioral_identity_gaps": [],
+    }
+    identity_gaps: list[str] = []
+    if not report["coverage"]["portable_contract_inventory_complete"]:
+        identity_gaps.append(
+            "Portable or Rust public API inventory has unmapped or uncovered declarations."
+        )
+    if (
+        not report["coverage"]["host_adapter_contracts_complete"]
+        or api_member_coverage["host_specific_without_behavior_contract_count"] > 0
+        or unknown_host_contracts
+    ):
+        identity_gaps.append(
+            "Host-specific SDK declarations are classified but are not all linked to executable differential behavior contracts."
+        )
+    if "rust" not in expected_sdks or "go" not in expected_sdks or not report["coverage"]["matrix_complete"]:
+        identity_gaps.append(
+            "All six SDKs (rust, python, typescript, csharp, java, go) must execute and pass the full conformance matrix."
+        )
+    if not operation_probe_complete:
+        identity_gaps.append(
+            "Every C ABI operation must complete the cross-SDK schema-validation probe sweep."
+        )
+    report["coverage"]["sdk_behavioral_identity_complete"] = len(identity_gaps) == 0
+    report["coverage"]["sdk_behavioral_identity_gaps"] = identity_gaps
+    results_path.parent.mkdir(parents=True, exist_ok=True)
+    results_path.write_text(json.dumps(report, indent=2) + "\n")
+    print(f"Report: {results_path}")
+    require_complete = args.require_complete or (args.sdk == "all" and not args.case)
+    if require_complete and not report["coverage"]["matrix_complete"]:
+        raise SystemExit("incomplete SDK/case coverage; see coverage.missing_pairs and errors in the report")
+    if args.require_surface_complete and not report["coverage"]["sdk_behavioral_identity_complete"]:
+        raise SystemExit("exact cross-SDK behavioral identity is not established; see coverage.sdk_behavioral_identity_gaps")
+    if report["errors"]:
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

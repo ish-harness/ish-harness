@@ -1,0 +1,44 @@
+[package]
+name = "ish-server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Embedded daemon and native local-first control plane server for ISH."
+readme = "README.md"
+
+[[bin]]
+name = "ish-server"
+path = "src/main.rs"
+
+[dependencies]
+async-trait.workspace = true
+chrono.workspace = true
+futures.workspace = true
+parking_lot.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+uuid.workspace = true
+sha2.workspace = true
+hex.workspace = true
+reqwest.workspace = true
+tokio-rustls = "0.26"
+rustls = "0.23"
+
+# HTTP Server
+hyper = { version = "1.12", features = ["full"] }
+hyper-util = { version = "0.1", features = ["full"] }
+http-body-util = "0.1"
+
+# Workspace crates
+ish-core = { version = "0.1.0", path = "../ish-core" }
+ish-context = { version = "0.1.0", path = "../ish-context" }
+ish-models = { version = "0.1.0", path = "../ish-models" }
+ish-storage = { version = "0.1.0", path = "../ish-storage" }
+ish-caps = { version = "0.1.0", path = "../ish-caps" }

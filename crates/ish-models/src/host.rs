@@ -1,0 +1,199 @@
+use crate::{CostRateRequirement, ModelBackend, ModelError};
+use async_trait::async_trait;
+use ish_data_plane::types::{ChatMessage, ModelResponse};
+use serde_json::Value;
+use std::sync::Arc;
+
+/// Common request passed to a host-language model implementation.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
+pub struct HostModelRequest {
+    pub messages: Vec<ChatMessage>,
+    pub tools: Vec<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_schema: Option<Value>,
+    #[serde(default)]
+    pub options: Value,
+}
+
+/// A host-language model callback invoked by the Rust-owned agent loop.
+///
+/// The runner owns tool selection, retries, accounting, lifecycle, and turn
+/// control. A host callback only supplies one model response for the request
+/// Rust prepared, including the available tool schemas and optional output
+/// schema.
+#[async_trait]
+pub trait HostModelCallback: Send + Sync {
+    async fn generate(&self, request: HostModelRequest) -> Result<ModelResponse, String>;
+}
+
+/// Adapter that lets each language SDK provide a custom model implementation
+/// while keeping agent execution and all shared model-loop behavior in Rust.
+pub struct HostModelBackend {
+    callback: Arc<dyn HostModelCallback>,
+    options: Value,
+}
+
+impl HostModelBackend {
+    pub fn new(callback: Arc<dyn HostModelCallback>) -> Self {
+        Self::with_options(callback, Value::Object(Default::default()))
+    }
+
+    pub fn with_options(callback: Arc<dyn HostModelCallback>, options: Value) -> Self {
+        Self { callback, options }
+    }
+
+    fn request(
+        &self,
+        messages: &[ChatMessage],
+        tools: &[Value],
+        output_schema: Option<&Value>,
+    ) -> HostModelRequest {
+        HostModelRequest {
+            messages: messages.to_vec(),
+            tools: tools.to_vec(),
+            output_schema: output_schema.cloned(),
+            options: self.options.clone(),
+        }
+    }
+}
+
+#[async_trait]
+impl ModelBackend for HostModelBackend {
+    async fn generate(&self, history: &[ChatMessage]) -> Result<ModelResponse, String> {
+        self.callback
+            .generate(self.request(history, &[], None))
+            .await
+    }
+
+    fn cost_rate_requirements(&self) -> Vec<CostRateRequirement> {
+        vec![CostRateRequirement::AgentFallback]
+    }
+
+    async fn generate_with_tools(
+        &self,
+        history: &[ChatMessage],
+        tools: &[Value],
+    ) -> Result<ModelResponse, String> {
+        self.callback
+            .generate(self.request(history, tools, None))
+            .await
+    }
+
+    async fn generate_with_tools_and_schema(
+        &self,
+        history: &[ChatMessage],
+        tools: &[Value],
+        output_schema: Option<&Value>,
+    ) -> Result<ModelResponse, String> {
+        self.callback
+            .generate(self.request(history, tools, output_schema))
+            .await
+    }
+
+    async fn generate_with_tools_and_schema_model_error(
+        &self,
+        history: &[ChatMessage],
+        tools: &[Value],
+        output_schema: Option<&Value>,
+    ) -> Result<ModelResponse, ModelError> {
+        self.generate_with_tools_and_schema(history, tools, output_schema)
+            .await
+            .map_err(ModelError::from_legacy)
+    }
+
+    async fn generate_stream_with_tools_and_schema(
+        &self,
+        history: &[ChatMessage],
+        tools: &[Value],
+        output_schema: Option<&Value>,
+        on_chunk: &mut (dyn FnMut(String) + Send),
+    ) -> Result<ModelResponse, String> {
+        let response = self
+            .callback
+            .generate(self.request(history, tools, output_schema))
+            .await?;
+        if let Some(content) = response.content.as_ref().filter(|text| !text.is_empty()) {
+            on_chunk(content.clone());
+        }
+        Ok(response)
+    }
+
+    async fn generate_stream_with_tools_and_schema_model_error(
+        &self,
+        history: &[ChatMessage],
+        tools: &[Value],
+        output_schema: Option<&Value>,
+        on_chunk: &mut (dyn FnMut(String) + Send),
+    ) -> Result<ModelResponse, ModelError> {
+        self.generate_stream_with_tools_and_schema(history, tools, output_schema, on_chunk)
+            .await
+            .map_err(ModelError::from_legacy)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ish_data_plane::types::ToolCall;
+    use parking_lot::Mutex;
+
+    struct CaptureCallback {
+        seen: Arc<Mutex<Option<HostModelRequest>>>,
+    }
+
+    #[async_trait]
+    impl HostModelCallback for CaptureCallback {
+        async fn generate(&self, request: HostModelRequest) -> Result<ModelResponse, String> {
+            *self.seen.lock() = Some(request);
+            Ok(ModelResponse {
+                content: Some("host response".into()),
+                tool_calls: vec![ToolCall {
+                    id: "call-1".into(),
+                    name: "lookup".into(),
+                    arguments: serde_json::json!({"key":"value"}),
+                }],
+                prompt_tokens: 2,
+                cached_prompt_tokens: 0,
+                cache_write_tokens: 0,
+                completion_tokens: 3,
+                reasoning_tokens: 0,
+                total_tokens: 5,
+                latency_ms: 1.0,
+                provider: Some("host".into()),
+                model: Some("fixture".into()),
+                estimated_cost_usd: None,
+                cost_rate_provenance: None,
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn callback_receives_shared_request_and_response_streams() {
+        let seen = Arc::new(Mutex::new(None));
+        let backend = HostModelBackend::with_options(
+            Arc::new(CaptureCallback { seen: seen.clone() }),
+            serde_json::json!({"temperature":0.2,"provider":"custom"}),
+        );
+        let messages = vec![ChatMessage::user("question")];
+        let tools = vec![serde_json::json!({"name":"lookup"})];
+        let schema = serde_json::json!({"type":"object"});
+        let mut chunks = Vec::new();
+        let response = backend
+            .generate_stream_with_tools_and_schema(&messages, &tools, Some(&schema), &mut |chunk| {
+                chunks.push(chunk)
+            })
+            .await
+            .unwrap();
+
+        let observed = seen.lock().clone().unwrap();
+        assert_eq!(observed.messages, messages);
+        assert_eq!(observed.tools, tools);
+        assert_eq!(observed.output_schema, Some(schema));
+        assert_eq!(
+            observed.options,
+            serde_json::json!({"temperature":0.2,"provider":"custom"})
+        );
+        assert_eq!(response.tool_calls[0].name, "lookup");
+        assert_eq!(chunks, ["host response"]);
+    }
+}

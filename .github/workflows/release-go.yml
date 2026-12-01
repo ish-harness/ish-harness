@@ -1,0 +1,28 @@
+name: Tag Go SDK release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Semantic version without leading v (e.g. 0.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  tag:
+    name: Create sdks/go/v${{ inputs.version }} tag
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate and push Go module tag
+        run: |
+          if [[ ! "${{ inputs.version }}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]; then
+            echo "Invalid semver: ${{ inputs.version }}"
+            exit 1
+          fi
+          tag="sdks/go/v${{ inputs.version }}"
+          git tag -a "$tag" -m "chore(go): release $tag"
+          git push origin "$tag"

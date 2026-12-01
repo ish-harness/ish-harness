@@ -1,0 +1,26 @@
+[package]
+name = "ish-context"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Context memory, inverted-postings BM25 search, skill catalog, and lossless compaction for ISH."
+readme = "README.md"
+
+[dependencies]
+hex.workspace = true
+ish-data-plane = { version = "0.1.0", path = "../ish-data-plane" }
+parking_lot.workspace = true
+regex.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tempfile = "3.10"

@@ -1,0 +1,93 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Distribution / packaging
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Virtual Environments
+.venv/
+venv/
+ENV/
+env/
+
+# Node & Docusaurus
+node_modules/
+.docusaurus/
+
+# Testing & Linting
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local databases & logs (SQLite WAL)
+data/
+*.db
+*.db-wal
+*.db-shm
+*.wal
+*.shm
+memory-shm
+memory-wal
+*.sqlite
+*.sqlite3
+*.log
+
+# Agent sessions & offloaded artifacts
+.sessions/
+.offload/
+
+# Environment & local secrets
+.env
+.env.local
+.env.*
+!.env.example
+
+# IDE & Editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Operating System files
+.DS_Store
+Thumbs.db
+
+# Documentation / Reference PDFs
+*.pdf
+
+# Future SDK targets
+target/
+
+# Internal specifications, research papers & drafts
+internal/
+specification/
+papers/
+
+# Compiled local native binaries & .NET build outputs
+*.so
+*.dylib
+*.dll
+*.node
+bin/
+obj/
+.local/
+
+# Local cross-SDK audit scratch and generated reports
+/sdks/conformance/proposals/
+/sdks/conformance/API_MAPPING_BACKLOG.md
+/sdks/conformance/last-results.json
+
+# Local public API mapping audit exports
+/sdks/conformance/public-api-mapping-*.csv
+/sdks/conformance/public-api-unmapped.csv
+
+# Local agent working instructions
+/CLAUDE.md
+

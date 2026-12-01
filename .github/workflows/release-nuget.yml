@@ -1,0 +1,65 @@
+name: Release .NET SDK to NuGet
+
+on:
+  push:
+    tags:
+      - "nuget-v*"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Confirm upload of NuGet packages to nuget.org"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nuget-publish
+  cancel-in-progress: false
+
+jobs:
+  pack:
+    name: Pack NuGet packages
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Pack Ish.Harness
+        run: dotnet pack sdks/csharp/Ish.csproj --configuration Release --output dist/nuget
+      - name: Pack Ish.Harness.AspNetCore
+        run: dotnet pack sdks/csharp/aspnet/Ish.AspNetCore.csproj --configuration Release --output dist/nuget
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nuget-packages
+          path: dist/nuget/*.nupkg
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish to NuGet
+    needs: pack
+    if: ${{ github.event_name == 'push' || inputs.publish }}
+    runs-on: ubuntu-latest
+    environment: nuget
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - uses: actions/download-artifact@v4
+        with:
+          name: nuget-packages
+          path: dist/nuget
+      - name: Authenticate with NuGet Trusted Publishing
+        id: nuget-login
+        uses: NuGet/login@v1
+        with:
+          user: harishmashetty
+      - name: Push packages to nuget.org
+        run: dotnet nuget push "dist/nuget/*.nupkg" --api-key "${{ steps.nuget-login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate

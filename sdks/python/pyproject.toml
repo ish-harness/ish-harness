@@ -1,0 +1,67 @@
+[build-system]
+requires = ["maturin>=1.9.4,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "ish-harness"
+version = "0.1.0"
+description = "Isolated State Harness: A lightweight agent runtime with built-in SQLite persistence and zero graph overhead."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+authors = [
+    { name = "Harish Mashetty" }
+]
+keywords = ["ai", "agents", "harness", "workflows", "llm", "tools"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+]
+dependencies = [
+]
+
+[project.urls]
+Homepage = "https://github.com/ish-harness/ish-harness"
+Documentation = "https://ish-harness.github.io"
+Repository = "https://github.com/ish-harness/ish-harness"
+Issues = "https://github.com/ish-harness/ish-harness/issues"
+
+[project.optional-dependencies]
+pydantic = [
+    "pydantic>=2.5.0",
+]
+fast-http = [
+    "certifi>=2026.10.19",
+    "httpx>=0.25.0",
+]
+yaml = [
+    "pyyaml>=6.0",
+]
+all = [
+    "certifi>=2026.10.19",
+    "pydantic>=2.5.0",
+    "httpx>=0.25.0",
+    "pyyaml>=6.0",
+]
+dev = [
+    "pytest>=7.4.0",
+    "pytest-asyncio>=0.21.0",
+    "pytest-mock>=3.11.0",
+]
+[tool.maturin]
+manifest-path = "../../crates/ish-py/Cargo.toml"
+features = ["pyo3/extension-module"]
+python-source = "src"
+module-name = "ish._ish_core"
+python-packages = ["ish"]
+exclude = ["src/ish/**/__pycache__/*", "src/ish/**/*.pyc"]
+locked = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]

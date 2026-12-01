@@ -1,0 +1,538 @@
+use super::{handles::UniversalHandleRegistry, next_handle};
+use crate::protocols::AsyncJobStore;
+use serde_json::{json, Value};
+
+fn unix_time_seconds() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs_f64())
+        .unwrap_or_default()
+}
+
+fn optional_lease_seconds(args: &Value) -> Result<f64, String> {
+    match args.get("lease_seconds") {
+        None => Ok(ish_data_plane::DEFAULT_LEASE_SECONDS),
+        Some(value) => value
+            .as_f64()
+            .ok_or_else(|| "lease_seconds must be a JSON number".to_string()),
+    }
+}
+
+pub(super) fn dispatch(
+    op: &str,
+    args: &Value,
+    reg: &UniversalHandleRegistry,
+) -> Option<Result<Value, String>> {
+    if !matches!(
+        op,
+        "async_jobs.create"
+            | "async_job.tool_definitions"
+            | "async_job.format"
+            | "async_jobs.launch"
+            | "async_jobs.get"
+            | "async_jobs.list"
+            | "async_jobs.update"
+            | "async_jobs.complete"
+            | "async_jobs.callback_result"
+            | "async_jobs.fail"
+            | "async_jobs.cancel"
+            | "async_jobs.reconcile"
+            | "async_jobs.claim"
+            | "async_jobs.renew"
+            | "async_jobs.release"
+            | "async_jobs.complete_claimed"
+            | "async_jobs.fail_claimed"
+            | "async_jobs.cancel_claimed"
+            | "async_jobs.update_claimed"
+    ) {
+        return None;
+    }
+
+    Some((|| match op {
+        "async_job.tool_definitions" => Ok(json!({"tools":[
+            {"name":"launch_subagent","description":"Launch a subagent asynchronously in the background. Returns a job_id immediately.","parameters":{"type":"object","properties":{"subagent_name":{"type":"string"},"prompt":{"type":"string"}},"required":["subagent_name","prompt"]}},
+            {"name":"check_subagent","description":"Check the execution status and output of a background subagent by job_id.","parameters":{"type":"object","properties":{"job_id":{"type":"string"}},"required":["job_id"]}},
+            {"name":"update_subagent","description":"Append guidance to the durable job record. This does not inject instructions into an already running callback.","parameters":{"type":"object","properties":{"job_id":{"type":"string"},"message":{"type":"string"}},"required":["job_id","message"]}},
+            {"name":"cancel_subagent","description":"Cancel a running background subagent task.","parameters":{"type":"object","properties":{"job_id":{"type":"string"}},"required":["job_id"]}},
+            {"name":"list_subagents","description":"List all background subagent jobs and their statuses.","parameters":{"type":"object","properties":{}}},
+            {"name":"reconcile_subagent","description":"Record an externally verified outcome for a job interrupted by process restart.","parameters":{"type":"object","properties":{"job_id":{"type":"string"},"outcome":{"type":"string","enum":["completed","failed","cancelled"]},"detail":{"type":"string"}},"required":["job_id","outcome","detail"]}}
+        ]})),
+        "async_job.format" => {
+            let action = args.get("action").and_then(Value::as_str).unwrap_or("");
+            let now = args
+                .get("now")
+                .and_then(Value::as_f64)
+                .unwrap_or_else(unix_time_seconds);
+            let elapsed = |job: &Value| {
+                let end = job
+                    .get("completed_at")
+                    .and_then(Value::as_f64)
+                    .unwrap_or(now);
+                ((end - job.get("started_at").and_then(Value::as_f64).unwrap_or(now)) * 10.0)
+                    .round()
+                    / 10.0
+            };
+            let text = match action {
+                "validate_name" | "validate_skill_name" => {
+                    let name = args
+                        .get("subagent_name")
+                        .or_else(|| args.get("skill_name"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    AsyncJobStore::validate_subagent_name(name)
+                        .map_err(|error| error.to_string())?;
+                    return Ok(json!({"valid": true}));
+                }
+                "describe" => {
+                    let id = args.get("job_id").and_then(Value::as_str).unwrap_or("");
+                    let Some(job) = args.get("job").filter(|v| !v.is_null()) else {
+                        return Ok(json!({"text":format!("Error: No job found with id '{id}'.")}));
+                    };
+                    let status = job.get("status").and_then(Value::as_str).unwrap_or("");
+                    let e = elapsed(job);
+                    match status {
+                        "running" => format!("Job '{id}' ({}) is still RUNNING. (Elapsed: {e:.1}s)", job.get("subagent_name").and_then(Value::as_str).unwrap_or("")),
+                        "completed" => format!("Job '{id}' COMPLETED in {e:.1}s.\nResult:\n{}", job.get("result").and_then(Value::as_str).unwrap_or("")),
+                        "failed" => format!("Job '{id}' FAILED with error: {}", job.get("error").and_then(Value::as_str).unwrap_or("")),
+                        "interrupted" => format!("Job '{id}' was INTERRUPTED before its result was recorded. Verify external effects, then use reconcile_subagent to record the outcome. Details: {}", job.get("error").and_then(Value::as_str).unwrap_or("")),
+                        _ => format!("Job '{id}' is CANCELLED."),
+                    }
+                }
+                "describe_all" => {
+                    let jobs = args
+                        .get("jobs")
+                        .and_then(Value::as_array)
+                        .cloned()
+                        .unwrap_or_default();
+                    if jobs.is_empty() {
+                        "No subagent jobs active or recorded.".to_string()
+                    } else {
+                        let lines = jobs
+                            .iter()
+                            .map(|job| {
+                                format!(
+                                    "- **{}** [{}]: {} ({:.1}s)",
+                                    job.get("job_id").and_then(Value::as_str).unwrap_or(""),
+                                    job.get("subagent_name")
+                                        .and_then(Value::as_str)
+                                        .unwrap_or(""),
+                                    job.get("status")
+                                        .and_then(Value::as_str)
+                                        .unwrap_or("")
+                                        .to_uppercase(),
+                                    elapsed(job)
+                                )
+                            })
+                            .collect::<Vec<_>>();
+                        format!("### Subagent Jobs:\n{}", lines.join("\n"))
+                    }
+                }
+                "launch" => format!(
+                    "Subagent '{}' launched in background with job_id: '{}'.",
+                    args.get("subagent_name")
+                        .and_then(Value::as_str)
+                        .unwrap_or(""),
+                    args.get("job_id").and_then(Value::as_str).unwrap_or("")
+                ),
+                "cancelled" => format!(
+                    "Successfully cancelled job '{}'.",
+                    args.get("job_id").and_then(Value::as_str).unwrap_or("")
+                ),
+                "already_finished" => format!(
+                    "Job '{}' already finished (status: {}).",
+                    args.get("job_id").and_then(Value::as_str).unwrap_or(""),
+                    args.get("status").and_then(Value::as_str).unwrap_or("")
+                ),
+                "unknown_subagent" => {
+                    let name = args
+                        .get("subagent_name")
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    let mut names = args
+                        .get("available")
+                        .and_then(Value::as_array)
+                        .cloned()
+                        .unwrap_or_default()
+                        .into_iter()
+                        .filter_map(|v| v.as_str().map(str::to_owned))
+                        .collect::<Vec<_>>();
+                    names.sort();
+                    format!(
+                        "Error: Unknown subagent '{name}'. Available: {}",
+                        names.join(", ")
+                    )
+                }
+                _ => return Err("Unknown async_job.format action".into()),
+            };
+            Ok(json!({"text":text}))
+        }
+        "async_jobs.create" => {
+            let id = next_handle("async_jobs");
+            let store = match args.get("db_path").and_then(Value::as_str) {
+                Some(path) => AsyncJobStore::open_sqlite(path)?,
+                None => AsyncJobStore::new(),
+            };
+            reg.async_jobs.insert(id.clone(), store);
+            Ok(json!({"handle": id}))
+        }
+        "async_jobs.launch" => {
+            let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
+            let jobs = reg
+                .async_jobs
+                .get(handle)
+                .ok_or("Invalid async job store handle")?;
+            Ok(json!({"job": jobs.create(
+                args.get("subagent_name").and_then(Value::as_str).unwrap_or(""),
+                args.get("prompt").and_then(Value::as_str).unwrap_or(""),
+            )?}))
+        }
+        "async_jobs.get" => {
+            let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
+            let jobs = reg
+                .async_jobs
+                .get(handle)
+                .ok_or("Invalid async job store handle")?;
+            Ok(json!({"job": jobs.get(args.get("job_id").and_then(Value::as_str).unwrap_or(""))?}))
+        }
+        "async_jobs.list" => {
+            let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
+            let jobs = reg
+                .async_jobs
+                .get(handle)
+                .ok_or("Invalid async job store handle")?;
+            Ok(json!({"jobs": jobs.list()?}))
+        }
+        "async_jobs.update" => {
+            let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
+            let jobs = reg
+                .async_jobs
+                .get(handle)
+                .ok_or("Invalid async job store handle")?;
+            Ok(json!({"job": jobs.update_prompt(
+                args.get("job_id").and_then(Value::as_str).unwrap_or(""),
+                args.get("message").and_then(Value::as_str).unwrap_or(""),
+            )?}))
+        }
+        "async_jobs.complete" => {
+            let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
+            let jobs = reg
+                .async_jobs
+                .get(handle)
+                .ok_or("Invalid async job store handle")?;
+            Ok(json!({"job": jobs.complete(
+                args.get("job_id").and_then(Value::as_str).unwrap_or(""),
+                args.get("result").and_then(Value::as_str).unwrap_or(""),
+            )?}))
+        }
+        "async_jobs.callback_result" => {
+            let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
+            let jobs = reg
+                .async_jobs
+                .get(handle)
+                .ok_or("Invalid async job store handle")?;
+            let job_id = args.get("job_id").and_then(Value::as_str).unwrap_or("");
+            let cancelled = args
+                .get("cancelled")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let error = args.get("error").and_then(Value::as_str);
+            let result = args.get("result").and_then(Value::as_str).unwrap_or("");
+            let (updated, job) = jobs.record_callback_result(job_id, result, error, cancelled)?;
+            let status = job
+                .as_ref()
+                .and_then(|value| value.get("status"))
+                .and_then(Value::as_str)
+                .unwrap_or("not_found");
+            Ok(json!({"updated":updated,"status":status,"job":job}))
+        }
+        "async_jobs.fail" => {
+            let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
+            let jobs = reg
+                .async_jobs
+                .get(handle)
+                .ok_or("Invalid async job store handle")?;
+            Ok(json!({"job": jobs.fail(
+                args.get("job_id").and_then(Value::as_str).unwrap_or(""),
+                args.get("error").and_then(Value::as_str).unwrap_or(""),
+            )?}))
+        }
+        "async_jobs.cancel" => {
+            let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
+            let jobs = reg
+                .async_jobs
+                .get(handle)
+                .ok_or("Invalid async job store handle")?;
+            Ok(
+                json!({"job": jobs.cancel(args.get("job_id").and_then(Value::as_str).unwrap_or(""))?}),
+            )
+        }
+        "async_jobs.reconcile" => {
+            let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
+            let jobs = reg
+                .async_jobs
+                .get(handle)
+                .ok_or("Invalid async job store handle")?;
+            Ok(json!({"job": jobs.reconcile(
+                args.get("job_id").and_then(Value::as_str).unwrap_or(""),
+                args.get("outcome").and_then(Value::as_str).unwrap_or(""),
+                args.get("detail").and_then(Value::as_str).unwrap_or(""),
+            )?}))
+        }
+        "async_jobs.claim" => {
+            let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
+            let jobs = reg
+                .async_jobs
+                .get(handle)
+                .ok_or("Invalid async job store handle")?;
+            Ok(json!({"job": jobs.claim_next(
+                args.get("worker_id").and_then(Value::as_str).unwrap_or(""),
+                optional_lease_seconds(args)?,
+            )?}))
+        }
+        "async_jobs.renew" => {
+            let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
+            let jobs = reg
+                .async_jobs
+                .get(handle)
+                .ok_or("Invalid async job store handle")?;
+            Ok(json!({"job": jobs.renew_claim(
+                args.get("job_id").and_then(Value::as_str).unwrap_or(""),
+                args.get("worker_id").and_then(Value::as_str).unwrap_or(""),
+                args.get("claim_token").and_then(Value::as_str).unwrap_or(""),
+                optional_lease_seconds(args)?,
+            )?}))
+        }
+        "async_jobs.release" => {
+            let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
+            let jobs = reg
+                .async_jobs
+                .get(handle)
+                .ok_or("Invalid async job store handle")?;
+            jobs.release_claim(
+                args.get("job_id").and_then(Value::as_str).unwrap_or(""),
+                args.get("worker_id").and_then(Value::as_str).unwrap_or(""),
+                args.get("claim_token")
+                    .and_then(Value::as_str)
+                    .unwrap_or(""),
+            )?;
+            Ok(json!({"released": true}))
+        }
+        "async_jobs.complete_claimed" => {
+            let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
+            let jobs = reg
+                .async_jobs
+                .get(handle)
+                .ok_or("Invalid async job store handle")?;
+            Ok(json!({"job": jobs.complete_claimed(
+                args.get("job_id").and_then(Value::as_str).unwrap_or(""),
+                args.get("worker_id").and_then(Value::as_str).unwrap_or(""),
+                args.get("claim_token").and_then(Value::as_str).unwrap_or(""),
+                args.get("result").and_then(Value::as_str).unwrap_or(""),
+            )?}))
+        }
+        "async_jobs.fail_claimed" => {
+            let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
+            let jobs = reg
+                .async_jobs
+                .get(handle)
+                .ok_or("Invalid async job store handle")?;
+            Ok(json!({"job": jobs.fail_claimed(
+                args.get("job_id").and_then(Value::as_str).unwrap_or(""),
+                args.get("worker_id").and_then(Value::as_str).unwrap_or(""),
+                args.get("claim_token").and_then(Value::as_str).unwrap_or(""),
+                args.get("error").and_then(Value::as_str).unwrap_or(""),
+            )?}))
+        }
+        "async_jobs.cancel_claimed" => {
+            let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
+            let jobs = reg
+                .async_jobs
+                .get(handle)
+                .ok_or("Invalid async job store handle")?;
+            Ok(json!({"job": jobs.cancel_claimed(
+                args.get("job_id").and_then(Value::as_str).unwrap_or(""),
+                args.get("worker_id").and_then(Value::as_str).unwrap_or(""),
+                args.get("claim_token").and_then(Value::as_str).unwrap_or(""),
+            )?}))
+        }
+        "async_jobs.update_claimed" => {
+            let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
+            let jobs = reg
+                .async_jobs
+                .get(handle)
+                .ok_or("Invalid async job store handle")?;
+            Ok(json!({"job": jobs.update_prompt_claimed(
+                args.get("job_id").and_then(Value::as_str).unwrap_or(""),
+                args.get("worker_id").and_then(Value::as_str).unwrap_or(""),
+                args.get("claim_token").and_then(Value::as_str).unwrap_or(""),
+                args.get("message").and_then(Value::as_str).unwrap_or(""),
+            )?}))
+        }
+        _ => unreachable!("operation name was checked above"),
+    })())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn omitted_lease_uses_canonical_default_and_explicit_invalid_values_are_rejected() {
+        assert_eq!(
+            super::optional_lease_seconds(&serde_json::json!({})).unwrap(),
+            ish_data_plane::DEFAULT_LEASE_SECONDS
+        );
+        assert_eq!(
+            super::optional_lease_seconds(&serde_json::json!({"lease_seconds": 0})).unwrap(),
+            0.0
+        );
+        assert!(
+            super::optional_lease_seconds(&serde_json::json!({"lease_seconds": "30"})).is_err()
+        );
+    }
+
+    use super::dispatch;
+    use crate::ffi::handles::UniversalHandleRegistry;
+    use serde_json::json;
+
+    fn call(
+        op: &str,
+        payload: serde_json::Value,
+        registry: &UniversalHandleRegistry,
+    ) -> serde_json::Value {
+        dispatch(op, &payload, registry)
+            .expect("operation should be handled")
+            .expect("operation should succeed")
+    }
+
+    #[test]
+    fn subagent_name_validation_is_shared_with_host_registries() {
+        let registry = UniversalHandleRegistry::default();
+        assert!(call(
+            "async_job.format",
+            json!({"action":"validate_name","subagent_name":"worker"}),
+            &registry,
+        )["valid"]
+            .as_bool()
+            .unwrap());
+        let error = dispatch(
+            "async_job.format",
+            &json!({"action":"validate_name","subagent_name":"  "}),
+            &registry,
+        )
+        .unwrap()
+        .unwrap_err();
+        assert_eq!(error, "subagent name must not be blank");
+    }
+
+    #[test]
+    fn async_job_format_defaults_now_to_rust_clock_and_keeps_explicit_override() {
+        let registry = UniversalHandleRegistry::default();
+        let started_at = super::unix_time_seconds() - 5.0;
+        let formatted = call(
+            "async_job.format",
+            json!({
+                "action":"describe",
+                "job_id":"job-clock",
+                "job":{"status":"running","subagent_name":"worker","started_at":started_at}
+            }),
+            &registry,
+        );
+        let text = formatted["text"].as_str().unwrap();
+        let elapsed = text
+            .split("Elapsed: ")
+            .nth(1)
+            .unwrap()
+            .trim_end_matches("s)")
+            .parse::<f64>()
+            .unwrap();
+        assert!(
+            (4.8..6.0).contains(&elapsed),
+            "unexpected Rust-clock elapsed time: {text}"
+        );
+
+        let explicit = call(
+            "async_job.format",
+            json!({
+                "action":"describe",
+                "job_id":"job-explicit-clock",
+                "now":123.0,
+                "job":{"status":"running","subagent_name":"worker","started_at":100.0}
+            }),
+            &registry,
+        );
+        assert!(explicit["text"]
+            .as_str()
+            .unwrap()
+            .contains("Elapsed: 23.0s"));
+    }
+
+    #[test]
+    fn callback_result_selects_one_rust_owned_terminal_transition() {
+        let registry = UniversalHandleRegistry::default();
+        let handle = call("async_jobs.create", json!({}), &registry)["handle"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        let completed_id = call(
+            "async_jobs.launch",
+            json!({"handle":handle,"subagent_name":"worker","prompt":"complete"}),
+            &registry,
+        )["job"]["job_id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let completed = call(
+            "async_jobs.callback_result",
+            json!({"handle":handle,"job_id":completed_id,"result":"done"}),
+            &registry,
+        );
+        assert_eq!(completed["updated"], true);
+        assert_eq!(completed["status"], "completed");
+        assert_eq!(completed["job"]["result"], "done");
+
+        let failed_id = call(
+            "async_jobs.launch",
+            json!({"handle":handle,"subagent_name":"worker","prompt":"fail"}),
+            &registry,
+        )["job"]["job_id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let failed = call(
+            "async_jobs.callback_result",
+            json!({"handle":handle,"job_id":failed_id,"error":"failed"}),
+            &registry,
+        );
+        assert_eq!(failed["updated"], true);
+        assert_eq!(failed["status"], "failed");
+        assert_eq!(failed["job"]["error"], "failed");
+
+        let cancelled_id = call(
+            "async_jobs.launch",
+            json!({"handle":handle,"subagent_name":"worker","prompt":"cancel"}),
+            &registry,
+        )["job"]["job_id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let cancelled = call(
+            "async_jobs.callback_result",
+            json!({"handle":handle,"job_id":cancelled_id,"cancelled":true}),
+            &registry,
+        );
+        assert_eq!(cancelled["updated"], true);
+        assert_eq!(cancelled["status"], "cancelled");
+
+        let late_result = call(
+            "async_jobs.callback_result",
+            json!({"handle":handle,"job_id":cancelled_id,"result":"too late"}),
+            &registry,
+        );
+        assert_eq!(late_result["updated"], false);
+        assert_eq!(late_result["status"], "cancelled");
+        assert_eq!(
+            late_result["job"]["result"],
+            "Job was cancelled by supervisor."
+        );
+    }
+}

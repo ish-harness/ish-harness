@@ -1,0 +1,264 @@
+use crate::{ModelBackend, ModelCascade, ProviderModel};
+use ish_data_plane::types::CostRateProvenance;
+use serde_json::Value;
+use std::sync::Arc;
+
+/// Resolve a provider when a caller supplies only a model name or endpoint.
+/// Explicit provider values remain authoritative; SDKs use this shared helper
+/// instead of maintaining their own model-name routing rules.
+pub fn infer_provider(model: &str, base_url: Option<&str>) -> &'static str {
+    if base_url.is_some_and(|url| url.to_ascii_lowercase().contains("responses")) {
+        return "openai_responses";
+    }
+    let model = model.to_ascii_lowercase();
+    if model.contains("claude") {
+        "anthropic"
+    } else if model.contains("gemini") {
+        "gemini"
+    } else {
+        "openai_chat"
+    }
+}
+
+/// Resolve a caller's explicit provider override or infer it from the model
+/// name and endpoint. This is also used by language bindings that need to
+/// choose a provider-specific host adapter.
+pub fn resolve_provider(
+    provider: Option<&str>,
+    model: &str,
+    base_url: Option<&str>,
+) -> Result<&'static str, String> {
+    match provider {
+        Some("openai_chat") => Ok("openai_chat"),
+        Some("openai_responses") => Ok("openai_responses"),
+        Some("anthropic") => Ok("anthropic"),
+        Some("gemini") => Ok("gemini"),
+        Some(value) => Err(format!("Unsupported model provider '{value}'")),
+        None => Ok(infer_provider(model, base_url)),
+    }
+}
+
+pub fn default_base_url(provider: &str) -> &'static str {
+    match provider {
+        "anthropic" => "https://api.anthropic.com/v1",
+        "gemini" => "https://generativelanguage.googleapis.com/v1beta",
+        _ => "https://api.openai.com/v1",
+    }
+}
+
+pub fn default_api_key(provider: &str) -> String {
+    let name = match provider {
+        "anthropic" => "ANTHROPIC_API_KEY",
+        "gemini" => "GEMINI_API_KEY",
+        _ => "OPENAI_API_KEY",
+    };
+    std::env::var(name).unwrap_or_default()
+}
+
+/// Construct the provider backend described by an agent model JSON value.
+///
+/// A request-level timeout overrides the single-provider model timeout, while
+/// cascade members retain their own timeout settings. Provider request
+/// construction and fallback behavior remain in the model layer.
+pub fn model_backend_from_config(
+    config: &Value,
+    request_timeout_seconds: Option<f64>,
+) -> Result<Arc<dyn ModelBackend>, String> {
+    if let Some(providers) = config.get("providers").and_then(Value::as_array) {
+        if providers.is_empty() {
+            return Err("Model cascade requires at least one provider".into());
+        }
+        let providers = providers
+            .iter()
+            .map(|provider| provider_from_config(provider, None))
+            .collect::<Result<Vec<_>, _>>()?;
+        return Ok(Arc::new(ModelCascade { providers }));
+    }
+    provider_from_config(config, request_timeout_seconds)
+}
+
+fn provider_from_config(
+    config: &Value,
+    timeout_override: Option<f64>,
+) -> Result<Arc<dyn ModelBackend>, String> {
+    let model = config
+        .get("model")
+        .or_else(|| config.get("name"))
+        .and_then(Value::as_str)
+        .unwrap_or("gpt-4o-mini")
+        .to_string();
+    let max_output_tokens = match config.get("max_output_tokens") {
+        None | Some(Value::Null) => None,
+        Some(value) => {
+            let Some(limit) = value.as_u64() else {
+                return Err(
+                    "ModelConfigurationError: max_output_tokens must be a positive 32-bit integer"
+                        .into(),
+                );
+            };
+            let Ok(limit) = u32::try_from(limit) else {
+                return Err(
+                    "ModelConfigurationError: max_output_tokens must be a positive 32-bit integer"
+                        .into(),
+                );
+            };
+            if limit == 0 {
+                return Err(
+                    "ModelConfigurationError: max_output_tokens must be a positive 32-bit integer"
+                        .into(),
+                );
+            }
+            Some(limit)
+        }
+    };
+    let provider = resolve_provider(
+        config.get("provider").and_then(Value::as_str),
+        &model,
+        config.get("base_url").and_then(Value::as_str),
+    )?
+    .to_string();
+    let base_url = config
+        .get("base_url")
+        .and_then(Value::as_str)
+        .unwrap_or_else(|| default_base_url(&provider))
+        .to_string();
+    let api_key = config
+        .get("api_key")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .unwrap_or_else(|| default_api_key(&provider));
+    let temperature = config
+        .get("temperature")
+        .and_then(Value::as_f64)
+        .unwrap_or(0.7);
+    let timeout = timeout_override
+        .or_else(|| config.get("timeout").and_then(Value::as_f64))
+        .unwrap_or(120.0);
+    let retries = match config.get("retry_attempts") {
+        None | Some(Value::Null) => 3,
+        Some(Value::Number(value)) if value.is_f64() => {
+            return Err("ModelConfigurationError: retry_attempts must be an integer".into());
+        }
+        Some(value) => value.as_u64().unwrap_or(3).min(10) as u32,
+    };
+    let cost_rate_provenance = config
+        .get("cost_rate_provenance")
+        .cloned()
+        .and_then(|value| serde_json::from_value::<CostRateProvenance>(value).ok());
+
+    Ok(Arc::new(
+        ProviderModel::new(provider, model, base_url, api_key, temperature)
+            .with_reasoning_effort(
+                config
+                    .get("reasoning_effort")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+            )
+            .with_store(
+                config
+                    .get("store")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+            )
+            .with_max_output_tokens(max_output_tokens)
+            .with_gateway_options(
+                config.get("extra_headers").filter(|value| !value.is_null()),
+                config.get("extra_body").filter(|value| !value.is_null()),
+                config
+                    .get("stream_options_include_usage")
+                    .and_then(Value::as_bool),
+            )
+            .with_anthropic_prompt_caching(
+                config
+                    .get("anthropic_prompt_caching")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+            )
+            .with_timeout_seconds(timeout)
+            .with_retry_attempts(retries)
+            .with_cost_rates(
+                config
+                    .get("prompt_cost_per_million_tokens")
+                    .and_then(Value::as_f64),
+                config
+                    .get("completion_cost_per_million_tokens")
+                    .and_then(Value::as_f64),
+            )
+            .with_cache_cost_rates(
+                config
+                    .get("cached_prompt_cost_per_million_tokens")
+                    .and_then(Value::as_f64),
+                config
+                    .get("cache_write_cost_per_million_tokens")
+                    .and_then(Value::as_f64),
+            )
+            .with_cost_rate_provenance(cost_rate_provenance),
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{infer_provider, provider_from_config};
+    use serde_json::json;
+
+    #[test]
+    fn infers_provider_and_responses_endpoint_from_shared_model_config() {
+        assert_eq!(infer_provider("claude-3-7-sonnet", None), "anthropic");
+        assert_eq!(infer_provider("gemini-2.5-pro", None), "gemini");
+        assert_eq!(
+            infer_provider("gpt-4.1", Some("https://api.openai.com/v1/responses")),
+            "openai_responses"
+        );
+        assert_eq!(infer_provider("gpt-4.1", None), "openai_chat");
+        assert_eq!(
+            super::resolve_provider(None, "claude-sonnet", None).unwrap(),
+            "anthropic"
+        );
+        assert_eq!(
+            super::resolve_provider(Some("openai_chat"), "claude-sonnet", None).unwrap(),
+            "openai_chat"
+        );
+        assert!(super::resolve_provider(Some("other"), "model", None).is_err());
+    }
+
+    #[test]
+    fn output_token_limits_are_validated_by_rust_for_provider_configs() {
+        for invalid in [
+            json!(-1),
+            json!(0),
+            json!(1.5),
+            json!(1.0),
+            json!(u32::MAX as u64 + 1),
+            json!(true),
+            json!("12"),
+        ] {
+            let config = json!({"model":"gpt-4.1", "max_output_tokens":invalid});
+            let error = provider_from_config(&config, None)
+                .err()
+                .expect("invalid limit rejected");
+            assert!(error.contains("max_output_tokens"), "{error}");
+        }
+        let config = json!({"model":"gpt-4.1", "max_output_tokens":1});
+        assert!(provider_from_config(&config, None).is_ok());
+    }
+
+    #[test]
+    fn fractional_retry_attempts_are_rejected_and_integer_limits_are_normalized() {
+        for invalid in [json!(1.5), json!(1.0)] {
+            let config = json!({"model":"gpt-4.1", "retry_attempts":invalid});
+            let error = provider_from_config(&config, None)
+                .err()
+                .expect("fractional retry count rejected");
+            assert_eq!(
+                error,
+                "ModelConfigurationError: retry_attempts must be an integer"
+            );
+        }
+
+        let defaulted = json!({"model":"gpt-4.1", "retry_attempts":-1});
+        assert!(provider_from_config(&defaulted, None).is_ok());
+
+        let clamped = json!({"model":"gpt-4.1", "retry_attempts":11});
+        assert!(provider_from_config(&clamped, None).is_ok());
+    }
+}

@@ -1,0 +1,34 @@
+[package]
+name = "ish-caps"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Capabilities, OS sandboxing (Seatbelt, Bubblewrap, Docker), WASM isolation, and MCP transports for ISH."
+readme = "README.md"
+
+[features]
+default = ["wasm"]
+wasm = ["dep:wasmtime", "dep:wasmtime-wasi"]
+
+[dependencies]
+async-trait.workspace = true
+base64.workspace = true
+cap-std = "4"
+ish-data-plane = { version = "0.1.0", path = "../ish-data-plane" }
+libc.workspace = true
+parking_lot.workspace = true
+regex.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+uuid.workspace = true
+wasmtime = { workspace = true, optional = true }
+wasmtime-wasi = { workspace = true, optional = true }
+
+[dev-dependencies]
+tempfile = "3.10"
