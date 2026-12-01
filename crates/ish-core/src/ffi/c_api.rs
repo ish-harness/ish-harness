@@ -22,7 +22,7 @@ struct CWorkflowStepHandler {
 }
 
 #[async_trait]
-impl crate::workflows::GraphStepHandler for CWorkflowStepHandler {
+impl crate::workflows::StepHandler for CWorkflowStepHandler {
     async fn execute(
         &self,
         handler: &str,
@@ -135,9 +135,11 @@ pub unsafe extern "C" fn ish_ffi_workflow_graph_run(
             .map_err(|error| format!("request_json is invalid UTF-8: {error}"))?;
         let request: serde_json::Value = serde_json::from_str(request_text)
             .map_err(|error| format!("Invalid workflow graph request: {error}"))?;
-        let graph: crate::workflows::WorkflowGraph =
-            serde_json::from_value(request.get("graph").cloned().ok_or("graph is required")?)
-                .map_err(|error| format!("Invalid workflow graph: {error}"))?;
+        let graph_json = request
+            .get("graph")
+            .cloned()
+            .ok_or("graph is required")?
+            .to_string();
         let workflow_id = request
             .get("workflow_id")
             .and_then(serde_json::Value::as_str)
@@ -164,12 +166,14 @@ pub unsafe extern "C" fn ish_ffi_workflow_graph_run(
             user_data: user_data as usize,
             step_name: None,
         };
-        let outcome = super::shared_ffi_runtime().block_on(graph.run(
-            &logger,
-            workflow_id,
-            initial_state,
-            &handlers,
-        ))?;
+        let outcome =
+            super::shared_ffi_runtime().block_on(crate::workflows::Workflow::run_spec_json(
+                &logger,
+                workflow_id,
+                initial_state,
+                &graph_json,
+                &handlers,
+            ))?;
         serde_json::to_value(outcome).map_err(|error| error.to_string())
     }));
     let envelope = match result {

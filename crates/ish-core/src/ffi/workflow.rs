@@ -89,12 +89,9 @@ pub(super) fn dispatch(
         }
         "workflow.graph.validate" => {
             let graph_value = args.get("graph").cloned().unwrap_or_else(|| args.clone());
-            let graph: crate::workflows::WorkflowGraph = serde_json::from_value(graph_value)
-                .map_err(|error| format!("Invalid workflow graph: {error}"))?;
-            graph.validate()?;
-            Ok(
-                json!({"valid": true, "node_count": graph.nodes.len(), "max_steps": graph.max_steps}),
-            )
+            let (node_count, max_steps) =
+                crate::workflows::Workflow::validate_spec_json(&graph_value.to_string())?;
+            Ok(json!({"valid": true, "node_count": node_count, "max_steps": max_steps}))
         }
         "workflow.step_decision" => {
             let status = args.get("status").and_then(Value::as_str);

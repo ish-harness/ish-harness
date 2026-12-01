@@ -6,7 +6,7 @@ rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Structured workflow execution, DAGs, reverse Saga compensation hooks, and parallel fork-join steps for ISH."
+description = "Durable workflow execution with fan-out, conditional routing, loops, and Saga compensation for ISH."
 readme = "README.md"
 
 [dependencies]

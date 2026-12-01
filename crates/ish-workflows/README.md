@@ -1,9 +1,9 @@
 # ish-workflows
 
-Structured workflow execution, DAGs, Saga reverse compensation, and Fork-Join steps for `ish-harness`.
+Rust-owned durable workflow execution for `ish-harness`, from sequential steps to declarative control flow.
 
 ## Features
-- **WorkflowEngine**: Deterministic DAG step executor with dependency validation and topological cycle detection.
+- **Unified Workflow**: One durable primitive for sequential steps, declarative routing, fan-out, joins, map concurrency, bounded loops, and replay.
 - **Saga Compensation**: Forward step execution with automatic reverse topological compensation on failure (`compensate`).
 - **ForkJoin**: Concurrent Tokio branch execution for parallel workflow steps (`StepKind::ForkJoin`).
 

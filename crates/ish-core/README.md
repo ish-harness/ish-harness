@@ -78,7 +78,7 @@ also exposes the lower-level execution API.
 - **`data_plane`**: Content-addressed virtual memory (`$BLOB:`, `$DATA:`), 64 MiB FIFO blob storage, bounded capacity ObjectTable, secret unmasking (`SecretMasker`), and input/output guardrails.
 - **`models`**: LLM provider protocol adapters (OpenAI Chat/Responses, Anthropic Messages with ephemeral prompt caching, Google Gemini, Ollama), SSE streaming, gateway header/cost extraction, and failover cascade.
 - **`storage`**: Durable SQLite WAL persistence, transactional checkpoints with CAS revision concurrency, bounded event mailbox, and background job state machines.
-- **`workflows`**: DAG step execution, reverse Saga compensation hooks (`compensate`), and parallel Tokio fork-join steps (`StepKind::ForkJoin`).
+- **`workflows`**: One durable workflow primitive for sequential execution, declarative routing, parallel branches, bounded maps and loops, replay, and Saga compensation.
 - **`context`**: Inverted-postings BM25 search, Markdown/YAML skill catalog discovery, and scoped SQLite memory store.
 - **`eval`**: Deterministic cryptographic artifact diffing, quality gate evaluations, and benchmark aggregation.
 - **`testkit`**: Shared deterministic mock LLM and test harness tools.

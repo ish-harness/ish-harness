@@ -710,7 +710,9 @@ def test_crypto_backend_dispatch_and_parity():
 
     info = _ish_core.get_crypto_backend_info_py(len(payload))
     assert info["hash_algorithm"] == "SHA-256"
-    assert "neon" in info["cpu_features"]
+    assert any(
+        feature in info["cpu_features"] for feature in ("neon", "sha-ni", "avx2")
+    )
 
     # 1. Hardware accelerated
     digest_acc, info_acc = _ish_core.hash_sha256_py(payload)
