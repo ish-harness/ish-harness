@@ -67,6 +67,8 @@ target/
 
 # Internal specifications, research papers & drafts
 internal/
+!/sdks/go/internal/
+!/sdks/go/internal/apiprobe/
 specification/
 papers/
 

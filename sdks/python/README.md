@@ -24,10 +24,20 @@ protocol integrations backed by the shared Rust core.
 ## Installation
 
 ```bash
+# For a release published to PyPI:
 pip install ish-harness
 # or with uv
 uv add ish-harness
 ```
+
+These registry commands become available when the package is published. Until
+then, from the `ish-harness` repository root, install the source checkout with:
+
+```bash
+uv sync --locked --directory sdks/python --extra all --extra dev
+```
+
+This builds the local PyO3 extension as part of the Python package install.
 
 CI is configured to build native wheels for Linux x86-64, Linux ARM64
 (AArch64), macOS ARM64, and Windows x86-64. Each wheel contains the Rust

@@ -2479,14 +2479,15 @@ mod tests {
             .as_str()
             .unwrap()
             .to_string();
-        assert!(dispatch_ok(
+        let written = dispatch_ok(
             "context.file.write",
             json!({"storage_dir": storage_dir, "filename": "nested/result.txt", "content": "complete"}),
-            &registry
-        )["path"]
-            .as_str()
-            .unwrap()
-            .ends_with("nested/result.txt"));
+            &registry,
+        );
+        let written_path = written["path"].as_str().unwrap();
+        assert!(
+            std::path::Path::new(written_path).ends_with(std::path::Path::new("nested/result.txt"))
+        );
         assert_eq!(
             dispatch_ok(
                 "context.file.read",

@@ -14,6 +14,7 @@ import { createRequire } from "node:module";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Readable, Writable } from "node:stream";
 import test from "node:test";
 import {
@@ -4911,12 +4912,15 @@ test("ContextStore wraps Rust context and document retrieval operations", () => 
     assert.ok(
       context
         .checkStoragePath("nested/result.txt")
-        .endsWith("nested/result.txt"),
+        .replaceAll("\\", "/")
+        .endsWith("/nested/result.txt"),
     );
     context.writeFile("nested/result.txt", "written by Rust");
     assert.equal(context.readFile("nested/result.txt"), "written by Rust");
     assert.ok(
-      context.listFiles().some((name) => name.endsWith("nested/result.txt")),
+      context
+        .listFiles()
+        .some((name) => name.replaceAll("\\", "/").endsWith("nested/result.txt")),
     );
     assert.throws(
       () => context.writeFile("../escape.txt", "denied"),
@@ -7128,8 +7132,9 @@ test("McpServer runs tools, resources, prompts, and completions through Rust dis
 test("McpTransportClient uses the shared Rust stdio transport lifecycle", () => {
   const ish = new IshClient();
   try {
-    const fixture = new URL("./fixtures/mcp-server.mjs", import.meta.url)
-      .pathname;
+    const fixture = fileURLToPath(
+      new URL("./fixtures/mcp-server.mjs", import.meta.url),
+    );
     const transport = McpTransportClient.stdio(ish, [
       process.execPath,
       fixture,
