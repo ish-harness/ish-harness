@@ -364,17 +364,15 @@ pub unsafe extern "C" fn ish_ffi_transactional_side_effect_run(
             .ok_or("Invalid persistence handle")?
             .clone();
         let user_data = user_data as usize;
-        let invoke = move |name: &str, input: &str| -> Result<String, String> {
-            // Do not invoke a Go callback from a Tokio blocking-pool worker.
-            // On Windows, entering Go from that worker can switch the active
-            // thread context and make Tokio's thread-local EnterGuard unwind
-            // out of order. Match the other C ABI callback paths by crossing
-            // the host boundary on a dedicated, runtime-free OS thread.
-            let name = name.to_owned();
-            let input = input.to_owned();
-            std::thread::Builder::new()
-                .name("ish-side-effect-callback".into())
-                .spawn(move || {
+        super::ensure_outside_tokio_runtime()?;
+        // This operation is synchronous at the C ABI boundary. Keep both the
+        // persistence transition and its host callback off Tokio entirely:
+        // Go's Windows callback runtime can disturb Tokio's thread-local
+        // EnterGuard when entered from a Tokio blocking worker.
+        let output = std::thread::Builder::new()
+            .name("ish-side-effect-run".into())
+            .spawn(move || {
+                let invoke = |name: &str, input: &str| -> Result<String, String> {
                     let name = CString::new(name).map_err(|error| error.to_string())?;
                     let input = CString::new(input).map_err(|error| error.to_string())?;
                     let mut output = std::ptr::null();
@@ -403,47 +401,41 @@ pub unsafe extern "C" fn ish_ffi_transactional_side_effect_run(
                         return Err(copied);
                     }
                     Ok(copied)
-                })
-                .map_err(|error| format!("failed to start side-effect callback thread: {error}"))?
-                .join()
-                .map_err(|_| "side-effect callback thread panicked".to_string())?
-        };
-        super::ensure_outside_tokio_runtime()?;
-        let output = super::shared_ffi_runtime().block_on(async move {
-            tokio::task::spawn_blocking(move || {
+                };
                 let mut intent = intent;
                 let tool_name = intent.tool_name.clone();
-                logger.execute_transactional_side_effect(
-                    &mut intent,
-                    |arguments_json| {
-                        let raw = invoke(&tool_name, arguments_json)?;
-                        let value: serde_json::Value =
-                            serde_json::from_str(&raw).map_err(|error| {
-                                format!("side-effect callback returned invalid JSON: {error}")
-                            })?;
-                        serde_json::to_string(&value).map_err(|error| error.to_string())
-                    },
-                    Some(|key: &str| {
-                        let input = serde_json::json!({"idempotency_key": key}).to_string();
-                        let raw = invoke("__ish_status_lookup", &input)?;
-                        let value: serde_json::Value =
-                            serde_json::from_str(&raw).map_err(|error| {
-                                format!("status lookup callback returned invalid JSON: {error}")
-                            })?;
-                        if value.is_null() {
-                            Ok(None)
-                        } else {
-                            serde_json::to_string(&value)
-                                .map(Some)
-                                .map_err(|error| error.to_string())
-                        }
-                    }),
-                )
+                logger
+                    .execute_transactional_side_effect(
+                        &mut intent,
+                        |arguments_json| {
+                            let raw = invoke(&tool_name, arguments_json)?;
+                            let value: serde_json::Value =
+                                serde_json::from_str(&raw).map_err(|error| {
+                                    format!("side-effect callback returned invalid JSON: {error}")
+                                })?;
+                            serde_json::to_string(&value).map_err(|error| error.to_string())
+                        },
+                        Some(|key: &str| {
+                            let input = serde_json::json!({"idempotency_key": key}).to_string();
+                            let raw = invoke("__ish_status_lookup", &input)?;
+                            let value: serde_json::Value =
+                                serde_json::from_str(&raw).map_err(|error| {
+                                    format!("status lookup callback returned invalid JSON: {error}")
+                                })?;
+                            if value.is_null() {
+                                Ok(None)
+                            } else {
+                                serde_json::to_string(&value)
+                                    .map(Some)
+                                    .map_err(|error| error.to_string())
+                            }
+                        }),
+                    )
+                    .map_err(|error| error.to_string())
             })
-            .await
-            .map_err(|error| format!("side-effect callback task failed: {error}"))
-            .and_then(|result| result.map_err(|error| error.to_string()))
-        })?;
+            .map_err(|error| format!("failed to start side-effect runner thread: {error}"))?
+            .join()
+            .map_err(|_| "side-effect runner thread panicked".to_string())??;
         serde_json::from_str(&output)
             .map_err(|error| format!("Invalid side-effect result: {error}"))
     }));
