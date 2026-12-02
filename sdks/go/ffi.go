@@ -41,6 +41,7 @@ type nativeCallbackState struct {
 	modelCall      func(map[string]any) (any, error)
 	workflowStep   func(context.Context, string, any) (any, error)
 	workflowCtx    context.Context
+	workflowCancel func()
 	workflowErr    error
 	failure        error
 }
@@ -212,6 +213,11 @@ func (b *nativeBridge) runWorkflowCallbackStep(ctx context.Context, requestJSON 
 		}
 		stopWatch = make(chan struct{})
 		watcher.Add(1)
+		if state, ok := handle.Value().(*nativeCallbackState); ok {
+			state.mu.Lock()
+			state.workflowCancel = func() { C.ish_go_cancellation_token_cancel(b.lib, token) }
+			state.mu.Unlock()
+		}
 		go func() {
 			defer watcher.Done()
 			select {
@@ -608,6 +614,18 @@ func goIshWorkflowStepCallback(stepName *C.char, inputJSON *C.char, resultJSON *
 		ctx = context.Background()
 	}
 	output, err := state.workflowStep(ctx, name, input)
+	// Cancellation may be requested by the callback itself. Signal the native
+	// token synchronously before returning across the callback boundary so Rust
+	// observes it before beginning a retry delay; the watcher remains necessary
+	// for cancellation from other goroutines while a callback is running.
+	if ctx.Err() != nil {
+		state.mu.Lock()
+		cancel := state.workflowCancel
+		state.mu.Unlock()
+		if cancel != nil {
+			cancel()
+		}
+	}
 	if err != nil {
 		state.setWorkflowError(err)
 		if resultJSON != nil {
