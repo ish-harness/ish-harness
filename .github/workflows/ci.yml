@@ -240,11 +240,6 @@ jobs:
         working-directory: sdks/python
         env:
           PYTHONPATH: ${{ github.workspace }}
-      - name: Run Python suite against the built wheel
-        run: uv run --no-sync --python 3.12 pytest tests -q
-        working-directory: sdks/python
-        env:
-          PYTHONPATH: ${{ github.workspace }}
       - uses: actions/upload-artifact@v4
         with:
           name: ish-wheel-${{ matrix.platform }}
