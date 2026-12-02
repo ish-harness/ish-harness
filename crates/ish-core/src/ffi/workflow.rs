@@ -298,8 +298,9 @@ pub(super) fn dispatch(
             let operation = args
                 .get("operation")
                 .and_then(Value::as_str)
-                .ok_or("workflow.run_step requires operation")?;
-            if matches!(operation, "agent.run" | "workflow.run_step") {
+                .ok_or("workflow.run_step requires operation")?
+                .to_owned();
+            if matches!(operation.as_str(), "agent.run" | "workflow.run_step") {
                 return Err(
                     "Workflow step cannot recursively invoke agent.run or workflow.run_step"
                         .to_string(),
@@ -309,15 +310,19 @@ pub(super) fn dispatch(
             let step_name = args
                 .get("step_name")
                 .and_then(Value::as_str)
-                .unwrap_or("step");
+                .unwrap_or("step")
+                .to_owned();
             let workflow_id = args
                 .get("workflow_id")
                 .and_then(Value::as_str)
-                .unwrap_or("default");
+                .unwrap_or("default")
+                .to_owned();
             let position = args.get("position").and_then(Value::as_u64).unwrap_or(0) as usize;
             let step_key = match args.get("step_key").and_then(Value::as_str) {
                 Some(key) => key.to_string(),
-                None => crate::workflows::step_replay_key(step_name, position, &input.to_string())?,
+                None => {
+                    crate::workflows::step_replay_key(&step_name, position, &input.to_string())?
+                }
             };
             let handler = JsonOperationStep {
                 operation: operation.to_string(),
@@ -344,19 +349,28 @@ pub(super) fn dispatch(
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
             super::ensure_outside_tokio_runtime()?;
-            let runtime = super::shared_ffi_runtime();
-            let outcome = runtime.block_on(crate::workflows::run_durable_step(
-                &logger,
-                workflow_id,
-                step_name,
-                &step_key,
-                input,
-                requires_approval,
-                retries,
-                backoff_seconds,
-                backoff_factor,
-                &handler,
-            ))?;
+            // Enter the shared Tokio runtime from a Rust-owned thread. Go's
+            // Windows runtime can migrate cgo calls across OS threads, which
+            // makes a caller-thread Tokio EnterGuard panic when it is dropped.
+            let outcome = std::thread::Builder::new()
+                .name("ish-workflow-run-step".into())
+                .spawn(move || {
+                    super::shared_ffi_runtime().block_on(crate::workflows::run_durable_step(
+                        &logger,
+                        &workflow_id,
+                        &step_name,
+                        &step_key,
+                        input,
+                        requires_approval,
+                        retries,
+                        backoff_seconds,
+                        backoff_factor,
+                        &handler,
+                    ))
+                })
+                .map_err(|error| format!("failed to start workflow run-step thread: {error}"))?
+                .join()
+                .map_err(|_| "workflow run-step thread panicked".to_string())??;
             serde_json::to_value(outcome).map_err(|e| e.to_string())
         }
         _ => unreachable!("operation name was checked above"),

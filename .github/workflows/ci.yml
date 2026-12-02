@@ -145,19 +145,11 @@ jobs:
         run: >-
           python -c "import glob,os,pathlib,subprocess; env=pathlib.Path('.venv'); py=env/('Scripts/python.exe' if os.name == 'nt' else 'bin/python'); wheels=glob.glob('../../dist/*.whl'); assert len(wheels)==1, wheels; subprocess.run(['uv','pip','install','--python',str(py),'--reinstall','--no-deps',wheels[0]],check=True)"
         working-directory: sdks/python
-      - name: Verify installed wheel import and Agent.run
-        run: uv run --no-sync --python 3.12 python ../c/scripts/smoke_installed_wheel.py
-        working-directory: sdks/python
-        env:
-          PYTHONPATH: ${{ github.workspace }}
       - name: Install TypeScript dependencies
         run: npm ci
         working-directory: sdks/typescript
       - name: Build TypeScript native addon and shared runtime
         run: node scripts/build-native.mjs
-        working-directory: sdks/typescript
-      - name: Test TypeScript SDK
-        run: npm test
         working-directory: sdks/typescript
       - name: Test cross-SDK API inventory and mapping gates
         if: matrix.platform == 'linux-x86_64'
@@ -165,21 +157,10 @@ jobs:
         working-directory: sdks/python
         env:
           ISH_PYTHON_INVENTORY_USE_INSTALLED: "1"
-      - name: Test Go SDK
-        run: go vet ./... && go test -v ./...
-        working-directory: sdks/go
-      - name: Test C# SDK
-        run: dotnet run --project sdks/csharp/tests/Ish.Tests.csproj --configuration Release
-      - name: Build C# NuGet packages
-        run: |
-          dotnet pack sdks/csharp/Ish.csproj --configuration Release --output dist/nuget
-          dotnet pack sdks/csharp/aspnet/Ish.AspNetCore.csproj --configuration Release --output dist/nuget
-      - name: Test and package Java SDK
-        run: mvn -f sdks/java/pom.xml install
-      - name: Export Java package and POM for clean-consumer smoke
-        run: python -c "import pathlib,shutil; src=pathlib.Path.home()/'.m2/repository/io/github/ish-harness/ish-harness/0.1.0'; dst=pathlib.Path('dist/java-package'); dst.mkdir(parents=True,exist_ok=True); [shutil.copy2(src/name,dst/name) for name in ('ish-harness-0.1.0.jar','ish-harness-0.1.0.pom')]"
-      - name: Test clean NuGet and Maven consumers
-        run: python sdks/conformance/smoke_managed_packages.py
+      - name: Test SDKs concurrently on the shared platform runner
+        run: python sdks/conformance/run_platform_sdk_checks.py
+        env:
+          PYTHONPATH: ${{ github.workspace }}
       - name: Upload platform wheel
         uses: actions/upload-artifact@v6
         with:
