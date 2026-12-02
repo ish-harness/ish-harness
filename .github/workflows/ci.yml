@@ -241,6 +241,14 @@ jobs:
         working-directory: sdks/python
         env:
           PYTHONPATH: ${{ github.workspace }}
+      - name: Install TypeScript dependencies for conformance source checks
+        if: matrix.platform == 'linux-x86_64'
+        run: npm ci --ignore-scripts
+        working-directory: sdks/typescript
+      - name: Test cross-SDK API inventory and mapping gates
+        if: matrix.platform == 'linux-x86_64'
+        run: uv run --no-sync --python 3.12 pytest ../../sdks/conformance/tests -q
+        working-directory: sdks/python
       - uses: actions/upload-artifact@v4
         with:
           name: ish-wheel-${{ matrix.platform }}
@@ -361,39 +369,3 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  conformance-inventory:
-    name: Cross-SDK API inventory and mapping gates
-    needs: native-wheels
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - uses: astral-sh/setup-uv@v5
-        with:
-          enable-cache: true
-          cache-dependency-glob: sdks/python/uv.lock
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: sdks/typescript/package-lock.json
-      - name: Download prebuilt Python wheel
-        uses: actions/download-artifact@v4
-        with:
-          name: ish-wheel-linux-x86_64
-          path: sdks/python/.ci-wheel
-      - name: Install Python SDK and test dependencies
-        shell: bash
-        run: |
-          uv sync --locked --no-install-project --extra dev
-          uv pip install --python .venv --no-deps .ci-wheel/*.whl
-          rm -rf .ci-wheel
-        working-directory: sdks/python
-      - name: Install TypeScript dependencies for conformance source checks
-        run: npm ci --ignore-scripts
-        working-directory: sdks/typescript
-      - name: Test cross-SDK API inventory and mapping gates
-        run: uv run --no-sync python -m pytest ../../sdks/conformance/tests -q
-        working-directory: sdks/python
