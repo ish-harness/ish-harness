@@ -49,43 +49,6 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  conformance-inventory:
-    name: Cross-SDK API inventory and mapping gates
-    needs: native-wheels
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - uses: astral-sh/setup-uv@v5
-        with:
-          enable-cache: true
-          cache-dependency-glob: sdks/python/uv.lock
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: sdks/typescript/package-lock.json
-      - name: Download prebuilt Python wheel
-        uses: actions/download-artifact@v4
-        with:
-          name: ish-wheel-linux-x86_64
-          path: sdks/python/.ci-wheel
-      - name: Install Python SDK and test dependencies
-        shell: bash
-        run: |
-          uv sync --locked --no-install-project --extra dev
-          uv pip install --python .venv --no-deps .ci-wheel/*.whl
-          rm -rf .ci-wheel
-        working-directory: sdks/python
-      - name: Install TypeScript dependencies for conformance source checks
-        run: npm ci --ignore-scripts
-        working-directory: sdks/typescript
-      - name: Test cross-SDK API inventory and mapping gates
-        run: uv run --locked --extra dev python -m pytest ../../sdks/conformance/tests -q
-        working-directory: sdks/python
-
   typescript-npm-package:
     name: Assemble cross-platform TypeScript npm tarball
     needs: typescript-native-package
@@ -122,43 +85,6 @@ jobs:
           path: dist/ish-harness-*.tgz
           if-no-files-found: error
           retention-days: 7
-
-  conformance-inventory:
-    name: Cross-SDK API inventory and mapping gates
-    needs: native-wheels
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - uses: astral-sh/setup-uv@v5
-        with:
-          enable-cache: true
-          cache-dependency-glob: sdks/python/uv.lock
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: sdks/typescript/package-lock.json
-      - name: Download prebuilt Python wheel
-        uses: actions/download-artifact@v4
-        with:
-          name: ish-wheel-linux-x86_64
-          path: sdks/python/.ci-wheel
-      - name: Install Python SDK and test dependencies
-        shell: bash
-        run: |
-          uv sync --locked --no-install-project --extra dev
-          uv pip install --python .venv --no-deps .ci-wheel/*.whl
-          rm -rf .ci-wheel
-        working-directory: sdks/python
-      - name: Install TypeScript dependencies for conformance source checks
-        run: npm ci --ignore-scripts
-        working-directory: sdks/typescript
-      - name: Test cross-SDK API inventory and mapping gates
-        run: uv run --locked --extra dev python -m pytest ../../sdks/conformance/tests -q
-        working-directory: sdks/python
 
   typescript-node-compat:
     name: TypeScript SDK runtime (Node ${{ matrix.node-version }})
@@ -322,43 +248,6 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  conformance-inventory:
-    name: Cross-SDK API inventory and mapping gates
-    needs: native-wheels
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - uses: astral-sh/setup-uv@v5
-        with:
-          enable-cache: true
-          cache-dependency-glob: sdks/python/uv.lock
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: sdks/typescript/package-lock.json
-      - name: Download prebuilt Python wheel
-        uses: actions/download-artifact@v4
-        with:
-          name: ish-wheel-linux-x86_64
-          path: sdks/python/.ci-wheel
-      - name: Install Python SDK and test dependencies
-        shell: bash
-        run: |
-          uv sync --locked --no-install-project --extra dev
-          uv pip install --python .venv --no-deps .ci-wheel/*.whl
-          rm -rf .ci-wheel
-        working-directory: sdks/python
-      - name: Install TypeScript dependencies for conformance source checks
-        run: npm ci --ignore-scripts
-        working-directory: sdks/typescript
-      - name: Test cross-SDK API inventory and mapping gates
-        run: uv run --locked --extra dev python -m pytest ../../sdks/conformance/tests -q
-        working-directory: sdks/python
-
   c-abi-and-sdks:
     name: Build C ABI and test C#, Java, Go (${{ matrix.platform }})
     strategy:
@@ -444,43 +333,6 @@ jobs:
             ${{ matrix.library }}
           if-no-files-found: error
           retention-days: 7
-
-  conformance-inventory:
-    name: Cross-SDK API inventory and mapping gates
-    needs: native-wheels
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - uses: astral-sh/setup-uv@v5
-        with:
-          enable-cache: true
-          cache-dependency-glob: sdks/python/uv.lock
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: sdks/typescript/package-lock.json
-      - name: Download prebuilt Python wheel
-        uses: actions/download-artifact@v4
-        with:
-          name: ish-wheel-linux-x86_64
-          path: sdks/python/.ci-wheel
-      - name: Install Python SDK and test dependencies
-        shell: bash
-        run: |
-          uv sync --locked --no-install-project --extra dev
-          uv pip install --python .venv --no-deps .ci-wheel/*.whl
-          rm -rf .ci-wheel
-        working-directory: sdks/python
-      - name: Install TypeScript dependencies for conformance source checks
-        run: npm ci --ignore-scripts
-        working-directory: sdks/typescript
-      - name: Test cross-SDK API inventory and mapping gates
-        run: uv run --locked --extra dev python -m pytest ../../sdks/conformance/tests -q
-        working-directory: sdks/python
       - name: Test C# SDK
         run: dotnet run --project sdks/csharp/tests/Ish.Tests.csproj --configuration Release
       - name: Build C# NuGet package
