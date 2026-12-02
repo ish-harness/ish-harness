@@ -32,22 +32,6 @@ Repository = "https://github.com/ish-harness/ish-harness"
 Issues = "https://github.com/ish-harness/ish-harness/issues"
 
 [project.optional-dependencies]
-pydantic = [
-    "pydantic>=2.5.0",
-]
-fast-http = [
-    "certifi>=2026.10.19",
-    "httpx>=0.25.0",
-]
-yaml = [
-    "pyyaml>=6.0",
-]
-all = [
-    "certifi>=2026.10.19",
-    "pydantic>=2.5.0",
-    "httpx>=0.25.0",
-    "pyyaml>=6.0",
-]
 dev = [
     "pytest>=7.4.0",
     "pytest-asyncio>=0.21.0",

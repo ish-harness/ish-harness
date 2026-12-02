@@ -22,7 +22,7 @@ struct CWorkflowStepHandler {
 }
 
 #[async_trait]
-impl crate::workflows::GraphStepHandler for CWorkflowStepHandler {
+impl crate::workflows::StepHandler for CWorkflowStepHandler {
     async fn execute(
         &self,
         handler: &str,
@@ -33,37 +33,41 @@ impl crate::workflows::GraphStepHandler for CWorkflowStepHandler {
         let user_data = self.user_data;
         let handler = handler.to_owned();
         let input = input.to_string();
-        tokio::task::spawn_blocking(move || {
-            let handler = CString::new(handler).map_err(|error| error.to_string())?;
-            let input = CString::new(input).map_err(|error| error.to_string())?;
-            let mut result = std::ptr::null();
-            let status = unsafe {
-                callback(
-                    handler.as_ptr(),
-                    input.as_ptr(),
-                    &mut result,
-                    user_data as *mut c_void,
-                )
-            };
-            if result.is_null() {
-                return Err(format!(
-                    "workflow step callback returned no result (status {status})"
-                ));
-            }
-            let text = unsafe { CStr::from_ptr(result) }
-                .to_str()
-                .map(str::to_owned)
-                .map_err(|error| format!("workflow step callback returned invalid UTF-8: {error}"));
-            unsafe { release(result, user_data as *mut c_void) };
-            let text = text?;
-            if status != 0 {
-                return Err(text);
-            }
-            serde_json::from_str(&text)
-                .map_err(|error| format!("workflow step callback returned invalid JSON: {error}"))
+        super::run_on_host_callback_thread("ish-workflow-callback", move || {
+            (|| {
+                let handler = CString::new(handler).map_err(|error| error.to_string())?;
+                let input = CString::new(input).map_err(|error| error.to_string())?;
+                let mut result = std::ptr::null();
+                let status = unsafe {
+                    callback(
+                        handler.as_ptr(),
+                        input.as_ptr(),
+                        &mut result,
+                        user_data as *mut c_void,
+                    )
+                };
+                if result.is_null() {
+                    return Err(format!(
+                        "workflow step callback returned no result (status {status})"
+                    ));
+                }
+                let text = unsafe { CStr::from_ptr(result) }
+                    .to_str()
+                    .map(str::to_owned)
+                    .map_err(|error| {
+                        format!("workflow step callback returned invalid UTF-8: {error}")
+                    });
+                unsafe { release(result, user_data as *mut c_void) };
+                let text = text?;
+                if status != 0 {
+                    return Err(text);
+                }
+                serde_json::from_str(&text).map_err(|error| {
+                    format!("workflow step callback returned invalid JSON: {error}")
+                })
+            })()
         })
-        .await
-        .map_err(|error| format!("workflow step callback task failed: {error}"))?
+        .await?
     }
 }
 
@@ -77,43 +81,47 @@ impl crate::workflows::StepFn for CWorkflowStepHandler {
             .step_name
             .clone()
             .ok_or_else(|| "workflow callback step name is missing".to_string())?;
-        tokio::task::spawn_blocking(move || {
-            let name = CString::new(step_name).map_err(|error| error.to_string())?;
-            let input = CString::new(input.to_string()).map_err(|error| error.to_string())?;
-            let mut result = std::ptr::null();
-            let status = unsafe {
-                callback(
-                    name.as_ptr(),
-                    input.as_ptr(),
-                    &mut result,
-                    user_data as *mut c_void,
-                )
-            };
-            if result.is_null() {
-                return Err(format!(
-                    "workflow step callback returned no result (status {status})"
-                ));
-            }
-            let text = unsafe { CStr::from_ptr(result) }
-                .to_str()
-                .map(str::to_owned)
-                .map_err(|error| format!("workflow step callback returned invalid UTF-8: {error}"));
-            unsafe { release(result, user_data as *mut c_void) };
-            let text = text?;
-            if status != 0 {
-                return Err(text);
-            }
-            serde_json::from_str(&text)
-                .map_err(|error| format!("workflow step callback returned invalid JSON: {error}"))
+        super::run_on_host_callback_thread("ish-workflow-callback", move || {
+            (|| {
+                let name = CString::new(step_name).map_err(|error| error.to_string())?;
+                let input = CString::new(input.to_string()).map_err(|error| error.to_string())?;
+                let mut result = std::ptr::null();
+                let status = unsafe {
+                    callback(
+                        name.as_ptr(),
+                        input.as_ptr(),
+                        &mut result,
+                        user_data as *mut c_void,
+                    )
+                };
+                if result.is_null() {
+                    return Err(format!(
+                        "workflow step callback returned no result (status {status})"
+                    ));
+                }
+                let text = unsafe { CStr::from_ptr(result) }
+                    .to_str()
+                    .map(str::to_owned)
+                    .map_err(|error| {
+                        format!("workflow step callback returned invalid UTF-8: {error}")
+                    });
+                unsafe { release(result, user_data as *mut c_void) };
+                let text = text?;
+                if status != 0 {
+                    return Err(text);
+                }
+                serde_json::from_str(&text).map_err(|error| {
+                    format!("workflow step callback returned invalid JSON: {error}")
+                })
+            })()
         })
-        .await
-        .map_err(|error| format!("workflow step callback task failed: {error}"))?
+        .await?
     }
 }
 
 /// Run a declarative workflow graph using host callbacks for named steps.
-/// Callback results must be JSON values. The callback may be invoked from a
-/// Tokio worker thread and must be safe for concurrent calls.
+/// Callback results must be JSON values. Callbacks run on native callback
+/// threads and may be invoked concurrently.
 ///
 /// # Safety
 /// All input pointers must reference valid NUL-terminated strings, and the
@@ -135,9 +143,11 @@ pub unsafe extern "C" fn ish_ffi_workflow_graph_run(
             .map_err(|error| format!("request_json is invalid UTF-8: {error}"))?;
         let request: serde_json::Value = serde_json::from_str(request_text)
             .map_err(|error| format!("Invalid workflow graph request: {error}"))?;
-        let graph: crate::workflows::WorkflowGraph =
-            serde_json::from_value(request.get("graph").cloned().ok_or("graph is required")?)
-                .map_err(|error| format!("Invalid workflow graph: {error}"))?;
+        let graph_json = request
+            .get("graph")
+            .cloned()
+            .ok_or("graph is required")?
+            .to_string();
         let workflow_id = request
             .get("workflow_id")
             .and_then(serde_json::Value::as_str)
@@ -164,12 +174,14 @@ pub unsafe extern "C" fn ish_ffi_workflow_graph_run(
             user_data: user_data as usize,
             step_name: None,
         };
-        let outcome = super::shared_ffi_runtime().block_on(graph.run(
-            &logger,
-            workflow_id,
-            initial_state,
-            &handlers,
-        ))?;
+        let outcome =
+            super::shared_ffi_runtime().block_on(crate::workflows::Workflow::run_spec_json(
+                &logger,
+                workflow_id,
+                initial_state,
+                &graph_json,
+                &handlers,
+            ))?;
         serde_json::to_value(outcome).map_err(|error| error.to_string())
     }));
     let envelope = match result {
@@ -214,10 +226,10 @@ pub unsafe extern "C" fn ish_ffi_workflow_callback_step_run(
                 .and_then(serde_json::Value::as_str)
                 .ok_or_else(|| format!("{name} is required"))
         };
-        let handle = get_str("handle")?;
-        let workflow_id = get_str("workflow_id")?;
-        let step_name = get_str("step_name")?;
-        let step_key = get_str("step_key")?;
+        let handle = get_str("handle")?.to_owned();
+        let workflow_id = get_str("workflow_id")?.to_owned();
+        let step_name = get_str("step_name")?.to_owned();
+        let step_key = get_str("step_key")?.to_owned();
         let callback = callback.ok_or("workflow step callback is required")?;
         let release = release_result.ok_or("workflow step result-free callback is required")?;
         let input = request
@@ -243,13 +255,13 @@ pub unsafe extern "C" fn ish_ffi_workflow_callback_step_run(
             .unwrap_or(false);
         let registry = super::global_registry();
         let store: std::sync::Arc<dyn crate::workflows::DurableStepStore> =
-            if let Some(store) = registry.workflow_stores.get(handle) {
+            if let Some(store) = registry.workflow_stores.get(&handle) {
                 store.clone()
             } else {
                 std::sync::Arc::new(
                     registry
                         .persistence
-                        .get(handle)
+                        .get(&handle)
                         .ok_or("Invalid persistence handle")?
                         .clone(),
                 )
@@ -258,25 +270,36 @@ pub unsafe extern "C" fn ish_ffi_workflow_callback_step_run(
             callback,
             release,
             user_data: user_data as usize,
-            step_name: Some(step_name.into()),
+            step_name: Some(step_name.clone()),
         };
         super::ensure_outside_tokio_runtime()?;
         let cancellation = token.as_ref().map(|token| token.token.clone());
-        let outcome = super::shared_ffi_runtime().block_on(
-            crate::workflows::run_durable_step_with_store_cancelable(
-                store.as_ref(),
-                workflow_id,
-                step_name,
-                step_key,
-                input,
-                requires_approval,
-                retries,
-                backoff_seconds,
-                backoff_factor,
-                &handler,
-                cancellation,
-            ),
-        )?;
+        // Keep Tokio's synchronous runtime entry off foreign host threads.
+        // Go callbacks on Windows can migrate runtime state around cgo calls;
+        // letting Tokio's EnterGuard live on that caller thread can terminate
+        // the process when several workflow steps are in flight together.
+        let outcome = std::thread::Builder::new()
+            .name("ish-workflow-step-run".into())
+            .spawn(move || {
+                super::shared_ffi_runtime().block_on(
+                    crate::workflows::run_durable_step_with_store_cancelable(
+                        store.as_ref(),
+                        &workflow_id,
+                        &step_name,
+                        &step_key,
+                        input,
+                        requires_approval,
+                        retries,
+                        backoff_seconds,
+                        backoff_factor,
+                        &handler,
+                        cancellation,
+                    ),
+                )
+            })
+            .map_err(|error| format!("failed to start workflow step thread: {error}"))?
+            .join()
+            .map_err(|_| "workflow step thread panicked".to_string())??;
         serde_json::to_value(outcome).map_err(|error| error.to_string())
     }));
     let envelope = match result {
@@ -352,68 +375,78 @@ pub unsafe extern "C" fn ish_ffi_transactional_side_effect_run(
             .ok_or("Invalid persistence handle")?
             .clone();
         let user_data = user_data as usize;
-        let invoke = move |name: &str, input: &str| -> Result<String, String> {
-            let name = CString::new(name).map_err(|error| error.to_string())?;
-            let input = CString::new(input).map_err(|error| error.to_string())?;
-            let mut output = std::ptr::null();
-            let status = callback(
-                name.as_ptr(),
-                input.as_ptr(),
-                &mut output,
-                user_data as *mut c_void,
-            );
-            if output.is_null() {
-                return Err(format!(
-                    "side-effect callback returned no result (status {status})"
-                ));
-            }
-            let copied = CStr::from_ptr(output)
-                .to_str()
-                .map(str::to_owned)
-                .map_err(|error| format!("side-effect callback returned invalid UTF-8: {error}"));
-            release(output, user_data as *mut c_void);
-            let copied = copied?;
-            if status != 0 {
-                return Err(copied);
-            }
-            Ok(copied)
-        };
         super::ensure_outside_tokio_runtime()?;
-        let output = super::shared_ffi_runtime().block_on(async move {
-            tokio::task::spawn_blocking(move || {
+        // This operation is synchronous at the C ABI boundary. Keep both the
+        // persistence transition and its host callback off Tokio entirely:
+        // Go's Windows callback runtime can disturb Tokio's thread-local
+        // EnterGuard when entered from a Tokio blocking worker.
+        let output = std::thread::Builder::new()
+            .name("ish-side-effect-run".into())
+            .spawn(move || {
+                let invoke = |name: &str, input: &str| -> Result<String, String> {
+                    let name = CString::new(name).map_err(|error| error.to_string())?;
+                    let input = CString::new(input).map_err(|error| error.to_string())?;
+                    let mut output = std::ptr::null();
+                    let status = unsafe {
+                        callback(
+                            name.as_ptr(),
+                            input.as_ptr(),
+                            &mut output,
+                            user_data as *mut c_void,
+                        )
+                    };
+                    if output.is_null() {
+                        return Err(format!(
+                            "side-effect callback returned no result (status {status})"
+                        ));
+                    }
+                    let copied = unsafe { CStr::from_ptr(output) }
+                        .to_str()
+                        .map(str::to_owned)
+                        .map_err(|error| {
+                            format!("side-effect callback returned invalid UTF-8: {error}")
+                        });
+                    unsafe { release(output, user_data as *mut c_void) };
+                    let copied = copied?;
+                    if status != 0 {
+                        return Err(copied);
+                    }
+                    Ok(copied)
+                };
                 let mut intent = intent;
                 let tool_name = intent.tool_name.clone();
-                logger.execute_transactional_side_effect(
-                    &mut intent,
-                    |arguments_json| {
-                        let raw = invoke(&tool_name, arguments_json)?;
-                        let value: serde_json::Value =
-                            serde_json::from_str(&raw).map_err(|error| {
-                                format!("side-effect callback returned invalid JSON: {error}")
-                            })?;
-                        serde_json::to_string(&value).map_err(|error| error.to_string())
-                    },
-                    Some(|key: &str| {
-                        let input = serde_json::json!({"idempotency_key": key}).to_string();
-                        let raw = invoke("__ish_status_lookup", &input)?;
-                        let value: serde_json::Value =
-                            serde_json::from_str(&raw).map_err(|error| {
-                                format!("status lookup callback returned invalid JSON: {error}")
-                            })?;
-                        if value.is_null() {
-                            Ok(None)
-                        } else {
-                            serde_json::to_string(&value)
-                                .map(Some)
-                                .map_err(|error| error.to_string())
-                        }
-                    }),
-                )
+                logger
+                    .execute_transactional_side_effect(
+                        &mut intent,
+                        |arguments_json| {
+                            let raw = invoke(&tool_name, arguments_json)?;
+                            let value: serde_json::Value =
+                                serde_json::from_str(&raw).map_err(|error| {
+                                    format!("side-effect callback returned invalid JSON: {error}")
+                                })?;
+                            serde_json::to_string(&value).map_err(|error| error.to_string())
+                        },
+                        Some(|key: &str| {
+                            let input = serde_json::json!({"idempotency_key": key}).to_string();
+                            let raw = invoke("__ish_status_lookup", &input)?;
+                            let value: serde_json::Value =
+                                serde_json::from_str(&raw).map_err(|error| {
+                                    format!("status lookup callback returned invalid JSON: {error}")
+                                })?;
+                            if value.is_null() {
+                                Ok(None)
+                            } else {
+                                serde_json::to_string(&value)
+                                    .map(Some)
+                                    .map_err(|error| error.to_string())
+                            }
+                        }),
+                    )
+                    .map_err(|error| error.to_string())
             })
-            .await
-            .map_err(|error| format!("side-effect callback task failed: {error}"))
-            .and_then(|result| result.map_err(|error| error.to_string()))
-        })?;
+            .map_err(|error| format!("failed to start side-effect runner thread: {error}"))?
+            .join()
+            .map_err(|_| "side-effect runner thread panicked".to_string())??;
         serde_json::from_str(&output)
             .map_err(|error| format!("Invalid side-effect result: {error}"))
     }));

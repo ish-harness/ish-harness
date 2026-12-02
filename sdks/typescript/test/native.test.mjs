@@ -14,6 +14,7 @@ import { createRequire } from "node:module";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Readable, Writable } from "node:stream";
 import test from "node:test";
 import {
@@ -4911,12 +4912,15 @@ test("ContextStore wraps Rust context and document retrieval operations", () => 
     assert.ok(
       context
         .checkStoragePath("nested/result.txt")
-        .endsWith("nested/result.txt"),
+        .replaceAll("\\", "/")
+        .endsWith("/nested/result.txt"),
     );
     context.writeFile("nested/result.txt", "written by Rust");
     assert.equal(context.readFile("nested/result.txt"), "written by Rust");
     assert.ok(
-      context.listFiles().some((name) => name.endsWith("nested/result.txt")),
+      context
+        .listFiles()
+        .some((name) => name.replaceAll("\\", "/").endsWith("nested/result.txt")),
     );
     assert.throws(
       () => context.writeFile("../escape.txt", "denied"),
@@ -5109,8 +5113,11 @@ test("ContextOffloader uses the shared Rust output offload operation", () => {
     });
     assert.match(result, /Output truncated: 2048 bytes offloaded/);
     assert.match(result, /Preview:\nx{8}/);
-    const fileUrl = result.match(/file:\/\/[^\]]+/)?.[0];
-    assert.ok(fileUrl && existsSync(new URL(fileUrl)));
+    // Rust formats this as `file://` followed by the native absolute path;
+    // on Windows that suffix is a drive path, not an encoded file URL.
+    const filePath = result.match(/file:\/\/([^\]]+)/)?.[1];
+    assert.ok(filePath, `expected an offloaded file path in: ${result}`);
+    assert.ok(existsSync(filePath), `expected offloaded file to exist: ${filePath}`);
   } finally {
     ish.close();
     rmSync(directory, { recursive: true, force: true });
@@ -6614,13 +6621,14 @@ test("Sandbox uses Rust filesystem operations within its root", () => {
     documentIndex.close();
     assert.match(sandbox.grep("updated"), /notes.txt/);
     assert.match(sandbox.list(), /notes.txt/);
-    const process = sandbox.executeProcess(
-      "printf shared; printf diagnostic >&2; exit 4",
-    );
-    assert.equal(process.stdout, "shared");
-    assert.equal(process.stderr, "diagnostic");
-    assert.equal(process.exit_code, 4);
-    assert.equal(process.timed_out, false);
+    const processCommand = process.platform === "win32"
+      ? "echo shared & echo diagnostic 1>&2 & exit /b 4"
+      : "printf shared; printf diagnostic >&2; exit 4";
+    const processResult = sandbox.executeProcess(processCommand);
+    assert.equal(processResult.stdout, "shared");
+    assert.equal(processResult.stderr, "diagnostic");
+    assert.equal(processResult.exit_code, 4);
+    assert.equal(processResult.timed_out, false);
     const processSandbox = sandbox.executeProcessSandbox(
       "echo process-sandbox-ready",
     );
@@ -7128,8 +7136,9 @@ test("McpServer runs tools, resources, prompts, and completions through Rust dis
 test("McpTransportClient uses the shared Rust stdio transport lifecycle", () => {
   const ish = new IshClient();
   try {
-    const fixture = new URL("./fixtures/mcp-server.mjs", import.meta.url)
-      .pathname;
+    const fixture = fileURLToPath(
+      new URL("./fixtures/mcp-server.mjs", import.meta.url),
+    );
     const transport = McpTransportClient.stdio(ish, [
       process.execPath,
       fixture,

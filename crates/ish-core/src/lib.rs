@@ -83,13 +83,10 @@ pub use interceptors::{
     build_otlp_span_json, project_otel_value, to_otel_hex, CycleDetector, GuardrailChecker,
     MetricsAccumulator, MetricsSnapshot, TraceContext, TraceParent,
 };
-pub use ish_workflows::graph::{
-    Condition, ConditionOp, ConditionalBranch, GraphRunOutcome as WorkflowRunOutcome,
-    GraphStepHandler as StepHandler, StateReducer,
-};
 pub use ish_workflows::step_store::{CallbackStepStore, WorkflowAdapterValue};
 pub use ish_workflows::{
-    RetryPolicy, Step, StepFn, Workflow, WorkflowStepDecision, WorkflowStepOptions,
+    Condition, ConditionOp, ConditionalBranch, RetryPolicy, StateReducer, Step, StepFn,
+    StepHandler, Workflow, WorkflowRunOutcome, WorkflowStepDecision, WorkflowStepOptions,
 };
 pub use mcp::{
     client_catalog as mcp_client_catalog, client_notification as mcp_client_notification,

@@ -15,6 +15,10 @@ concurrency:
 jobs:
   typescript-native-package:
     name: TypeScript npm package artifacts
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
+      CARGO_INCREMENTAL: "0"
     strategy:
       fail-fast: false
       matrix:
@@ -29,9 +33,10 @@ jobs:
             os: windows-latest
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -42,7 +47,9 @@ jobs:
         working-directory: sdks/typescript
       - run: npm test
         working-directory: sdks/typescript
-      - uses: actions/upload-artifact@v4
+      - name: Report Rust compiler cache statistics
+        run: sccache --show-stats
+      - uses: actions/upload-artifact@v6
         with:
           name: ish-typescript-native-${{ matrix.platform }}
           path: sdks/typescript/native/
@@ -54,13 +61,13 @@ jobs:
     needs: typescript-native-package
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
           cache: npm
           cache-dependency-path: sdks/typescript/package-lock.json
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           pattern: ish-typescript-native-*
           path: sdks/typescript/native
@@ -79,7 +86,7 @@ jobs:
           npm install --prefix /tmp/ish-npm-smoke "$GITHUB_WORKSPACE"/dist/ish-harness-*.tgz
           cd /tmp/ish-npm-smoke
           node --input-type=module -e 'import { createClient } from "ish-harness"; const client = createClient(); try { const result = client.invoke("crypto.sha256", { text: "hello" }); if (!/^[a-f0-9]{64}$/.test(result.sha256)) throw new Error("invalid digest from installed npm tarball"); } finally { client.close(); }'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: ish-typescript-npm-tarball
           path: dist/ish-harness-*.tgz
@@ -92,16 +99,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: ["22", "24", "26"]
+        node-version: ${{ fromJSON(github.ref == 'refs/heads/main' && '["22", "24", "26"]' || '["22"]') }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node-version }}
           cache: npm
           cache-dependency-path: sdks/typescript/package-lock.json
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: ish-typescript-native-linux-x64
           path: sdks/typescript/native
@@ -112,6 +119,10 @@ jobs:
 
   rust:
     name: Rust format, check, and test (${{ matrix.platform }})
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
+      CARGO_INCREMENTAL: "0"
     strategy:
       fail-fast: false
       matrix:
@@ -126,40 +137,42 @@ jobs:
             os: windows-latest
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-python@v5
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Validate ABI manifest
-        if: runner.os == 'Linux'
+        if: matrix.platform == 'linux-x86_64'
         run: python3 sdks/c/scripts/check_abi_manifest.py
       - name: Check Rust formatting
-        if: runner.os == 'Linux'
+        if: matrix.platform == 'linux-x86_64'
         run: |
           cargo fmt --all -- --check
           cargo fmt --manifest-path sdks/conformance/rust/Cargo.toml -- --check
-      - run: cargo check --workspace --locked
       - run: cargo test --workspace --locked
       - run: cargo build --workspace --locked
       - name: Check Rust lints
         if: matrix.platform == 'linux-x86_64'
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Verify publishable crate packages without publishing
-        if: runner.os == 'Linux'
+        if: matrix.platform == 'linux-x86_64'
         run: python3 sdks/conformance/check_rust_packages.py
+      - name: Report Rust compiler cache statistics
+        run: sccache --show-stats
 
   python-source:
     name: Python source and lockfile validation
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.1
         with:
           enable-cache: true
           cache-dependency-glob: sdks/python/uv.lock
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: python -m compileall -q sdks/python/src/ish
@@ -167,35 +180,46 @@ jobs:
 
   python-tests:
     name: Python full suite (${{ matrix.python-version }})
+    needs: native-wheels
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+        python-version: ${{ fromJSON(github.ref == 'refs/heads/main' && '["3.11", "3.12", "3.13", "3.14", "3.15"]' || '["3.11", "3.13"]') }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.1
         with:
           enable-cache: true
           cache-dependency-glob: sdks/python/uv.lock
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
-      - run: uv sync --locked --extra all --extra dev --python ${{ matrix.python-version }}
+      - uses: actions/download-artifact@v7
+        with:
+          name: ish-wheel-linux-x86_64
+          path: sdks/python/.ci-wheel
+      - run: uv sync --locked --no-install-project --extra dev --python ${{ matrix.python-version }}
         working-directory: sdks/python
-      - run: uv run --locked --extra all --extra dev --python ${{ matrix.python-version }} python -m pytest tests -q
+      - name: Install the prebuilt ABI3 wheel
+        run: uv pip install --python .venv/bin/python --no-deps --reinstall .ci-wheel/*.whl
+        working-directory: sdks/python
+      - run: uv run --no-sync --python ${{ matrix.python-version }} python -X faulthandler -m pytest tests -v
         working-directory: sdks/python
         env:
           PYTHONPATH: ${{ github.workspace }}
-      - run: uv run --locked --extra all --extra dev --python ${{ matrix.python-version }} python -m pytest ../../sdks/conformance/tests/test_agent_run_surface_parity.py -q
+      - run: uv run --no-sync --python ${{ matrix.python-version }} python -m pytest ../../sdks/conformance/tests/test_agent_run_surface_parity.py -q
         working-directory: sdks/python
         env:
           PYTHONPATH: ${{ github.workspace }}
 
   native-wheels:
     name: Build native wheel (${{ matrix.platform }})
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
+      CARGO_INCREMENTAL: "0"
     strategy:
       fail-fast: false
       matrix:
@@ -210,16 +234,18 @@ jobs:
             os: windows-latest
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
-      - uses: astral-sh/setup-uv@v5
+      - uses: Swatinem/rust-cache@v2
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+      - uses: astral-sh/setup-uv@v10.4.1
         with:
           enable-cache: true
           cache-dependency-glob: sdks/python/uv.lock
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - run: uv sync --locked --extra all --extra dev
+      - run: uv sync --locked --no-install-project --extra dev
         working-directory: sdks/python
       - name: Install Linux wheel repair tool
         if: runner.os == 'Linux'
@@ -240,20 +266,27 @@ jobs:
         working-directory: sdks/python
         env:
           PYTHONPATH: ${{ github.workspace }}
-      - name: Run Python suite against the built wheel
-        run: uv run --no-sync --python 3.12 pytest tests -q
+      - name: Install TypeScript dependencies for conformance source checks
+        if: matrix.platform == 'linux-x86_64'
+        run: npm ci --ignore-scripts
+        working-directory: sdks/typescript
+      - name: Test cross-SDK API inventory and mapping gates
+        if: matrix.platform == 'linux-x86_64'
+        run: uv run --no-sync --python 3.12 pytest ../../sdks/conformance/tests -q
         working-directory: sdks/python
         env:
-          PYTHONPATH: ${{ github.workspace }}
-      - uses: actions/upload-artifact@v4
+          ISH_PYTHON_INVENTORY_USE_INSTALLED: "1"
+      - name: Report Rust compiler cache statistics
+        run: sccache --show-stats
+      - uses: actions/upload-artifact@v6
         with:
           name: ish-wheel-${{ matrix.platform }}
           path: dist/*.whl
           if-no-files-found: error
           retention-days: 7
 
-  c-abi:
-    name: Build C ABI (${{ matrix.platform }})
+  native-c-abi:
+    name: Build and exercise C ABI (${{ matrix.platform }})
     strategy:
       fail-fast: false
       matrix:
@@ -275,10 +308,26 @@ jobs:
             library: target/release/ish_core.dll
             ldflags: ""
     runs-on: ${{ matrix.os }}
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
+      CARGO_INCREMENTAL: "0"
+      ISH_NATIVE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
+      ISH_CORE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+      - uses: msys2/setup-msys2@v2
+        if: runner.os == 'Windows'
+        with:
+          msystem: MINGW64
+          install: mingw-w64-x86_64-gcc
+      - name: Add MinGW to PATH
+        if: runner.os == 'Windows'
+        shell: bash
+        run: printf '%s\n' 'C:\msys64\mingw64\bin' >> "$GITHUB_PATH"
       - run: cargo build -p ish-core --release --locked
       - name: Compile C ABI client (Linux and macOS)
         if: runner.os != 'Windows'
@@ -299,7 +348,9 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: '& target\release\ish_abi_smoke.exe "$env:GITHUB_WORKSPACE\${{ matrix.library }}"'
-      - uses: actions/upload-artifact@v4
+      - name: Report Rust compiler cache statistics
+        run: sccache --show-stats
+      - uses: actions/upload-artifact@v6
         with:
           name: ish-c-abi-${{ matrix.platform }}
           path: |
@@ -309,8 +360,9 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  sdk-conformance:
-    name: Cross-SDK conformance (${{ matrix.platform }})
+  csharp-sdk:
+    name: Test and package C# SDK (${{ matrix.platform }})
+    needs: native-c-abi
     strategy:
       fail-fast: false
       matrix:
@@ -332,161 +384,113 @@ jobs:
       ISH_NATIVE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
       ISH_CORE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
         with:
-          python-version: "3.12"
-      - uses: astral-sh/setup-uv@v5
-        with:
-          enable-cache: true
-          cache-dependency-glob: sdks/python/uv.lock
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: sdks/typescript/package-lock.json
+          name: ish-c-abi-${{ matrix.platform }}
+          path: .
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "10.0.x"
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "25"
-          cache: maven
-          cache-dependency-path: sdks/java/pom.xml
-      - uses: actions/setup-go@v5
-        with:
-          go-version: "1.26"
-          cache: false
-      - uses: msys2/setup-msys2@v2
-        if: runner.os == 'Windows'
-        with:
-          msystem: MINGW64
-          install: mingw-w64-x86_64-gcc
-      - name: Add MinGW to PATH
-        if: runner.os == 'Windows'
-        shell: bash
-        run: printf '%s\n' 'C:\msys64\mingw64\bin' >> "$GITHUB_PATH"
-      - name: Build the shared Rust runtime
-        run: cargo build -p ish-core --release --locked
-      - name: Install Python SDK and test dependencies
-        run: uv sync --locked --extra all --extra dev
-        working-directory: sdks/python
-      - name: Install and build TypeScript SDK
-        run: |
-          npm ci
-          npm run build
-          npm run build:native
-        working-directory: sdks/typescript
-      - name: Test Python SDK
-        run: uv run --locked --extra all --extra dev python -m pytest tests -q
-        working-directory: sdks/python
-      - name: Test cross-SDK API inventory and mapping gates
-        run: uv run --locked --extra all --extra dev python -m pytest ../../sdks/conformance/tests -q
-        working-directory: sdks/python
-      - name: Test TypeScript SDK
-        run: npm test
-        working-directory: sdks/typescript
       - name: Test C# SDK
         run: dotnet run --project sdks/csharp/tests/Ish.Tests.csproj --configuration Release
-      - name: Build C# NuGet package
-        run: dotnet pack sdks/csharp/Ish.csproj --configuration Release --output dist/nuget
-      - name: Build optional ASP.NET Core NuGet package
-        run: dotnet pack sdks/csharp/aspnet/Ish.AspNetCore.csproj --configuration Release --output dist/nuget
-      - name: Test and package Java SDK
-        run: mvn -f sdks/java/pom.xml install
-      - name: Install and run clean NuGet and Maven consumers
-        run: python sdks/conformance/smoke_managed_packages.py
-      - name: Test Go SDK
-        run: go vet ./... && go test ./...
-        working-directory: sdks/go
-      - name: Retain C# and Java SDK packages for inspection
-        uses: actions/upload-artifact@v4
+      - name: Build C# NuGet packages
+        run: |
+          dotnet pack sdks/csharp/Ish.csproj --configuration Release --output dist/nuget
+          dotnet pack sdks/csharp/aspnet/Ish.AspNetCore.csproj --configuration Release --output dist/nuget
+      - uses: actions/upload-artifact@v6
         with:
-          name: ish-managed-sdk-packages-${{ matrix.platform }}
-          path: |
-            dist/nuget/*.nupkg
-            sdks/java/target/ish-harness-*.jar
+          name: ish-csharp-packages-${{ matrix.platform }}
+          path: dist/nuget/*.nupkg
           if-no-files-found: error
           retention-days: 7
-      - name: Run all cross-SDK mock-LLM contracts
-        run: python sdks/conformance/run.py --sdk all --require-surface-complete
-      - name: Retain cross-SDK conformance report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ish-sdk-conformance-report-${{ matrix.platform }}
-          path: sdks/conformance/last-results.json
-          if-no-files-found: warn
-          retention-days: 30
 
-  compare-sdk-platforms:
-    name: Compare conformance across supported platforms
-    needs: sdk-conformance
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: ish-sdk-conformance-report-linux-x86_64
-          path: artifacts/linux-x86_64
-      - uses: actions/download-artifact@v4
-        with:
-          name: ish-sdk-conformance-report-linux-aarch64
-          path: artifacts/linux-aarch64
-      - uses: actions/download-artifact@v4
-        with:
-          name: ish-sdk-conformance-report-macos-arm64
-          path: artifacts/macos-arm64
-      - uses: actions/download-artifact@v4
-        with:
-          name: ish-sdk-conformance-report-windows-x86_64
-          path: artifacts/windows-x86_64
-      - name: Compare complete normalized SDK observations
-        run: >-
-          python3 sdks/conformance/compare_platform_reports.py
-          linux-x86_64=artifacts/linux-x86_64/last-results.json
-          linux-aarch64=artifacts/linux-aarch64/last-results.json
-          macos-arm64=artifacts/macos-arm64/last-results.json
-          windows-x86_64=artifacts/windows-x86_64/last-results.json
-
-  native-sdk-loaders:
-    name: Native SDK loader smoke (${{ matrix.platform }})
+  java-sdk:
+    name: Test and package Java SDK (${{ matrix.platform }})
+    needs: native-c-abi
     strategy:
       fail-fast: false
       matrix:
         include:
-          - platform: linux-x64
+          - platform: linux-x86_64
             os: ubuntu-latest
             library: target/release/libish_core.so
-          - platform: linux-arm64
+          - platform: linux-aarch64
             os: ubuntu-24.04-arm
             library: target/release/libish_core.so
-          - platform: darwin-arm64
+          - platform: macos-arm64
             os: macos-15
             library: target/release/libish_core.dylib
-          - platform: win32-x64
+          - platform: windows-x86_64
             os: windows-latest
             library: target/release/ish_core.dll
     runs-on: ${{ matrix.os }}
     env:
       ISH_NATIVE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
       ISH_CORE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
+      PYTHONUTF8: "1"
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
         with:
-          dotnet-version: "10.0.x"
+          name: ish-c-abi-${{ matrix.platform }}
+          path: .
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "25"
           cache: maven
           cache-dependency-path: sdks/java/pom.xml
+      - name: Test and package Java SDK
+        run: mvn -f sdks/java/pom.xml install
+      - name: Print Windows JVM crash dump on failure
+        if: failure()
+        shell: bash
+        run: |
+          find . -maxdepth 4 \( -name 'hs_err_pid*.log' -o -name '*.dump*' \) -print -exec head -n 80 {} +
+      - name: Export Java package and POM for clean-consumer smoke test
+        run: |
+          python -c "import pathlib, shutil; src=pathlib.Path.home()/'.m2/repository/io/github/ish-harness/ish-harness/0.1.0'; dst=pathlib.Path('dist/java-package'); dst.mkdir(parents=True, exist_ok=True); [shutil.copy2(src/name, dst/name) for name in ('ish-harness-0.1.0.jar', 'ish-harness-0.1.0.pom')]"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ish-java-package-${{ matrix.platform }}
+          path: dist/java-package/*
+          if-no-files-found: error
+          retention-days: 7
+
+  go-sdk:
+    name: Test Go SDK (${{ matrix.platform }})
+    needs: native-c-abi
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86_64
+            os: ubuntu-latest
+            library: target/release/libish_core.so
+          - platform: linux-aarch64
+            os: ubuntu-24.04-arm
+            library: target/release/libish_core.so
+          - platform: macos-arm64
+            os: macos-15
+            library: target/release/libish_core.dylib
+          - platform: windows-x86_64
+            os: windows-latest
+            library: target/release/ish_core.dll
+    runs-on: ${{ matrix.os }}
+    env:
+      ISH_NATIVE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
+      ISH_CORE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
+      RUST_BACKTRACE: full
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: ish-c-abi-${{ matrix.platform }}
+          path: .
       - uses: actions/setup-go@v5
         with:
           go-version: "1.26"
@@ -500,12 +504,69 @@ jobs:
         if: runner.os == 'Windows'
         shell: bash
         run: printf '%s\n' 'C:\msys64\mingw64\bin' >> "$GITHUB_PATH"
-      - name: Build shared Rust runtime
-        run: cargo build -p ish-core --release --locked
-      - name: Exercise C# native loader
-        run: dotnet run --project sdks/csharp/tests/Ish.Tests.csproj --configuration Release
-      - name: Exercise Java native loader
-        run: mvn -f sdks/java/pom.xml test
-      - name: Exercise Go native loader
-        run: go vet ./... && go test ./...
+      - name: Test Go SDK
+        run: go vet ./... && go test -v ./...
         working-directory: sdks/go
+
+  managed-package-smoke:
+    name: Test clean managed-package consumers (${{ matrix.platform }})
+    needs: [native-c-abi, csharp-sdk, java-sdk]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86_64
+            os: ubuntu-latest
+            library: target/release/libish_core.so
+          - platform: linux-aarch64
+            os: ubuntu-24.04-arm
+            library: target/release/libish_core.so
+          - platform: macos-arm64
+            os: macos-15
+            library: target/release/libish_core.dylib
+          - platform: windows-x86_64
+            os: windows-latest
+            library: target/release/ish_core.dll
+    runs-on: ${{ matrix.os }}
+    env:
+      ISH_NATIVE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
+      ISH_CORE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
+      ISH_MAVEN_PACKAGE_DIR: ${{ github.workspace }}/dist/java-package
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: ish-c-abi-${{ matrix.platform }}
+          path: .
+      - uses: actions/download-artifact@v7
+        with:
+          name: ish-csharp-packages-${{ matrix.platform }}
+          path: dist/nuget
+      - uses: actions/download-artifact@v7
+        with:
+          name: ish-java-package-${{ matrix.platform }}
+          path: dist/java-package
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+          cache-dependency-path: sdks/java/pom.xml
+      - name: Install and run clean NuGet and Maven consumers
+        run: python sdks/conformance/smoke_managed_packages.py
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ish-managed-sdk-packages-${{ matrix.platform }}
+          path: |
+            dist/nuget/*.nupkg
+            dist/java-package/ish-harness-0.1.0.jar
+          if-no-files-found: error
+          retention-days: 7
+

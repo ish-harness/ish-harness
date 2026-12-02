@@ -24,10 +24,20 @@ protocol integrations backed by the shared Rust core.
 ## Installation
 
 ```bash
+# For a release published to PyPI:
 pip install ish-harness
 # or with uv
 uv add ish-harness
 ```
+
+These registry commands become available when the package is published. Until
+then, from the `ish-harness` repository root, install the source checkout with:
+
+```bash
+uv sync --locked --directory sdks/python --extra all --extra dev
+```
+
+This builds the local PyO3 extension as part of the Python package install.
 
 CI is configured to build native wheels for Linux x86-64, Linux ARM64
 (AArch64), macOS ARM64, and Windows x86-64. Each wheel contains the Rust
@@ -51,7 +61,7 @@ ISH is designed from systems principles:
 | **Telemetry** | Heavy external SaaS dependencies (e.g. LangSmith). | **Embedded SQLite WAL** (`traces`, `spans`, `snapshots`, `memories`) out of the box. |
 | **Approval Gates** | Complex external state serializers and graph rewinding. | **Native State Snapshots** (`requires_approval=True`, `agent.resume(snapshot_id=...)`). |
 | **Web Server** | Heavy third-party frameworks (FastAPI, Starlette). | **Zero-Dependency Native HTTP & SSE Server** on `asyncio.start_server`. |
-| **Optional integrations** | Install only the integrations your application needs. | The Maturin wheel includes the native Rust extension; extras are available as `ish-harness[pydantic]`, `ish-harness[fast-http]`, `ish-harness[yaml]`, or `ish-harness[all]`. |
+| **Runtime dependencies** | No additional Python runtime packages are required by the SDK. | The wheel includes the native Rust extension; shared agent behavior is provided by the Rust core. |
 
 ---
 

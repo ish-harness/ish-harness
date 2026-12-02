@@ -71,19 +71,37 @@ fn process_is_alive(pid: u32) -> bool {
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn OpenProcess(access: u32, inherit: i32, process_id: u32) -> *mut c_void;
+        fn GetExitCodeProcess(process: *mut c_void, exit_code: *mut u32) -> i32;
+        fn WaitForSingleObject(handle: *mut c_void, milliseconds: u32) -> u32;
         fn CloseHandle(handle: *mut c_void) -> i32;
         fn GetLastError() -> u32;
     }
     const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    const SYNCHRONIZE: u32 = 0x0010_0000;
+    const WAIT_TIMEOUT: u32 = 0x0000_0102;
+    const STILL_ACTIVE: u32 = 259;
+    const ERROR_ACCESS_DENIED: u32 = 5;
+
     unsafe {
-        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-        if handle.is_null() {
+        let sync_handle = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if !sync_handle.is_null() {
+            let alive = WaitForSingleObject(sync_handle, 0) == WAIT_TIMEOUT;
+            CloseHandle(sync_handle);
+            return alive;
+        }
+        if GetLastError() != ERROR_ACCESS_DENIED {
+            return false;
+        }
+        let query_handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if query_handle.is_null() {
             // Access denied means the PID may still be active. Fail closed to
             // avoid interrupting a live process whose details we cannot read.
-            GetLastError() == 5
+            GetLastError() == ERROR_ACCESS_DENIED
         } else {
-            CloseHandle(handle);
-            true
+            let mut exit_code: u32 = 0;
+            let ok = GetExitCodeProcess(query_handle, &mut exit_code);
+            CloseHandle(query_handle);
+            ok == 0 || exit_code == STILL_ACTIVE
         }
     }
 }

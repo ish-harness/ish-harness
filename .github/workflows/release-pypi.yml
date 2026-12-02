@@ -22,6 +22,10 @@ concurrency:
 jobs:
   build-wheels:
     name: Build wheel (${{ matrix.platform }})
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
+      CARGO_INCREMENTAL: "0"
     strategy:
       fail-fast: false
       matrix:
@@ -38,6 +42,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
       - uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
@@ -45,7 +50,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: uv sync --locked --extra all --extra dev
+      - run: uv sync --locked --no-install-project --extra dev
         working-directory: sdks/python
       - name: Install Linux wheel repair tool
         if: runner.os == 'Linux'
@@ -57,6 +62,8 @@ jobs:
         working-directory: sdks/python
         env:
           MATURIN_STRIP: "true"
+      - name: Report Rust compiler cache statistics
+        run: sccache --show-stats
       - uses: actions/upload-artifact@v4
         with:
           name: pypi-wheel-${{ matrix.platform }}

@@ -266,9 +266,9 @@ def test_persistence_intent_and_step_operations_map_to_shared_rust_contracts() -
 
 def test_host_model_callback_surface_links_to_differential_contract() -> None:
     base = ROOT / "sdks/conformance"
-    surface = json.loads((base / "public-api-surface.json").read_text())
-    mappings = json.loads((base / "public-api-map.json").read_text())["items"]
-    capabilities = json.loads((base / "capabilities.json").read_text())
+    surface = json.loads((base / "public-api-surface.json").read_text(encoding="utf-8"))
+    mappings = json.loads((base / "public-api-map.json").read_text(encoding="utf-8"))["items"]
+    capabilities = json.loads((base / "capabilities.json").read_text(encoding="utf-8"))
     feature = next(
         item for item in capabilities["feature_inventory"]
         if item["id"] == "host.model-provider-callbacks"

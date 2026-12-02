@@ -125,7 +125,11 @@ fn test_hardening_no_blobtable_configured() {
 
 #[test]
 fn test_hardening_blob_persistence_failure_propagation() {
-    let invalid_dir = std::path::PathBuf::from("/proc/sys/fs/nonexistent_ish_blobs_98765");
+    // A regular file cannot be used as a storage directory on any supported
+    // platform, without relying on POSIX-only paths or permission semantics.
+    let temp = tempfile::tempdir().unwrap();
+    let invalid_dir = temp.path().join("not-a-directory");
+    std::fs::write(&invalid_dir, b"block directory creation").unwrap();
     let table = BlobTable::new(Some(&invalid_dir));
     let res = table.store(b"cannot write to invalid path");
     assert!(res.is_err());

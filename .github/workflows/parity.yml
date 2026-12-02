@@ -1,0 +1,132 @@
+name: Cross-SDK Behavioral Parity
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * 0"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: parity-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sdk-conformance:
+    name: Cross-SDK mock-LLM contracts (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86_64
+            os: ubuntu-latest
+            library: target/release/libish_core.so
+          - platform: linux-aarch64
+            os: ubuntu-24.04-arm
+            library: target/release/libish_core.so
+          - platform: macos-arm64
+            os: macos-15
+            library: target/release/libish_core.dylib
+          - platform: windows-x86_64
+            os: windows-latest
+            library: target/release/ish_core.dll
+    runs-on: ${{ matrix.os }}
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
+      CARGO_INCREMENTAL: "0"
+      ISH_NATIVE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
+      ISH_CORE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: sdks/python/uv.lock
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: sdks/typescript/package-lock.json
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+          cache-dependency-path: sdks/java/pom.xml
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache: false
+      - uses: msys2/setup-msys2@v2
+        if: runner.os == 'Windows'
+        with:
+          msystem: MINGW64
+          install: mingw-w64-x86_64-gcc
+      - name: Add MinGW to PATH
+        if: runner.os == 'Windows'
+        shell: bash
+        run: printf '%s\n' 'C:\msys64\mingw64\bin' >> "$GITHUB_PATH"
+      - name: Build the shared Rust runtime
+        run: cargo build -p ish-core --release --locked
+      - name: Install Python SDK and test dependencies
+        run: uv sync --locked --extra dev
+        working-directory: sdks/python
+      - name: Install and build TypeScript SDK
+        run: |
+          npm ci
+          npm run build
+          npm run build:native
+        working-directory: sdks/typescript
+      - name: Run all cross-SDK mock-LLM contracts
+        run: python sdks/conformance/run.py --sdk all --require-surface-complete
+      - name: Report Rust compiler cache statistics
+        run: sccache --show-stats
+      - name: Retain cross-SDK conformance report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ish-sdk-conformance-report-${{ matrix.platform }}
+          path: sdks/conformance/last-results.json
+          if-no-files-found: warn
+          retention-days: 30
+
+  compare-sdk-platforms:
+    name: Compare conformance across supported platforms
+    needs: sdk-conformance
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ish-sdk-conformance-report-linux-x86_64
+          path: artifacts/linux-x86_64
+      - uses: actions/download-artifact@v4
+        with:
+          name: ish-sdk-conformance-report-linux-aarch64
+          path: artifacts/linux-aarch64
+      - uses: actions/download-artifact@v4
+        with:
+          name: ish-sdk-conformance-report-macos-arm64
+          path: artifacts/macos-arm64
+      - uses: actions/download-artifact@v4
+        with:
+          name: ish-sdk-conformance-report-windows-x86_64
+          path: artifacts/windows-x86_64
+      - name: Compare complete normalized SDK observations
+        run: >-
+          python3 sdks/conformance/compare_platform_reports.py
+          linux-x86_64=artifacts/linux-x86_64/last-results.json
+          linux-aarch64=artifacts/linux-aarch64/last-results.json
+          macos-arm64=artifacts/macos-arm64/last-results.json
+          windows-x86_64=artifacts/windows-x86_64/last-results.json

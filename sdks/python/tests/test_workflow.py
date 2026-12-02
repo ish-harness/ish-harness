@@ -1029,13 +1029,11 @@ async def test_custom_persistence_atomic_claim_blocks_racing_first_executions():
     callback_started = asyncio.Event()
     callback_release = asyncio.Event()
     calls = 0
-    callback_owner = None
 
     @step
     async def do_side_effect():
-        nonlocal calls, callback_owner
+        nonlocal calls
         calls += 1
-        callback_owner = asyncio.current_task()
         callback_started.set()
         await callback_release.wait()
         return "done"
@@ -1046,15 +1044,29 @@ async def test_custom_persistence_atomic_claim_blocks_racing_first_executions():
 
     first = asyncio.create_task(run_workflow.run(workflow_id="wf-custom-race"))
     second = asyncio.create_task(run_workflow.run(workflow_id="wf-custom-race"))
-    await asyncio.wait_for(callback_started.wait(), timeout=2)
-    loser = second if callback_owner is first else first
-    winner = first if callback_owner is first else second
-    result = await asyncio.gather(loser, return_exceptions=True)
-    assert isinstance(result[0], RuntimeError)
-    assert "unresolved execution status 'running'" in str(result[0])
-    callback_release.set()
-    assert await winner == "done"
-    assert calls == 1
+    try:
+        await asyncio.wait_for(callback_started.wait(), timeout=5)
+        done, pending = await asyncio.wait(
+            {first, second}, return_when=asyncio.FIRST_COMPLETED, timeout=5
+        )
+        assert len(done) == 1 and len(pending) == 1
+        loser = next(iter(done))
+        winner = next(iter(pending))
+        result = await asyncio.wait_for(
+            asyncio.gather(loser, return_exceptions=True), timeout=5
+        )
+        assert isinstance(result[0], RuntimeError)
+        assert "unresolved execution status 'running'" in str(result[0])
+        callback_release.set()
+        assert await asyncio.wait_for(winner, timeout=5) == "done"
+        assert calls == 1
+    finally:
+        persistence.both_read.set()
+        callback_release.set()
+        for task in (first, second):
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(first, second, return_exceptions=True)
 
 
 @pytest.mark.asyncio

@@ -15,6 +15,7 @@ import re
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -199,9 +200,18 @@ for export in public_exports:
     rows[("ish.export", export["name"])] = export
 print(json.dumps(list(rows.values()), sort_keys=True))
 '''
-    python = ROOT / "sdks/python/.venv/bin/python"
+    venv_python = ROOT / (
+        "sdks/python/.venv/Scripts/python.exe"
+        if os.name == "nt"
+        else "sdks/python/.venv/bin/python"
+    )
+    python = venv_python if venv_python.exists() else Path(sys.executable)
     env = os.environ.copy()
-    env["PYTHONPATH"] = str(ROOT / "sdks/python/src") + os.pathsep + env.get("PYTHONPATH", "")
+    # CI's wheel job installs the exact wheel just built and inventories that
+    # package.  For local source checks, prefer the checkout so edits are seen
+    # without requiring an editable install.
+    if env.get("ISH_PYTHON_INVENTORY_USE_INSTALLED") != "1":
+        env["PYTHONPATH"] = str(ROOT / "sdks/python/src") + os.pathsep + env.get("PYTHONPATH", "")
     output = subprocess.run([str(python), "-c", source], cwd=ROOT, env=env, capture_output=True, text=True)
     if output.returncode:
         raise RuntimeError(f"Python inventory failed:\n{output.stdout}\n{output.stderr}")

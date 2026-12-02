@@ -8,7 +8,7 @@ state operations. SDKs expose typed APIs plus callback, runtime, and
 native transport adapters. The declared six-SDK conformance catalog contains
 157 cases (942 case-and-SDK pairs); see [`conformance/README.md`](conformance/README.md)
 for its coverage and platform-specific limits. The inventories contain 6,490
-SDK declarations with zero unmapped items. The Rust inventory maps all 2,383
+SDK declarations with zero unmapped items. The Rust inventory maps all 2,330
 declarations across 13 crates to portable contracts or explicitly Rust-specific
 API records. CI reports are attached to workflow runs.
 

@@ -65,7 +65,7 @@ idiomatic aliases such as Python `instructions` for `system_prompt` and Java
 `maxTokens` for `max_total_tokens`. This is a declaration-surface check; the
 mock-model matrix provides behavioral evidence for the contracts and host-adapter
 families linked below. The regenerated SDK inventory contains 6,490 declarations,
-with zero unmapped. The Rust inventory enumerates 2,383 declarations across 13
+with zero unmapped. The Rust inventory enumerates 2,330 declarations across 13
 crates, all mapped to portable contracts or explicitly Rust-specific APIs. The declared suite contains 157 cases and
 942 SDK-case pairs across `rust`, `python`, `typescript`, `csharp`, `java`, and
 `go`. The StorageConnector case covers connector-backed traces, spans, session messages, snapshot and
@@ -90,7 +90,7 @@ keeps the supplied parent span ID, that a model span is recorded under that
 trace, and that malformed trace context is rejected before provider dispatch.
 `coverage.portable_contract_inventory_complete` confirms all portable contracts,
 feature families, binding API declarations, and Rust public declarations are
-mapped and verified. The suite defines 65 portable contracts. The strict
+mapped and verified. The suite defines 67 portable contracts. The strict
 `coverage.sdk_behavioral_identity_complete` gate requires the full six-SDK
 matrix, completed ABI validation sweep, `portable_contract_inventory_complete`,
 `host_adapter_contracts_complete`, zero host-specific declarations without a

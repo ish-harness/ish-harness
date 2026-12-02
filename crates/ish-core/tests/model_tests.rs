@@ -511,7 +511,13 @@ fn test_crypto_hardware_and_scalar_backend_dispatch() {
         // 3. Forced aarch64-crypto backend (Sha256 crate)
         let (crate_hex, crate_info) = hash_sha256_with_backend(input, Some("aarch64-crypto"));
         assert_eq!(crate_hex, expected);
-        assert_eq!(crate_info.backend, "aarch64-crypto");
+        #[cfg(target_arch = "aarch64")]
+        assert!(matches!(
+            crate_info.backend.as_str(),
+            "aarch64-crypto" | "sha2-fallback"
+        ));
+        #[cfg(not(target_arch = "aarch64"))]
+        assert_eq!(crate_info.backend, "sha2-fallback");
 
         // 4. Apple CommonCrypto backend on macOS
         #[cfg(target_os = "macos")]

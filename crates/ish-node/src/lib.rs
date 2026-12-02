@@ -9,8 +9,7 @@ use ish_core::persistence::{
 use ish_data_plane::tool_backend::ToolBackend;
 use ish_data_plane::types::ChatMessage;
 use ish_engine::{CoreRunner, RunnerCheckpointOptions, RunnerConfig};
-use ish_workflows::graph::{GraphStepHandler, WorkflowGraph};
-use ish_workflows::{DurableStepStore, StepFn};
+use ish_workflows::{DurableStepStore, StepFn, StepHandler, Workflow};
 use napi::bindgen_prelude::*;
 use napi::threadsafe_function::{ThreadsafeFunction, ThreadsafeFunctionCallMode};
 use napi_derive::napi;
@@ -990,7 +989,7 @@ struct JsGraphStepHandler {
     callback: JsAsyncCallback,
 }
 #[async_trait]
-impl GraphStepHandler for JsGraphStepHandler {
+impl StepHandler for JsGraphStepHandler {
     async fn execute(&self, handler: &str, input: Value) -> ToolResult<Value> {
         let request = json!({"name":handler,"arguments":input}).to_string();
         let promise = self
@@ -1223,8 +1222,6 @@ pub fn run_workflow_graph_json(
     persistence_handle: String,
     callback: ThreadsafeFunction<String, Promise<String>, String, Status, false>,
 ) -> Result<AsyncBlock<String>> {
-    let graph: WorkflowGraph = serde_json::from_str(&graph_json)
-        .map_err(|error| Error::from_reason(format!("Invalid workflow graph: {error}")))?;
     let initial_state: Value = serde_json::from_str(&initial_state_json)
         .map_err(|error| Error::from_reason(format!("Invalid workflow initial state: {error}")))?;
     let logger = ish_core::ffi::global_registry()
@@ -1233,10 +1230,10 @@ pub fn run_workflow_graph_json(
         .ok_or_else(|| Error::from_reason("Invalid persistence handle"))?;
     let handler = JsGraphStepHandler { callback };
     let future = async move {
-        let outcome = graph
-            .run(&logger, &workflow_id, initial_state, &handler)
-            .await
-            .map_err(Error::from_reason)?;
+        let outcome =
+            Workflow::run_spec_json(&logger, &workflow_id, initial_state, &graph_json, &handler)
+                .await
+                .map_err(Error::from_reason)?;
         serde_json::to_string(&outcome).map_err(|error| Error::from_reason(error.to_string()))
     };
     AsyncBlockBuilder::new(future).build(&env)

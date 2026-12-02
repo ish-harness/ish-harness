@@ -341,7 +341,7 @@ fn walk_relative_files(base: &Path, curr: &Path, out: &mut Vec<String>) {
             walk_relative_files(base, &p, out);
         } else if p.is_file() {
             if let Ok(rel) = p.strip_prefix(base) {
-                out.push(rel.to_string_lossy().into_owned());
+                out.push(rel.to_string_lossy().replace('\\', "/"));
             }
         }
     }

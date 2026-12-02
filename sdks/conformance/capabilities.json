@@ -376,7 +376,7 @@
       "workflow.step_decision",
       "workflow.step_key"
     ],
-    "schema_count": 205
+    "schema_count": 208
   },
   "feature_inventory": [
     {
@@ -2792,11 +2792,11 @@
     "mapping_file": "rust-public-api-map.json",
     "required_for_surface_complete": true,
     "package_count": 13,
-    "public_item_count": 2383,
-    "mapped_item_count": 2383,
+    "public_item_count": 2330,
+    "mapped_item_count": 2330,
     "unmapped_item_count": 0,
     "note": "Rust is the behavioral authority, but its own exported workspace surface must also be mapped to portable capability contracts or explicitly Rust-specific APIs before claiming complete cross-language surface parity.",
-    "surface_fingerprint": "981883f8615e6fa4b50dea352462880c6b9a7fd0fa1316909be95251fe6364c4"
+    "surface_fingerprint": "54c3f797c9bd7736c6d07462c4d1d49dd6098ecf4f536b3c62ddee90c4c91019"
   },
   "abi_version": "1.99"
 }

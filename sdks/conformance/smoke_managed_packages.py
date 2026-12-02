@@ -139,8 +139,33 @@ public final class PackageSmoke {
         maven_env["MAVEN_OPTS"] = (
             maven_env.get("MAVEN_OPTS", "") + " --enable-native-access=ALL-UNNAMED"
         ).strip()
+        # On Windows Maven is exposed as a .cmd launcher, which CreateProcess
+        # cannot invoke directly with shell=False. Route only this command
+        # through cmd.exe; Unix runners continue invoking mvn directly.
+        maven_command = ["cmd", "/c", "mvn"] if os.name == "nt" else ["mvn"]
+        maven_package_dir = os.environ.get("ISH_MAVEN_PACKAGE_DIR")
+        if maven_package_dir:
+            package_dir = pathlib.Path(maven_package_dir)
+            package_jar = package_dir / "ish-harness-0.1.0.jar"
+            package_pom = package_dir / "ish-harness-0.1.0.pom"
+            if not package_jar.is_file() or not package_pom.is_file():
+                raise SystemExit(
+                    "The Java package smoke requires both the published JAR and POM "
+                    f"in {package_dir}."
+                )
+            run(
+                [
+                    *maven_command,
+                    "-q",
+                    "install:install-file",
+                    f"-Dfile={package_jar}",
+                    f"-DpomFile={package_pom}",
+                ],
+                cwd=java,
+                env=maven_env,
+            )
         run(
-            ["mvn", "-q", "-f", str(java / "pom.xml"), "compile", "exec:java", "-Dexec.mainClass=smoke.PackageSmoke"],
+            [*maven_command, "-q", "-f", str(java / "pom.xml"), "compile", "exec:java", "-Dexec.mainClass=smoke.PackageSmoke"],
             cwd=java,
             env=maven_env,
         )

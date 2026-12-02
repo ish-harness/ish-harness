@@ -444,7 +444,7 @@ impl LocalSandbox {
             "bwrap" => {
                 let network_namespace = if network { "" } else { "--unshare-net " };
                 format!(
-                    "bwrap --ro-bind / / --tmpfs /tmp --dir /workspace --bind {} /workspace --dev /dev --proc /proc {network_namespace}--chdir /workspace /bin/sh -c {}",
+                    "bwrap --ro-bind / / --tmpfs /tmp --dir /tmp/workspace --bind {} /tmp/workspace --dev /dev --proc /proc {network_namespace}--chdir /tmp/workspace /bin/sh -c {}",
                     shell_quote(&self.root_dir.to_string_lossy()),
                     shell_quote(command)
                 )
@@ -1425,7 +1425,11 @@ mod profile_tests {
             .unwrap_err()
             .contains("absolute paths"));
 
-        profile.read_roots = vec!["/tmp/../secret".into()];
+        profile.read_roots = vec![std::env::temp_dir()
+            .join("..")
+            .join("secret")
+            .to_string_lossy()
+            .into_owned()];
         assert!(profile
             .clone()
             .normalize()

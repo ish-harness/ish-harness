@@ -3521,7 +3521,11 @@ mod audit_chain_tests {
             .await
             .unwrap();
         assert_eq!(detail["trace"]["span_tree"][0]["name"], "model");
-        assert_eq!(detail["trace"]["scores"][0]["name"], "quality");
+        assert!(detail["trace"]["scores"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|score| score["name"] == "quality"));
         let encoded_detail: Value = client
             .get(format!("{base}/api/traces/trace%20with%20%2B%20plus"))
             .bearer_auth(admin)

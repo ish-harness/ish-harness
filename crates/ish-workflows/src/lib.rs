@@ -1,7 +1,7 @@
 pub(crate) use ish_storage::wal as persistence;
 
 pub mod fork_join;
-pub mod graph;
+mod graph;
 pub mod nodes;
 pub mod saga;
 pub mod sequence;
@@ -13,11 +13,10 @@ pub use sequence::{
 pub use step_store::DurableStepStore;
 
 pub use graph::{
-    reduce_state, Condition, ConditionOp, ConditionalBranch, ConditionalEdges, GraphNode,
-    GraphNodeKind, GraphRunOutcome, GraphStepHandler, StateReducer, WorkflowGraph,
-    WorkflowGraphBuilder, DEFAULT_GRAPH_MAX_STEPS,
+    Condition, ConditionOp, ConditionalBranch, GraphRunOutcome as WorkflowRunOutcome,
+    GraphStepHandler as StepHandler, StateReducer,
 };
-pub use graph::{GraphRunOutcome as WorkflowRunOutcome, GraphStepHandler as StepHandler};
+use graph::{ConditionalEdges, GraphNode, GraphNodeKind, WorkflowGraph, DEFAULT_GRAPH_MAX_STEPS};
 
 use crate::persistence::SqliteWalLogger;
 use async_trait::async_trait;
@@ -1025,6 +1024,43 @@ impl Workflow {
             steps,
             declarative: None,
         }
+    }
+
+    /// Validate a declarative workflow JSON specification without exposing its
+    /// internal serialized representation as a separate public graph type.
+    pub fn validate_spec_json(spec_json: &str) -> Result<(usize, usize), String> {
+        let workflow = Self::from_spec_json(spec_json)?;
+        let spec = workflow
+            .declarative
+            .as_ref()
+            .ok_or("workflow is not configured for declarative execution")?;
+        Ok((spec.nodes.len(), spec.max_steps))
+    }
+
+    /// Execute a declarative workflow JSON specification through the unified
+    /// `Workflow` primitive. The spec format is an internal serialization
+    /// detail; callers provide named step callbacks only.
+    pub async fn run_spec_json(
+        logger: &SqliteWalLogger,
+        workflow_id: &str,
+        initial_state: Value,
+        spec_json: &str,
+        handlers: &dyn StepHandler,
+    ) -> Result<WorkflowRunOutcome, String> {
+        let workflow = Self::from_spec_json(spec_json)?;
+        workflow
+            .run_declarative(logger, workflow_id, initial_state, handlers)
+            .await
+    }
+
+    fn from_spec_json(spec_json: &str) -> Result<Self, String> {
+        let spec: WorkflowGraph = serde_json::from_str(spec_json)
+            .map_err(|error| format!("Invalid workflow graph: {error}"))?;
+        spec.validate()?;
+        Ok(Self {
+            steps: Vec::new(),
+            declarative: Some(spec),
+        })
     }
 
     /// Start a declarative durable workflow using the same workflow object and

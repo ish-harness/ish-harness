@@ -117553,7 +117553,7 @@
       "public_path": "ish.default_blob_store",
       "sdk": "python",
       "signature": "ish.context.BlobTable",
-      "target": "<ish.context.BlobTable object at 0x10a940680>",
+      "target": "<ish.context.BlobTable object at 0x10a4d06e0>",
       "type": null,
       "type_identity": ""
     },
@@ -117616,7 +117616,7 @@
       "public_path": "ish.eval_code",
       "sdk": "python",
       "signature": "ish.primitives.base.Tool",
-      "target": "<ish.primitives.base.Tool object at 0x10a810500>",
+      "target": "<ish.primitives.base.Tool object at 0x10a416180>",
       "type": null,
       "type_identity": ""
     },
@@ -117759,7 +117759,7 @@
       "public_path": "ish.fetch_page",
       "sdk": "python",
       "signature": "ish.primitives.base.Tool",
-      "target": "<ish.primitives.base.Tool object at 0x10a886360>",
+      "target": "<ish.primitives.base.Tool object at 0x10a416330>",
       "type": null,
       "type_identity": ""
     },
@@ -170336,7 +170336,7 @@
         "host_contract_ids": [
           "host.client-handle-lifecycle-adapters"
         ],
-        "reason": "Python type-schema reflection helper exposed as a lambda in the generated surface; it inspects Python annotations/dataclass/Pydantic schemas.",
+        "reason": "Python type-schema reflection helper exposed as a lambda in the generated surface; it inspects Python annotations and dataclass schemas.",
         "side_effects": "Pure schema construction; no external effects."
       },
       "module": "ish.primitives.types",
@@ -170364,11 +170364,11 @@
       "mapping": {
         "classification": "host-specific",
         "contract_ids": [],
-        "error_behavior": "Malformed JSON and model validation errors follow Python json/Pydantic/dataclass behavior.",
+        "error_behavior": "Malformed JSON and model validation errors follow Python json, annotation, and dataclass behavior.",
         "host_contract_ids": [
           "host.dto-and-builder-bindings"
         ],
-        "reason": "Uses Python JSON parsing, Pydantic/dataclass introspection, and Python constructors to build a requested result type.",
+        "reason": "Uses Python JSON parsing, annotation/dataclass introspection, and Python constructors to build a requested result type.",
         "side_effects": "Creates Python result objects; no shared Rust state."
       },
       "module": "ish.primitives.types",
@@ -240699,23 +240699,6 @@
               "type": "java.util.List<io.github.ishharness.EvaluationClient$EvalCase>"
             },
             {
-              "name": "cancellationToken",
-              "name_present": true,
-              "type": "io.github.ishharness.IshClient$CancellationToken"
-            }
-          ],
-          "signature": "public com.fasterxml.jackson.databind.JsonNode io.github.ishharness.AgentEvaluator.runCases(java.util.List<io.github.ishharness.EvaluationClient$EvalCase>,io.github.ishharness.IshClient$CancellationToken)"
-        },
-        {
-          "kind": "method",
-          "name": "runCases",
-          "parameters": [
-            {
-              "name": "cases",
-              "name_present": true,
-              "type": "java.util.List<io.github.ishharness.EvaluationClient$EvalCase>"
-            },
-            {
               "name": "concurrency",
               "name_present": true,
               "type": "int"
@@ -240742,6 +240725,35 @@
             }
           ],
           "signature": "public com.fasterxml.jackson.databind.JsonNode io.github.ishharness.AgentEvaluator.runCases(java.util.List<io.github.ishharness.EvaluationClient$EvalCase>,int,boolean,boolean,java.lang.String,java.lang.String)"
+        },
+        {
+          "kind": "method",
+          "name": "runCases",
+          "parameters": [
+            {
+              "name": "cases",
+              "name_present": true,
+              "type": "java.util.List<io.github.ishharness.EvaluationClient$EvalCase>"
+            },
+            {
+              "name": "cancellationToken",
+              "name_present": true,
+              "type": "io.github.ishharness.IshClient$CancellationToken"
+            }
+          ],
+          "signature": "public com.fasterxml.jackson.databind.JsonNode io.github.ishharness.AgentEvaluator.runCases(java.util.List<io.github.ishharness.EvaluationClient$EvalCase>,io.github.ishharness.IshClient$CancellationToken)"
+        },
+        {
+          "kind": "method",
+          "name": "runCases",
+          "parameters": [
+            {
+              "name": "cases",
+              "name_present": true,
+              "type": "java.util.List<io.github.ishharness.EvaluationClient$EvalCase>"
+            }
+          ],
+          "signature": "public com.fasterxml.jackson.databind.JsonNode io.github.ishharness.AgentEvaluator.runCases(java.util.List<io.github.ishharness.EvaluationClient$EvalCase>)"
         },
         {
           "kind": "method",
@@ -240787,45 +240799,6 @@
         },
         {
           "kind": "method",
-          "name": "runCases",
-          "parameters": [
-            {
-              "name": "cases",
-              "name_present": true,
-              "type": "java.util.List<io.github.ishharness.EvaluationClient$EvalCase>"
-            }
-          ],
-          "signature": "public com.fasterxml.jackson.databind.JsonNode io.github.ishharness.AgentEvaluator.runCases(java.util.List<io.github.ishharness.EvaluationClient$EvalCase>)"
-        },
-        {
-          "kind": "method",
-          "name": "reexecuteArtifact",
-          "parameters": [
-            {
-              "name": "artifact",
-              "name_present": true,
-              "type": "com.fasterxml.jackson.databind.JsonNode"
-            },
-            {
-              "name": "concurrency",
-              "name_present": true,
-              "type": "int"
-            },
-            {
-              "name": "persistenceHandle",
-              "name_present": true,
-              "type": "java.lang.String"
-            },
-            {
-              "name": "runId",
-              "name_present": true,
-              "type": "java.lang.String"
-            }
-          ],
-          "signature": "public com.fasterxml.jackson.databind.JsonNode io.github.ishharness.AgentEvaluator.reexecuteArtifact(com.fasterxml.jackson.databind.JsonNode,int,java.lang.String,java.lang.String)"
-        },
-        {
-          "kind": "method",
           "name": "reexecuteArtifact",
           "parameters": [
             {
@@ -240855,6 +240828,33 @@
             }
           ],
           "signature": "public com.fasterxml.jackson.databind.JsonNode io.github.ishharness.AgentEvaluator.reexecuteArtifact(com.fasterxml.jackson.databind.JsonNode,int,java.lang.String,java.lang.String,io.github.ishharness.IshClient$CancellationToken)"
+        },
+        {
+          "kind": "method",
+          "name": "reexecuteArtifact",
+          "parameters": [
+            {
+              "name": "artifact",
+              "name_present": true,
+              "type": "com.fasterxml.jackson.databind.JsonNode"
+            },
+            {
+              "name": "concurrency",
+              "name_present": true,
+              "type": "int"
+            },
+            {
+              "name": "persistenceHandle",
+              "name_present": true,
+              "type": "java.lang.String"
+            },
+            {
+              "name": "runId",
+              "name_present": true,
+              "type": "java.lang.String"
+            }
+          ],
+          "signature": "public com.fasterxml.jackson.databind.JsonNode io.github.ishharness.AgentEvaluator.reexecuteArtifact(com.fasterxml.jackson.databind.JsonNode,int,java.lang.String,java.lang.String)"
         },
         {
           "kind": "method",
@@ -240915,14 +240915,9 @@
               "name": "item",
               "name_present": true,
               "type": "io.github.ishharness.EvaluationClient$EvalCase"
-            },
-            {
-              "name": "cancellationToken",
-              "name_present": true,
-              "type": "io.github.ishharness.IshClient$CancellationToken"
             }
           ],
-          "signature": "public com.fasterxml.jackson.databind.JsonNode io.github.ishharness.AgentEvaluator.runCase(io.github.ishharness.EvaluationClient$EvalCase,io.github.ishharness.IshClient$CancellationToken)"
+          "signature": "public com.fasterxml.jackson.databind.JsonNode io.github.ishharness.AgentEvaluator.runCase(io.github.ishharness.EvaluationClient$EvalCase)"
         },
         {
           "kind": "method",
@@ -240932,26 +240927,14 @@
               "name": "item",
               "name_present": true,
               "type": "io.github.ishharness.EvaluationClient$EvalCase"
-            }
-          ],
-          "signature": "public com.fasterxml.jackson.databind.JsonNode io.github.ishharness.AgentEvaluator.runCase(io.github.ishharness.EvaluationClient$EvalCase)"
-        },
-        {
-          "kind": "constructor",
-          "name": "AgentEvaluator",
-          "parameters": [
-            {
-              "name": "evaluation",
-              "name_present": true,
-              "type": "io.github.ishharness.EvaluationClient"
             },
             {
-              "name": "runAgent",
+              "name": "cancellationToken",
               "name_present": true,
-              "type": "java.util.function.Function<java.lang.String, com.fasterxml.jackson.databind.JsonNode>"
+              "type": "io.github.ishharness.IshClient$CancellationToken"
             }
           ],
-          "signature": "public io.github.ishharness.AgentEvaluator(io.github.ishharness.EvaluationClient,java.util.function.Function<java.lang.String, com.fasterxml.jackson.databind.JsonNode>)"
+          "signature": "public com.fasterxml.jackson.databind.JsonNode io.github.ishharness.AgentEvaluator.runCase(io.github.ishharness.EvaluationClient$EvalCase,io.github.ishharness.IshClient$CancellationToken)"
         },
         {
           "kind": "constructor",
@@ -240969,6 +240952,23 @@
             }
           ],
           "signature": "public io.github.ishharness.AgentEvaluator(io.github.ishharness.EvaluationClient,io.github.ishharness.AgentEvaluator$CancellableAgent)"
+        },
+        {
+          "kind": "constructor",
+          "name": "AgentEvaluator",
+          "parameters": [
+            {
+              "name": "evaluation",
+              "name_present": true,
+              "type": "io.github.ishharness.EvaluationClient"
+            },
+            {
+              "name": "runAgent",
+              "name_present": true,
+              "type": "java.util.function.Function<java.lang.String, com.fasterxml.jackson.databind.JsonNode>"
+            }
+          ],
+          "signature": "public io.github.ishharness.AgentEvaluator(io.github.ishharness.EvaluationClient,java.util.function.Function<java.lang.String, com.fasterxml.jackson.databind.JsonNode>)"
         }
       ],
       "module": "io.github.ishharness",
@@ -241154,19 +241154,9 @@
               "name": "agent",
               "name_present": true,
               "type": "io.github.ishharness.HttpAgentAdapter"
-            },
-            {
-              "name": "host",
-              "name_present": true,
-              "type": "java.lang.String"
-            },
-            {
-              "name": "port",
-              "name_present": true,
-              "type": "int"
             }
           ],
-          "signature": "public io.github.ishharness.AgentHttpServer(io.github.ishharness.IshClient,io.github.ishharness.HttpAgentAdapter,java.lang.String,int) throws java.io.IOException"
+          "signature": "public io.github.ishharness.AgentHttpServer(io.github.ishharness.IshClient,io.github.ishharness.HttpAgentAdapter) throws java.io.IOException"
         },
         {
           "kind": "constructor",
@@ -241181,9 +241171,19 @@
               "name": "agent",
               "name_present": true,
               "type": "io.github.ishharness.HttpAgentAdapter"
+            },
+            {
+              "name": "host",
+              "name_present": true,
+              "type": "java.lang.String"
+            },
+            {
+              "name": "port",
+              "name_present": true,
+              "type": "int"
             }
           ],
-          "signature": "public io.github.ishharness.AgentHttpServer(io.github.ishharness.IshClient,io.github.ishharness.HttpAgentAdapter) throws java.io.IOException"
+          "signature": "public io.github.ishharness.AgentHttpServer(io.github.ishharness.IshClient,io.github.ishharness.HttpAgentAdapter,java.lang.String,int) throws java.io.IOException"
         }
       ],
       "module": "io.github.ishharness",
@@ -241557,60 +241557,6 @@
         },
         {
           "kind": "method",
-          "name": "modelCompletionCostPerMillionTokens",
-          "parameters": [
-            {
-              "name": "value",
-              "name_present": true,
-              "type": "double"
-            }
-          ],
-          "signature": "public io.github.ishharness.IshClient$AgentRequest io.github.ishharness.IshClient$AgentRequest.modelCompletionCostPerMillionTokens(double)"
-        },
-        {
-          "kind": "method",
-          "name": "modelCachedPromptCostPerMillionTokens",
-          "parameters": [
-            {
-              "name": "value",
-              "name_present": true,
-              "type": "double"
-            }
-          ],
-          "signature": "public io.github.ishharness.IshClient$AgentRequest io.github.ishharness.IshClient$AgentRequest.modelCachedPromptCostPerMillionTokens(double)"
-        },
-        {
-          "kind": "method",
-          "name": "modelCacheWriteCostPerMillionTokens",
-          "parameters": [
-            {
-              "name": "value",
-              "name_present": true,
-              "type": "double"
-            }
-          ],
-          "signature": "public io.github.ishharness.IshClient$AgentRequest io.github.ishharness.IshClient$AgentRequest.modelCacheWriteCostPerMillionTokens(double)"
-        },
-        {
-          "kind": "method",
-          "name": "expectedArtifacts",
-          "parameters": [
-            {
-              "name": "artifacts",
-              "name_present": true,
-              "type": "java.util.Collection<java.lang.String>"
-            }
-          ],
-          "signature": "public io.github.ishharness.IshClient$AgentRequest io.github.ishharness.IshClient$AgentRequest.expectedArtifacts(java.util.Collection<java.lang.String>)"
-        },
-        {
-          "kind": "method",
-          "name": "toJson",
-          "parameters": [],
-          "signature": "public com.fasterxml.jackson.databind.node.ObjectNode io.github.ishharness.IshClient$AgentRequest.toJson()"
-        },
-        {
-          "kind": "method",
           "name": "toJson",
           "parameters": [
             {
@@ -241620,6 +241566,12 @@
             }
           ],
           "signature": "public com.fasterxml.jackson.databind.node.ObjectNode io.github.ishharness.IshClient$AgentRequest.toJson(io.github.ishharness.IshClient)"
+        },
+        {
+          "kind": "method",
+          "name": "toJson",
+          "parameters": [],
+          "signature": "public com.fasterxml.jackson.databind.node.ObjectNode io.github.ishharness.IshClient$AgentRequest.toJson()"
         },
         {
           "kind": "method",
@@ -241707,15 +241659,39 @@
         },
         {
           "kind": "method",
-          "name": "subagents",
+          "name": "modelCompletionCostPerMillionTokens",
           "parameters": [
             {
-              "name": "definitions",
+              "name": "value",
               "name_present": true,
-              "type": "java.util.Collection<io.github.ishharness.IshClient$AgentSubagent>"
+              "type": "double"
             }
           ],
-          "signature": "public io.github.ishharness.IshClient$AgentRequest io.github.ishharness.IshClient$AgentRequest.subagents(java.util.Collection<io.github.ishharness.IshClient$AgentSubagent>)"
+          "signature": "public io.github.ishharness.IshClient$AgentRequest io.github.ishharness.IshClient$AgentRequest.modelCompletionCostPerMillionTokens(double)"
+        },
+        {
+          "kind": "method",
+          "name": "modelCachedPromptCostPerMillionTokens",
+          "parameters": [
+            {
+              "name": "value",
+              "name_present": true,
+              "type": "double"
+            }
+          ],
+          "signature": "public io.github.ishharness.IshClient$AgentRequest io.github.ishharness.IshClient$AgentRequest.modelCachedPromptCostPerMillionTokens(double)"
+        },
+        {
+          "kind": "method",
+          "name": "modelCacheWriteCostPerMillionTokens",
+          "parameters": [
+            {
+              "name": "value",
+              "name_present": true,
+              "type": "double"
+            }
+          ],
+          "signature": "public io.github.ishharness.IshClient$AgentRequest io.github.ishharness.IshClient$AgentRequest.modelCacheWriteCostPerMillionTokens(double)"
         },
         {
           "kind": "method",
@@ -241728,6 +241704,18 @@
             }
           ],
           "signature": "public io.github.ishharness.IshClient$AgentRequest io.github.ishharness.IshClient$AgentRequest.subagents(com.fasterxml.jackson.databind.JsonNode)"
+        },
+        {
+          "kind": "method",
+          "name": "subagents",
+          "parameters": [
+            {
+              "name": "definitions",
+              "name_present": true,
+              "type": "java.util.Collection<io.github.ishharness.IshClient$AgentSubagent>"
+            }
+          ],
+          "signature": "public io.github.ishharness.IshClient$AgentRequest io.github.ishharness.IshClient$AgentRequest.subagents(java.util.Collection<io.github.ishharness.IshClient$AgentSubagent>)"
         },
         {
           "kind": "method",
@@ -241766,12 +241754,12 @@
               "type": "io.github.ishharness.IshClient$ToolHandler"
             },
             {
-              "name": "options",
+              "name": "metadata",
               "name_present": true,
-              "type": "io.github.ishharness.IshClient$AgentToolOptions"
+              "type": "java.util.Map<java.lang.String, ?>"
             }
           ],
-          "signature": "public io.github.ishharness.IshClient$AgentRequest io.github.ishharness.IshClient$AgentRequest.tool(java.lang.String,java.lang.String,com.fasterxml.jackson.databind.JsonNode,io.github.ishharness.IshClient$ToolHandler,io.github.ishharness.IshClient$AgentToolOptions)"
+          "signature": "public io.github.ishharness.IshClient$AgentRequest io.github.ishharness.IshClient$AgentRequest.tool(java.lang.String,java.lang.String,com.fasterxml.jackson.databind.JsonNode,io.github.ishharness.IshClient$ToolHandler,java.util.Map<java.lang.String, ?>)"
         },
         {
           "kind": "method",
@@ -241796,14 +241784,9 @@
               "name": "handler",
               "name_present": true,
               "type": "io.github.ishharness.IshClient$ToolHandler"
-            },
-            {
-              "name": "metadata",
-              "name_present": true,
-              "type": "java.util.Map<java.lang.String, ?>"
             }
           ],
-          "signature": "public io.github.ishharness.IshClient$AgentRequest io.github.ishharness.IshClient$AgentRequest.tool(java.lang.String,java.lang.String,com.fasterxml.jackson.databind.JsonNode,io.github.ishharness.IshClient$ToolHandler,java.util.Map<java.lang.String, ?>)"
+          "signature": "public io.github.ishharness.IshClient$AgentRequest io.github.ishharness.IshClient$AgentRequest.tool(java.lang.String,java.lang.String,com.fasterxml.jackson.databind.JsonNode,io.github.ishharness.IshClient$ToolHandler)"
         },
         {
           "kind": "method",
@@ -241860,33 +241843,6 @@
               "name": "handler",
               "name_present": true,
               "type": "io.github.ishharness.IshClient$CancellableToolHandler"
-            }
-          ],
-          "signature": "public io.github.ishharness.IshClient$AgentRequest io.github.ishharness.IshClient$AgentRequest.tool(java.lang.String,java.lang.String,com.fasterxml.jackson.databind.JsonNode,io.github.ishharness.IshClient$CancellableToolHandler)"
-        },
-        {
-          "kind": "method",
-          "name": "tool",
-          "parameters": [
-            {
-              "name": "name",
-              "name_present": true,
-              "type": "java.lang.String"
-            },
-            {
-              "name": "description",
-              "name_present": true,
-              "type": "java.lang.String"
-            },
-            {
-              "name": "parameters",
-              "name_present": true,
-              "type": "com.fasterxml.jackson.databind.JsonNode"
-            },
-            {
-              "name": "handler",
-              "name_present": true,
-              "type": "io.github.ishharness.IshClient$CancellableToolHandler"
             },
             {
               "name": "options",
@@ -241918,14 +241874,14 @@
             {
               "name": "handler",
               "name_present": true,
-              "type": "io.github.ishharness.IshClient$ToolHandler"
+              "type": "io.github.ishharness.IshClient$CancellableToolHandler"
             }
           ],
-          "signature": "public io.github.ishharness.IshClient$AgentRequest io.github.ishharness.IshClient$AgentRequest.tool(java.lang.String,java.lang.String,com.fasterxml.jackson.databind.JsonNode,io.github.ishharness.IshClient$ToolHandler)"
+          "signature": "public io.github.ishharness.IshClient$AgentRequest io.github.ishharness.IshClient$AgentRequest.tool(java.lang.String,java.lang.String,com.fasterxml.jackson.databind.JsonNode,io.github.ishharness.IshClient$CancellableToolHandler)"
         },
         {
           "kind": "method",
-          "name": "asyncTool",
+          "name": "tool",
           "parameters": [
             {
               "name": "name",
@@ -241945,10 +241901,15 @@
             {
               "name": "handler",
               "name_present": true,
-              "type": "io.github.ishharness.IshClient$CancellableAsyncToolHandler"
+              "type": "io.github.ishharness.IshClient$ToolHandler"
+            },
+            {
+              "name": "options",
+              "name_present": true,
+              "type": "io.github.ishharness.IshClient$AgentToolOptions"
             }
           ],
-          "signature": "public io.github.ishharness.IshClient$AgentRequest io.github.ishharness.IshClient$AgentRequest.asyncTool(java.lang.String,java.lang.String,com.fasterxml.jackson.databind.JsonNode,io.github.ishharness.IshClient$CancellableAsyncToolHandler)"
+          "signature": "public io.github.ishharness.IshClient$AgentRequest io.github.ishharness.IshClient$AgentRequest.tool(java.lang.String,java.lang.String,com.fasterxml.jackson.databind.JsonNode,io.github.ishharness.IshClient$ToolHandler,io.github.ishharness.IshClient$AgentToolOptions)"
         },
         {
           "kind": "method",
@@ -242004,15 +241965,10 @@
             {
               "name": "handler",
               "name_present": true,
-              "type": "io.github.ishharness.IshClient$AsyncToolHandler"
-            },
-            {
-              "name": "metadata",
-              "name_present": true,
-              "type": "java.util.Map<java.lang.String, ?>"
+              "type": "io.github.ishharness.IshClient$CancellableAsyncToolHandler"
             }
           ],
-          "signature": "public io.github.ishharness.IshClient$AgentRequest io.github.ishharness.IshClient$AgentRequest.asyncTool(java.lang.String,java.lang.String,com.fasterxml.jackson.databind.JsonNode,io.github.ishharness.IshClient$AsyncToolHandler,java.util.Map<java.lang.String, ?>)"
+          "signature": "public io.github.ishharness.IshClient$AgentRequest io.github.ishharness.IshClient$AgentRequest.asyncTool(java.lang.String,java.lang.String,com.fasterxml.jackson.databind.JsonNode,io.github.ishharness.IshClient$CancellableAsyncToolHandler)"
         },
         {
           "kind": "method",
@@ -242036,10 +241992,15 @@
             {
               "name": "handler",
               "name_present": true,
-              "type": "io.github.ishharness.IshClient$AsyncToolHandler"
+              "type": "io.github.ishharness.IshClient$CancellableAsyncToolHandler"
+            },
+            {
+              "name": "metadata",
+              "name_present": true,
+              "type": "java.util.Map<java.lang.String, ?>"
             }
           ],
-          "signature": "public io.github.ishharness.IshClient$AgentRequest io.github.ishharness.IshClient$AgentRequest.asyncTool(java.lang.String,java.lang.String,com.fasterxml.jackson.databind.JsonNode,io.github.ishharness.IshClient$AsyncToolHandler)"
+          "signature": "public io.github.ishharness.IshClient$AgentRequest io.github.ishharness.IshClient$AgentRequest.asyncTool(java.lang.String,java.lang.String,com.fasterxml.jackson.databind.JsonNode,io.github.ishharness.IshClient$CancellableAsyncToolHandler,java.util.Map<java.lang.String, ?>)"
         },
         {
           "kind": "method",
@@ -242095,7 +242056,34 @@
             {
               "name": "handler",
               "name_present": true,
-              "type": "io.github.ishharness.IshClient$CancellableAsyncToolHandler"
+              "type": "io.github.ishharness.IshClient$AsyncToolHandler"
+            }
+          ],
+          "signature": "public io.github.ishharness.IshClient$AgentRequest io.github.ishharness.IshClient$AgentRequest.asyncTool(java.lang.String,java.lang.String,com.fasterxml.jackson.databind.JsonNode,io.github.ishharness.IshClient$AsyncToolHandler)"
+        },
+        {
+          "kind": "method",
+          "name": "asyncTool",
+          "parameters": [
+            {
+              "name": "name",
+              "name_present": true,
+              "type": "java.lang.String"
+            },
+            {
+              "name": "description",
+              "name_present": true,
+              "type": "java.lang.String"
+            },
+            {
+              "name": "parameters",
+              "name_present": true,
+              "type": "com.fasterxml.jackson.databind.JsonNode"
+            },
+            {
+              "name": "handler",
+              "name_present": true,
+              "type": "io.github.ishharness.IshClient$AsyncToolHandler"
             },
             {
               "name": "metadata",
@@ -242103,7 +242091,7 @@
               "type": "java.util.Map<java.lang.String, ?>"
             }
           ],
-          "signature": "public io.github.ishharness.IshClient$AgentRequest io.github.ishharness.IshClient$AgentRequest.asyncTool(java.lang.String,java.lang.String,com.fasterxml.jackson.databind.JsonNode,io.github.ishharness.IshClient$CancellableAsyncToolHandler,java.util.Map<java.lang.String, ?>)"
+          "signature": "public io.github.ishharness.IshClient$AgentRequest io.github.ishharness.IshClient$AgentRequest.asyncTool(java.lang.String,java.lang.String,com.fasterxml.jackson.databind.JsonNode,io.github.ishharness.IshClient$AsyncToolHandler,java.util.Map<java.lang.String, ?>)"
         },
         {
           "kind": "method",
@@ -242566,6 +242554,18 @@
         },
         {
           "kind": "method",
+          "name": "expectedArtifacts",
+          "parameters": [
+            {
+              "name": "artifacts",
+              "name_present": true,
+              "type": "java.util.Collection<java.lang.String>"
+            }
+          ],
+          "signature": "public io.github.ishharness.IshClient$AgentRequest io.github.ishharness.IshClient$AgentRequest.expectedArtifacts(java.util.Collection<java.lang.String>)"
+        },
+        {
+          "kind": "method",
           "name": "maxArtifactRetries",
           "parameters": [
             {
@@ -242863,18 +242863,6 @@
           "name": "AgentRequest",
           "parameters": [
             {
-              "name": "userPrompt",
-              "name_present": true,
-              "type": "java.lang.String"
-            }
-          ],
-          "signature": "public io.github.ishharness.IshClient$AgentRequest(java.lang.String)"
-        },
-        {
-          "kind": "constructor",
-          "name": "AgentRequest",
-          "parameters": [
-            {
               "name": "model",
               "name_present": true,
               "type": "java.lang.String"
@@ -242891,6 +242879,18 @@
             }
           ],
           "signature": "public io.github.ishharness.IshClient$AgentRequest(java.lang.String,java.lang.String,java.lang.String)"
+        },
+        {
+          "kind": "constructor",
+          "name": "AgentRequest",
+          "parameters": [
+            {
+              "name": "userPrompt",
+              "name_present": true,
+              "type": "java.lang.String"
+            }
+          ],
+          "signature": "public io.github.ishharness.IshClient$AgentRequest(java.lang.String)"
         }
       ],
       "module": "io.github.ishharness",
@@ -245140,15 +245140,15 @@
       "members": [
         {
           "kind": "method",
-          "name": "allowedArgumentPaths",
-          "parameters": [],
-          "signature": "public java.util.List<java.lang.String> io.github.ishharness.SecretMasker$CapabilityOptions.allowedArgumentPaths()"
-        },
-        {
-          "kind": "method",
           "name": "provenance",
           "parameters": [],
           "signature": "public java.lang.String io.github.ishharness.SecretMasker$CapabilityOptions.provenance()"
+        },
+        {
+          "kind": "method",
+          "name": "allowedArgumentPaths",
+          "parameters": [],
+          "signature": "public java.util.List<java.lang.String> io.github.ishharness.SecretMasker$CapabilityOptions.allowedArgumentPaths()"
         },
         {
           "kind": "method",
@@ -248856,42 +248856,6 @@
       "members": [
         {
           "kind": "method",
-          "name": "expectedOutputContains",
-          "parameters": [
-            {
-              "name": "text",
-              "name_present": true,
-              "type": "java.lang.String"
-            }
-          ],
-          "signature": "public io.github.ishharness.EvaluationClient$EvalCase io.github.ishharness.EvaluationClient$EvalCase.expectedOutputContains(java.lang.String)"
-        },
-        {
-          "kind": "method",
-          "name": "expectedOutputSchema",
-          "parameters": [
-            {
-              "name": "schema",
-              "name_present": true,
-              "type": "com.fasterxml.jackson.databind.JsonNode"
-            }
-          ],
-          "signature": "public io.github.ishharness.EvaluationClient$EvalCase io.github.ishharness.EvaluationClient$EvalCase.expectedOutputSchema(com.fasterxml.jackson.databind.JsonNode)"
-        },
-        {
-          "kind": "method",
-          "name": "expectedToolSequence",
-          "parameters": [
-            {
-              "name": "sequence",
-              "name_present": true,
-              "type": "java.util.Collection<java.lang.String>"
-            }
-          ],
-          "signature": "public io.github.ishharness.EvaluationClient$EvalCase io.github.ishharness.EvaluationClient$EvalCase.expectedToolSequence(java.util.Collection<java.lang.String>)"
-        },
-        {
-          "kind": "method",
           "name": "toJson",
           "parameters": [],
           "signature": "public com.fasterxml.jackson.databind.JsonNode io.github.ishharness.EvaluationClient$EvalCase.toJson()"
@@ -248982,6 +248946,48 @@
         },
         {
           "kind": "method",
+          "name": "expectedOutputContains",
+          "parameters": [
+            {
+              "name": "text",
+              "name_present": true,
+              "type": "java.lang.String"
+            }
+          ],
+          "signature": "public io.github.ishharness.EvaluationClient$EvalCase io.github.ishharness.EvaluationClient$EvalCase.expectedOutputContains(java.lang.String)"
+        },
+        {
+          "kind": "method",
+          "name": "expectedOutputSchema",
+          "parameters": [
+            {
+              "name": "schema",
+              "name_present": true,
+              "type": "com.fasterxml.jackson.databind.JsonNode"
+            }
+          ],
+          "signature": "public io.github.ishharness.EvaluationClient$EvalCase io.github.ishharness.EvaluationClient$EvalCase.expectedOutputSchema(com.fasterxml.jackson.databind.JsonNode)"
+        },
+        {
+          "kind": "method",
+          "name": "expectedToolSequence",
+          "parameters": [
+            {
+              "name": "sequence",
+              "name_present": true,
+              "type": "java.util.Collection<java.lang.String>"
+            }
+          ],
+          "signature": "public io.github.ishharness.EvaluationClient$EvalCase io.github.ishharness.EvaluationClient$EvalCase.expectedToolSequence(java.util.Collection<java.lang.String>)"
+        },
+        {
+          "kind": "method",
+          "name": "id",
+          "parameters": [],
+          "signature": "public java.lang.String io.github.ishharness.EvaluationClient$EvalCase.id()"
+        },
+        {
+          "kind": "method",
           "name": "id",
           "parameters": [
             {
@@ -248991,12 +248997,6 @@
             }
           ],
           "signature": "public io.github.ishharness.EvaluationClient$EvalCase io.github.ishharness.EvaluationClient$EvalCase.id(java.lang.String)"
-        },
-        {
-          "kind": "method",
-          "name": "id",
-          "parameters": [],
-          "signature": "public java.lang.String io.github.ishharness.EvaluationClient$EvalCase.id()"
         },
         {
           "kind": "method",
@@ -249028,18 +249028,6 @@
       "classification": null,
       "contract_ids": [],
       "members": [
-        {
-          "kind": "method",
-          "name": "normalizeConcurrency",
-          "parameters": [
-            {
-              "name": "concurrency",
-              "name_present": true,
-              "type": "java.lang.Integer"
-            }
-          ],
-          "signature": "public int io.github.ishharness.EvaluationClient.normalizeConcurrency(java.lang.Integer)"
-        },
         {
           "kind": "method",
           "name": "parseJsonl",
@@ -249327,6 +249315,18 @@
         },
         {
           "kind": "method",
+          "name": "normalizeConcurrency",
+          "parameters": [
+            {
+              "name": "concurrency",
+              "name_present": true,
+              "type": "java.lang.Integer"
+            }
+          ],
+          "signature": "public int io.github.ishharness.EvaluationClient.normalizeConcurrency(java.lang.Integer)"
+        },
+        {
+          "kind": "method",
           "name": "diff",
           "parameters": [
             {
@@ -249368,12 +249368,6 @@
       "members": [
         {
           "kind": "method",
-          "name": "clearDeliveryFailures",
-          "parameters": [],
-          "signature": "public void io.github.ishharness.EventBus.clearDeliveryFailures()"
-        },
-        {
-          "kind": "method",
           "name": "publishBatch",
           "parameters": [
             {
@@ -249404,12 +249398,6 @@
         {
           "kind": "method",
           "name": "subscribe",
-          "parameters": [],
-          "signature": "public java.lang.String io.github.ishharness.EventBus.subscribe()"
-        },
-        {
-          "kind": "method",
-          "name": "subscribe",
           "parameters": [
             {
               "name": "pattern",
@@ -249423,6 +249411,24 @@
             }
           ],
           "signature": "public io.github.ishharness.EventBus$CallbackSubscription io.github.ishharness.EventBus.subscribe(java.lang.String,java.util.function.Consumer<io.github.ishharness.EventBus$EventBusEvent>)"
+        },
+        {
+          "kind": "method",
+          "name": "subscribe",
+          "parameters": [],
+          "signature": "public java.lang.String io.github.ishharness.EventBus.subscribe()"
+        },
+        {
+          "kind": "method",
+          "name": "subscribe",
+          "parameters": [
+            {
+              "name": "pattern",
+              "name_present": true,
+              "type": "java.lang.String"
+            }
+          ],
+          "signature": "public java.lang.String io.github.ishharness.EventBus.subscribe(java.lang.String)"
         },
         {
           "kind": "method",
@@ -249443,24 +249449,6 @@
         },
         {
           "kind": "method",
-          "name": "subscribe",
-          "parameters": [
-            {
-              "name": "pattern",
-              "name_present": true,
-              "type": "java.lang.String"
-            }
-          ],
-          "signature": "public java.lang.String io.github.ishharness.EventBus.subscribe(java.lang.String)"
-        },
-        {
-          "kind": "method",
-          "name": "getTools",
-          "parameters": [],
-          "signature": "public java.util.List<com.fasterxml.jackson.databind.JsonNode> io.github.ishharness.EventBus.getTools()"
-        },
-        {
-          "kind": "method",
           "name": "getTools",
           "parameters": [
             {
@@ -249473,20 +249461,21 @@
         },
         {
           "kind": "method",
+          "name": "getTools",
+          "parameters": [],
+          "signature": "public java.util.List<com.fasterxml.jackson.databind.JsonNode> io.github.ishharness.EventBus.getTools()"
+        },
+        {
+          "kind": "method",
           "name": "inbox",
           "parameters": [
             {
               "name": "agent",
               "name_present": true,
               "type": "java.lang.String"
-            },
-            {
-              "name": "unreadOnly",
-              "name_present": true,
-              "type": "java.lang.Boolean"
             }
           ],
-          "signature": "public java.util.List<com.fasterxml.jackson.databind.JsonNode> io.github.ishharness.EventBus.inbox(java.lang.String,java.lang.Boolean)"
+          "signature": "public java.util.List<com.fasterxml.jackson.databind.JsonNode> io.github.ishharness.EventBus.inbox(java.lang.String)"
         },
         {
           "kind": "method",
@@ -249518,9 +249507,20 @@
               "name": "agent",
               "name_present": true,
               "type": "java.lang.String"
+            },
+            {
+              "name": "unreadOnly",
+              "name_present": true,
+              "type": "java.lang.Boolean"
             }
           ],
-          "signature": "public java.util.List<com.fasterxml.jackson.databind.JsonNode> io.github.ishharness.EventBus.inbox(java.lang.String)"
+          "signature": "public java.util.List<com.fasterxml.jackson.databind.JsonNode> io.github.ishharness.EventBus.inbox(java.lang.String,java.lang.Boolean)"
+        },
+        {
+          "kind": "method",
+          "name": "clearDeliveryFailures",
+          "parameters": [],
+          "signature": "public void io.github.ishharness.EventBus.clearDeliveryFailures()"
         },
         {
           "kind": "method",
@@ -250672,6 +250672,12 @@
         {
           "kind": "method",
           "name": "validateRequest",
+          "parameters": [],
+          "signature": "public io.github.ishharness.HttpServerPolicy$RequestValidation io.github.ishharness.HttpServerPolicy.validateRequest()"
+        },
+        {
+          "kind": "method",
+          "name": "validateRequest",
           "parameters": [
             {
               "name": "authorization",
@@ -250705,12 +250711,6 @@
             }
           ],
           "signature": "public io.github.ishharness.HttpServerPolicy$RequestValidation io.github.ishharness.HttpServerPolicy.validateRequest(java.lang.String,java.lang.String,long,long,java.lang.String,boolean)"
-        },
-        {
-          "kind": "method",
-          "name": "validateRequest",
-          "parameters": [],
-          "signature": "public io.github.ishharness.HttpServerPolicy$RequestValidation io.github.ishharness.HttpServerPolicy.validateRequest()"
         },
         {
           "kind": "method",
@@ -250786,6 +250786,12 @@
         {
           "kind": "method",
           "name": "validateBind",
+          "parameters": [],
+          "signature": "public void io.github.ishharness.HttpServerPolicy.validateBind()"
+        },
+        {
+          "kind": "method",
+          "name": "validateBind",
           "parameters": [
             {
               "name": "host",
@@ -250799,12 +250805,6 @@
             }
           ],
           "signature": "public void io.github.ishharness.HttpServerPolicy.validateBind(java.lang.String,boolean)"
-        },
-        {
-          "kind": "method",
-          "name": "validateBind",
-          "parameters": [],
-          "signature": "public void io.github.ishharness.HttpServerPolicy.validateBind()"
         },
         {
           "kind": "constructor",
@@ -250832,15 +250832,15 @@
       "members": [
         {
           "kind": "method",
-          "name": "completedResultJson",
-          "parameters": [],
-          "signature": "public java.lang.String io.github.ishharness.PersistenceStore$IrreversibleIntentClaim.completedResultJson()"
-        },
-        {
-          "kind": "method",
           "name": "claimed",
           "parameters": [],
           "signature": "public boolean io.github.ishharness.PersistenceStore$IrreversibleIntentClaim.claimed()"
+        },
+        {
+          "kind": "method",
+          "name": "completedResultJson",
+          "parameters": [],
+          "signature": "public java.lang.String io.github.ishharness.PersistenceStore$IrreversibleIntentClaim.completedResultJson()"
         },
         {
           "kind": "method",
@@ -250897,20 +250897,15 @@
       "members": [
         {
           "kind": "method",
-          "name": "runAgentWithPolicyAsync",
+          "name": "schema",
           "parameters": [
             {
-              "name": "request",
+              "name": "operation",
               "name_present": true,
-              "type": "io.github.ishharness.IshClient$AgentRequest"
-            },
-            {
-              "name": "policy",
-              "name_present": true,
-              "type": "io.github.ishharness.DataPlanePolicy"
+              "type": "java.lang.String"
             }
           ],
-          "signature": "public java.util.concurrent.CompletionStage<com.fasterxml.jackson.databind.JsonNode> io.github.ishharness.IshClient.runAgentWithPolicyAsync(io.github.ishharness.IshClient$AgentRequest,io.github.ishharness.DataPlanePolicy)"
+          "signature": "public com.fasterxml.jackson.databind.JsonNode io.github.ishharness.IshClient.schema(java.lang.String)"
         },
         {
           "kind": "method",
@@ -250933,6 +250928,23 @@
             }
           ],
           "signature": "public java.util.concurrent.CompletionStage<com.fasterxml.jackson.databind.JsonNode> io.github.ishharness.IshClient.runAgentWithPolicyAsync(io.github.ishharness.IshClient$AgentRequest,io.github.ishharness.IshClient$AsyncPolicyEvaluator,io.github.ishharness.IshClient$CancellationToken)"
+        },
+        {
+          "kind": "method",
+          "name": "runAgentWithPolicyAsync",
+          "parameters": [
+            {
+              "name": "request",
+              "name_present": true,
+              "type": "io.github.ishharness.IshClient$AgentRequest"
+            },
+            {
+              "name": "policy",
+              "name_present": true,
+              "type": "io.github.ishharness.DataPlanePolicy"
+            }
+          ],
+          "signature": "public java.util.concurrent.CompletionStage<com.fasterxml.jackson.databind.JsonNode> io.github.ishharness.IshClient.runAgentWithPolicyAsync(io.github.ishharness.IshClient$AgentRequest,io.github.ishharness.DataPlanePolicy)"
         },
         {
           "kind": "method",
@@ -250988,12 +251000,12 @@
               "type": "java.util.function.Consumer<com.fasterxml.jackson.databind.JsonNode>"
             },
             {
-              "name": "evaluator",
+              "name": "policy",
               "name_present": true,
-              "type": "io.github.ishharness.IshClient$AsyncPolicyEvaluator"
+              "type": "io.github.ishharness.DataPlanePolicy"
             }
           ],
-          "signature": "public java.util.concurrent.CompletionStage<com.fasterxml.jackson.databind.JsonNode> io.github.ishharness.IshClient.streamAgentWithPolicyAsync(io.github.ishharness.IshClient$AgentRequest,java.util.function.Consumer<com.fasterxml.jackson.databind.JsonNode>,io.github.ishharness.IshClient$AsyncPolicyEvaluator)"
+          "signature": "public java.util.concurrent.CompletionStage<com.fasterxml.jackson.databind.JsonNode> io.github.ishharness.IshClient.streamAgentWithPolicyAsync(io.github.ishharness.IshClient$AgentRequest,java.util.function.Consumer<com.fasterxml.jackson.databind.JsonNode>,io.github.ishharness.DataPlanePolicy)"
         },
         {
           "kind": "method",
@@ -251064,12 +251076,12 @@
               "type": "java.util.function.Consumer<com.fasterxml.jackson.databind.JsonNode>"
             },
             {
-              "name": "policy",
+              "name": "evaluator",
               "name_present": true,
-              "type": "io.github.ishharness.DataPlanePolicy"
+              "type": "io.github.ishharness.IshClient$AsyncPolicyEvaluator"
             }
           ],
-          "signature": "public java.util.concurrent.CompletionStage<com.fasterxml.jackson.databind.JsonNode> io.github.ishharness.IshClient.streamAgentWithPolicyAsync(io.github.ishharness.IshClient$AgentRequest,java.util.function.Consumer<com.fasterxml.jackson.databind.JsonNode>,io.github.ishharness.DataPlanePolicy)"
+          "signature": "public java.util.concurrent.CompletionStage<com.fasterxml.jackson.databind.JsonNode> io.github.ishharness.IshClient.streamAgentWithPolicyAsync(io.github.ishharness.IshClient$AgentRequest,java.util.function.Consumer<com.fasterxml.jackson.databind.JsonNode>,io.github.ishharness.IshClient$AsyncPolicyEvaluator)"
         },
         {
           "kind": "method",
@@ -251133,18 +251145,6 @@
         },
         {
           "kind": "method",
-          "name": "schema",
-          "parameters": [
-            {
-              "name": "operation",
-              "name_present": true,
-              "type": "java.lang.String"
-            }
-          ],
-          "signature": "public com.fasterxml.jackson.databind.JsonNode io.github.ishharness.IshClient.schema(java.lang.String)"
-        },
-        {
-          "kind": "method",
           "name": "streamAgent",
           "parameters": [
             {
@@ -251181,6 +251181,23 @@
             }
           ],
           "signature": "public com.fasterxml.jackson.databind.JsonNode io.github.ishharness.IshClient.streamAgent(io.github.ishharness.IshClient$AgentRequest,java.util.function.Consumer<com.fasterxml.jackson.databind.JsonNode>,io.github.ishharness.IshClient$CancellationToken)"
+        },
+        {
+          "kind": "method",
+          "name": "runAgentWithPolicy",
+          "parameters": [
+            {
+              "name": "request",
+              "name_present": true,
+              "type": "io.github.ishharness.IshClient$AgentRequest"
+            },
+            {
+              "name": "authorizer",
+              "name_present": true,
+              "type": "io.github.ishharness.IshClient$PolicyAuthorizer"
+            }
+          ],
+          "signature": "public com.fasterxml.jackson.databind.JsonNode io.github.ishharness.IshClient.runAgentWithPolicy(io.github.ishharness.IshClient$AgentRequest,io.github.ishharness.IshClient$PolicyAuthorizer)"
         },
         {
           "kind": "method",
@@ -251231,23 +251248,6 @@
               "type": "io.github.ishharness.IshClient$AgentRequest"
             },
             {
-              "name": "authorizer",
-              "name_present": true,
-              "type": "io.github.ishharness.IshClient$PolicyAuthorizer"
-            }
-          ],
-          "signature": "public com.fasterxml.jackson.databind.JsonNode io.github.ishharness.IshClient.runAgentWithPolicy(io.github.ishharness.IshClient$AgentRequest,io.github.ishharness.IshClient$PolicyAuthorizer)"
-        },
-        {
-          "kind": "method",
-          "name": "runAgentWithPolicy",
-          "parameters": [
-            {
-              "name": "request",
-              "name_present": true,
-              "type": "io.github.ishharness.IshClient$AgentRequest"
-            },
-            {
               "name": "policy",
               "name_present": true,
               "type": "io.github.ishharness.DataPlanePolicy"
@@ -251268,14 +251268,9 @@
               "name": "request",
               "name_present": true,
               "type": "io.github.ishharness.IshClient$AgentRequest"
-            },
-            {
-              "name": "cancellationToken",
-              "name_present": true,
-              "type": "io.github.ishharness.IshClient$CancellationToken"
             }
           ],
-          "signature": "public com.fasterxml.jackson.databind.JsonNode io.github.ishharness.IshClient.runAgent(io.github.ishharness.IshClient$AgentRequest,io.github.ishharness.IshClient$CancellationToken)"
+          "signature": "public com.fasterxml.jackson.databind.JsonNode io.github.ishharness.IshClient.runAgent(io.github.ishharness.IshClient$AgentRequest)"
         },
         {
           "kind": "method",
@@ -251285,21 +251280,14 @@
               "name": "request",
               "name_present": true,
               "type": "io.github.ishharness.IshClient$AgentRequest"
-            }
-          ],
-          "signature": "public com.fasterxml.jackson.databind.JsonNode io.github.ishharness.IshClient.runAgent(io.github.ishharness.IshClient$AgentRequest)"
-        },
-        {
-          "kind": "method",
-          "name": "runAgentAsync",
-          "parameters": [
+            },
             {
-              "name": "request",
+              "name": "cancellationToken",
               "name_present": true,
-              "type": "io.github.ishharness.IshClient$AgentRequest"
+              "type": "io.github.ishharness.IshClient$CancellationToken"
             }
           ],
-          "signature": "public java.util.concurrent.CompletionStage<com.fasterxml.jackson.databind.JsonNode> io.github.ishharness.IshClient.runAgentAsync(io.github.ishharness.IshClient$AgentRequest)"
+          "signature": "public com.fasterxml.jackson.databind.JsonNode io.github.ishharness.IshClient.runAgent(io.github.ishharness.IshClient$AgentRequest,io.github.ishharness.IshClient$CancellationToken)"
         },
         {
           "kind": "method",
@@ -251317,6 +251305,18 @@
             }
           ],
           "signature": "public java.util.concurrent.CompletionStage<com.fasterxml.jackson.databind.JsonNode> io.github.ishharness.IshClient.runAgentAsync(io.github.ishharness.IshClient$AgentRequest,io.github.ishharness.IshClient$CancellationToken)"
+        },
+        {
+          "kind": "method",
+          "name": "runAgentAsync",
+          "parameters": [
+            {
+              "name": "request",
+              "name_present": true,
+              "type": "io.github.ishharness.IshClient$AgentRequest"
+            }
+          ],
+          "signature": "public java.util.concurrent.CompletionStage<com.fasterxml.jackson.databind.JsonNode> io.github.ishharness.IshClient.runAgentAsync(io.github.ishharness.IshClient$AgentRequest)"
         },
         {
           "kind": "method",
@@ -251598,6 +251598,18 @@
       "members": [
         {
           "kind": "method",
+          "name": "tools",
+          "parameters": [
+            {
+              "name": "result",
+              "name_present": true,
+              "type": "com.fasterxml.jackson.databind.JsonNode"
+            }
+          ],
+          "signature": "public java.util.List<com.fasterxml.jackson.databind.JsonNode> io.github.ishharness.McpProtocol.tools(com.fasterxml.jackson.databind.JsonNode)"
+        },
+        {
+          "kind": "method",
           "name": "shouldContinueCatalog",
           "parameters": [
             {
@@ -251617,18 +251629,6 @@
             }
           ],
           "signature": "public boolean io.github.ishharness.McpProtocol.shouldContinueCatalog(java.lang.String,java.util.List<java.lang.String>,int)"
-        },
-        {
-          "kind": "method",
-          "name": "tools",
-          "parameters": [
-            {
-              "name": "result",
-              "name_present": true,
-              "type": "com.fasterxml.jackson.databind.JsonNode"
-            }
-          ],
-          "signature": "public java.util.List<com.fasterxml.jackson.databind.JsonNode> io.github.ishharness.McpProtocol.tools(com.fasterxml.jackson.databind.JsonNode)"
         },
         {
           "kind": "method",
@@ -252255,6 +252255,12 @@
         {
           "kind": "method",
           "name": "runStdio",
+          "parameters": [],
+          "signature": "public void io.github.ishharness.McpServer.runStdio() throws java.io.IOException"
+        },
+        {
+          "kind": "method",
+          "name": "runStdio",
           "parameters": [
             {
               "name": "input",
@@ -252268,12 +252274,6 @@
             }
           ],
           "signature": "public void io.github.ishharness.McpServer.runStdio(java.io.InputStream,java.io.OutputStream) throws java.io.IOException"
-        },
-        {
-          "kind": "method",
-          "name": "runStdio",
-          "parameters": [],
-          "signature": "public void io.github.ishharness.McpServer.runStdio() throws java.io.IOException"
         },
         {
           "kind": "constructor",
@@ -253399,7 +253399,7 @@
       "members": [
         {
           "kind": "method",
-          "name": "captureEnvironmentFingerprint",
+          "name": "generateId",
           "parameters": [
             {
               "name": "client",
@@ -253407,7 +253407,29 @@
               "type": "io.github.ishharness.IshClient"
             }
           ],
-          "signature": "public static io.github.ishharness.NativeUtilities$EnvironmentFingerprint io.github.ishharness.NativeUtilities.captureEnvironmentFingerprint(io.github.ishharness.IshClient)"
+          "signature": "public static java.lang.String io.github.ishharness.NativeUtilities.generateId(io.github.ishharness.IshClient)"
+        },
+        {
+          "kind": "method",
+          "name": "generateId",
+          "parameters": [
+            {
+              "name": "client",
+              "name_present": true,
+              "type": "io.github.ishharness.IshClient"
+            },
+            {
+              "name": "prefix",
+              "name_present": true,
+              "type": "java.lang.String"
+            },
+            {
+              "name": "hexChars",
+              "name_present": true,
+              "type": "int"
+            }
+          ],
+          "signature": "public static java.lang.String io.github.ishharness.NativeUtilities.generateId(io.github.ishharness.IshClient,java.lang.String,int)"
         },
         {
           "kind": "method",
@@ -253433,6 +253455,35 @@
         },
         {
           "kind": "method",
+          "name": "captureEnvironmentFingerprint",
+          "parameters": [
+            {
+              "name": "client",
+              "name_present": true,
+              "type": "io.github.ishharness.IshClient"
+            }
+          ],
+          "signature": "public static io.github.ishharness.NativeUtilities$EnvironmentFingerprint io.github.ishharness.NativeUtilities.captureEnvironmentFingerprint(io.github.ishharness.IshClient)"
+        },
+        {
+          "kind": "method",
+          "name": "verifyEnvironmentIntegrity",
+          "parameters": [
+            {
+              "name": "client",
+              "name_present": true,
+              "type": "io.github.ishharness.IshClient"
+            },
+            {
+              "name": "fingerprint",
+              "name_present": true,
+              "type": "io.github.ishharness.NativeUtilities$EnvironmentFingerprint"
+            }
+          ],
+          "signature": "public static java.util.Map<java.lang.String, io.github.ishharness.NativeUtilities$FileDrift> io.github.ishharness.NativeUtilities.verifyEnvironmentIntegrity(io.github.ishharness.IshClient,io.github.ishharness.NativeUtilities$EnvironmentFingerprint)"
+        },
+        {
+          "kind": "method",
           "name": "verifyEnvironmentIntegrity",
           "parameters": [
             {
@@ -253452,23 +253503,6 @@
             }
           ],
           "signature": "public static java.util.Map<java.lang.String, io.github.ishharness.NativeUtilities$FileDrift> io.github.ishharness.NativeUtilities.verifyEnvironmentIntegrity(io.github.ishharness.IshClient,java.util.Map<java.lang.String, java.lang.String>,java.lang.String)"
-        },
-        {
-          "kind": "method",
-          "name": "verifyEnvironmentIntegrity",
-          "parameters": [
-            {
-              "name": "client",
-              "name_present": true,
-              "type": "io.github.ishharness.IshClient"
-            },
-            {
-              "name": "fingerprint",
-              "name_present": true,
-              "type": "io.github.ishharness.NativeUtilities$EnvironmentFingerprint"
-            }
-          ],
-          "signature": "public static java.util.Map<java.lang.String, io.github.ishharness.NativeUtilities$FileDrift> io.github.ishharness.NativeUtilities.verifyEnvironmentIntegrity(io.github.ishharness.IshClient,io.github.ishharness.NativeUtilities$EnvironmentFingerprint)"
         },
         {
           "kind": "method",
@@ -253538,19 +253572,7 @@
         },
         {
           "kind": "method",
-          "name": "generateId",
-          "parameters": [
-            {
-              "name": "client",
-              "name_present": true,
-              "type": "io.github.ishharness.IshClient"
-            }
-          ],
-          "signature": "public static java.lang.String io.github.ishharness.NativeUtilities.generateId(io.github.ishharness.IshClient)"
-        },
-        {
-          "kind": "method",
-          "name": "generateId",
+          "name": "parseTraceContext",
           "parameters": [
             {
               "name": "client",
@@ -253558,17 +253580,12 @@
               "type": "io.github.ishharness.IshClient"
             },
             {
-              "name": "prefix",
+              "name": "traceparent",
               "name_present": true,
               "type": "java.lang.String"
-            },
-            {
-              "name": "hexChars",
-              "name_present": true,
-              "type": "int"
             }
           ],
-          "signature": "public static java.lang.String io.github.ishharness.NativeUtilities.generateId(io.github.ishharness.IshClient,java.lang.String,int)"
+          "signature": "public static com.fasterxml.jackson.databind.JsonNode io.github.ishharness.NativeUtilities.parseTraceContext(io.github.ishharness.IshClient,java.lang.String)"
         },
         {
           "kind": "method",
@@ -253591,45 +253608,6 @@
             }
           ],
           "signature": "public static com.fasterxml.jackson.databind.JsonNode io.github.ishharness.NativeUtilities.parseTraceContext(io.github.ishharness.IshClient,java.lang.String,java.lang.String)"
-        },
-        {
-          "kind": "method",
-          "name": "parseTraceContext",
-          "parameters": [
-            {
-              "name": "client",
-              "name_present": true,
-              "type": "io.github.ishharness.IshClient"
-            },
-            {
-              "name": "traceparent",
-              "name_present": true,
-              "type": "java.lang.String"
-            }
-          ],
-          "signature": "public static com.fasterxml.jackson.databind.JsonNode io.github.ishharness.NativeUtilities.parseTraceContext(io.github.ishharness.IshClient,java.lang.String)"
-        },
-        {
-          "kind": "method",
-          "name": "formatTraceparent",
-          "parameters": [
-            {
-              "name": "client",
-              "name_present": true,
-              "type": "io.github.ishharness.IshClient"
-            },
-            {
-              "name": "traceId",
-              "name_present": true,
-              "type": "java.lang.String"
-            },
-            {
-              "name": "parentId",
-              "name_present": true,
-              "type": "java.lang.String"
-            }
-          ],
-          "signature": "public static java.lang.String io.github.ishharness.NativeUtilities.formatTraceparent(io.github.ishharness.IshClient,java.lang.String,java.lang.String)"
         },
         {
           "kind": "method",
@@ -253657,6 +253635,28 @@
             }
           ],
           "signature": "public static java.lang.String io.github.ishharness.NativeUtilities.formatTraceparent(io.github.ishharness.IshClient,java.lang.String,java.lang.String,java.lang.String)"
+        },
+        {
+          "kind": "method",
+          "name": "formatTraceparent",
+          "parameters": [
+            {
+              "name": "client",
+              "name_present": true,
+              "type": "io.github.ishharness.IshClient"
+            },
+            {
+              "name": "traceId",
+              "name_present": true,
+              "type": "java.lang.String"
+            },
+            {
+              "name": "parentId",
+              "name_present": true,
+              "type": "java.lang.String"
+            }
+          ],
+          "signature": "public static java.lang.String io.github.ishharness.NativeUtilities.formatTraceparent(io.github.ishharness.IshClient,java.lang.String,java.lang.String)"
         },
         {
           "kind": "method",
@@ -257352,6 +257352,148 @@
       "members": [
         {
           "kind": "method",
+          "name": "agentTools",
+          "parameters": [],
+          "signature": "public java.util.List<com.fasterxml.jackson.databind.JsonNode> io.github.ishharness.Sandbox.agentTools()"
+        },
+        {
+          "kind": "method",
+          "name": "grep",
+          "parameters": [
+            {
+              "name": "query",
+              "name_present": true,
+              "type": "java.lang.String"
+            },
+            {
+              "name": "caseSensitive",
+              "name_present": true,
+              "type": "boolean"
+            }
+          ],
+          "signature": "public java.lang.String io.github.ishharness.Sandbox.grep(java.lang.String,boolean)"
+        },
+        {
+          "kind": "method",
+          "name": "grep",
+          "parameters": [
+            {
+              "name": "query",
+              "name_present": true,
+              "type": "java.lang.String"
+            }
+          ],
+          "signature": "public java.lang.String io.github.ishharness.Sandbox.grep(java.lang.String)"
+        },
+        {
+          "kind": "method",
+          "name": "grep",
+          "parameters": [
+            {
+              "name": "query",
+              "name_present": true,
+              "type": "java.lang.String"
+            },
+            {
+              "name": "path",
+              "name_present": true,
+              "type": "java.lang.String"
+            }
+          ],
+          "signature": "public java.lang.String io.github.ishharness.Sandbox.grep(java.lang.String,java.lang.String)"
+        },
+        {
+          "kind": "method",
+          "name": "grep",
+          "parameters": [
+            {
+              "name": "query",
+              "name_present": true,
+              "type": "java.lang.String"
+            },
+            {
+              "name": "path",
+              "name_present": true,
+              "type": "java.lang.String"
+            },
+            {
+              "name": "caseSensitive",
+              "name_present": true,
+              "type": "boolean"
+            }
+          ],
+          "signature": "public java.lang.String io.github.ishharness.Sandbox.grep(java.lang.String,java.lang.String,boolean)"
+        },
+        {
+          "kind": "method",
+          "name": "writeFile",
+          "parameters": [
+            {
+              "name": "path",
+              "name_present": true,
+              "type": "java.lang.String"
+            },
+            {
+              "name": "content",
+              "name_present": true,
+              "type": "java.lang.String"
+            }
+          ],
+          "signature": "public java.lang.String io.github.ishharness.Sandbox.writeFile(java.lang.String,java.lang.String)"
+        },
+        {
+          "kind": "method",
+          "name": "readFile",
+          "parameters": [
+            {
+              "name": "path",
+              "name_present": true,
+              "type": "java.lang.String"
+            },
+            {
+              "name": "offset",
+              "name_present": true,
+              "type": "int"
+            }
+          ],
+          "signature": "public java.lang.String io.github.ishharness.Sandbox.readFile(java.lang.String,int)"
+        },
+        {
+          "kind": "method",
+          "name": "readFile",
+          "parameters": [
+            {
+              "name": "path",
+              "name_present": true,
+              "type": "java.lang.String"
+            }
+          ],
+          "signature": "public java.lang.String io.github.ishharness.Sandbox.readFile(java.lang.String)"
+        },
+        {
+          "kind": "method",
+          "name": "readFile",
+          "parameters": [
+            {
+              "name": "path",
+              "name_present": true,
+              "type": "java.lang.String"
+            },
+            {
+              "name": "offset",
+              "name_present": true,
+              "type": "int"
+            },
+            {
+              "name": "limit",
+              "name_present": true,
+              "type": "int"
+            }
+          ],
+          "signature": "public java.lang.String io.github.ishharness.Sandbox.readFile(java.lang.String,int,int)"
+        },
+        {
+          "kind": "method",
           "name": "kernelIsolationBackend",
           "parameters": [],
           "signature": "public java.lang.String io.github.ishharness.Sandbox.kernelIsolationBackend()"
@@ -257478,160 +257620,6 @@
         },
         {
           "kind": "method",
-          "name": "agentTools",
-          "parameters": [],
-          "signature": "public java.util.List<com.fasterxml.jackson.databind.JsonNode> io.github.ishharness.Sandbox.agentTools()"
-        },
-        {
-          "kind": "method",
-          "name": "grep",
-          "parameters": [
-            {
-              "name": "query",
-              "name_present": true,
-              "type": "java.lang.String"
-            },
-            {
-              "name": "path",
-              "name_present": true,
-              "type": "java.lang.String"
-            },
-            {
-              "name": "caseSensitive",
-              "name_present": true,
-              "type": "boolean"
-            }
-          ],
-          "signature": "public java.lang.String io.github.ishharness.Sandbox.grep(java.lang.String,java.lang.String,boolean)"
-        },
-        {
-          "kind": "method",
-          "name": "grep",
-          "parameters": [
-            {
-              "name": "query",
-              "name_present": true,
-              "type": "java.lang.String"
-            }
-          ],
-          "signature": "public java.lang.String io.github.ishharness.Sandbox.grep(java.lang.String)"
-        },
-        {
-          "kind": "method",
-          "name": "grep",
-          "parameters": [
-            {
-              "name": "query",
-              "name_present": true,
-              "type": "java.lang.String"
-            },
-            {
-              "name": "path",
-              "name_present": true,
-              "type": "java.lang.String"
-            }
-          ],
-          "signature": "public java.lang.String io.github.ishharness.Sandbox.grep(java.lang.String,java.lang.String)"
-        },
-        {
-          "kind": "method",
-          "name": "grep",
-          "parameters": [
-            {
-              "name": "query",
-              "name_present": true,
-              "type": "java.lang.String"
-            },
-            {
-              "name": "caseSensitive",
-              "name_present": true,
-              "type": "boolean"
-            }
-          ],
-          "signature": "public java.lang.String io.github.ishharness.Sandbox.grep(java.lang.String,boolean)"
-        },
-        {
-          "kind": "method",
-          "name": "writeFile",
-          "parameters": [
-            {
-              "name": "path",
-              "name_present": true,
-              "type": "java.lang.String"
-            },
-            {
-              "name": "content",
-              "name_present": true,
-              "type": "java.lang.String"
-            }
-          ],
-          "signature": "public java.lang.String io.github.ishharness.Sandbox.writeFile(java.lang.String,java.lang.String)"
-        },
-        {
-          "kind": "method",
-          "name": "readFile",
-          "parameters": [
-            {
-              "name": "path",
-              "name_present": true,
-              "type": "java.lang.String"
-            },
-            {
-              "name": "offset",
-              "name_present": true,
-              "type": "int"
-            }
-          ],
-          "signature": "public java.lang.String io.github.ishharness.Sandbox.readFile(java.lang.String,int)"
-        },
-        {
-          "kind": "method",
-          "name": "readFile",
-          "parameters": [
-            {
-              "name": "path",
-              "name_present": true,
-              "type": "java.lang.String"
-            },
-            {
-              "name": "offset",
-              "name_present": true,
-              "type": "int"
-            },
-            {
-              "name": "limit",
-              "name_present": true,
-              "type": "int"
-            }
-          ],
-          "signature": "public java.lang.String io.github.ishharness.Sandbox.readFile(java.lang.String,int,int)"
-        },
-        {
-          "kind": "method",
-          "name": "readFile",
-          "parameters": [
-            {
-              "name": "path",
-              "name_present": true,
-              "type": "java.lang.String"
-            }
-          ],
-          "signature": "public java.lang.String io.github.ishharness.Sandbox.readFile(java.lang.String)"
-        },
-        {
-          "kind": "method",
-          "name": "runWasiModule",
-          "parameters": [
-            {
-              "name": "module",
-              "name_present": true,
-              "type": "byte[]"
-            }
-          ],
-          "signature": "public io.github.ishharness.Sandbox$WasiResult io.github.ishharness.Sandbox.runWasiModule(byte[])"
-        },
-        {
-          "kind": "method",
           "name": "runWasiModule",
           "parameters": [
             {
@@ -257666,6 +257654,18 @@
             }
           ],
           "signature": "public io.github.ishharness.Sandbox$WasiResult io.github.ishharness.Sandbox.runWasiModule(byte[],com.fasterxml.jackson.databind.JsonNode,java.util.List<java.lang.String>,java.util.Map<java.lang.String, java.lang.String>,byte[],java.lang.Long)"
+        },
+        {
+          "kind": "method",
+          "name": "runWasiModule",
+          "parameters": [
+            {
+              "name": "module",
+              "name_present": true,
+              "type": "byte[]"
+            }
+          ],
+          "signature": "public io.github.ishharness.Sandbox$WasiResult io.github.ishharness.Sandbox.runWasiModule(byte[])"
         },
         {
           "kind": "method",
@@ -258000,6 +258000,42 @@
       "members": [
         {
           "kind": "method",
+          "name": "hasToken",
+          "parameters": [
+            {
+              "name": "token",
+              "name_present": true,
+              "type": "java.lang.String"
+            }
+          ],
+          "signature": "public boolean io.github.ishharness.SecretMasker.hasToken(java.lang.String)"
+        },
+        {
+          "kind": "method",
+          "name": "sessionId",
+          "parameters": [],
+          "signature": "public java.lang.String io.github.ishharness.SecretMasker.sessionId()"
+        },
+        {
+          "kind": "method",
+          "name": "tenantId",
+          "parameters": [],
+          "signature": "public java.lang.String io.github.ishharness.SecretMasker.tenantId()"
+        },
+        {
+          "kind": "method",
+          "name": "resolveSecretReference",
+          "parameters": [
+            {
+              "name": "token",
+              "name_present": true,
+              "type": "java.lang.String"
+            }
+          ],
+          "signature": "public java.lang.String io.github.ishharness.SecretMasker.resolveSecretReference(java.lang.String)"
+        },
+        {
+          "kind": "method",
           "name": "resolveSecretReference",
           "parameters": [
             {
@@ -258029,42 +258065,6 @@
             }
           ],
           "signature": "public java.lang.String io.github.ishharness.SecretMasker.resolveSecretReference(java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.lang.String)"
-        },
-        {
-          "kind": "method",
-          "name": "resolveSecretReference",
-          "parameters": [
-            {
-              "name": "token",
-              "name_present": true,
-              "type": "java.lang.String"
-            }
-          ],
-          "signature": "public java.lang.String io.github.ishharness.SecretMasker.resolveSecretReference(java.lang.String)"
-        },
-        {
-          "kind": "method",
-          "name": "hasToken",
-          "parameters": [
-            {
-              "name": "token",
-              "name_present": true,
-              "type": "java.lang.String"
-            }
-          ],
-          "signature": "public boolean io.github.ishharness.SecretMasker.hasToken(java.lang.String)"
-        },
-        {
-          "kind": "method",
-          "name": "sessionId",
-          "parameters": [],
-          "signature": "public java.lang.String io.github.ishharness.SecretMasker.sessionId()"
-        },
-        {
-          "kind": "method",
-          "name": "tenantId",
-          "parameters": [],
-          "signature": "public java.lang.String io.github.ishharness.SecretMasker.tenantId()"
         },
         {
           "kind": "method",
@@ -258866,30 +258866,21 @@
       "members": [
         {
           "kind": "method",
-          "name": "activationTransition",
+          "name": "agentTools",
           "parameters": [
-            {
-              "name": "activeSkills",
-              "name_present": true,
-              "type": "java.util.List<java.lang.String>"
-            },
-            {
-              "name": "skillName",
-              "name_present": true,
-              "type": "java.lang.String"
-            },
             {
               "name": "maxActive",
               "name_present": true,
               "type": "java.lang.Integer"
-            },
-            {
-              "name": "action",
-              "name_present": true,
-              "type": "java.lang.String"
             }
           ],
-          "signature": "public io.github.ishharness.SkillCatalog$SkillActivationTransition io.github.ishharness.SkillCatalog.activationTransition(java.util.List<java.lang.String>,java.lang.String,java.lang.Integer,java.lang.String)"
+          "signature": "public java.util.List<com.fasterxml.jackson.databind.JsonNode> io.github.ishharness.SkillCatalog.agentTools(java.lang.Integer)"
+        },
+        {
+          "kind": "method",
+          "name": "agentTools",
+          "parameters": [],
+          "signature": "public java.util.List<com.fasterxml.jackson.databind.JsonNode> io.github.ishharness.SkillCatalog.agentTools()"
         },
         {
           "kind": "method",
@@ -258915,21 +258906,30 @@
         },
         {
           "kind": "method",
-          "name": "agentTools",
+          "name": "activationTransition",
           "parameters": [
+            {
+              "name": "activeSkills",
+              "name_present": true,
+              "type": "java.util.List<java.lang.String>"
+            },
+            {
+              "name": "skillName",
+              "name_present": true,
+              "type": "java.lang.String"
+            },
             {
               "name": "maxActive",
               "name_present": true,
               "type": "java.lang.Integer"
+            },
+            {
+              "name": "action",
+              "name_present": true,
+              "type": "java.lang.String"
             }
           ],
-          "signature": "public java.util.List<com.fasterxml.jackson.databind.JsonNode> io.github.ishharness.SkillCatalog.agentTools(java.lang.Integer)"
-        },
-        {
-          "kind": "method",
-          "name": "agentTools",
-          "parameters": [],
-          "signature": "public java.util.List<com.fasterxml.jackson.databind.JsonNode> io.github.ishharness.SkillCatalog.agentTools()"
+          "signature": "public io.github.ishharness.SkillCatalog$SkillActivationTransition io.github.ishharness.SkillCatalog.activationTransition(java.util.List<java.lang.String>,java.lang.String,java.lang.Integer,java.lang.String)"
         },
         {
           "kind": "method",
@@ -258969,6 +258969,12 @@
         {
           "kind": "method",
           "name": "catalogPrompt",
+          "parameters": [],
+          "signature": "public java.lang.String io.github.ishharness.SkillCatalog.catalogPrompt()"
+        },
+        {
+          "kind": "method",
+          "name": "catalogPrompt",
           "parameters": [
             {
               "name": "maxItems",
@@ -258977,12 +258983,6 @@
             }
           ],
           "signature": "public java.lang.String io.github.ishharness.SkillCatalog.catalogPrompt(int)"
-        },
-        {
-          "kind": "method",
-          "name": "catalogPrompt",
-          "parameters": [],
-          "signature": "public java.lang.String io.github.ishharness.SkillCatalog.catalogPrompt()"
         },
         {
           "kind": "method",
@@ -268855,7 +268855,7 @@
       "rust_capability": null,
       "sdk": "python",
       "signature": "ish.context.BlobTable",
-      "target": "<ish.context.BlobTable object at 0x10a940680>",
+      "target": "<ish.context.BlobTable object at 0x10a4d06e0>",
       "type": null
     },
     {
@@ -268898,7 +268898,7 @@
       "rust_capability": null,
       "sdk": "python",
       "signature": "ish.primitives.base.Tool",
-      "target": "<ish.primitives.base.Tool object at 0x10a810500>",
+      "target": "<ish.primitives.base.Tool object at 0x10a416180>",
       "type": null
     },
     {
@@ -268991,7 +268991,7 @@
       "rust_capability": null,
       "sdk": "python",
       "signature": "ish.primitives.base.Tool",
-      "target": "<ish.primitives.base.Tool object at 0x10a886360>",
+      "target": "<ish.primitives.base.Tool object at 0x10a416330>",
       "type": null
     },
     {

@@ -26,9 +26,11 @@ fn test_local_sandbox_file_operations_and_traversal_guard() {
     let ls_out = sb.ls(".").unwrap();
     assert!(ls_out.contains("sub/"));
     let glob_out = sb.glob("**/*.txt", ".").unwrap();
-    assert!(glob_out.contains("sub/hello.txt"));
+    assert!(glob_out.replace('\\', "/").contains("sub/hello.txt"));
     let grep_out = sb.grep("modified", ".", true).unwrap();
-    assert!(grep_out.contains("sub/hello.txt:2: line2_modified"));
+    assert!(grep_out
+        .replace('\\', "/")
+        .contains("sub/hello.txt:2: line2_modified"));
 
     // Path traversal blocked
     assert!(sb.resolve("../../etc/passwd").is_err());
@@ -65,9 +67,10 @@ fn test_async_job_leases_and_sandbox_assessment_are_exposed_by_generic_abi() {
     )).unwrap();
     assert_eq!(completed["ok"], true);
 
+    let temp_root = std::env::temp_dir().to_string_lossy().into_owned();
     let sandbox: Value = serde_json::from_str(&ish_invoke_json(
         "sandbox.assess", &json!({
-            "profile":{"read_roots":[],"write_roots":["/tmp"],"network":"deny","required_isolation":"process","limits":{"output_bytes":1024}},
+            "profile":{"read_roots":[],"write_roots":[temp_root],"network":"deny","required_isolation":"process","limits":{"output_bytes":1024}},
             "capabilities":{"backend":"fixture","isolation_level":"process","read_roots":true,"write_roots":true,"deny_network":true,"output_limit":true}
         }).to_string(),
     )).unwrap();

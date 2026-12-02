@@ -660,12 +660,7 @@ impl CoreRunner {
                 .tools
                 .values()
                 .filter(|tool| tool.exposed_to_model() && tool.available_to_model())
-                .filter(|tool| {
-                    if suppress_blackboard_reads && is_blackboard_read_tool(tool.name()) {
-                        return false;
-                    }
-                    true
-                })
+                .filter(|tool| !(suppress_blackboard_reads && is_blackboard_read_tool(tool.name())))
                 .filter_map(|tool| tool.openai_schema_json())
                 .collect();
             let archive_reader_available =

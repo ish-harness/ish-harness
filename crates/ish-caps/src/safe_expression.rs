@@ -368,8 +368,8 @@ impl<'a> Parser<'a> {
     }
     fn find_comprehension_for(&self) -> Option<usize> {
         let mut depth = 0i32;
-        for i in self.index..self.tokens.len() {
-            match &self.tokens[i] {
+        for (i, token) in self.tokens.iter().enumerate().skip(self.index) {
+            match token {
                 Token::Op(s) if s == "[" || s == "(" || s == "{" => depth += 1,
                 Token::Op(s) if s == "]" && depth == 0 => return None,
                 Token::Op(s) if s == "]" || s == ")" || s == "}" => depth -= 1,

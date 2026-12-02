@@ -4,8 +4,7 @@ use ish_core::persistence::{
     parse_persistence_usize, parse_sqlite_dsn, sqlite_path_is_memory,
     SqliteWalLogger as CoreWalLogger, StorageConnector as CoreStorageConnector, MAX_LIST_LIMIT,
 };
-use ish_workflows::graph::{GraphStepHandler, WorkflowGraph};
-use ish_workflows::{WorkflowSequenceHandler, WorkflowSequenceStep};
+use ish_workflows::{StepHandler, Workflow, WorkflowSequenceHandler, WorkflowSequenceStep};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyInt, PyTuple};
 use pythonize::pythonize;
@@ -235,7 +234,7 @@ struct PythonGraphStepHandler {
 }
 
 #[async_trait]
-impl GraphStepHandler for PythonGraphStepHandler {
+impl StepHandler for PythonGraphStepHandler {
     async fn execute(&self, handler: &str, state: Value) -> Result<Value, String> {
         let callback = Python::attach(|py| self.callback.clone_ref(py));
         let handler = handler.to_string();
@@ -353,9 +352,6 @@ pub fn workflow_graph_run_py(
     persistence: PyRef<'_, PySqliteWalLogger>,
     callback: Py<PyAny>,
 ) -> PyResult<String> {
-    let graph: WorkflowGraph = serde_json::from_str(graph_json).map_err(|error| {
-        pyo3::exceptions::PyValueError::new_err(format!("Invalid workflow graph: {error}"))
-    })?;
     let state: Value = serde_json::from_str(initial_state_json).map_err(|error| {
         pyo3::exceptions::PyValueError::new_err(format!("Invalid initial state: {error}"))
     })?;
@@ -364,7 +360,13 @@ pub fn workflow_graph_run_py(
     let handler = PythonGraphStepHandler { callback };
     let outcome = py
         .detach(move || {
-            crate::workflow_runtime()?.block_on(graph.run(&logger, &workflow_id, state, &handler))
+            crate::workflow_runtime()?.block_on(Workflow::run_spec_json(
+                &logger,
+                &workflow_id,
+                state,
+                graph_json,
+                &handler,
+            ))
         })
         .map_err(pyo3::exceptions::PyRuntimeError::new_err)?;
     serde_json::to_string(&outcome)

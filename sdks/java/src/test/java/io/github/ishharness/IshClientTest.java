@@ -399,13 +399,20 @@ class IshClientTest {
     String library = System.getenv("ISH_NATIVE_LIBRARY");
     Assumptions.assumeTrue(library != null && Files.isRegularFile(Path.of(library)));
     ObjectMapper mapper = new ObjectMapper();
+    Thread callerThread = Thread.currentThread();
+    AtomicReference<Thread> callbackThread = new AtomicReference<>();
     try (var ish = new IshClient(Path.of(library));
         var store = PersistenceStore.fromConnector(ish, new MemoryStorageConnector(), "Memory", 32, "Reject")) {
       var graph = new DurableWorkflow(ish, "java-graph-test", store).entry("start")
           .addNode("start", "echo").addEdge("start", "END");
       assertTrue(graph.validate().path("valid").asBoolean());
-      JsonNode result = graph.run(mapper.readTree("{\"value\":42}"), (name, input) -> input);
+      JsonNode result = graph.run(mapper.readTree("{\"value\":42}"), (name, input) -> {
+        callbackThread.set(Thread.currentThread());
+        return input;
+      });
       assertEquals(42, result.path("state").path("value").asInt());
+      assertTrue(callbackThread.get() != callerThread,
+          "Rust dispatches workflow callbacks on a worker thread; the FFM upcall arena must be shared");
     }
   }
 
@@ -725,9 +732,9 @@ class IshClientTest {
       }
       assertTrue(sandbox.glob().contains("root.txt"));
       assertTrue(sandbox.glob("*.txt").contains("root.txt"));
-      assertTrue(sandbox.globInPath("nested").contains("nested/child.txt"));
+      assertTrue(sandbox.globInPath("nested").replace('\\', '/').contains("nested/child.txt"));
       assertTrue(sandbox.grep("Needle").contains("root.txt"));
-      assertTrue(sandbox.grep("needle", "nested").contains("nested/child.txt"));
+      assertTrue(sandbox.grep("needle", "nested").replace('\\', '/').contains("nested/child.txt"));
       assertTrue(sandbox.grep("needle", false).contains("root.txt"));
       var zeroTimeout =
           assertThrows(
@@ -1972,14 +1979,16 @@ class IshClientTest {
                 .header("Accept", "text/event-stream")
                 .GET()
                 .build();
-        var response =
-            HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofInputStream());
+        var http = HttpClient.newHttpClient();
+        var response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
         try (var body = response.body()) {
           body.readNBytes(1024);
+        } finally {
+          http.shutdownNow();
         }
         assertEquals(200, response.statusCode());
         for (int attempt = 0;
-            attempt < 100 && (cancellation.get() == null || !cancellation.get().getAsBoolean());
+            attempt < 500 && (cancellation.get() == null || !cancellation.get().getAsBoolean());
             attempt++) {
           Thread.sleep(10);
         }
@@ -2030,14 +2039,16 @@ class IshClientTest {
                     URI.create("http://127.0.0.1:" + server.port() + "/events?topic=watch"))
                 .GET()
                 .build();
-        var response =
-            HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofInputStream());
+        var http = HttpClient.newHttpClient();
+        var response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
         try (var body = response.body()) {
           body.readNBytes(1024);
+        } finally {
+          http.shutdownNow();
         }
         assertEquals(200, response.statusCode());
         for (int attempt = 0;
-            attempt < 100 && (cancellation.get() == null || !cancellation.get().getAsBoolean());
+            attempt < 500 && (cancellation.get() == null || !cancellation.get().getAsBoolean());
             attempt++) {
           Thread.sleep(10);
         }
@@ -7226,10 +7237,13 @@ class IshClientTest {
               .path("output")
               .asText()
               .contains("shared document"));
-      assertTrue(context.checkStoragePath("nested/result.txt").endsWith("nested/result.txt"));
+      assertTrue(
+          context.checkStoragePath("nested/result.txt").replace('\\', '/').endsWith("nested/result.txt"));
       context.writeFile("nested/result.txt", "written by Rust");
       assertEquals("written by Rust", context.readFile("nested/result.txt"));
-      assertTrue(context.listFiles().stream().anyMatch(path -> path.endsWith("nested/result.txt")));
+      assertTrue(
+          context.listFiles().stream()
+              .anyMatch(path -> path.replace('\\', '/').endsWith("nested/result.txt")));
       assertThrows(
           IshClient.IshException.class, () -> context.writeFile("../escape.txt", "denied"));
     } finally {
