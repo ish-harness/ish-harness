@@ -818,7 +818,12 @@ unsafe fn ffi_agent_run_with_lifecycle_callbacks(
                     if let Some(callback) = on_event {
                         if let Ok(serialized) = serde_json::to_string(&event) {
                             if let Ok(serialized) = CString::new(serialized) {
-                                unsafe { callback(serialized.as_ptr(), context as *mut c_void) };
+                                let _ = super::run_on_host_callback_thread_sync(
+                                    "ish-stream-event-callback",
+                                    move || unsafe {
+                                        callback(serialized.as_ptr(), context as *mut c_void)
+                                    },
+                                );
                             }
                         }
                     }
