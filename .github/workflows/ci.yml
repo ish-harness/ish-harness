@@ -380,6 +380,9 @@ jobs:
       - name: Install Python SDK and test dependencies
         run: uv sync --locked --extra all --extra dev
         working-directory: sdks/python
+      - name: Install TypeScript dependencies for conformance source checks
+        run: npm ci --ignore-scripts
+        working-directory: sdks/typescript
       - name: Test cross-SDK API inventory and mapping gates
         run: uv run --locked --extra all --extra dev python -m pytest ../../sdks/conformance/tests -q
         working-directory: sdks/python
