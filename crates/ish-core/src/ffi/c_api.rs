@@ -33,48 +33,41 @@ impl crate::workflows::StepHandler for CWorkflowStepHandler {
         let user_data = self.user_data;
         let handler = handler.to_owned();
         let input = input.to_string();
-        let (result_tx, result_rx) = tokio::sync::oneshot::channel();
-        std::thread::Builder::new()
-            .name("ish-workflow-callback".into())
-            .spawn(move || {
-                let result = (|| {
-                    let handler = CString::new(handler).map_err(|error| error.to_string())?;
-                    let input = CString::new(input).map_err(|error| error.to_string())?;
-                    let mut result = std::ptr::null();
-                    let status = unsafe {
-                        callback(
-                            handler.as_ptr(),
-                            input.as_ptr(),
-                            &mut result,
-                            user_data as *mut c_void,
-                        )
-                    };
-                    if result.is_null() {
-                        return Err(format!(
-                            "workflow step callback returned no result (status {status})"
-                        ));
-                    }
-                    let text = unsafe { CStr::from_ptr(result) }
-                        .to_str()
-                        .map(str::to_owned)
-                        .map_err(|error| {
-                            format!("workflow step callback returned invalid UTF-8: {error}")
-                        });
-                    unsafe { release(result, user_data as *mut c_void) };
-                    let text = text?;
-                    if status != 0 {
-                        return Err(text);
-                    }
-                    serde_json::from_str(&text).map_err(|error| {
-                        format!("workflow step callback returned invalid JSON: {error}")
-                    })
-                })();
-                let _ = result_tx.send(result);
-            })
-            .map_err(|error| format!("failed to start workflow callback thread: {error}"))?;
-        result_rx
-            .await
-            .map_err(|_| "workflow callback thread exited without returning a result".to_string())?
+        super::run_on_host_callback_thread("ish-workflow-callback", move || {
+            (|| {
+                let handler = CString::new(handler).map_err(|error| error.to_string())?;
+                let input = CString::new(input).map_err(|error| error.to_string())?;
+                let mut result = std::ptr::null();
+                let status = unsafe {
+                    callback(
+                        handler.as_ptr(),
+                        input.as_ptr(),
+                        &mut result,
+                        user_data as *mut c_void,
+                    )
+                };
+                if result.is_null() {
+                    return Err(format!(
+                        "workflow step callback returned no result (status {status})"
+                    ));
+                }
+                let text = unsafe { CStr::from_ptr(result) }
+                    .to_str()
+                    .map(str::to_owned)
+                    .map_err(|error| {
+                        format!("workflow step callback returned invalid UTF-8: {error}")
+                    });
+                unsafe { release(result, user_data as *mut c_void) };
+                let text = text?;
+                if status != 0 {
+                    return Err(text);
+                }
+                serde_json::from_str(&text).map_err(|error| {
+                    format!("workflow step callback returned invalid JSON: {error}")
+                })
+            })()
+        })
+        .await?
     }
 }
 
@@ -88,49 +81,41 @@ impl crate::workflows::StepFn for CWorkflowStepHandler {
             .step_name
             .clone()
             .ok_or_else(|| "workflow callback step name is missing".to_string())?;
-        let (result_tx, result_rx) = tokio::sync::oneshot::channel();
-        std::thread::Builder::new()
-            .name("ish-workflow-callback".into())
-            .spawn(move || {
-                let result = (|| {
-                    let name = CString::new(step_name).map_err(|error| error.to_string())?;
-                    let input =
-                        CString::new(input.to_string()).map_err(|error| error.to_string())?;
-                    let mut result = std::ptr::null();
-                    let status = unsafe {
-                        callback(
-                            name.as_ptr(),
-                            input.as_ptr(),
-                            &mut result,
-                            user_data as *mut c_void,
-                        )
-                    };
-                    if result.is_null() {
-                        return Err(format!(
-                            "workflow step callback returned no result (status {status})"
-                        ));
-                    }
-                    let text = unsafe { CStr::from_ptr(result) }
-                        .to_str()
-                        .map(str::to_owned)
-                        .map_err(|error| {
-                            format!("workflow step callback returned invalid UTF-8: {error}")
-                        });
-                    unsafe { release(result, user_data as *mut c_void) };
-                    let text = text?;
-                    if status != 0 {
-                        return Err(text);
-                    }
-                    serde_json::from_str(&text).map_err(|error| {
-                        format!("workflow step callback returned invalid JSON: {error}")
-                    })
-                })();
-                let _ = result_tx.send(result);
-            })
-            .map_err(|error| format!("failed to start workflow callback thread: {error}"))?;
-        result_rx
-            .await
-            .map_err(|_| "workflow callback thread exited without returning a result".to_string())?
+        super::run_on_host_callback_thread("ish-workflow-callback", move || {
+            (|| {
+                let name = CString::new(step_name).map_err(|error| error.to_string())?;
+                let input = CString::new(input.to_string()).map_err(|error| error.to_string())?;
+                let mut result = std::ptr::null();
+                let status = unsafe {
+                    callback(
+                        name.as_ptr(),
+                        input.as_ptr(),
+                        &mut result,
+                        user_data as *mut c_void,
+                    )
+                };
+                if result.is_null() {
+                    return Err(format!(
+                        "workflow step callback returned no result (status {status})"
+                    ));
+                }
+                let text = unsafe { CStr::from_ptr(result) }
+                    .to_str()
+                    .map(str::to_owned)
+                    .map_err(|error| {
+                        format!("workflow step callback returned invalid UTF-8: {error}")
+                    });
+                unsafe { release(result, user_data as *mut c_void) };
+                let text = text?;
+                if status != 0 {
+                    return Err(text);
+                }
+                serde_json::from_str(&text).map_err(|error| {
+                    format!("workflow step callback returned invalid JSON: {error}")
+                })
+            })()
+        })
+        .await?
     }
 }
 
