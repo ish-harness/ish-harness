@@ -151,7 +151,8 @@ pub unsafe extern "C" fn ish_ffi_workflow_graph_run(
         let workflow_id = request
             .get("workflow_id")
             .and_then(serde_json::Value::as_str)
-            .ok_or("workflow_id is required")?;
+            .ok_or("workflow_id is required")?
+            .to_owned();
         let initial_state = request
             .get("initial_state")
             .cloned()
@@ -167,21 +168,31 @@ pub unsafe extern "C" fn ish_ffi_workflow_graph_run(
         let logger = registry
             .persistence
             .get(persistence_handle)
-            .ok_or("Invalid persistence handle")?;
+            .ok_or("Invalid persistence handle")?
+            .clone();
         let handlers = CWorkflowStepHandler {
             callback,
             release,
             user_data: user_data as usize,
             step_name: None,
         };
-        let outcome =
-            super::shared_ffi_runtime().block_on(crate::workflows::Workflow::run_spec_json(
-                &logger,
-                workflow_id,
-                initial_state,
-                &graph_json,
-                &handlers,
-            ))?;
+        // Keep Tokio's synchronous runtime entry off cgo/Go-managed threads.
+        // Go callbacks can disturb Tokio's thread-local EnterGuard when the
+        // workflow runtime is entered directly on the foreign caller thread.
+        let outcome = std::thread::Builder::new()
+            .name("ish-workflow-graph-run".into())
+            .spawn(move || {
+                super::shared_ffi_runtime().block_on(crate::workflows::Workflow::run_spec_json(
+                    &logger,
+                    &workflow_id,
+                    initial_state,
+                    &graph_json,
+                    &handlers,
+                ))
+            })
+            .map_err(|error| format!("failed to start workflow graph thread: {error}"))?
+            .join()
+            .map_err(|_| "workflow graph thread panicked".to_string())??;
         serde_json::to_value(outcome).map_err(|error| error.to_string())
     }));
     let envelope = match result {
