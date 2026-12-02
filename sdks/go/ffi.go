@@ -131,6 +131,12 @@ func (b *nativeBridge) takeResponse(ptr *C.char) (string, error) {
 }
 
 func (b *nativeBridge) call(operation string, payloadJSON string) (string, error) {
+	// The C ABI may enter Tokio synchronously for operations with async
+	// transport work. Keep that runtime's thread-local guard on the same OS
+	// thread for its entire lifetime; a Go goroutine must not migrate while a
+	// native call is active, especially on Windows cgo callbacks.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 	if b.closed || b.lib == nil {

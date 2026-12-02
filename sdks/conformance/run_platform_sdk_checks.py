@@ -46,10 +46,11 @@ def export_java_package() -> None:
 def main() -> int:
     python = sys.executable
     maven = ["cmd", "/c", "mvn"] if os.name == "nt" else ["mvn"]
+    npm = ["cmd", "/c", "npm"] if os.name == "nt" else ["npm"]
     checks: list[tuple[str, list[list[str]], Path]] = [
         (
             "TypeScript",
-            [["npm", "test"]],
+            [[*npm, "test"]],
             ROOT / "sdks/typescript",
         ),
         (
