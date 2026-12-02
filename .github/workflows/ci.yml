@@ -394,7 +394,7 @@ jobs:
       - name: Build optional ASP.NET Core NuGet package
         run: dotnet pack sdks/csharp/aspnet/Ish.AspNetCore.csproj --configuration Release --output dist/nuget
       - name: Test and package Java SDK
-        run: mvn -f sdks/java/pom.xml install
+        run: mvn -f sdks/java/pom.xml -Dsurefire.useFile=false install
       - name: Print Windows JVM crash dump on failure
         if: failure()
         shell: bash

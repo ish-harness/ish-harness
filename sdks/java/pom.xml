@@ -67,7 +67,7 @@
         <version>3.5.2</version>
         <configuration>
           <useModulePath>false</useModulePath>
-          <argLine>--enable-native-access=ALL-UNNAMED</argLine>
+          <argLine>--enable-native-access=ALL-UNNAMED -XX:ErrorFile=target/hs_err_pid%p.log</argLine>
         </configuration>
       </plugin>
       <plugin>
