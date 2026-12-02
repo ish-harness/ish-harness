@@ -49,6 +49,43 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  conformance-inventory:
+    name: Cross-SDK API inventory and mapping gates
+    needs: native-wheels
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: sdks/python/uv.lock
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: sdks/typescript/package-lock.json
+      - name: Download prebuilt Python wheel
+        uses: actions/download-artifact@v4
+        with:
+          name: ish-wheel-linux-x86_64
+          path: sdks/python/.ci-wheel
+      - name: Install Python SDK and test dependencies
+        shell: bash
+        run: |
+          uv sync --locked --no-install-project --extra dev
+          uv pip install --python .venv --no-deps .ci-wheel/*.whl
+          rm -rf .ci-wheel
+        working-directory: sdks/python
+      - name: Install TypeScript dependencies for conformance source checks
+        run: npm ci --ignore-scripts
+        working-directory: sdks/typescript
+      - name: Test cross-SDK API inventory and mapping gates
+        run: uv run --locked --extra dev python -m pytest ../../sdks/conformance/tests -q
+        working-directory: sdks/python
+
   typescript-npm-package:
     name: Assemble cross-platform TypeScript npm tarball
     needs: typescript-native-package
@@ -85,6 +122,43 @@ jobs:
           path: dist/ish-harness-*.tgz
           if-no-files-found: error
           retention-days: 7
+
+  conformance-inventory:
+    name: Cross-SDK API inventory and mapping gates
+    needs: native-wheels
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: sdks/python/uv.lock
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: sdks/typescript/package-lock.json
+      - name: Download prebuilt Python wheel
+        uses: actions/download-artifact@v4
+        with:
+          name: ish-wheel-linux-x86_64
+          path: sdks/python/.ci-wheel
+      - name: Install Python SDK and test dependencies
+        shell: bash
+        run: |
+          uv sync --locked --no-install-project --extra dev
+          uv pip install --python .venv --no-deps .ci-wheel/*.whl
+          rm -rf .ci-wheel
+        working-directory: sdks/python
+      - name: Install TypeScript dependencies for conformance source checks
+        run: npm ci --ignore-scripts
+        working-directory: sdks/typescript
+      - name: Test cross-SDK API inventory and mapping gates
+        run: uv run --locked --extra dev python -m pytest ../../sdks/conformance/tests -q
+        working-directory: sdks/python
 
   typescript-node-compat:
     name: TypeScript SDK runtime (Node ${{ matrix.node-version }})
@@ -248,8 +322,45 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  c-abi:
-    name: Build C ABI (${{ matrix.platform }})
+  conformance-inventory:
+    name: Cross-SDK API inventory and mapping gates
+    needs: native-wheels
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: sdks/python/uv.lock
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: sdks/typescript/package-lock.json
+      - name: Download prebuilt Python wheel
+        uses: actions/download-artifact@v4
+        with:
+          name: ish-wheel-linux-x86_64
+          path: sdks/python/.ci-wheel
+      - name: Install Python SDK and test dependencies
+        shell: bash
+        run: |
+          uv sync --locked --no-install-project --extra dev
+          uv pip install --python .venv --no-deps .ci-wheel/*.whl
+          rm -rf .ci-wheel
+        working-directory: sdks/python
+      - name: Install TypeScript dependencies for conformance source checks
+        run: npm ci --ignore-scripts
+        working-directory: sdks/typescript
+      - name: Test cross-SDK API inventory and mapping gates
+        run: uv run --locked --extra dev python -m pytest ../../sdks/conformance/tests -q
+        working-directory: sdks/python
+
+  c-abi-and-sdks:
+    name: Build C ABI and test C#, Java, Go (${{ matrix.platform }})
     strategy:
       fail-fast: false
       matrix:
@@ -271,10 +382,39 @@ jobs:
             library: target/release/ish_core.dll
             ldflags: ""
     runs-on: ${{ matrix.os }}
+    env:
+      ISH_NATIVE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
+      ISH_CORE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
+      PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+          cache-dependency-path: sdks/java/pom.xml
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache: false
+      - uses: msys2/setup-msys2@v2
+        if: runner.os == 'Windows'
+        with:
+          msystem: MINGW64
+          install: mingw-w64-x86_64-gcc
+      - name: Add MinGW to PATH
+        if: runner.os == 'Windows'
+        shell: bash
+        run: printf '%s\n' 'C:\msys64\mingw64\bin' >> "$GITHUB_PATH"
       - run: cargo build -p ish-core --release --locked
       - name: Compile C ABI client (Linux and macOS)
         if: runner.os != 'Windows'
@@ -341,69 +481,6 @@ jobs:
       - name: Test cross-SDK API inventory and mapping gates
         run: uv run --locked --extra dev python -m pytest ../../sdks/conformance/tests -q
         working-directory: sdks/python
-
-  managed-sdks:
-    name: Managed SDKs C#, Java, Go (${{ matrix.platform }})
-    needs: c-abi
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: linux-x86_64
-            os: ubuntu-latest
-            library: target/release/libish_core.so
-          - platform: linux-aarch64
-            os: ubuntu-24.04-arm
-            library: target/release/libish_core.so
-          - platform: macos-arm64
-            os: macos-15
-            library: target/release/libish_core.dylib
-          - platform: windows-x86_64
-            os: windows-latest
-            library: target/release/ish_core.dll
-    runs-on: ${{ matrix.os }}
-    env:
-      ISH_NATIVE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
-      ISH_CORE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
-      PYTHONUTF8: "1"
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: "10.0.x"
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "25"
-          cache: maven
-          cache-dependency-path: sdks/java/pom.xml
-      - uses: actions/setup-go@v5
-        with:
-          go-version: "1.26"
-          cache: false
-      - uses: msys2/setup-msys2@v2
-        if: runner.os == 'Windows'
-        with:
-          msystem: MINGW64
-          install: mingw-w64-x86_64-gcc
-      - name: Add MinGW to PATH
-        if: runner.os == 'Windows'
-        shell: bash
-        run: printf '%s\n' 'C:\msys64\mingw64\bin' >> "$GITHUB_PATH"
-      - name: Download shared Rust runtime
-        uses: actions/download-artifact@v4
-        with:
-          name: ish-c-abi-${{ matrix.platform }}
-          path: .ci-c-abi
-      - name: Stage shared Rust runtime
-        shell: bash
-        run: |
-          mkdir -p target/release
-          cp ".ci-c-abi/${{ matrix.library }}" "${{ matrix.library }}"
-          rm -rf .ci-c-abi
       - name: Test C# SDK
         run: dotnet run --project sdks/csharp/tests/Ish.Tests.csproj --configuration Release
       - name: Build C# NuGet package
@@ -431,3 +508,40 @@ jobs:
             sdks/java/target/ish-harness-*.jar
           if-no-files-found: error
           retention-days: 7
+
+  conformance-inventory:
+    name: Cross-SDK API inventory and mapping gates
+    needs: native-wheels
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: sdks/python/uv.lock
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: sdks/typescript/package-lock.json
+      - name: Download prebuilt Python wheel
+        uses: actions/download-artifact@v4
+        with:
+          name: ish-wheel-linux-x86_64
+          path: sdks/python/.ci-wheel
+      - name: Install Python SDK and test dependencies
+        shell: bash
+        run: |
+          uv sync --locked --no-install-project --extra dev
+          uv pip install --python .venv --no-deps .ci-wheel/*.whl
+          rm -rf .ci-wheel
+        working-directory: sdks/python
+      - name: Install TypeScript dependencies for conformance source checks
+        run: npm ci --ignore-scripts
+        working-directory: sdks/typescript
+      - name: Test cross-SDK API inventory and mapping gates
+        run: uv run --locked --extra dev python -m pytest ../../sdks/conformance/tests -q
+        working-directory: sdks/python
