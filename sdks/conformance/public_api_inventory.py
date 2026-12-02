@@ -15,6 +15,7 @@ import re
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -199,7 +200,12 @@ for export in public_exports:
     rows[("ish.export", export["name"])] = export
 print(json.dumps(list(rows.values()), sort_keys=True))
 '''
-    python = ROOT / "sdks/python/.venv/bin/python"
+    venv_python = ROOT / (
+        "sdks/python/.venv/Scripts/python.exe"
+        if os.name == "nt"
+        else "sdks/python/.venv/bin/python"
+    )
+    python = venv_python if venv_python.exists() else Path(sys.executable)
     env = os.environ.copy()
     env["PYTHONPATH"] = str(ROOT / "sdks/python/src") + os.pathsep + env.get("PYTHONPATH", "")
     output = subprocess.run([str(python), "-c", source], cwd=ROOT, env=env, capture_output=True, text=True)

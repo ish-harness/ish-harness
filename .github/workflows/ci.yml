@@ -328,6 +328,7 @@ jobs:
     env:
       ISH_NATIVE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
       ISH_CORE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
+      PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
