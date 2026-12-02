@@ -29,7 +29,7 @@ jobs:
             os: windows-latest
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-node@v4
@@ -42,7 +42,7 @@ jobs:
         working-directory: sdks/typescript
       - run: npm test
         working-directory: sdks/typescript
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: ish-typescript-native-${{ matrix.platform }}
           path: sdks/typescript/native/
@@ -54,13 +54,13 @@ jobs:
     needs: typescript-native-package
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
           cache: npm
           cache-dependency-path: sdks/typescript/package-lock.json
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           pattern: ish-typescript-native-*
           path: sdks/typescript/native
@@ -79,7 +79,7 @@ jobs:
           npm install --prefix /tmp/ish-npm-smoke "$GITHUB_WORKSPACE"/dist/ish-harness-*.tgz
           cd /tmp/ish-npm-smoke
           node --input-type=module -e 'import { createClient } from "ish-harness"; const client = createClient(); try { const result = client.invoke("crypto.sha256", { text: "hello" }); if (!/^[a-f0-9]{64}$/.test(result.sha256)) throw new Error("invalid digest from installed npm tarball"); } finally { client.close(); }'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: ish-typescript-npm-tarball
           path: dist/ish-harness-*.tgz
@@ -95,13 +95,13 @@ jobs:
         node-version: ${{ fromJSON(github.ref == 'refs/heads/main' && '["22", "24", "26"]' || '["22"]') }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node-version }}
           cache: npm
           cache-dependency-path: sdks/typescript/package-lock.json
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: ish-typescript-native-linux-x64
           path: sdks/typescript/native
@@ -126,10 +126,10 @@ jobs:
             os: windows-latest
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Validate ABI manifest
@@ -154,12 +154,12 @@ jobs:
     name: Python source and lockfile validation
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
         with:
           enable-cache: true
           cache-dependency-glob: sdks/python/uv.lock
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: python -m compileall -q sdks/python/src/ish
@@ -167,6 +167,7 @@ jobs:
 
   python-tests:
     name: Python full suite (${{ matrix.python-version }})
+    needs: native-wheels
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -174,23 +175,28 @@ jobs:
       matrix:
         python-version: ${{ fromJSON(github.ref == 'refs/heads/main' && '["3.11", "3.12", "3.13", "3.14", "3.15"]' || '["3.11", "3.13"]') }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
         with:
           enable-cache: true
           cache-dependency-glob: sdks/python/uv.lock
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
-      - run: uv sync --locked --extra dev --python ${{ matrix.python-version }}
+      - uses: actions/download-artifact@v7
+        with:
+          name: ish-wheel-linux-x86_64
+          path: sdks/python/.ci-wheel
+      - run: uv sync --locked --no-install-project --extra dev --python ${{ matrix.python-version }}
         working-directory: sdks/python
-      - run: uv run --locked --extra dev --python ${{ matrix.python-version }} python -X faulthandler -m pytest tests -v
+      - name: Install the prebuilt ABI3 wheel
+        run: uv pip install --python .venv/bin/python --no-deps --reinstall .ci-wheel/*.whl
+        working-directory: sdks/python
+      - run: uv run --no-sync --python ${{ matrix.python-version }} python -X faulthandler -m pytest tests -v
         working-directory: sdks/python
         env:
           PYTHONPATH: ${{ github.workspace }}
-      - run: uv run --locked --extra dev --python ${{ matrix.python-version }} python -m pytest ../../sdks/conformance/tests/test_agent_run_surface_parity.py -q
+      - run: uv run --no-sync --python ${{ matrix.python-version }} python -m pytest ../../sdks/conformance/tests/test_agent_run_surface_parity.py -q
         working-directory: sdks/python
         env:
           PYTHONPATH: ${{ github.workspace }}
@@ -211,13 +217,14 @@ jobs:
             os: windows-latest
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
-      - uses: astral-sh/setup-uv@v5
+      - uses: Swatinem/rust-cache@v2
+      - uses: astral-sh/setup-uv@v10
         with:
           enable-cache: true
           cache-dependency-glob: sdks/python/uv.lock
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: uv sync --locked --no-install-project --extra dev
@@ -249,7 +256,9 @@ jobs:
         if: matrix.platform == 'linux-x86_64'
         run: uv run --no-sync --python 3.12 pytest ../../sdks/conformance/tests -q
         working-directory: sdks/python
-      - uses: actions/upload-artifact@v4
+        env:
+          ISH_PYTHON_INVENTORY_USE_INSTALLED: "1"
+      - uses: actions/upload-artifact@v6
         with:
           name: ish-wheel-${{ matrix.platform }}
           path: dist/*.whl
@@ -284,10 +293,10 @@ jobs:
       ISH_CORE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
       PYTHONUTF8: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - uses: actions/setup-dotnet@v4
@@ -332,7 +341,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: '& target\release\ish_abi_smoke.exe "$env:GITHUB_WORKSPACE\${{ matrix.library }}"'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: ish-c-abi-${{ matrix.platform }}
           path: |
@@ -360,7 +369,7 @@ jobs:
         run: go vet ./... && go test ./...
         working-directory: sdks/go
       - name: Retain C# and Java SDK packages for inspection
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: ish-managed-sdk-packages-${{ matrix.platform }}
           path: |

@@ -139,8 +139,12 @@ public final class PackageSmoke {
         maven_env["MAVEN_OPTS"] = (
             maven_env.get("MAVEN_OPTS", "") + " --enable-native-access=ALL-UNNAMED"
         ).strip()
+        # On Windows Maven is exposed as a .cmd launcher, which CreateProcess
+        # cannot invoke directly with shell=False. Route only this command
+        # through cmd.exe; Unix runners continue invoking mvn directly.
+        maven_command = ["cmd", "/c", "mvn"] if os.name == "nt" else ["mvn"]
         run(
-            ["mvn", "-q", "-f", str(java / "pom.xml"), "compile", "exec:java", "-Dexec.mainClass=smoke.PackageSmoke"],
+            [*maven_command, "-q", "-f", str(java / "pom.xml"), "compile", "exec:java", "-Dexec.mainClass=smoke.PackageSmoke"],
             cwd=java,
             env=maven_env,
         )
