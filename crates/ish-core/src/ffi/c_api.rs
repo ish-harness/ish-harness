@@ -771,47 +771,60 @@ unsafe fn ffi_agent_run_with_lifecycle_callbacks(
         let args = serde_json::from_str::<Value>(payload)
             .map_err(|error| format!("Invalid JSON payload: {error}"))?;
         let context = user_data as usize;
-        let mut emit = move |event: crate::types::StreamEvent| {
-            if let Some(callback) = on_event {
-                if let Ok(serialized) = serde_json::to_string(&event) {
-                    if let Ok(serialized) = CString::new(serialized) {
-                        unsafe { callback(serialized.as_ptr(), context as *mut c_void) };
+        super::ensure_outside_tokio_runtime()?;
+        // Keep Tokio's synchronous runtime entry off cgo/Go-managed threads.
+        // Go callbacks on Windows can disturb Tokio's thread-local EnterGuard
+        // when the shared runtime is entered directly on the foreign caller.
+        std::thread::Builder::new()
+            .name("ish-agent-run".into())
+            .spawn(move || {
+                let mut emit = move |event: crate::types::StreamEvent| {
+                    if let Some(callback) = on_event {
+                        if let Ok(serialized) = serde_json::to_string(&event) {
+                            if let Ok(serialized) = CString::new(serialized) {
+                                unsafe { callback(serialized.as_ptr(), context as *mut c_void) };
+                            }
+                        }
                     }
-                }
-            }
-        };
-        let access_control = on_policy_decision
-            .map(|(callback, release)| {
-                Arc::new(CJsonDataPlaneAccessControl {
-                    callback,
-                    release,
-                    user_data: context,
-                }) as Arc<dyn crate::permissions::DataPlaneAccessControl>
+                };
+                let access_control = on_policy_decision
+                    .map(|(callback, release)| {
+                        Arc::new(CJsonDataPlaneAccessControl {
+                            callback,
+                            release,
+                            user_data: context,
+                        })
+                            as Arc<dyn crate::permissions::DataPlaneAccessControl>
+                    })
+                    .or_else(|| {
+                        on_policy.map(|callback| {
+                            Arc::new(CDataPlaneAccessControl {
+                                callback,
+                                user_data: context,
+                            })
+                                as Arc<dyn crate::permissions::DataPlaneAccessControl>
+                        })
+                    });
+                let stream_callback: Option<&mut (dyn FnMut(crate::types::StreamEvent) + Send)> =
+                    if on_event.is_some() {
+                        Some(&mut emit)
+                    } else {
+                        None
+                    };
+                run_agent(
+                    &args,
+                    global_registry(),
+                    stream_callback,
+                    access_control,
+                    cancellation,
+                    host_tool_callbacks,
+                    lifecycle_callbacks.map(|(callback, release)| (callback, release, context)),
+                    model_callbacks.map(|(callback, release)| (callback, release, context)),
+                )
             })
-            .or_else(|| {
-                on_policy.map(|callback| {
-                    Arc::new(CDataPlaneAccessControl {
-                        callback,
-                        user_data: context,
-                    }) as Arc<dyn crate::permissions::DataPlaneAccessControl>
-                })
-            });
-        let stream_callback: Option<&mut (dyn FnMut(crate::types::StreamEvent) + Send)> =
-            if on_event.is_some() {
-                Some(&mut emit)
-            } else {
-                None
-            };
-        run_agent(
-            &args,
-            global_registry(),
-            stream_callback,
-            access_control,
-            cancellation,
-            host_tool_callbacks,
-            lifecycle_callbacks.map(|(callback, release)| (callback, release, context)),
-            model_callbacks.map(|(callback, release)| (callback, release, context)),
-        )
+            .map_err(|error| format!("failed to start agent run thread: {error}"))?
+            .join()
+            .map_err(|_| "agent run thread panicked".to_string())?
     }))
     .unwrap_or_else(|_| Err("Rust core panicked while running the agent".into()));
     let envelope = match response {
