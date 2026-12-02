@@ -165,7 +165,15 @@ public final class PackageSmoke {
                 env=maven_env,
             )
         run(
-            [*maven_command, "-q", "-f", str(java / "pom.xml"), "compile", "exec:java", "-Dexec.mainClass=smoke.PackageSmoke"],
+            [
+                *maven_command,
+                "-q",
+                "-f",
+                str(java / "pom.xml"),
+                "compile",
+                "org.codehaus.mojo:exec-maven-plugin:3.5.0:java",
+                "-Dexec.mainClass=smoke.PackageSmoke",
+            ],
             cwd=java,
             env=maven_env,
         )
