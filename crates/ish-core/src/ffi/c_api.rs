@@ -481,42 +481,53 @@ impl Drop for CStorageConnector {
 
 impl CStorageConnector {
     fn call(&self, request: serde_json::Value) -> Result<serde_json::Value, String> {
-        let request = CString::new(request.to_string()).map_err(|error| error.to_string())?;
-        let mut response: *const c_char = std::ptr::null();
-        let status = unsafe {
-            (self.callback)(
-                request.as_ptr(),
-                &mut response,
-                self.user_data as *mut c_void,
-            )
-        };
-        let parsed = if response.is_null() {
-            Err(format!(
-                "storage callback returned no JSON response (status {status})"
-            ))
-        } else {
-            let text = unsafe { CStr::from_ptr(response) }
-                .to_str()
-                .map(str::to_owned)
-                .map_err(|error| format!("storage callback returned invalid UTF-8: {error}"));
-            unsafe { (self.release_result)(response, self.user_data as *mut c_void) };
-            text.and_then(|text| {
-                serde_json::from_str::<serde_json::Value>(&text)
-                    .map_err(|error| format!("storage callback returned invalid JSON: {error}"))
-            })
-        };
-        if status != 0 {
-            return Err(parsed
-                .ok()
-                .and_then(|value| {
-                    value
-                        .get("error")
-                        .and_then(serde_json::Value::as_str)
+        let callback = self.callback;
+        let release_result = self.release_result;
+        let user_data = self.user_data;
+        std::thread::Builder::new()
+            .name("ish-storage-callback".into())
+            .spawn(move || {
+                let request =
+                    CString::new(request.to_string()).map_err(|error| error.to_string())?;
+                let mut response: *const c_char = std::ptr::null();
+                let status =
+                    unsafe { callback(request.as_ptr(), &mut response, user_data as *mut c_void) };
+                let parsed = if response.is_null() {
+                    Err(format!(
+                        "storage callback returned no JSON response (status {status})"
+                    ))
+                } else {
+                    let text = unsafe { CStr::from_ptr(response) }
+                        .to_str()
                         .map(str::to_owned)
-                })
-                .unwrap_or_else(|| format!("storage callback failed with status {status}")));
-        }
-        parsed
+                        .map_err(|error| {
+                            format!("storage callback returned invalid UTF-8: {error}")
+                        });
+                    unsafe { release_result(response, user_data as *mut c_void) };
+                    text.and_then(|text| {
+                        serde_json::from_str::<serde_json::Value>(&text).map_err(|error| {
+                            format!("storage callback returned invalid JSON: {error}")
+                        })
+                    })
+                };
+                if status != 0 {
+                    return Err(parsed
+                        .ok()
+                        .and_then(|value| {
+                            value
+                                .get("error")
+                                .and_then(serde_json::Value::as_str)
+                                .map(str::to_owned)
+                        })
+                        .unwrap_or_else(|| {
+                            format!("storage callback failed with status {status}")
+                        }));
+                }
+                parsed
+            })
+            .map_err(|error| format!("failed to start storage callback thread: {error}"))?
+            .join()
+            .map_err(|_| "storage callback thread panicked".to_string())?
     }
 }
 
@@ -1865,6 +1876,7 @@ mod c_policy_callback_tests {
         rows: parking_lot::Mutex<std::collections::HashMap<String, Value>>,
         releases: AtomicUsize,
         closes: AtomicUsize,
+        callback_thread: parking_lot::Mutex<Option<std::thread::ThreadId>>,
     }
 
     unsafe extern "C" fn storage_callback(
@@ -1876,6 +1888,7 @@ mod c_policy_callback_tests {
             return -1;
         }
         let state = &*(user_data as *const StorageCallbackState);
+        *state.callback_thread.lock() = Some(std::thread::current().id());
         let Ok(request) = CStr::from_ptr(request).to_str() else {
             return -1;
         };
@@ -2264,6 +2277,7 @@ mod c_policy_callback_tests {
             rows: parking_lot::Mutex::new(std::collections::HashMap::new()),
             releases: AtomicUsize::new(0),
             closes: AtomicUsize::new(0),
+            callback_thread: parking_lot::Mutex::new(None),
         };
         let options = CString::new(r#"{"mode":"Memory","capacity":16}"#).unwrap();
         let opened = unsafe {
@@ -2294,6 +2308,11 @@ mod c_policy_callback_tests {
         unsafe { ish_ffi_free(response) };
         assert!(response_text.contains("\"ok\":true"), "{response_text}");
         assert_eq!(state.rows.lock().len(), 1);
+        assert_ne!(
+            *state.callback_thread.lock(),
+            Some(std::thread::current().id()),
+            "storage host callbacks must run off the Rust caller thread"
+        );
         let close_request = CString::new(json!({"handle":handle}).to_string()).unwrap();
         let closed = unsafe { ish_ffi_call(c"handle.close".as_ptr(), close_request.as_ptr()) };
         unsafe { ish_ffi_free(closed) };
