@@ -1105,7 +1105,8 @@ pub type IshStorageResultFreeCallback = unsafe extern "C" fn(*const c_char, *mut
 pub type IshStorageCloseCallback = unsafe extern "C" fn(*mut c_void);
 /// Host model callback. Receives a serialized HostModelRequest and writes a
 /// serialized ModelResponse. Status zero means success; the paired release
-/// callback is invoked after Rust copies the response.
+/// callback is invoked after Rust copies the response. It may be called on a
+/// native callback thread and concurrently with other callbacks.
 pub type IshModelCallCallback =
     unsafe extern "C" fn(*const c_char, *mut *const c_char, *mut c_void) -> i32;
 pub type IshModelResultFreeCallback = unsafe extern "C" fn(*const c_char, *mut c_void);
@@ -1413,25 +1414,30 @@ impl crate::models::HostModelCallback for CHostModelCallback {
                 .map_err(|error| format!("Could not serialize host model request: {error}"))?,
         )
         .map_err(|error| format!("Host model request contains a null byte: {error}"))?;
-        let user_data = self.user_data as *mut c_void;
-        let mut response_ptr = std::ptr::null();
-        let status = unsafe { (self.callback)(request.as_ptr(), &mut response_ptr, user_data) };
-        if response_ptr.is_null() {
-            return Err(format!(
-                "Host model callback returned no response (status {status})"
-            ));
-        }
-        let response_text = unsafe { CStr::from_ptr(response_ptr) }
-            .to_str()
-            .map(str::to_owned);
-        unsafe { (self.release)(response_ptr, user_data) };
-        if status != 0 {
-            return Err(response_text.unwrap_or_else(|error| {
-                format!("Host model callback returned invalid UTF-8: {error}")
-            }));
-        }
-        let response_text = response_text
-            .map_err(|error| format!("Host model callback returned invalid UTF-8: {error}"))?;
+        let callback = self.callback;
+        let release = self.release;
+        let user_data = self.user_data;
+        let response_text = run_on_host_callback_thread("ish-host-model-callback", move || {
+            let user_data = user_data as *mut c_void;
+            let mut response_ptr = std::ptr::null();
+            let status = unsafe { callback(request.as_ptr(), &mut response_ptr, user_data) };
+            if response_ptr.is_null() {
+                return Err(format!(
+                    "Host model callback returned no response (status {status})"
+                ));
+            }
+            let response_text = unsafe { CStr::from_ptr(response_ptr) }
+                .to_str()
+                .map(str::to_owned);
+            unsafe { release(response_ptr, user_data) };
+            let response_text = response_text
+                .map_err(|error| format!("Host model callback returned invalid UTF-8: {error}"))?;
+            if status != 0 {
+                return Err(response_text);
+            }
+            Ok(response_text)
+        })
+        .await??;
         let mut value: Value = serde_json::from_str(&response_text)
             .map_err(|error| format!("Host model callback returned invalid JSON: {error}"))?;
         normalize_host_model_response(&mut value);
