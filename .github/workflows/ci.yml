@@ -168,6 +168,7 @@ jobs:
   python-tests:
     name: Python full suite (${{ matrix.python-version }})
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -185,7 +186,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: uv sync --locked --extra all --extra dev --python ${{ matrix.python-version }}
         working-directory: sdks/python
-      - run: uv run --locked --extra all --extra dev --python ${{ matrix.python-version }} python -m pytest tests -q
+      - run: uv run --locked --extra all --extra dev --python ${{ matrix.python-version }} python -X faulthandler -m pytest tests -v
         working-directory: sdks/python
         env:
           PYTHONPATH: ${{ github.workspace }}
