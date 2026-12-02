@@ -307,7 +307,7 @@ jobs:
 
   sdk-conformance:
     name: Cross-SDK conformance (${{ matrix.platform }})
-    needs: c-abi
+    needs: [c-abi, native-wheels]
     strategy:
       fail-fast: false
       matrix:
@@ -331,8 +331,6 @@ jobs:
       PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -378,8 +376,17 @@ jobs:
           mkdir -p target/release
           cp ".ci-c-abi/${{ matrix.library }}" "${{ matrix.library }}"
           rm -rf .ci-c-abi
+      - name: Download prebuilt Python wheel
+        uses: actions/download-artifact@v4
+        with:
+          name: ish-wheel-${{ matrix.platform }}
+          path: sdks/python/.ci-wheel
       - name: Install Python SDK and test dependencies
-        run: uv sync --locked --extra dev
+        shell: bash
+        run: |
+          uv sync --locked --no-install-project --extra dev
+          uv pip install --python .venv --no-deps .ci-wheel/*.whl
+          rm -rf .ci-wheel
         working-directory: sdks/python
       - name: Install TypeScript dependencies for conformance source checks
         run: npm ci --ignore-scripts
