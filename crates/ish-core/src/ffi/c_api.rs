@@ -226,10 +226,10 @@ pub unsafe extern "C" fn ish_ffi_workflow_callback_step_run(
                 .and_then(serde_json::Value::as_str)
                 .ok_or_else(|| format!("{name} is required"))
         };
-        let handle = get_str("handle")?;
-        let workflow_id = get_str("workflow_id")?;
-        let step_name = get_str("step_name")?;
-        let step_key = get_str("step_key")?;
+        let handle = get_str("handle")?.to_owned();
+        let workflow_id = get_str("workflow_id")?.to_owned();
+        let step_name = get_str("step_name")?.to_owned();
+        let step_key = get_str("step_key")?.to_owned();
         let callback = callback.ok_or("workflow step callback is required")?;
         let release = release_result.ok_or("workflow step result-free callback is required")?;
         let input = request
@@ -255,13 +255,13 @@ pub unsafe extern "C" fn ish_ffi_workflow_callback_step_run(
             .unwrap_or(false);
         let registry = super::global_registry();
         let store: std::sync::Arc<dyn crate::workflows::DurableStepStore> =
-            if let Some(store) = registry.workflow_stores.get(handle) {
+            if let Some(store) = registry.workflow_stores.get(&handle) {
                 store.clone()
             } else {
                 std::sync::Arc::new(
                     registry
                         .persistence
-                        .get(handle)
+                        .get(&handle)
                         .ok_or("Invalid persistence handle")?
                         .clone(),
                 )
@@ -270,25 +270,36 @@ pub unsafe extern "C" fn ish_ffi_workflow_callback_step_run(
             callback,
             release,
             user_data: user_data as usize,
-            step_name: Some(step_name.into()),
+            step_name: Some(step_name.clone()),
         };
         super::ensure_outside_tokio_runtime()?;
         let cancellation = token.as_ref().map(|token| token.token.clone());
-        let outcome = super::shared_ffi_runtime().block_on(
-            crate::workflows::run_durable_step_with_store_cancelable(
-                store.as_ref(),
-                workflow_id,
-                step_name,
-                step_key,
-                input,
-                requires_approval,
-                retries,
-                backoff_seconds,
-                backoff_factor,
-                &handler,
-                cancellation,
-            ),
-        )?;
+        // Keep Tokio's synchronous runtime entry off foreign host threads.
+        // Go callbacks on Windows can migrate runtime state around cgo calls;
+        // letting Tokio's EnterGuard live on that caller thread can terminate
+        // the process when several workflow steps are in flight together.
+        let outcome = std::thread::Builder::new()
+            .name("ish-workflow-step-run".into())
+            .spawn(move || {
+                super::shared_ffi_runtime().block_on(
+                    crate::workflows::run_durable_step_with_store_cancelable(
+                        store.as_ref(),
+                        &workflow_id,
+                        &step_name,
+                        &step_key,
+                        input,
+                        requires_approval,
+                        retries,
+                        backoff_seconds,
+                        backoff_factor,
+                        &handler,
+                        cancellation,
+                    ),
+                )
+            })
+            .map_err(|error| format!("failed to start workflow step thread: {error}"))?
+            .join()
+            .map_err(|_| "workflow step thread panicked".to_string())??;
         serde_json::to_value(outcome).map_err(|error| error.to_string())
     }));
     let envelope = match result {
