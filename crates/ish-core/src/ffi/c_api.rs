@@ -176,23 +176,16 @@ pub unsafe extern "C" fn ish_ffi_workflow_graph_run(
             user_data: user_data as usize,
             step_name: None,
         };
-        // Keep Tokio's synchronous runtime entry off cgo/Go-managed threads.
-        // Go callbacks can disturb Tokio's thread-local EnterGuard when the
-        // workflow runtime is entered directly on the foreign caller thread.
-        let outcome = std::thread::Builder::new()
-            .name("ish-workflow-graph-run".into())
-            .spawn(move || {
-                super::shared_ffi_runtime().block_on(crate::workflows::Workflow::run_spec_json(
-                    &logger,
-                    &workflow_id,
-                    initial_state,
-                    &graph_json,
-                    &handlers,
-                ))
-            })
-            .map_err(|error| format!("failed to start workflow graph thread: {error}"))?
-            .join()
-            .map_err(|_| "workflow graph thread panicked".to_string())??;
+        let outcome = super::run_on_shared_ffi_runtime(async move {
+            crate::workflows::Workflow::run_spec_json(
+                &logger,
+                &workflow_id,
+                initial_state,
+                &graph_json,
+                &handlers,
+            )
+            .await
+        })??;
         serde_json::to_value(outcome).map_err(|error| error.to_string())
     }));
     let envelope = match result {
@@ -285,32 +278,22 @@ pub unsafe extern "C" fn ish_ffi_workflow_callback_step_run(
         };
         super::ensure_outside_tokio_runtime()?;
         let cancellation = token.as_ref().map(|token| token.token.clone());
-        // Keep Tokio's synchronous runtime entry off foreign host threads.
-        // Go callbacks on Windows can migrate runtime state around cgo calls;
-        // letting Tokio's EnterGuard live on that caller thread can terminate
-        // the process when several workflow steps are in flight together.
-        let outcome = std::thread::Builder::new()
-            .name("ish-workflow-step-run".into())
-            .spawn(move || {
-                super::shared_ffi_runtime().block_on(
-                    crate::workflows::run_durable_step_with_store_cancelable(
-                        store.as_ref(),
-                        &workflow_id,
-                        &step_name,
-                        &step_key,
-                        input,
-                        requires_approval,
-                        retries,
-                        backoff_seconds,
-                        backoff_factor,
-                        &handler,
-                        cancellation,
-                    ),
-                )
-            })
-            .map_err(|error| format!("failed to start workflow step thread: {error}"))?
-            .join()
-            .map_err(|_| "workflow step thread panicked".to_string())??;
+        let outcome = super::run_on_shared_ffi_runtime(async move {
+            crate::workflows::run_durable_step_with_store_cancelable(
+                store.as_ref(),
+                &workflow_id,
+                &step_name,
+                &step_key,
+                input,
+                requires_approval,
+                retries,
+                backoff_seconds,
+                backoff_factor,
+                &handler,
+                cancellation,
+            )
+            .await
+        })??;
         serde_json::to_value(outcome).map_err(|error| error.to_string())
     }));
     let envelope = match result {

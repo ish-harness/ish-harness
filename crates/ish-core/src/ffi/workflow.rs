@@ -349,28 +349,21 @@ pub(super) fn dispatch(
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
             super::ensure_outside_tokio_runtime()?;
-            // Enter the shared Tokio runtime from a Rust-owned thread. Go's
-            // Windows runtime can migrate cgo calls across OS threads, which
-            // makes a caller-thread Tokio EnterGuard panic when it is dropped.
-            let outcome = std::thread::Builder::new()
-                .name("ish-workflow-run-step".into())
-                .spawn(move || {
-                    super::shared_ffi_runtime().block_on(crate::workflows::run_durable_step(
-                        &logger,
-                        &workflow_id,
-                        &step_name,
-                        &step_key,
-                        input,
-                        requires_approval,
-                        retries,
-                        backoff_seconds,
-                        backoff_factor,
-                        &handler,
-                    ))
-                })
-                .map_err(|error| format!("failed to start workflow run-step thread: {error}"))?
-                .join()
-                .map_err(|_| "workflow run-step thread panicked".to_string())??;
+            let outcome = super::run_on_shared_ffi_runtime(async move {
+                crate::workflows::run_durable_step(
+                    &logger,
+                    &workflow_id,
+                    &step_name,
+                    &step_key,
+                    input,
+                    requires_approval,
+                    retries,
+                    backoff_seconds,
+                    backoff_factor,
+                    &handler,
+                )
+                .await
+            })??;
             serde_json::to_value(outcome).map_err(|e| e.to_string())
         }
         _ => unreachable!("operation name was checked above"),
