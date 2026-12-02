@@ -57,11 +57,51 @@ where
         .map_err(|_| format!("{name} thread exited without returning a result"))
 }
 
+fn run_on_host_callback_thread_sync<T, F>(name: &'static str, callback: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce() -> T + Send + 'static,
+{
+    std::thread::Builder::new()
+        .name(name.into())
+        .spawn(callback)
+        .map_err(|error| format!("failed to start {name} thread: {error}"))?
+        .join()
+        .map_err(|_| format!("{name} thread panicked"))
+}
+
 fn ensure_outside_tokio_runtime() -> Result<(), String> {
     if tokio::runtime::Handle::try_current().is_ok() {
         return Err("synchronous C ABI operations cannot be invoked from a Tokio runtime context; call them from a blocking thread".to_string());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod host_callback_thread_tests {
+    use super::{run_on_host_callback_thread, run_on_host_callback_thread_sync};
+
+    #[test]
+    fn host_callbacks_run_without_tokio_context_even_when_called_inside_runtime() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            assert!(tokio::runtime::Handle::try_current().is_ok());
+            let async_callback = run_on_host_callback_thread("test-async-host-callback", || {
+                tokio::runtime::Handle::try_current().is_ok()
+            })
+            .await
+            .unwrap();
+            let sync_callback = run_on_host_callback_thread_sync("test-sync-host-callback", || {
+                tokio::runtime::Handle::try_current().is_ok()
+            })
+            .unwrap();
+            assert!(!async_callback);
+            assert!(!sync_callback);
+        });
+    }
 }
 
 pub fn validate_unique_tool_names(tools: &[Value]) -> Result<(), String> {
@@ -1142,7 +1182,11 @@ impl crate::permissions::DataPlaneAccessControl for CDataPlaneAccessControl {
         });
         let request = CString::new(request.to_string())
             .map_err(|error| format!("Invalid policy request JSON: {error}"))?;
-        let decision = unsafe { (self.callback)(request.as_ptr(), self.user_data as *mut c_void) };
+        let callback = self.callback;
+        let user_data = self.user_data;
+        let decision = run_on_host_callback_thread_sync("ish-policy-callback", move || unsafe {
+            callback(request.as_ptr(), user_data as *mut c_void)
+        })?;
         match decision {
             1 => Ok(true),
             0 => Ok(false),
@@ -1168,30 +1212,34 @@ impl CJsonDataPlaneAccessControl {
     ) -> Result<crate::permissions::PolicyCallbackDecision, String> {
         let request = CString::new(request.to_string())
             .map_err(|error| format!("Invalid policy request JSON: {error}"))?;
-        let mut result_ptr = std::ptr::null();
-        let status = unsafe {
-            (self.callback)(
-                request.as_ptr(),
-                &mut result_ptr,
-                self.user_data as *mut c_void,
-            )
-        };
-        if status != 0 || result_ptr.is_null() {
-            if !result_ptr.is_null() {
-                unsafe { (self.release)(result_ptr, self.user_data as *mut c_void) };
-            }
+        let callback = self.callback;
+        let release = self.release;
+        let user_data = self.user_data;
+        let (status, result_text) =
+            run_on_host_callback_thread_sync("ish-policy-decision-callback", move || {
+                let mut result_ptr = std::ptr::null();
+                let status = unsafe {
+                    callback(request.as_ptr(), &mut result_ptr, user_data as *mut c_void)
+                };
+                if result_ptr.is_null() {
+                    return Ok((status, None));
+                }
+                let result_text = unsafe { CStr::from_ptr(result_ptr) }
+                    .to_str()
+                    .map(str::to_owned)
+                    .map_err(|error| format!("C policy callback returned invalid UTF-8: {error}"));
+                unsafe { release(result_ptr, user_data as *mut c_void) };
+                result_text.map(|text| (status, Some(text)))
+            })??;
+        if status != 0 {
             return Err(format!(
                 "C policy decision callback failed with status {status}"
             ));
         }
-        let parsed = unsafe { CStr::from_ptr(result_ptr) }
-            .to_str()
-            .map_err(|error| format!("C policy callback returned invalid UTF-8: {error}"))
-            .and_then(|encoded| {
-                serde_json::from_str::<Value>(encoded)
-                    .map_err(|error| format!("C policy callback returned invalid JSON: {error}"))
-            });
-        unsafe { (self.release)(result_ptr, self.user_data as *mut c_void) };
+        let result_text = result_text
+            .ok_or_else(|| format!("C policy decision callback failed with status {status}"))?;
+        let parsed = serde_json::from_str::<Value>(&result_text)
+            .map_err(|error| format!("C policy callback returned invalid JSON: {error}"));
         crate::permissions::normalize_policy_callback_result(action, &parsed?)
     }
 }
@@ -1270,32 +1318,33 @@ impl crate::interceptors::LifecycleObserver for CJsonLifecycleObserver {
             .to_string(),
         )
         .map_err(|error| format!("Invalid lifecycle request JSON: {error}"))?;
-        let mut result_ptr = std::ptr::null();
-        let status = unsafe {
-            (self.callback)(
-                request.as_ptr(),
-                &mut result_ptr,
-                self.user_data as *mut c_void,
-            )
-        };
+        let callback = self.callback;
+        let release = self.release;
+        let user_data = self.user_data;
+        let (status, result_text) =
+            run_on_host_callback_thread("ish-lifecycle-callback", move || {
+                let mut result_ptr = std::ptr::null();
+                let status = unsafe {
+                    callback(request.as_ptr(), &mut result_ptr, user_data as *mut c_void)
+                };
+                if result_ptr.is_null() {
+                    return Ok((status, None));
+                }
+                let text = unsafe { CStr::from_ptr(result_ptr) }
+                    .to_str()
+                    .map(str::to_owned)
+                    .map_err(|error| format!("Lifecycle context is not UTF-8: {error}"));
+                unsafe { release(result_ptr, user_data as *mut c_void) };
+                text.map(|text| (status, Some(text)))
+            })
+            .await??;
         if status == 0 {
-            if result_ptr.is_null() {
-                return Err("C lifecycle callback returned success without a context".into());
-            }
-            let result = unsafe { CStr::from_ptr(result_ptr) }
-                .to_str()
-                .map_err(|error| format!("Lifecycle context is not UTF-8: {error}"))
-                .and_then(|json| {
-                    serde_json::from_str::<crate::interceptors::LifecycleContext>(json)
-                        .map_err(|error| format!("Invalid lifecycle context JSON: {error}"))
-                });
-            unsafe { (self.release)(result_ptr, self.user_data as *mut c_void) };
-            *context = result?;
+            let result_text =
+                result_text.ok_or("C lifecycle callback returned success without a context")?;
+            *context = serde_json::from_str::<crate::interceptors::LifecycleContext>(&result_text)
+                .map_err(|error| format!("Invalid lifecycle context JSON: {error}"))?;
             Ok(())
         } else {
-            if !result_ptr.is_null() {
-                unsafe { (self.release)(result_ptr, self.user_data as *mut c_void) };
-            }
             if status == 1 {
                 Ok(())
             } else {
@@ -1318,17 +1367,18 @@ impl crate::interceptors::LifecycleObserver for CJsonLifecycleObserver {
             .to_string(),
         )
         .map_err(|error| format!("Invalid lifecycle chunk request JSON: {error}"))?;
-        let mut result_ptr = std::ptr::null();
-        let status = unsafe {
-            (self.callback)(
-                request.as_ptr(),
-                &mut result_ptr,
-                self.user_data as *mut c_void,
-            )
-        };
-        if !result_ptr.is_null() {
-            unsafe { (self.release)(result_ptr, self.user_data as *mut c_void) };
-        }
+        let callback = self.callback;
+        let release = self.release;
+        let user_data = self.user_data;
+        let status = run_on_host_callback_thread_sync("ish-lifecycle-chunk-callback", move || {
+            let mut result_ptr = std::ptr::null();
+            let status =
+                unsafe { callback(request.as_ptr(), &mut result_ptr, user_data as *mut c_void) };
+            if !result_ptr.is_null() {
+                unsafe { release(result_ptr, user_data as *mut c_void) };
+            }
+            status
+        })?;
         match status {
             0 | 1 => Ok(()),
             status => Err(format!(

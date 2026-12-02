@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -253,10 +254,20 @@ jobs:
           uv tool install patchelf
           uv tool dir --bin >> "$GITHUB_PATH"
       - name: Build wheel
+        if: matrix.platform != 'linux-aarch64'
         run: uv build --wheel --config-setting "build-args=--compatibility pypi" --out-dir ../../dist
         working-directory: sdks/python
         env:
           MATURIN_STRIP: "true"
+      - name: Build ARM64 wheel without sccache
+        if: matrix.platform == 'linux-aarch64'
+        run: uv build --wheel --config-setting "build-args=--compatibility pypi" --out-dir ../../dist
+        working-directory: sdks/python
+        env:
+          MATURIN_STRIP: "true"
+          # GitHub's ARM64 cache endpoint can reject sccache startup before
+          # maturin reaches cargo build; build this wheel with rustc directly.
+          RUSTC_WRAPPER: ""
       - name: Install built wheel in the test environment
         run: >-
           python -c "import glob,os,pathlib,subprocess; env=pathlib.Path('.venv'); py=env/('Scripts/python.exe' if os.name == 'nt' else 'bin/python'); wheels=glob.glob('../../dist/*.whl'); assert len(wheels)==1, wheels; subprocess.run(['uv','pip','install','--python',str(py),'--reinstall','--no-deps',wheels[0]],check=True)"
@@ -569,4 +580,3 @@ jobs:
             dist/java-package/ish-harness-0.1.0.jar
           if-no-files-found: error
           retention-days: 7
-

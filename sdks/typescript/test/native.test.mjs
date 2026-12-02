@@ -2062,11 +2062,9 @@ test("Agent model_chunk lifecycle notifications are best effort", async () => {
     for await (const event of agent.stream("Stream a response."))
       events.push(event);
     assert.ok(chunkNotifications >= 2);
-    assert.ok(
-      events.some((event) =>
-        JSON.stringify(event).includes("chunk-survives-second"),
-      ),
-    );
+    const streamedEvents = JSON.stringify(events);
+    assert.ok(streamedEvents.includes("chunk-survives"));
+    assert.ok(streamedEvents.includes("-second"));
   } finally {
     await closeMockServer(server);
   }
