@@ -366,8 +366,10 @@ jobs:
       - name: Install and run clean NuGet and Maven consumers
         run: python sdks/conformance/smoke_managed_packages.py
       - name: Test Go SDK
-        run: go vet ./... && go test ./...
+        run: go vet ./... && go test -v ./...
         working-directory: sdks/go
+        env:
+          RUST_BACKTRACE: full
       - name: Retain C# and Java SDK packages for inspection
         uses: actions/upload-artifact@v6
         with:
