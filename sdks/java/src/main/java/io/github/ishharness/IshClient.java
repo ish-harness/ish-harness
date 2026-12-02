@@ -41,8 +41,10 @@ public final class IshClient implements AutoCloseable {
   static final ObjectMapper JSON = new ObjectMapper();
   private static final AtomicLong STORAGE_IDS = new AtomicLong(1);
   private static final ConcurrentHashMap<Long, StorageConnectorBridge> STORAGE_CONNECTORS = new ConcurrentHashMap<>();
+  // Keep loaded native libraries mapped for the process lifetime so Windows
+  // FreeLibrary cannot unmap ish_core while Tokio's global runtime threads run.
+  private static final ConcurrentHashMap<Path, SymbolLookup> LOADED_LIBRARIES = new ConcurrentHashMap<>();
 
-  private final Arena libraryArena = Arena.ofShared();
   private final SymbolLookup symbols;
   private final MethodHandle call;
   private final MethodHandle free;
@@ -90,7 +92,8 @@ public final class IshClient implements AutoCloseable {
     if (!Files.isRegularFile(absolutePath)) {
       throw new IllegalArgumentException("ISH native library does not exist: " + absolutePath);
     }
-    this.symbols = SymbolLookup.libraryLookup(absolutePath, libraryArena);
+    this.symbols = LOADED_LIBRARIES.computeIfAbsent(
+        absolutePath, path -> SymbolLookup.libraryLookup(path, Arena.global()));
     Linker linker = Linker.nativeLinker();
     this.call =
         downcall(
@@ -1325,7 +1328,6 @@ public final class IshClient implements AutoCloseable {
   public synchronized void close() {
     if (!closed) {
       closed = true;
-      libraryArena.close();
     }
   }
 

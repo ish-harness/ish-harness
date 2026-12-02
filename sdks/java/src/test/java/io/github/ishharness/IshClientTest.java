@@ -36,16 +36,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.ConcurrentHashMap;
 import org.junit.jupiter.api.Assumptions;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.TestInfo;
 
 class IshClientTest {
-  @BeforeEach
-  void logTestName(TestInfo info) {
-    System.err.println("RUNNING_TEST: " + info.getDisplayName());
-    System.err.flush();
-  }
   @Test
   void agentRequestUsesRustForMaxUnfoldedCallsValidation() {
     String library = System.getenv("ISH_NATIVE_LIBRARY");

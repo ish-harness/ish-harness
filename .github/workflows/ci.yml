@@ -395,5 +395,5 @@ jobs:
         run: npm ci --ignore-scripts
         working-directory: sdks/typescript
       - name: Test cross-SDK API inventory and mapping gates
-        run: uv run --locked --extra dev python -m pytest ../../sdks/conformance/tests -q
+        run: uv run --no-sync python -m pytest ../../sdks/conformance/tests -q
         working-directory: sdks/python
