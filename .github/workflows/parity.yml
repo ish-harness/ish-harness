@@ -76,7 +76,7 @@ jobs:
       - name: Build the shared Rust runtime
         run: cargo build -p ish-core --release --locked
       - name: Install Python SDK and test dependencies
-        run: uv sync --locked --extra all --extra dev
+        run: uv sync --locked --extra dev
         working-directory: sdks/python
       - name: Install and build TypeScript SDK
         run: |

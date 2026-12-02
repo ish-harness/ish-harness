@@ -66,13 +66,6 @@ def _python_type_to_json_schema(ann: Any) -> dict[str, Any]:
         }
     if orig in (dict, typing.Dict, typing.Mapping):
         return {"type": "object"}
-    try:
-        from pydantic import BaseModel
-
-        if isinstance(ann, type) and issubclass(ann, BaseModel):
-            return ann.model_json_schema()
-    except ImportError:
-        pass
     return {"type": "string"}
 
 

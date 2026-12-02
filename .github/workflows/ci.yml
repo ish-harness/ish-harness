@@ -184,13 +184,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - run: uv sync --locked --extra all --extra dev --python ${{ matrix.python-version }}
+      - run: uv sync --locked --extra dev --python ${{ matrix.python-version }}
         working-directory: sdks/python
-      - run: uv run --locked --extra all --extra dev --python ${{ matrix.python-version }} python -X faulthandler -m pytest tests -v
+      - run: uv run --locked --extra dev --python ${{ matrix.python-version }} python -X faulthandler -m pytest tests -v
         working-directory: sdks/python
         env:
           PYTHONPATH: ${{ github.workspace }}
-      - run: uv run --locked --extra all --extra dev --python ${{ matrix.python-version }} python -m pytest ../../sdks/conformance/tests/test_agent_run_surface_parity.py -q
+      - run: uv run --locked --extra dev --python ${{ matrix.python-version }} python -m pytest ../../sdks/conformance/tests/test_agent_run_surface_parity.py -q
         working-directory: sdks/python
         env:
           PYTHONPATH: ${{ github.workspace }}
@@ -220,7 +220,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: uv sync --locked --extra all --extra dev
+      - run: uv sync --locked --extra dev
         working-directory: sdks/python
       - name: Install Linux wheel repair tool
         if: runner.os == 'Linux'
@@ -379,13 +379,13 @@ jobs:
           cp ".ci-c-abi/${{ matrix.library }}" "${{ matrix.library }}"
           rm -rf .ci-c-abi
       - name: Install Python SDK and test dependencies
-        run: uv sync --locked --extra all --extra dev
+        run: uv sync --locked --extra dev
         working-directory: sdks/python
       - name: Install TypeScript dependencies for conformance source checks
         run: npm ci --ignore-scripts
         working-directory: sdks/typescript
       - name: Test cross-SDK API inventory and mapping gates
-        run: uv run --locked --extra all --extra dev python -m pytest ../../sdks/conformance/tests -q
+        run: uv run --locked --extra dev python -m pytest ../../sdks/conformance/tests -q
         working-directory: sdks/python
       - name: Test C# SDK
         run: dotnet run --project sdks/csharp/tests/Ish.Tests.csproj --configuration Release
@@ -394,7 +394,7 @@ jobs:
       - name: Build optional ASP.NET Core NuGet package
         run: dotnet pack sdks/csharp/aspnet/Ish.AspNetCore.csproj --configuration Release --output dist/nuget
       - name: Test and package Java SDK
-        run: mvn -f sdks/java/pom.xml -Dsurefire.useFile=false install
+        run: mvn -f sdks/java/pom.xml install
       - name: Print Windows JVM crash dump on failure
         if: failure()
         shell: bash

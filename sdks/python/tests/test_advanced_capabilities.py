@@ -940,7 +940,9 @@ async def test_memory_prompt_mode_parameter_is_not_silently_accepted():
 # -------------------------------------------------------------
 @pytest.mark.asyncio
 async def test_http_and_sse_server():
-    import httpx
+    import asyncio
+    import json
+    import urllib.request
     from ish import serve
 
     class ServerMockModel:
@@ -955,30 +957,43 @@ async def test_http_and_sse_server():
     agent = Agent(name="HttpAgent", model=ServerMockModel())
     server = serve(agent, host="127.0.0.1", port=0)
     await server.start()
+    base_url = f"http://127.0.0.1:{server.port}"
+
+    def _get(path: str):
+        with urllib.request.urlopen(f"{base_url}{path}", timeout=5) as resp:
+            return resp.status, dict(resp.headers), resp.read().decode("utf-8")
+
+    def _post(path: str, payload: dict):
+        req = urllib.request.Request(
+            f"{base_url}{path}",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            return resp.status, json.loads(resp.read().decode("utf-8"))
 
     try:
-        async with httpx.AsyncClient(
-            base_url=f"http://127.0.0.1:{server.port}"
-        ) as client:
-            # 1. Health check
-            health_resp = await client.get("/health")
-            assert health_resp.status_code == 200
-            assert health_resp.json() == {"status": "ok"}
+        # 1. Health check
+        status, _, body = await asyncio.to_thread(_get, "/health")
+        assert status == 200
+        assert json.loads(body) == {"status": "ok"}
 
-            # 2. POST /run
-            run_resp = await client.post("/run", json={"prompt": "Test run"})
-            assert run_resp.status_code == 200
-            assert run_resp.json()["content"] == "Server response"
+        # 2. POST /run
+        status, run_json = await asyncio.to_thread(_post, "/run", {"prompt": "Test run"})
+        assert status == 200
+        assert run_json["content"] == "Server response"
 
-            # 3. GET /stream (Server-Sent Events)
-            async with client.stream("GET", "/stream?prompt=Test+stream") as response:
-                assert response.status_code == 200
-                assert "text/event-stream" in response.headers.get("content-type", "")
-                body_lines = []
-                async for line in response.aiter_lines():
-                    if line:
-                        body_lines.append(line)
-                assert any("Server" in l for l in body_lines)
+        # 3. GET /stream (Server-Sent Events)
+        status, headers, stream_body = await asyncio.to_thread(
+            _get, "/stream?prompt=Test+stream"
+        )
+        assert status == 200
+        content_type = next(
+            (v for k, v in headers.items() if k.lower() == "content-type"), ""
+        )
+        assert "text/event-stream" in content_type
+        assert "Server" in stream_body
     finally:
         await server.close()
 
