@@ -365,30 +365,48 @@ pub unsafe extern "C" fn ish_ffi_transactional_side_effect_run(
             .clone();
         let user_data = user_data as usize;
         let invoke = move |name: &str, input: &str| -> Result<String, String> {
-            let name = CString::new(name).map_err(|error| error.to_string())?;
-            let input = CString::new(input).map_err(|error| error.to_string())?;
-            let mut output = std::ptr::null();
-            let status = callback(
-                name.as_ptr(),
-                input.as_ptr(),
-                &mut output,
-                user_data as *mut c_void,
-            );
-            if output.is_null() {
-                return Err(format!(
-                    "side-effect callback returned no result (status {status})"
-                ));
-            }
-            let copied = CStr::from_ptr(output)
-                .to_str()
-                .map(str::to_owned)
-                .map_err(|error| format!("side-effect callback returned invalid UTF-8: {error}"));
-            release(output, user_data as *mut c_void);
-            let copied = copied?;
-            if status != 0 {
-                return Err(copied);
-            }
-            Ok(copied)
+            // Do not invoke a Go callback from a Tokio blocking-pool worker.
+            // On Windows, entering Go from that worker can switch the active
+            // thread context and make Tokio's thread-local EnterGuard unwind
+            // out of order. Match the other C ABI callback paths by crossing
+            // the host boundary on a dedicated, runtime-free OS thread.
+            let name = name.to_owned();
+            let input = input.to_owned();
+            std::thread::Builder::new()
+                .name("ish-side-effect-callback".into())
+                .spawn(move || {
+                    let name = CString::new(name).map_err(|error| error.to_string())?;
+                    let input = CString::new(input).map_err(|error| error.to_string())?;
+                    let mut output = std::ptr::null();
+                    let status = unsafe {
+                        callback(
+                            name.as_ptr(),
+                            input.as_ptr(),
+                            &mut output,
+                            user_data as *mut c_void,
+                        )
+                    };
+                    if output.is_null() {
+                        return Err(format!(
+                            "side-effect callback returned no result (status {status})"
+                        ));
+                    }
+                    let copied = unsafe { CStr::from_ptr(output) }
+                        .to_str()
+                        .map(str::to_owned)
+                        .map_err(|error| {
+                            format!("side-effect callback returned invalid UTF-8: {error}")
+                        });
+                    unsafe { release(output, user_data as *mut c_void) };
+                    let copied = copied?;
+                    if status != 0 {
+                        return Err(copied);
+                    }
+                    Ok(copied)
+                })
+                .map_err(|error| format!("failed to start side-effect callback thread: {error}"))?
+                .join()
+                .map_err(|_| "side-effect callback thread panicked".to_string())?
         };
         super::ensure_outside_tokio_runtime()?;
         let output = super::shared_ffi_runtime().block_on(async move {
