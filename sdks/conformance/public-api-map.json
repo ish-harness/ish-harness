@@ -23080,11 +23080,11 @@
     "5e09dd298e222e1e691667f06064f6d03f795e025005de30173727bda44521c0": {
       "classification": "host-specific",
       "contract_ids": [],
-      "error_behavior": "Malformed JSON and model validation errors follow Python json/Pydantic/dataclass behavior.",
+      "error_behavior": "Malformed JSON and model validation errors follow Python json, annotation, and dataclass behavior.",
       "host_contract_ids": [
         "host.dto-and-builder-bindings"
       ],
-      "reason": "Uses Python JSON parsing, Pydantic/dataclass introspection, and Python constructors to build a requested result type.",
+      "reason": "Uses Python JSON parsing, annotation/dataclass introspection, and Python constructors to build a requested result type.",
       "side_effects": "Creates Python result objects; no shared Rust state."
     },
     "5e1eba570bcdba278c1942057998ee76f7d23935807a7df7d011e2602f0a798b": {
@@ -23675,7 +23675,7 @@
       "host_contract_ids": [
         "host.client-handle-lifecycle-adapters"
       ],
-      "reason": "Python type-schema reflection helper exposed as a lambda in the generated surface; it inspects Python annotations/dataclass/Pydantic schemas.",
+      "reason": "Python type-schema reflection helper exposed as a lambda in the generated surface; it inspects Python annotations and dataclass schemas.",
       "side_effects": "Pure schema construction; no external effects."
     },
     "612b28b006e44cb5cc957b90c946b283b37be365ac635c90759baec05818d7ca": {

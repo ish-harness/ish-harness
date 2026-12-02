@@ -15,6 +15,10 @@ concurrency:
 jobs:
   typescript-native-package:
     name: TypeScript npm package artifacts
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
+      CARGO_INCREMENTAL: "0"
     strategy:
       fail-fast: false
       matrix:
@@ -32,6 +36,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -42,6 +47,8 @@ jobs:
         working-directory: sdks/typescript
       - run: npm test
         working-directory: sdks/typescript
+      - name: Report Rust compiler cache statistics
+        run: sccache --show-stats
       - uses: actions/upload-artifact@v6
         with:
           name: ish-typescript-native-${{ matrix.platform }}
@@ -112,6 +119,10 @@ jobs:
 
   rust:
     name: Rust format, check, and test (${{ matrix.platform }})
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
+      CARGO_INCREMENTAL: "0"
     strategy:
       fail-fast: false
       matrix:
@@ -129,26 +140,28 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Validate ABI manifest
-        if: runner.os == 'Linux'
+        if: matrix.platform == 'linux-x86_64'
         run: python3 sdks/c/scripts/check_abi_manifest.py
       - name: Check Rust formatting
-        if: runner.os == 'Linux'
+        if: matrix.platform == 'linux-x86_64'
         run: |
           cargo fmt --all -- --check
           cargo fmt --manifest-path sdks/conformance/rust/Cargo.toml -- --check
-      - run: cargo check --workspace --locked
       - run: cargo test --workspace --locked
       - run: cargo build --workspace --locked
       - name: Check Rust lints
         if: matrix.platform == 'linux-x86_64'
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Verify publishable crate packages without publishing
-        if: runner.os == 'Linux'
+        if: matrix.platform == 'linux-x86_64'
         run: python3 sdks/conformance/check_rust_packages.py
+      - name: Report Rust compiler cache statistics
+        run: sccache --show-stats
 
   python-source:
     name: Python source and lockfile validation
@@ -203,6 +216,10 @@ jobs:
 
   native-wheels:
     name: Build native wheel (${{ matrix.platform }})
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
+      CARGO_INCREMENTAL: "0"
     strategy:
       fail-fast: false
       matrix:
@@ -220,6 +237,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
       - uses: astral-sh/setup-uv@v10.4.1
         with:
           enable-cache: true
@@ -258,6 +276,8 @@ jobs:
         working-directory: sdks/python
         env:
           ISH_PYTHON_INVENTORY_USE_INSTALLED: "1"
+      - name: Report Rust compiler cache statistics
+        run: sccache --show-stats
       - uses: actions/upload-artifact@v6
         with:
           name: ish-wheel-${{ matrix.platform }}
@@ -265,8 +285,8 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  c-abi-and-sdks:
-    name: Build C ABI and test C#, Java, Go (${{ matrix.platform }})
+  native-c-abi:
+    name: Build and exercise C ABI (${{ matrix.platform }})
     strategy:
       fail-fast: false
       matrix:
@@ -289,29 +309,16 @@ jobs:
             ldflags: ""
     runs-on: ${{ matrix.os }}
     env:
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
+      CARGO_INCREMENTAL: "0"
       ISH_NATIVE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
       ISH_CORE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
-      PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: "10.0.x"
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "25"
-          cache: maven
-          cache-dependency-path: sdks/java/pom.xml
-      - uses: actions/setup-go@v5
-        with:
-          go-version: "1.26"
-          cache: false
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
       - uses: msys2/setup-msys2@v2
         if: runner.os == 'Windows'
         with:
@@ -341,6 +348,8 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: '& target\release\ish_abi_smoke.exe "$env:GITHUB_WORKSPACE\${{ matrix.library }}"'
+      - name: Report Rust compiler cache statistics
+        run: sccache --show-stats
       - uses: actions/upload-artifact@v6
         with:
           name: ish-c-abi-${{ matrix.platform }}
@@ -350,12 +359,91 @@ jobs:
             ${{ matrix.library }}
           if-no-files-found: error
           retention-days: 7
+
+  csharp-sdk:
+    name: Test and package C# SDK (${{ matrix.platform }})
+    needs: native-c-abi
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86_64
+            os: ubuntu-latest
+            library: target/release/libish_core.so
+          - platform: linux-aarch64
+            os: ubuntu-24.04-arm
+            library: target/release/libish_core.so
+          - platform: macos-arm64
+            os: macos-15
+            library: target/release/libish_core.dylib
+          - platform: windows-x86_64
+            os: windows-latest
+            library: target/release/ish_core.dll
+    runs-on: ${{ matrix.os }}
+    env:
+      ISH_NATIVE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
+      ISH_CORE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: ish-c-abi-${{ matrix.platform }}
+          path: .
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
       - name: Test C# SDK
         run: dotnet run --project sdks/csharp/tests/Ish.Tests.csproj --configuration Release
-      - name: Build C# NuGet package
-        run: dotnet pack sdks/csharp/Ish.csproj --configuration Release --output dist/nuget
-      - name: Build optional ASP.NET Core NuGet package
-        run: dotnet pack sdks/csharp/aspnet/Ish.AspNetCore.csproj --configuration Release --output dist/nuget
+      - name: Build C# NuGet packages
+        run: |
+          dotnet pack sdks/csharp/Ish.csproj --configuration Release --output dist/nuget
+          dotnet pack sdks/csharp/aspnet/Ish.AspNetCore.csproj --configuration Release --output dist/nuget
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ish-csharp-packages-${{ matrix.platform }}
+          path: dist/nuget/*.nupkg
+          if-no-files-found: error
+          retention-days: 7
+
+  java-sdk:
+    name: Test and package Java SDK (${{ matrix.platform }})
+    needs: native-c-abi
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86_64
+            os: ubuntu-latest
+            library: target/release/libish_core.so
+          - platform: linux-aarch64
+            os: ubuntu-24.04-arm
+            library: target/release/libish_core.so
+          - platform: macos-arm64
+            os: macos-15
+            library: target/release/libish_core.dylib
+          - platform: windows-x86_64
+            os: windows-latest
+            library: target/release/ish_core.dll
+    runs-on: ${{ matrix.os }}
+    env:
+      ISH_NATIVE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
+      ISH_CORE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: ish-c-abi-${{ matrix.platform }}
+          path: .
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+          cache-dependency-path: sdks/java/pom.xml
       - name: Test and package Java SDK
         run: mvn -f sdks/java/pom.xml install
       - name: Print Windows JVM crash dump on failure
@@ -363,20 +451,122 @@ jobs:
         shell: bash
         run: |
           find . -maxdepth 4 \( -name 'hs_err_pid*.log' -o -name '*.dump*' \) -print -exec head -n 80 {} +
-      - name: Install and run clean NuGet and Maven consumers
-        run: python sdks/conformance/smoke_managed_packages.py
+      - name: Export Java package and POM for clean-consumer smoke test
+        run: |
+          python -c "import pathlib, shutil; src=pathlib.Path.home()/'.m2/repository/io/github/ish-harness/ish-harness/0.1.0'; dst=pathlib.Path('dist/java-package'); dst.mkdir(parents=True, exist_ok=True); [shutil.copy2(src/name, dst/name) for name in ('ish-harness-0.1.0.jar', 'ish-harness-0.1.0.pom')]"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ish-java-package-${{ matrix.platform }}
+          path: dist/java-package/*
+          if-no-files-found: error
+          retention-days: 7
+
+  go-sdk:
+    name: Test Go SDK (${{ matrix.platform }})
+    needs: native-c-abi
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86_64
+            os: ubuntu-latest
+            library: target/release/libish_core.so
+          - platform: linux-aarch64
+            os: ubuntu-24.04-arm
+            library: target/release/libish_core.so
+          - platform: macos-arm64
+            os: macos-15
+            library: target/release/libish_core.dylib
+          - platform: windows-x86_64
+            os: windows-latest
+            library: target/release/ish_core.dll
+    runs-on: ${{ matrix.os }}
+    env:
+      ISH_NATIVE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
+      ISH_CORE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
+      RUST_BACKTRACE: full
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: ish-c-abi-${{ matrix.platform }}
+          path: .
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache: false
+      - uses: msys2/setup-msys2@v2
+        if: runner.os == 'Windows'
+        with:
+          msystem: MINGW64
+          install: mingw-w64-x86_64-gcc
+      - name: Add MinGW to PATH
+        if: runner.os == 'Windows'
+        shell: bash
+        run: printf '%s\n' 'C:\msys64\mingw64\bin' >> "$GITHUB_PATH"
       - name: Test Go SDK
         run: go vet ./... && go test -v ./...
         working-directory: sdks/go
-        env:
-          RUST_BACKTRACE: full
-      - name: Retain C# and Java SDK packages for inspection
-        uses: actions/upload-artifact@v6
+
+  managed-package-smoke:
+    name: Test clean managed-package consumers (${{ matrix.platform }})
+    needs: [native-c-abi, csharp-sdk, java-sdk]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86_64
+            os: ubuntu-latest
+            library: target/release/libish_core.so
+          - platform: linux-aarch64
+            os: ubuntu-24.04-arm
+            library: target/release/libish_core.so
+          - platform: macos-arm64
+            os: macos-15
+            library: target/release/libish_core.dylib
+          - platform: windows-x86_64
+            os: windows-latest
+            library: target/release/ish_core.dll
+    runs-on: ${{ matrix.os }}
+    env:
+      ISH_NATIVE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
+      ISH_CORE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
+      ISH_MAVEN_PACKAGE_DIR: ${{ github.workspace }}/dist/java-package
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: ish-c-abi-${{ matrix.platform }}
+          path: .
+      - uses: actions/download-artifact@v7
+        with:
+          name: ish-csharp-packages-${{ matrix.platform }}
+          path: dist/nuget
+      - uses: actions/download-artifact@v7
+        with:
+          name: ish-java-package-${{ matrix.platform }}
+          path: dist/java-package
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+          cache-dependency-path: sdks/java/pom.xml
+      - name: Install and run clean NuGet and Maven consumers
+        run: python sdks/conformance/smoke_managed_packages.py
+      - uses: actions/upload-artifact@v6
         with:
           name: ish-managed-sdk-packages-${{ matrix.platform }}
           path: |
             dist/nuget/*.nupkg
-            sdks/java/target/ish-harness-*.jar
+            dist/java-package/ish-harness-0.1.0.jar
           if-no-files-found: error
           retention-days: 7
 
