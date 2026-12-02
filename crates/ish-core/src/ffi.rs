@@ -21,6 +21,7 @@ use parking_lot::Mutex as ParkingMutex;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::ffi::{CStr, CString};
+use std::future::Future;
 use std::os::raw::{c_char, c_void};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, OnceLock};
@@ -37,6 +38,21 @@ fn shared_ffi_runtime() -> &'static tokio::runtime::Runtime {
             .enable_all()
             .build()
             .expect("failed to build shared Tokio runtime for the C ABI")
+    })
+}
+
+/// Run asynchronous FFI work on a Rust-owned thread. Do not call
+/// `Runtime::block_on` on the foreign caller thread: runtimes such as cgo can
+/// migrate goroutines between OS threads while a synchronous ABI call waits.
+fn run_on_shared_ffi_runtime<T, F>(future: F) -> Result<T, String>
+where
+    T: Send,
+    F: Future<Output = T> + Send,
+{
+    std::thread::scope(|scope| {
+        let task = scope.spawn(move || shared_ffi_runtime().block_on(future));
+        task.join()
+            .map_err(|_| "Tokio FFI task panicked".to_string())
     })
 }
 
@@ -79,7 +95,9 @@ fn ensure_outside_tokio_runtime() -> Result<(), String> {
 
 #[cfg(test)]
 mod host_callback_thread_tests {
-    use super::{run_on_host_callback_thread, run_on_host_callback_thread_sync};
+    use super::{
+        run_on_host_callback_thread, run_on_host_callback_thread_sync, run_on_shared_ffi_runtime,
+    };
 
     #[test]
     fn host_callbacks_run_without_tokio_context_even_when_called_inside_runtime() {
@@ -100,6 +118,27 @@ mod host_callback_thread_tests {
             .unwrap();
             assert!(!async_callback);
             assert!(!sync_callback);
+        });
+    }
+
+    #[test]
+    fn ffi_future_dispatch_does_not_enter_tokio_on_the_host_thread() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            assert!(tokio::runtime::Handle::try_current().is_ok());
+            let callback_saw_runtime = run_on_shared_ffi_runtime(async {
+                run_on_host_callback_thread("test-isolated-ffi-callback", || {
+                    tokio::runtime::Handle::try_current().is_ok()
+                })
+                .await
+                .unwrap()
+            })
+            .unwrap();
+            assert!(!callback_saw_runtime);
+            assert!(tokio::runtime::Handle::try_current().is_ok());
         });
     }
 }
@@ -1750,9 +1789,8 @@ fn run_agent(
     // should supply execution_fingerprint explicitly.
     let checkpoint = runner_checkpoint_options(args)?;
     ensure_outside_tokio_runtime()?;
-    let rt = shared_ffi_runtime();
     let result = if let Some(parent_context) = parent_context {
-        rt.block_on(runner.run_with_trace_context(
+        run_on_shared_ffi_runtime(runner.run_with_trace_context(
             parent_context,
             system_prompt,
             user_prompt,
@@ -1761,11 +1799,11 @@ fn run_agent(
             stream_callback,
             cancellation,
             checkpoint,
-        ))?
+        ))??
     } else if let Some(on_event) = stream_callback {
         if let Some(cancellation) = cancellation {
             if checkpoint.is_some() {
-                rt.block_on(runner.run_with_session_history_streaming_checkpoint(
+                run_on_shared_ffi_runtime(runner.run_with_session_history_streaming_checkpoint(
                     trace_id,
                     system_prompt,
                     user_prompt,
@@ -1774,9 +1812,9 @@ fn run_agent(
                     on_event,
                     cancellation,
                     checkpoint,
-                ))?
+                ))??
             } else {
-                rt.block_on(runner.run_with_session_history_streaming(
+                run_on_shared_ffi_runtime(runner.run_with_session_history_streaming(
                     trace_id,
                     system_prompt,
                     user_prompt,
@@ -1784,11 +1822,11 @@ fn run_agent(
                     session_id,
                     on_event,
                     cancellation,
-                ))?
+                ))??
             }
         } else {
             if checkpoint.is_some() {
-                rt.block_on(runner.run_with_session_history_streaming_checkpoint(
+                run_on_shared_ffi_runtime(runner.run_with_session_history_streaming_checkpoint(
                     trace_id,
                     system_prompt,
                     user_prompt,
@@ -1797,9 +1835,9 @@ fn run_agent(
                     on_event,
                     CancellationToken::default(),
                     checkpoint,
-                ))?
+                ))??
             } else {
-                rt.block_on(runner.run_with_session_history_streaming(
+                run_on_shared_ffi_runtime(runner.run_with_session_history_streaming(
                     trace_id,
                     system_prompt,
                     user_prompt,
@@ -1807,11 +1845,11 @@ fn run_agent(
                     session_id,
                     on_event,
                     CancellationToken::default(),
-                ))?
+                ))??
             }
         }
     } else if checkpoint.is_some() {
-        rt.block_on(runner.run_with_session_history_checkpoint_cancellable(
+        run_on_shared_ffi_runtime(runner.run_with_session_history_checkpoint_cancellable(
             trace_id,
             system_prompt,
             user_prompt,
@@ -1819,16 +1857,16 @@ fn run_agent(
             session_id,
             checkpoint,
             cancellation,
-        ))?
+        ))??
     } else {
-        rt.block_on(runner.run_with_session_history_cancellable(
+        run_on_shared_ffi_runtime(runner.run_with_session_history_cancellable(
             trace_id,
             system_prompt,
             user_prompt,
             history,
             session_id,
             cancellation,
-        ))?
+        ))??
     };
     serde_json::to_value(result).map_err(|e| e.to_string())
 }
@@ -2199,17 +2237,24 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
                     .get("url")
                     .and_then(Value::as_str)
                     .ok_or("RemoteAgent url must be a string")?
-                    .trim_end_matches('/');
+                    .trim_end_matches('/')
+                    .to_owned();
                 let prompt = args
                     .get("prompt")
                     .and_then(Value::as_str)
-                    .ok_or("RemoteAgent prompt must be a string")?;
+                    .ok_or("RemoteAgent prompt must be a string")?
+                    .to_owned();
+                let api_key = args
+                    .get("api_key")
+                    .and_then(Value::as_str)
+                    .filter(|key| !key.is_empty())
+                    .map(str::to_owned);
                 let timeout = args
                     .get("timeout")
                     .and_then(Value::as_f64)
                     .filter(|value| value.is_finite() && *value > 0.0)
                     .unwrap_or(60.0);
-                let request = shared_ffi_runtime().block_on(async {
+                let request = run_on_shared_ffi_runtime(async move {
                     let client = reqwest::Client::builder()
                         .timeout(std::time::Duration::from_secs_f64(
                             timeout.clamp(0.001, 86400.0),
@@ -2219,11 +2264,7 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
                     let mut request = client
                         .post(format!("{base}/run"))
                         .json(&json!({"prompt":prompt}));
-                    if let Some(key) = args
-                        .get("api_key")
-                        .and_then(Value::as_str)
-                        .filter(|key| !key.is_empty())
-                    {
+                    if let Some(key) = api_key {
                         request = request.bearer_auth(key);
                     }
                     let response = request.send().await.map_err(|error| error.to_string())?;
@@ -2234,7 +2275,7 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
                     }
                     serde_json::from_str::<Value>(&body)
                         .map_err(|error| format!("RemoteAgent returned invalid JSON: {error}"))
-                })?;
+                })??;
                 if !request.is_object() {
                     return Err("RemoteAgent response must be a JSON object".into());
                 }

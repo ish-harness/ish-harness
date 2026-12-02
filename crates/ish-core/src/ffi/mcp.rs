@@ -384,7 +384,7 @@ pub(super) fn dispatch(
                 Some(Value::String(version)) => Some(version.clone()),
                 Some(_) => return Err("client_version must be a string or null".into()),
             };
-            let client = super::shared_ffi_runtime().block_on(
+            let client = super::run_on_shared_ffi_runtime(async move {
                 crate::mcp::transports::NativeMcpClient::start_stdio_with_client_info(
                     command,
                     cwd,
@@ -392,8 +392,9 @@ pub(super) fn dispatch(
                     timeout,
                     client_name,
                     client_version,
-                ),
-            )?;
+                )
+                .await
+            })??;
             let handle = next_handle("mcp_client");
             reg.mcp_clients
                 .insert(handle.clone(), std::sync::Arc::new(client));
@@ -431,15 +432,16 @@ pub(super) fn dispatch(
                 Some(Value::String(version)) => Some(version.clone()),
                 Some(_) => return Err("client_version must be a string or null".into()),
             };
-            let client = super::shared_ffi_runtime().block_on(
+            let client = super::run_on_shared_ffi_runtime(async move {
                 crate::mcp::transports::NativeMcpClient::start_http_with_client_info(
                     url,
                     headers,
                     timeout,
                     client_name,
                     client_version,
-                ),
-            )?;
+                )
+                .await
+            })??;
             let handle = next_handle("mcp_client");
             reg.mcp_clients
                 .insert(handle.clone(), std::sync::Arc::new(client));
@@ -452,10 +454,14 @@ pub(super) fn dispatch(
                 .get(handle)
                 .ok_or("Invalid MCP client handle")?
                 .clone();
-            let action = args.get("action").and_then(Value::as_str).unwrap_or("");
+            let action = args
+                .get("action")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned();
             let params = args.get("params").cloned().unwrap_or_else(|| json!({}));
-            let result = super::shared_ffi_runtime().block_on(async move {
-                match action {
+            let result = super::run_on_shared_ffi_runtime(async move {
+                match action.as_str() {
                     "list_tools" => client
                         .list_tools()
                         .await
@@ -517,7 +523,7 @@ pub(super) fn dispatch(
                     }
                     _ => Err(format!("Unknown MCP transport action '{action}'")),
                 }
-            });
+            })?;
             result
         }
         "mcp.transport.notify" => {
@@ -530,9 +536,12 @@ pub(super) fn dispatch(
             let method = args
                 .get("method")
                 .and_then(Value::as_str)
-                .ok_or("method is required")?;
+                .ok_or("method is required")?
+                .to_owned();
             let params = args.get("params").cloned().unwrap_or_else(|| json!({}));
-            super::shared_ffi_runtime().block_on(client.send_notification(method, &params))?;
+            super::run_on_shared_ffi_runtime(async move {
+                client.send_notification(&method, &params).await
+            })??;
             Ok(json!({"sent":true}))
         }
         "mcp.transport.close" => {

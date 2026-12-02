@@ -318,7 +318,7 @@ pub(super) fn close_registered_handle(
         HandleKind::Acp => reg.acp_managers.remove(handle).is_some(),
         HandleKind::McpClient => {
             if let Some((_, client)) = reg.mcp_clients.remove(handle) {
-                super::shared_ffi_runtime().block_on(client.close());
+                super::run_on_shared_ffi_runtime(async move { client.close().await })?;
                 true
             } else {
                 false
