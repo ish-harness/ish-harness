@@ -168,6 +168,12 @@ func (b *nativeBridge) openStorageConnector(optionsJSON string, handle cgo.Handl
 }
 
 func (b *nativeBridge) runWorkflowGraph(graphJSON, workflowID, initialStateJSON, persistenceHandle string, handle cgo.Handle) (string, error) {
+	// This C ABI call can synchronously re-enter Go from Rust-created native
+	// threads while its Tokio workflow runtime is active. Keep the originating
+	// cgo call pinned to one OS thread, as in call(), so Windows' M:N scheduler
+	// cannot migrate the blocked goroutine across the native callback boundary.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 	if b.closed || b.lib == nil {
@@ -189,6 +195,8 @@ func (b *nativeBridge) runWorkflowGraph(graphJSON, workflowID, initialStateJSON,
 }
 
 func (b *nativeBridge) runWorkflowCallbackStep(ctx context.Context, requestJSON string, handle cgo.Handle) (string, error) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 	if b.closed || b.lib == nil {
@@ -227,6 +235,8 @@ func (b *nativeBridge) runWorkflowCallbackStep(ctx context.Context, requestJSON 
 }
 
 func (b *nativeBridge) runTransactionalSideEffect(requestJSON string, handle cgo.Handle) (string, error) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 	if b.closed || b.lib == nil {
@@ -273,6 +283,8 @@ func freeNativeToken(b *nativeBridge, raw any) {
 }
 
 func (b *nativeBridge) runAgentV3(ctx context.Context, payloadJSON string, stream bool, state *nativeCallbackState) (string, error) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 	if b.closed || b.lib == nil {
