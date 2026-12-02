@@ -475,7 +475,21 @@ pub unsafe extern "C" fn ish_ffi_transactional_side_effect_run(
 
 impl Drop for CStorageConnector {
     fn drop(&mut self) {
-        unsafe { (self.on_close)(self.user_data as *mut c_void) };
+        // The last connector Arc can be released by a Tokio worker after an
+        // async workflow finishes. Keep host callbacks off runtime threads:
+        // Go's callback runtime can otherwise disturb Tokio's thread-local
+        // context on Windows.
+        let callback = self.on_close;
+        let user_data = self.user_data;
+        match std::thread::Builder::new()
+            .name("ish-storage-close-callback".into())
+            .spawn(move || unsafe { callback(user_data as *mut c_void) })
+        {
+            Ok(thread) => {
+                let _ = thread.join();
+            }
+            Err(_) => unsafe { callback(user_data as *mut c_void) },
+        }
     }
 }
 
@@ -1870,13 +1884,15 @@ mod c_policy_callback_tests {
     use crate::interceptors::LifecycleObserver;
     use crate::permissions::DataPlaneAccessControl;
     use crate::persistence::SqliteWalLogger;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     struct StorageCallbackState {
         rows: parking_lot::Mutex<std::collections::HashMap<String, Value>>,
         releases: AtomicUsize,
         closes: AtomicUsize,
         callback_thread: parking_lot::Mutex<Option<std::thread::ThreadId>>,
+        close_thread: parking_lot::Mutex<Option<std::thread::ThreadId>>,
+        close_in_tokio: AtomicBool,
     }
 
     unsafe extern "C" fn storage_callback(
@@ -1946,6 +1962,11 @@ mod c_policy_callback_tests {
     unsafe extern "C" fn storage_close(user_data: *mut c_void) {
         if !user_data.is_null() {
             let state = &*(user_data as *const StorageCallbackState);
+            *state.close_thread.lock() = Some(std::thread::current().id());
+            state.close_in_tokio.store(
+                tokio::runtime::Handle::try_current().is_ok(),
+                Ordering::SeqCst,
+            );
             state.closes.fetch_add(1, Ordering::SeqCst);
         }
     }
@@ -2278,6 +2299,8 @@ mod c_policy_callback_tests {
             releases: AtomicUsize::new(0),
             closes: AtomicUsize::new(0),
             callback_thread: parking_lot::Mutex::new(None),
+            close_thread: parking_lot::Mutex::new(None),
+            close_in_tokio: AtomicBool::new(false),
         };
         let options = CString::new(r#"{"mode":"Memory","capacity":16}"#).unwrap();
         let opened = unsafe {
@@ -2313,10 +2336,24 @@ mod c_policy_callback_tests {
             Some(std::thread::current().id()),
             "storage host callbacks must run off the Rust caller thread"
         );
-        let close_request = CString::new(json!({"handle":handle}).to_string()).unwrap();
-        let closed = unsafe { ish_ffi_call(c"handle.close".as_ptr(), close_request.as_ptr()) };
-        unsafe { ish_ffi_free(closed) };
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            global_registry().persistence.remove(handle);
+            assert!(tokio::runtime::Handle::try_current().is_ok());
+        });
         assert_eq!(state.closes.load(Ordering::SeqCst), 1);
+        assert_ne!(
+            *state.close_thread.lock(),
+            Some(std::thread::current().id()),
+            "storage close callbacks must run off the Rust caller thread"
+        );
+        assert!(
+            !state.close_in_tokio.load(Ordering::SeqCst),
+            "storage close callbacks must run outside Tokio runtime threads"
+        );
         assert!(state.releases.load(Ordering::SeqCst) > 0);
     }
 
