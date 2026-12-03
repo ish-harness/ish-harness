@@ -414,13 +414,16 @@ jobs:
         with:
           name: ish-prepared-release
           path: dist/prepared
-      - name: Verify prepared distributions
+      - name: Verify distributions and stage only unpublished files
+        id: pypi
         env:
           EXPECTED_SHA: ${{ needs.prepare.outputs.source_sha }}
         run: |
           python3 - <<'PY'
-          import json, os
+          import json, os, shutil
           from pathlib import Path
+          from urllib.error import HTTPError
+          from urllib.request import urlopen
           root = Path('dist/prepared')
           manifest = json.loads((root / 'release-manifest.json').read_text())
           if manifest.get('git_sha') != os.environ['EXPECTED_SHA']:
@@ -429,11 +432,31 @@ jobs:
           expected = sorted(n for n in manifest.get('pypi', []) if n.endswith(('.whl', '.tar.gz')))
           if len([n for n in actual if n.endswith('.whl')]) != 4 or len([n for n in actual if n.endswith('.tar.gz')]) != 1 or actual != expected:
               raise SystemExit(f'Prepared PyPI files differ from manifest: {actual} != {expected}')
+          version = manifest['version']
+          try:
+              with urlopen(f'https://pypi.org/pypi/ish-harness/{version}/json', timeout=30) as response:
+                  published = {item['filename'] for item in json.load(response).get('urls', [])}
+          except HTTPError as error:
+              if error.code != 404:
+                  raise
+              published = set()
+          missing = sorted(set(expected) - published)
+          upload_dir = root / 'pypi-upload'
+          upload_dir.mkdir(parents=True, exist_ok=True)
+          for name in missing:
+              shutil.copy2(root / 'pypi' / name, upload_dir / name)
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+              output.write(f"publish_needed={'true' if missing else 'false'}\n")
+          print(f'PyPI already has {len(expected) - len(missing)}/{len(expected)} files for {version}; {len(missing)} will be uploaded.')
           PY
       - name: Publish to PyPI using trusted publishing
+        if: steps.pypi.outputs.publish_needed == 'true'
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
-          packages-dir: dist/prepared/pypi/
+          packages-dir: dist/prepared/pypi-upload/
+      - name: Confirm PyPI release already complete
+        if: steps.pypi.outputs.publish_needed != 'true'
+        run: echo 'All prepared distributions for this version are already on PyPI.'
 
   publish-nuget:
     name: Publish .NET packages to NuGet
@@ -481,12 +504,6 @@ jobs:
       actions: read
       contents: read
     steps:
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '25'
-          gpg-private-key: ${{ secrets.MAVEN_GPG_PRIVATE_KEY }}
-          gpg-passphrase: MAVEN_GPG_PASSPHRASE
       - uses: actions/download-artifact@v7
         with:
           name: ish-prepared-release
@@ -520,8 +537,30 @@ jobs:
           with open(output, 'a', encoding='utf-8') as f:
               f.write(f'group_path={group.replace(".", "/")}\nartifact={artifact}\nversion={version}\n')
           PY
+      - name: Check whether this version is already published
+        id: central
+        env:
+          VERSION: ${{ steps.prepared.outputs.version }}
+          ARTIFACT: ${{ steps.prepared.outputs.artifact }}
+        run: |
+          set -euo pipefail
+          pom_url="https://repo.maven.apache.org/maven2/io/github/ish-harness/${ARTIFACT}/${VERSION}/${ARTIFACT}-${VERSION}.pom"
+          status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --head "$pom_url")"
+          case "$status" in
+            200) echo 'published=true' >> "$GITHUB_OUTPUT"; echo "${ARTIFACT}:${VERSION} is already in Maven Central; skipping duplicate publication." ;;
+            404) echo 'published=false' >> "$GITHUB_OUTPUT"; echo "${ARTIFACT}:${VERSION} is not in Maven Central yet." ;;
+            *) echo "Unexpected Maven Central response: HTTP ${status}" >&2; exit 1 ;;
+          esac
+      - uses: actions/setup-java@v4
+        if: steps.central.outputs.published != 'true'
+        with:
+          distribution: temurin
+          java-version: '25'
+          gpg-private-key: ${{ secrets.MAVEN_GPG_PRIVATE_KEY }}
+          gpg-passphrase: MAVEN_GPG_PASSPHRASE
       - name: Sign prepared artifacts and build Central bundle
         id: bundle
+        if: steps.central.outputs.published != 'true'
         env:
           MAVEN_GPG_PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
         run: |
@@ -539,6 +578,7 @@ jobs:
           (cd "${RUNNER_TEMP}/maven-central-staging" && zip -qr "$bundle" .)
           echo "bundle=$bundle" >> "$GITHUB_OUTPUT"
       - name: Upload and wait for Maven Central publication
+        if: steps.central.outputs.published != 'true'
         env:
           MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
           MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
@@ -663,8 +703,11 @@ jobs:
           if [[ -n "$remote_refs" ]]; then
             tagged_sha="$(printf '%s\n' "$remote_refs" | awk '$2 ~ /\^\{\}$/ { print $1; exit }')"
             if [[ -z "$tagged_sha" ]]; then tagged_sha="$(printf '%s\n' "$remote_refs" | awk -v tag="refs/tags/$tag" '$2 == tag { print $1; exit }')"; fi
-            [[ "$tagged_sha" == "$SOURCE_SHA" ]] || { echo "$tag points to $tagged_sha, expected $SOURCE_SHA." >&2; exit 1; }
-            echo "$tag already points to the approved commit."
+            if [[ "$tagged_sha" != "$SOURCE_SHA" ]] && ! git diff --quiet "$tagged_sha" "$SOURCE_SHA" -- sdks/go; then
+              echo "$tag points to $tagged_sha and the Go module differs from approved source $SOURCE_SHA." >&2
+              exit 1
+            fi
+            echo "$tag already represents the approved Go module source."
             exit 0
           fi
           git tag -a "$tag" -m "chore(go): release $tag"
