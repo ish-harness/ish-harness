@@ -1847,33 +1847,16 @@ fn run_agent(
     let checkpoint = runner_checkpoint_options(args)?;
     ensure_outside_tokio_runtime()?;
     let result = if let Some(parent_context) = parent_context {
-        if let Some(on_event) = stream_callback {
-            run_on_shared_ffi_runtime(runner.run_with_trace_context(
-                parent_context,
-                system_prompt,
-                user_prompt,
-                history,
-                session_id,
-                Some(on_event),
-                cancellation,
-                checkpoint,
-            ))??
-        } else {
-            run_on_shared_ffi_runtime_no_enter(async move {
-                runner
-                    .run_with_trace_context(
-                        parent_context,
-                        system_prompt,
-                        user_prompt,
-                        history,
-                        session_id,
-                        None,
-                        cancellation,
-                        checkpoint,
-                    )
-                    .await
-            })??
-        }
+        run_on_shared_ffi_runtime(runner.run_with_trace_context(
+            parent_context,
+            system_prompt,
+            user_prompt,
+            history,
+            session_id,
+            stream_callback,
+            cancellation,
+            checkpoint,
+        ))??
     } else if let Some(on_event) = stream_callback {
         if let Some(cancellation) = cancellation {
             if checkpoint.is_some() {
@@ -1923,32 +1906,24 @@ fn run_agent(
             }
         }
     } else if checkpoint.is_some() {
-        run_on_shared_ffi_runtime_no_enter(async move {
-            runner
-                .run_with_session_history_checkpoint_cancellable(
-                    trace_id,
-                    system_prompt,
-                    user_prompt,
-                    history,
-                    session_id,
-                    checkpoint,
-                    cancellation,
-                )
-                .await
-        })??
+        run_on_shared_ffi_runtime(runner.run_with_session_history_checkpoint_cancellable(
+            trace_id,
+            system_prompt,
+            user_prompt,
+            history,
+            session_id,
+            checkpoint,
+            cancellation,
+        ))??
     } else {
-        run_on_shared_ffi_runtime_no_enter(async move {
-            runner
-                .run_with_session_history_cancellable(
-                    trace_id,
-                    system_prompt,
-                    user_prompt,
-                    history,
-                    session_id,
-                    cancellation,
-                )
-                .await
-        })??
+        run_on_shared_ffi_runtime(runner.run_with_session_history_cancellable(
+            trace_id,
+            system_prompt,
+            user_prompt,
+            history,
+            session_id,
+            cancellation,
+        ))??
     };
     serde_json::to_value(result).map_err(|e| e.to_string())
 }
