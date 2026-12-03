@@ -176,7 +176,7 @@ pub unsafe extern "C" fn ish_ffi_workflow_graph_run(
             user_data: user_data as usize,
             step_name: None,
         };
-        let outcome = super::run_on_ffi_current_thread_runtime(async move {
+        let outcome = super::run_on_shared_ffi_runtime(async move {
             crate::workflows::Workflow::run_spec_json(
                 &logger,
                 &workflow_id,

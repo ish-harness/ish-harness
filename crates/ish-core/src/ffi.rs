@@ -56,28 +56,6 @@ where
     })
 }
 
-/// Run callback-driven workflow graphs on a dedicated current-thread runtime.
-/// Their host callbacks may re-enter Go through cgo; keeping graph tasks off
-/// the shared Tokio worker pool avoids cross-runtime thread-local guard
-/// corruption on Windows while still allowing concurrent callback I/O.
-fn run_on_ffi_current_thread_runtime<T, F>(future: F) -> Result<T, String>
-where
-    T: Send,
-    F: Future<Output = T> + Send,
-{
-    std::thread::scope(|scope| {
-        let task = scope.spawn(move || {
-            tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .map_err(|error| format!("failed to build workflow FFI runtime: {error}"))
-                .map(|runtime| runtime.block_on(future))
-        });
-        task.join()
-            .map_err(|_| "Tokio workflow FFI task panicked".to_string())?
-    })
-}
-
 async fn run_on_host_callback_thread<T, F>(name: &'static str, callback: F) -> Result<T, String>
 where
     T: Send + 'static,
