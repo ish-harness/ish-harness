@@ -227,8 +227,6 @@ func (b *nativeBridge) runWorkflowCallbackStep(ctx context.Context, requestJSON 
 }
 
 func (b *nativeBridge) runTransactionalSideEffect(requestJSON string, handle cgo.Handle) (string, error) {
-	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 	if b.closed || b.lib == nil {
@@ -275,8 +273,6 @@ func freeNativeToken(b *nativeBridge, raw any) {
 }
 
 func (b *nativeBridge) runAgentV3(ctx context.Context, payloadJSON string, stream bool, state *nativeCallbackState) (string, error) {
-	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 	if b.closed || b.lib == nil {
