@@ -56,6 +56,21 @@ where
     })
 }
 
+/// Execute owned callback-capable FFI work on the shared runtime without
+/// entering Tokio on the foreign caller thread. `Runtime::block_on` installs
+/// a thread-local enter guard for its whole wait; that is unsafe around cgo
+/// callbacks on Windows, where host callback activity can interleave with
+/// synchronous FFI calls. Waiting on the spawned task with a plain executor
+/// keeps the caller thread outside Tokio while Rust workers drive the task.
+fn run_on_shared_ffi_runtime_callback<T, F>(future: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: Future<Output = T> + Send + 'static,
+{
+    futures::executor::block_on(shared_ffi_runtime().spawn(future))
+        .map_err(|error| format!("Tokio FFI task failed: {error}"))
+}
+
 async fn run_on_host_callback_thread<T, F>(name: &'static str, callback: F) -> Result<T, String>
 where
     T: Send + 'static,
@@ -96,7 +111,8 @@ fn ensure_outside_tokio_runtime() -> Result<(), String> {
 #[cfg(test)]
 mod host_callback_thread_tests {
     use super::{
-        run_on_host_callback_thread, run_on_host_callback_thread_sync, run_on_shared_ffi_runtime,
+        run_on_host_callback_thread, run_on_host_callback_thread_sync,
+        run_on_shared_ffi_runtime_callback,
     };
 
     #[test]
@@ -129,7 +145,7 @@ mod host_callback_thread_tests {
             .unwrap();
         runtime.block_on(async {
             assert!(tokio::runtime::Handle::try_current().is_ok());
-            let callback_saw_runtime = run_on_shared_ffi_runtime(async {
+            let callback_saw_runtime = run_on_shared_ffi_runtime_callback(async {
                 run_on_host_callback_thread("test-isolated-ffi-callback", || {
                     tokio::runtime::Handle::try_current().is_ok()
                 })
