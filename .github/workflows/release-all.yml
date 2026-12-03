@@ -1,8 +1,12 @@
 name: Release all packages
 
-run-name: Release packages from CI run ${{ inputs.ci_run_id }}
+run-name: Prepare release from CI run ${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || inputs.ci_run_id }}
 
 on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       ci_run_id:
@@ -10,7 +14,7 @@ on:
         required: true
         type: string
       publish:
-        description: Confirm publishing the Rust, Python, .NET, and Java packages
+        description: Confirm publishing all prepared packages
         required: true
         type: boolean
         default: false
@@ -20,25 +24,33 @@ permissions:
   contents: read
 
 concurrency:
-  group: package-release-${{ inputs.ci_run_id }}
+  group: package-release-${{ github.event.workflow_run.id || inputs.ci_run_id }}
   cancel-in-progress: false
 
 jobs:
   guard:
     name: Validate release request
-    # workflow_dispatch can be launched against a non-default branch in GitHub's UI.
-    # Skip the release workflow entirely there; the script below also validates the ref.
-    if: github.ref == 'refs/heads/main'
+    # Manual dispatches must come from main. Successful main CI completions are
+    # branch-filtered by workflow_run and validated again below.
+    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_sha == github.sha)
     runs-on: ubuntu-latest
+    outputs:
+      ci_run_id: ${{ steps.release.outputs.ci_run_id }}
+      source_sha: ${{ steps.release.outputs.source_sha }}
     steps:
-      - name: Require main and explicit publish confirmation
+      - name: Require successful main CI and explicit manual confirmation
+        id: release
         env:
+          EVENT_NAME: ${{ github.event_name }}
           REF: ${{ github.ref }}
-          CI_RUN_ID: ${{ inputs.ci_run_id }}
-          PUBLISH: ${{ inputs.publish }}
+          CI_RUN_ID: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || inputs.ci_run_id }}
+          SOURCE_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          SOURCE_BRANCH: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_branch || 'main' }}
+          CI_CONCLUSION: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion || 'success' }}
+          PUBLISH: ${{ github.event_name == 'workflow_run' || inputs.publish }}
         run: |
           set -euo pipefail
-          if [[ "$REF" != "refs/heads/main" ]]; then
+          if [[ "$EVENT_NAME" == "workflow_dispatch" && "$REF" != "refs/heads/main" ]]; then
             echo "Release runs are allowed only from main (received $REF)." >&2
             exit 1
           fi
@@ -50,20 +62,45 @@ jobs:
             echo "ci_run_id must be a numeric GitHub Actions run ID." >&2
             exit 1
           fi
+          if [[ "$SOURCE_BRANCH" != "main" || "$CI_CONCLUSION" != "success" ]]; then
+            echo "Only successful CI runs from main can be released (got $SOURCE_BRANCH/$CI_CONCLUSION)." >&2
+            exit 1
+          fi
+          if [[ ! "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Source CI run did not provide a full commit SHA." >&2
+            exit 1
+          fi
+          {
+            echo "ci_run_id=$CI_RUN_ID"
+            echo "source_sha=$SOURCE_SHA"
+          } >> "$GITHUB_OUTPUT"
 
   prepare:
     name: Prepare packages from tested CI artifacts
     needs: guard
     runs-on: ubuntu-latest
+    outputs:
+      release_version: ${{ steps.version.outputs.release_version }}
+      source_sha: ${{ needs.guard.outputs.source_sha }}
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ needs.guard.outputs.source_sha }}
+
+      - name: Read the release version from the workspace
+        id: version
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import tomllib
+          from pathlib import Path
+          print("release_version=" + tomllib.loads(Path("Cargo.toml").read_text())["workspace"]["package"]["version"])
+          PY
 
       - name: Validate the source CI run and required artifacts
         uses: actions/github-script@v7
         env:
-          CI_RUN_ID: ${{ inputs.ci_run_id }}
+          CI_RUN_ID: ${{ needs.guard.outputs.ci_run_id }}
+          SOURCE_SHA: ${{ needs.guard.outputs.source_sha }}
         with:
           script: |
             const runId = Number(process.env.CI_RUN_ID);
@@ -78,8 +115,8 @@ jobs:
             if (run.status !== 'completed' || run.conclusion !== 'success') {
               throw new Error(`CI run ${runId} is not successful (${run.status}/${run.conclusion}).`);
             }
-            if (run.head_branch !== 'main' || run.head_sha !== context.sha) {
-              throw new Error(`CI run ${runId} must be for the current main commit ${context.sha}; got ${run.head_branch}@${run.head_sha}.`);
+            if (run.head_branch !== 'main' || run.head_sha !== process.env.SOURCE_SHA) {
+              throw new Error(`CI run ${runId} must match ${process.env.SOURCE_SHA}; got ${run.head_branch}@${run.head_sha}.`);
             }
             const artifacts = await github.paginate(github.rest.actions.listWorkflowRunArtifacts, {
               owner: context.repo.owner,
@@ -97,10 +134,11 @@ jobs:
               'ish-c-abi-linux-aarch64',
               'ish-c-abi-macos-arm64',
               'ish-c-abi-windows-x86_64',
+              'ish-typescript-npm-tarball',
             ];
             const missing = required.filter(name => !names.has(name));
             if (missing.length) throw new Error(`CI run ${runId} is missing artifacts: ${missing.join(', ')}`);
-            core.info(`Validated successful CI run ${runId} at ${run.head_sha} with all 8 release inputs.`);
+            core.info(`Validated successful CI run ${runId} at ${run.head_sha} with all 9 release inputs.`);
 
       - uses: actions/setup-python@v7
         with:
@@ -128,7 +166,16 @@ jobs:
           pattern: ish-wheel-*
           path: dist/ci-wheels
           merge-multiple: true
-          run-id: ${{ inputs.ci_run_id }}
+          run-id: ${{ needs.guard.outputs.ci_run_id }}
+          repository: ${{ github.repository }}
+          github-token: ${{ github.token }}
+
+      - name: Download the tested TypeScript npm tarball from CI
+        uses: actions/download-artifact@v7
+        with:
+          name: ish-typescript-npm-tarball
+          path: dist/prepared/npm
+          run-id: ${{ needs.guard.outputs.ci_run_id }}
           repository: ${{ github.repository }}
           github-token: ${{ github.token }}
 
@@ -137,28 +184,28 @@ jobs:
         with:
           name: ish-c-abi-linux-x86_64
           path: dist/ci-native/linux-x86_64
-          run-id: ${{ inputs.ci_run_id }}
+          run-id: ${{ needs.guard.outputs.ci_run_id }}
           repository: ${{ github.repository }}
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v7
         with:
           name: ish-c-abi-linux-aarch64
           path: dist/ci-native/linux-aarch64
-          run-id: ${{ inputs.ci_run_id }}
+          run-id: ${{ needs.guard.outputs.ci_run_id }}
           repository: ${{ github.repository }}
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v7
         with:
           name: ish-c-abi-macos-arm64
           path: dist/ci-native/macos-arm64
-          run-id: ${{ inputs.ci_run_id }}
+          run-id: ${{ needs.guard.outputs.ci_run_id }}
           repository: ${{ github.repository }}
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v7
         with:
           name: ish-c-abi-windows-x86_64
           path: dist/ci-native/windows-x86_64
-          run-id: ${{ inputs.ci_run_id }}
+          run-id: ${{ needs.guard.outputs.ci_run_id }}
           repository: ${{ github.repository }}
           github-token: ${{ github.token }}
 
@@ -249,31 +296,44 @@ jobs:
 
       - name: Verify prepared release set and write provenance manifest
         env:
-          CI_RUN_ID: ${{ inputs.ci_run_id }}
-          CI_SHA: ${{ github.sha }}
+          CI_RUN_ID: ${{ needs.guard.outputs.ci_run_id }}
+          CI_SHA: ${{ needs.guard.outputs.source_sha }}
+          RELEASE_VERSION: ${{ steps.version.outputs.release_version }}
         run: |
           python3 - <<'PY'
           import json
+          import os
+          import tarfile
           from pathlib import Path
 
           root = Path("dist/prepared")
           pypi = sorted(p.name for p in (root / "pypi").iterdir())
           nuget = sorted(p.name for p in (root / "nuget").glob("*.nupkg"))
           java = sorted(p.name for p in (root / "java").iterdir())
+          npm = sorted(p.name for p in (root / "npm").glob("*.tgz"))
           if len([name for name in pypi if name.endswith(".whl")]) != 4 or not any(name.endswith(".tar.gz") for name in pypi):
               raise SystemExit(f"Unexpected PyPI artifact set: {pypi}")
           if len(nuget) != 2:
               raise SystemExit(f"Expected two NuGet packages, found: {nuget}")
           if len([name for name in java if name.endswith(".jar")]) != 3 or not any(name.endswith(".pom") for name in java):
               raise SystemExit(f"Unexpected Maven artifact set: {java}")
+          if len(npm) != 1:
+              raise SystemExit(f"Expected one tested npm tarball, found: {npm}")
+          with tarfile.open(root / "npm" / npm[0], "r:gz") as archive:
+              package = json.load(archive.extractfile("package/package.json"))
+          release_version = os.environ["RELEASE_VERSION"]
+          if package.get("name") != "ish-harness" or package.get("version") != release_version:
+              raise SystemExit(f"npm tarball is {package.get('name')}@{package.get('version')}, expected ish-harness@{release_version}")
           (root / "release-manifest.json").write_text(json.dumps({
-              "ci_run_id": __import__("os").environ["CI_RUN_ID"],
-              "git_sha": __import__("os").environ["CI_SHA"],
+              "ci_run_id": os.environ["CI_RUN_ID"],
+              "git_sha": os.environ["CI_SHA"],
+              "version": release_version,
               "pypi": pypi,
               "nuget": nuget,
               "maven": java,
+              "npm": npm,
           }, indent=2) + "\n")
-          print("Prepared PyPI, NuGet, and Maven package sets from tested CI artifacts.")
+          print("Prepared PyPI, NuGet, Maven, and npm package sets from tested CI artifacts.")
           PY
 
       - uses: actions/upload-artifact@v6
@@ -291,18 +351,21 @@ jobs:
       name: release-approval
     steps:
       - name: Confirm the prepared release
-        run: echo "The tested release packages are prepared; approval authorizes publication to all four registries."
+        run: echo "The tested release packages are prepared; approval authorizes publication to all registries and creation of the Go module tag."
 
   publish:
     name: Publish and track all registries
-    needs: approve
+    needs: [approve, prepare]
     runs-on: ubuntu-latest
     permissions:
       actions: write
       contents: read
     steps:
-      - name: Dispatch the existing OIDC publisher workflows and wait for them
+      - name: Dispatch publishers and the Go module tag workflow, then wait
         uses: actions/github-script@v7
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.release_version }}
+          SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
         with:
           script: |
             const targets = [
@@ -310,6 +373,8 @@ jobs:
               '.github/workflows/release-pypi.yml',
               '.github/workflows/release-nuget.yml',
               '.github/workflows/release-maven.yml',
+              '.github/workflows/release-npm.yml',
+              '.github/workflows/release-go.yml',
             ];
             const owner = context.repo.owner;
             const repo = context.repo.repo;
@@ -327,7 +392,10 @@ jobs:
               release_run_id: String(context.runId),
             };
             for (const path of targets) {
-              await github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id: path, ref: 'main', inputs });
+              const dispatchInputs = path.endsWith('/release-go.yml')
+                ? { version: process.env.RELEASE_VERSION, source_sha: process.env.SOURCE_SHA, release_run_id: String(context.runId) }
+                : inputs;
+              await github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id: path, ref: 'main', inputs: dispatchInputs });
               core.info(`Dispatched ${path} using prepared artifact run ${context.runId}.`);
             }
 
@@ -377,7 +445,7 @@ jobs:
               if (completed.size === targets.length) {
                 const failures = [...completed].filter(([, conclusion]) => conclusion !== 'success');
                 if (failures.length) throw new Error(`Publisher workflows failed: ${failures.map(([path, result]) => `${path}=${result}`).join(', ')}`);
-                core.info('All four publisher workflows completed successfully.');
+                core.info('All registry publishers and the Go module tag workflow completed successfully.');
                 return;
               }
               await new Promise(resolve => setTimeout(resolve, 15000));
