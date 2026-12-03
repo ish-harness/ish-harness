@@ -40,6 +40,34 @@ import org.junit.jupiter.api.Test;
 
 class IshClientTest {
   @Test
+  void nativeResourcePathCoversEverySupportedPlatform() {
+    assertEquals(
+        "/native/linux-x86_64/libish_core.so",
+        IshClient.nativeLibraryResourcePath("Linux", "amd64"));
+    assertEquals(
+        "/native/linux-aarch64/libish_core.so",
+        IshClient.nativeLibraryResourcePath("Linux", "aarch64"));
+    assertEquals(
+        "/native/macos-arm64/libish_core.dylib",
+        IshClient.nativeLibraryResourcePath("Mac OS X", "arm64"));
+    assertEquals(
+        "/native/windows-x86_64/ish_core.dll",
+        IshClient.nativeLibraryResourcePath("Windows 11", "amd64"));
+    assertNull(IshClient.nativeLibraryResourcePath("Linux", "riscv64"));
+  }
+
+  @Test
+  void bundledNativeRuntimeCanBeExtractedAndLoadedWhenPackaged() {
+    String resource = IshClient.nativeLibraryResourcePath(
+        System.getProperty("os.name", ""), System.getProperty("os.arch", ""));
+    Assumptions.assumeTrue(resource != null && IshClient.class.getResource(resource) != null);
+    try (var ish = new IshClient(IshClient.extractBundledNativeLibrary())) {
+      var payload = IshClient.JSON.createObjectNode().put("text", "hello");
+      assertTrue(ish.invoke("crypto.sha256", payload).isObject());
+    }
+  }
+
+  @Test
   void agentRequestUsesRustForMaxUnfoldedCallsValidation() {
     String library = System.getenv("ISH_NATIVE_LIBRARY");
     Assumptions.assumeTrue(library != null && Files.isRegularFile(Path.of(library)));

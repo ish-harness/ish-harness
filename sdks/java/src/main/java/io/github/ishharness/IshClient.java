@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.IOException;
+import java.io.InputStream;
 import java.lang.foreign.Arena;
 import java.lang.foreign.FunctionDescriptor;
 import java.lang.foreign.Linker;
@@ -17,6 +18,7 @@ import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -44,6 +46,7 @@ public final class IshClient implements AutoCloseable {
   // Keep loaded native libraries mapped for the process lifetime so Windows
   // FreeLibrary cannot unmap ish_core while Tokio's global runtime threads run.
   private static final ConcurrentHashMap<Path, SymbolLookup> LOADED_LIBRARIES = new ConcurrentHashMap<>();
+  private static volatile Path EXTRACTED_BUNDLED_LIBRARY;
 
   private final SymbolLookup symbols;
   private final MethodHandle call;
@@ -426,13 +429,77 @@ public final class IshClient implements AutoCloseable {
                         : java.util.stream.Stream.of(Path.of(directory).resolve(filename)))
             .filter(Files::isRegularFile)
             .findFirst();
-    return new IshClient(
-        found.orElseThrow(
-            () ->
-                new IllegalStateException(
-                    "Could not find "
-                        + filename
-                        + " on java.library.path; use new IshClient(Path)")));
+    if (found.isPresent()) return new IshClient(found.get());
+
+    Path bundled = extractBundledNativeLibrary();
+    if (bundled != null) return new IshClient(bundled);
+    throw new IllegalStateException(
+        "Could not find "
+            + filename
+            + " on java.library.path or in the ISH Java artifact; set ISH_NATIVE_LIBRARY or pass its path to new IshClient(Path)");
+  }
+
+  /** Resource path for the current host platform, or null when it is unsupported. */
+  static String nativeLibraryResourcePath(String osName, String architecture) {
+    String os = osName.toLowerCase(Locale.ROOT);
+    String arch = architecture.toLowerCase(Locale.ROOT);
+    if (os.contains("mac") || os.contains("darwin")) {
+      if (arch.equals("aarch64") || arch.equals("arm64")) {
+        return "/native/macos-arm64/libish_core.dylib";
+      }
+    } else if (os.contains("win")) {
+      if (arch.equals("amd64") || arch.equals("x86_64") || arch.equals("x64")) {
+        return "/native/windows-x86_64/ish_core.dll";
+      }
+    } else if (os.contains("linux")) {
+      if (arch.equals("amd64") || arch.equals("x86_64") || arch.equals("x64")) {
+        return "/native/linux-x86_64/libish_core.so";
+      }
+      if (arch.equals("aarch64") || arch.equals("arm64")) {
+        return "/native/linux-aarch64/libish_core.so";
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Extract the native runtime bundled in the Maven artifact. The extracted file is kept for the
+   * process lifetime because the Rust runtime owns background threads and Windows cannot unload
+   * its DLL safely while those threads remain alive.
+   */
+  static Path extractBundledNativeLibrary() {
+    Path extracted = EXTRACTED_BUNDLED_LIBRARY;
+    if (extracted != null && Files.isRegularFile(extracted)) return extracted;
+    synchronized (IshClient.class) {
+      extracted = EXTRACTED_BUNDLED_LIBRARY;
+      if (extracted != null && Files.isRegularFile(extracted)) return extracted;
+
+    String resource =
+        nativeLibraryResourcePath(
+            System.getProperty("os.name", ""), System.getProperty("os.arch", ""));
+      if (resource == null) return null;
+      try (InputStream input = IshClient.class.getResourceAsStream(resource)) {
+        if (input == null) return null;
+        String filename = resource.substring(resource.lastIndexOf('/') + 1);
+        Path directory = Files.createTempDirectory("ish-harness-native-");
+        try {
+          Files.setPosixFilePermissions(
+              directory,
+              java.util.Set.of(
+                  PosixFilePermission.OWNER_READ,
+                  PosixFilePermission.OWNER_WRITE,
+                  PosixFilePermission.OWNER_EXECUTE));
+        } catch (UnsupportedOperationException ignored) {
+          // Windows does not expose POSIX permissions.
+        }
+        Path library = directory.resolve(filename);
+        Files.copy(input, library);
+        EXTRACTED_BUNDLED_LIBRARY = library;
+        return library;
+      } catch (IOException error) {
+        throw new IllegalStateException("Could not extract bundled ISH native library", error);
+      }
+    }
   }
 
   /** Call any operation exposed by the Rust JSON ABI and return its decoded envelope. */
