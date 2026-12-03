@@ -349,7 +349,7 @@ pub(super) fn dispatch(
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
             super::ensure_outside_tokio_runtime()?;
-            let outcome = super::run_on_shared_ffi_runtime(async move {
+            let outcome = super::run_on_shared_ffi_runtime_no_enter(async move {
                 crate::workflows::run_durable_step(
                     &logger,
                     &workflow_id,

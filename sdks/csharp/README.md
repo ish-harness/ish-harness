@@ -4,22 +4,17 @@ This .NET 10 SDK calls shared Rust operations through `sdks/c/include/ish.h`.
 Its typed API also adapts .NET callbacks, cancellation, object values, and
 native or HTTP/MCP transports.
 
-## Build the native library
+The `Ish.Harness` NuGet package includes the matching Rust native library for
+Linux x86-64, Linux ARM64, macOS ARM64, and Windows x86-64. Install the package
+with `dotnet add package Ish.Harness`; NuGet selects and copies the native
+runtime asset for the application's runtime identifier. No Rust toolchain or
+separate native download is needed for those targets.
 
-From the repository root, build the library for the current OS and CPU:
-
-```sh
-cargo build -p ish-core --release --locked
-```
-
-Set `ISH_NATIVE_LIBRARY` to the resulting shared library, or pass its path to
-`new IshClient(path)`. Typical paths are `target/release/libish_core.dylib` on
-macOS, `target/release/libish_core.so` on Linux, and
-`target/release/ish_core.dll` on Windows.
-
-The shared Rust runtime is built and exercised in CI for Linux x86-64, Linux
-ARM64 (AArch64), macOS ARM64, and Windows x86-64. The .NET wrapper is the same
-across these targets; the native library must match the host OS and CPU.
+For development from a source checkout, or for a platform not covered by the
+package, build the native library with `cargo build -p ish-core --release
+--locked` and set `ISH_NATIVE_LIBRARY` or pass its path to `new IshClient(path)`.
+An explicit path or `ISH_NATIVE_LIBRARY` continues to override the packaged
+default.
 
 ## Use
 

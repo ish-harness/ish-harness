@@ -278,7 +278,7 @@ pub unsafe extern "C" fn ish_ffi_workflow_callback_step_run(
         };
         super::ensure_outside_tokio_runtime()?;
         let cancellation = token.as_ref().map(|token| token.token.clone());
-        let outcome = super::run_on_shared_ffi_runtime(async move {
+        let outcome = super::run_on_ffi_current_thread_runtime(async move {
             crate::workflows::run_durable_step_with_store_cancelable(
                 store.as_ref(),
                 &workflow_id,

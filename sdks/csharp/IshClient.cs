@@ -1328,9 +1328,15 @@ public sealed class IshClient : IDisposable
             if (!string.IsNullOrWhiteSpace(explicitPath)) candidates.Add(explicitPath);
             var configured = Environment.GetEnvironmentVariable("ISH_NATIVE_LIBRARY");
             if (!string.IsNullOrWhiteSpace(configured)) candidates.Add(configured);
-            candidates.AddRange(OperatingSystem.IsWindows()
-                ? ["ish_core.dll", "ish_core"]
-                : OperatingSystem.IsMacOS() ? ["libish_core.dylib", "ish_core"] : ["libish_core.so", "ish_core"]);
+            var platformLibrary = OperatingSystem.IsWindows()
+                ? "ish_core.dll"
+                : OperatingSystem.IsMacOS() ? "libish_core.dylib" : "libish_core.so";
+            // NuGet copies RID-selected native assets beside the consuming app.
+            // Search that directory explicitly because NativeLibrary.TryLoad(name)
+            // alone does not probe the application's deps.json native asset path.
+            candidates.Add(Path.Combine(AppContext.BaseDirectory, platformLibrary));
+            candidates.Add(platformLibrary);
+            candidates.Add("ish_core");
             foreach (var candidate in candidates)
                 if (NativeLibrary.TryLoad(candidate, out var handle)) return handle;
             throw new DllNotFoundException("Could not load the ISH native library. Set ISH_NATIVE_LIBRARY or pass its path to IshClient.");

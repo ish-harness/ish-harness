@@ -1,0 +1,153 @@
+name: Release TypeScript SDK to npm
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Confirm publication from a prepared coordinated release
+        required: true
+        type: boolean
+        default: false
+      release_run_id:
+        description: Release-all workflow run containing ish-prepared-release
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: npm-publish
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Validate approved npm artifact
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require a main-branch coordinated release and approval
+        uses: actions/github-script@v7
+        env:
+          PUBLISH: ${{ inputs.publish }}
+          RELEASE_RUN_ID: ${{ inputs.release_run_id }}
+        with:
+          script: |
+            if (process.env.PUBLISH !== 'true') throw new Error('publish=true is required.');
+            if (!/^\d+$/.test(process.env.RELEASE_RUN_ID || '')) throw new Error('release_run_id must be numeric.');
+            const runId = Number(process.env.RELEASE_RUN_ID);
+            const { data: run } = await github.rest.actions.getWorkflowRun({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              run_id: runId,
+            });
+            if (run.path !== '.github/workflows/release-all.yml' || run.head_branch !== 'main') {
+              throw new Error(`Run ${runId} is not a main-branch release-all run.`);
+            }
+            if (run.status !== 'in_progress' && !(run.status === 'completed' && run.conclusion === 'success')) {
+              throw new Error(`Release run ${runId} is not active/successful (${run.status}/${run.conclusion}).`);
+            }
+            const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              run_id: runId,
+              per_page: 100,
+            });
+            if (!jobs.some(job => job.name === 'Approve coordinated package release' && job.status === 'completed' && job.conclusion === 'success')) {
+              throw new Error('The release-approval gate has not succeeded.');
+            }
+            const artifacts = await github.paginate(github.rest.actions.listWorkflowRunArtifacts, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              run_id: runId,
+              per_page: 100,
+            });
+            if (!artifacts.some(a => a.name === 'ish-prepared-release' && !a.expired)) {
+              throw new Error(`Run ${runId} has no available ish-prepared-release artifact.`);
+            }
+
+  inspect:
+    name: Check prepared npm version
+    needs: validate
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      exists: ${{ steps.check.outputs.exists }}
+      tarball: ${{ steps.check.outputs.tarball }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: ish-prepared-release
+          path: dist/prepared
+          run-id: ${{ inputs.release_run_id }}
+          repository: ${{ github.repository }}
+          github-token: ${{ github.token }}
+      - name: Verify manifest and check the npm registry
+        id: check
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          import tarfile
+          from pathlib import Path
+
+          root = Path("dist/prepared")
+          manifest = json.loads((root / "release-manifest.json").read_text())
+          tarballs = sorted((root / "npm").glob("ish-harness-*.tgz"))
+          if len(tarballs) != 1 or manifest.get("npm") != [tarballs[0].name]:
+              raise SystemExit(f"Unexpected npm tarball set: {[p.name for p in tarballs]}")
+          with tarfile.open(tarballs[0], "r:gz") as archive:
+              package = json.load(archive.extractfile("package/package.json"))
+          version = manifest.get("version")
+          if package.get("name") != "ish-harness" or package.get("version") != version:
+              raise SystemExit("Prepared npm tarball does not match the release manifest")
+          print(f"version={version}")
+          print(f"tarball={tarballs[0].name}")
+          PY
+
+          version="$(sed -n 's/^version=//p' "$GITHUB_OUTPUT" | tail -n 1)"
+          status="$(curl --silent --show-error --output /tmp/npm-version.json --write-out '%{http_code}' "https://registry.npmjs.org/ish-harness/${version}")"
+          case "$status" in
+            200)
+              echo "exists=true" >> "$GITHUB_OUTPUT"
+              echo "ish-harness@${version} already exists on npm; publication will be skipped."
+              ;;
+            404)
+              echo "exists=false" >> "$GITHUB_OUTPUT"
+              echo "ish-harness@${version} is not published; the approved tarball is ready."
+              ;;
+            *)
+              echo "Unexpected npm registry response: HTTP ${status}" >&2
+              cat /tmp/npm-version.json >&2
+              exit 1
+              ;;
+          esac
+
+  publish:
+    name: Publish prepared npm package via OIDC
+    needs: inspect
+    if: needs.inspect.outputs.exists != 'true'
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@v7
+        with:
+          name: ish-prepared-release
+          path: dist/prepared
+          run-id: ${{ inputs.release_run_id }}
+          repository: ${{ github.repository }}
+          github-token: ${{ github.token }}
+      - name: Upgrade npm for trusted publishing
+        run: npm install --global npm@latest
+      - name: Publish the tested tarball with provenance
+        run: npm publish "dist/prepared/npm/${{ needs.inspect.outputs.tarball }}" --provenance --access public
+

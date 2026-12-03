@@ -4,7 +4,31 @@ Java bindings for the ISH Rust runtime through the stable C ABI. The initial
 SDK targets **JDK 25+** and uses the finalized Foreign Function & Memory API
 (Panama); it does not require JNI or a generated native wrapper.
 
-## Build the Rust library
+## Install and run
+
+The published Maven artifact includes the Rust runtime for Linux x86-64, Linux
+ARM64, macOS ARM64, and Windows x86-64. `IshClient.load()` selects the matching
+library and extracts it to a private temporary directory automatically. A
+consumer only needs the Java dependency and JDK 25+; no Rust toolchain or
+separate native download is needed.
+
+```java
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.ishharness.IshClient;
+
+try (IshClient ish = IshClient.load()) {
+    var request = new ObjectMapper().createObjectNode().put("text", "hello");
+    var result = ish.invoke("crypto.sha256", request);
+}
+```
+
+You can still override the bundled library by setting `ISH_NATIVE_LIBRARY` or
+by passing a path to `new IshClient(Path)`.
+
+## Build from source
+
+When working from a source checkout, build the native library for the current
+OS and CPU:
 
 From the repository root:
 
@@ -15,9 +39,6 @@ cargo build -p ish-core --release --locked
 The output is `target/release/libish_core.dylib` on macOS,
 `target/release/libish_core.so` on Linux, and `target/release/ish_core.dll` on
 Windows. The binary must match the host operating system and architecture.
-CI builds and exercises the shared runtime on Linux x86-64, Linux ARM64
-(AArch64), macOS ARM64, and Windows x86-64. The Java JAR is portable, but the
-Rust shared library loaded through the FFM API must match the host OS and CPU.
 
 ## Build guide
 
@@ -27,12 +48,9 @@ export ISH_NATIVE_LIBRARY="../../target/release/libish_core.dylib" # use libish_
 mvn test
 ```
 
-Set `ISH_NATIVE_LIBRARY` before running Maven. A required ABI smoke test fails
-when the variable is missing or points to a nonexistent library; other native
-integration cases also skip when the library is unavailable, so a successful
-run always includes at least one real Rust-library load. The Surefire
-configuration enables the FFM native-access permission required by the test
-process.
+Set `ISH_NATIVE_LIBRARY` before running Maven when building from source. The
+Surefire configuration enables the FFM native-access permission required by
+the test process. The published artifact does not need this setting.
 
 `mvn package` also creates the main, source, and Javadoc jars. The optional
 `maven-central-release` profile configures GPG signatures and the Central

@@ -56,10 +56,26 @@ where
     })
 }
 
-/// Run callback-driven workflow graphs on a dedicated current-thread runtime.
-/// Their host callbacks may re-enter Go through cgo; keeping graph tasks off
-/// the shared Tokio worker pool avoids cross-runtime thread-local guard
-/// corruption on Windows while still allowing concurrent callback I/O.
+/// Execute owned callback-capable FFI work on the shared runtime without
+/// entering Tokio on the foreign caller thread. `Runtime::block_on` installs
+/// a thread-local enter guard for its whole wait; that is unsafe around cgo
+/// callbacks on Windows, where host callback activity can interleave with
+/// synchronous FFI calls. Waiting on the spawned task with a plain executor
+/// keeps the caller thread outside Tokio while Rust workers drive the task.
+fn run_on_shared_ffi_runtime_no_enter<T, F>(future: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: Future<Output = T> + Send + 'static,
+{
+    futures::executor::block_on(shared_ffi_runtime().spawn(future))
+        .map_err(|error| format!("Tokio FFI task failed: {error}"))
+}
+
+/// Run callback-driven workflow execution on a dedicated Rust-owned runtime
+/// thread. Storage and step callbacks are dispatched to separate host threads,
+/// so no Tokio enter guard crosses the C callback boundary. Isolating these
+/// workflows from the shared runtime also avoids Windows cgo thread-local
+/// context corruption when the workflow performs concurrent connector calls.
 fn run_on_ffi_current_thread_runtime<T, F>(future: F) -> Result<T, String>
 where
     T: Send,
@@ -118,7 +134,8 @@ fn ensure_outside_tokio_runtime() -> Result<(), String> {
 #[cfg(test)]
 mod host_callback_thread_tests {
     use super::{
-        run_on_host_callback_thread, run_on_host_callback_thread_sync, run_on_shared_ffi_runtime,
+        run_on_ffi_current_thread_runtime, run_on_host_callback_thread,
+        run_on_host_callback_thread_sync, run_on_shared_ffi_runtime_no_enter,
     };
 
     #[test]
@@ -151,7 +168,7 @@ mod host_callback_thread_tests {
             .unwrap();
         runtime.block_on(async {
             assert!(tokio::runtime::Handle::try_current().is_ok());
-            let callback_saw_runtime = run_on_shared_ffi_runtime(async {
+            let callback_saw_runtime = run_on_shared_ffi_runtime_no_enter(async {
                 run_on_host_callback_thread("test-isolated-ffi-callback", || {
                     tokio::runtime::Handle::try_current().is_ok()
                 })
@@ -162,6 +179,24 @@ mod host_callback_thread_tests {
             assert!(!callback_saw_runtime);
             assert!(tokio::runtime::Handle::try_current().is_ok());
         });
+    }
+
+    #[test]
+    fn callback_workflow_runtime_isolated_from_host_and_callback_threads() {
+        let result = run_on_ffi_current_thread_runtime(async {
+            assert!(tokio::runtime::Handle::try_current().is_ok());
+            run_on_host_callback_thread("test-current-thread-workflow-callback", || {
+                tokio::runtime::Handle::try_current().is_ok()
+            })
+            .await
+            .unwrap()
+        })
+        .unwrap();
+        assert!(
+            !result,
+            "host callback must not inherit Tokio runtime context"
+        );
+        assert!(tokio::runtime::Handle::try_current().is_err());
     }
 }
 
@@ -2276,7 +2311,7 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
                     .and_then(Value::as_f64)
                     .filter(|value| value.is_finite() && *value > 0.0)
                     .unwrap_or(60.0);
-                let request = run_on_shared_ffi_runtime(async move {
+                let request = run_on_shared_ffi_runtime_no_enter(async move {
                     let client = reqwest::Client::builder()
                         .timeout(std::time::Duration::from_secs_f64(
                             timeout.clamp(0.001, 86400.0),

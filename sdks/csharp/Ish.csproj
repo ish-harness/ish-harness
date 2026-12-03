@@ -13,6 +13,7 @@
     <RepositoryUrl>https://github.com/ish-harness/ish-harness</RepositoryUrl>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
+    <PackageTags>ai;agents;harness;workflows;rust</PackageTags>
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="examples/**/*.cs" />
@@ -20,5 +21,7 @@
     <Compile Remove="tests/**/*.cs" />
     <None Include="README.md" Pack="true" PackagePath="\" />
     <None Include="../../LICENSE" Pack="true" PackagePath="\" />
+    <!-- NuGet selects the matching Rust runtime library for the consumer's RID. -->
+    <None Update="runtimes/**/*" Pack="true" PackagePath="%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

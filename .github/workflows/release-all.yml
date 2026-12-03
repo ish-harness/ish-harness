@@ -1,0 +1,454 @@
+name: Release all packages
+
+run-name: Prepare release from CI run ${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || inputs.ci_run_id }}
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      ci_run_id:
+        description: Successful CI run ID on main whose tested artifacts will be released
+        required: true
+        type: string
+      publish:
+        description: Confirm publishing all prepared packages
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: package-release-${{ github.event.workflow_run.id || inputs.ci_run_id }}
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    name: Validate release request
+    # Manual dispatches must come from main. Successful main CI completions are
+    # branch-filtered by workflow_run and validated again below.
+    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_sha == github.sha)
+    runs-on: ubuntu-latest
+    outputs:
+      ci_run_id: ${{ steps.release.outputs.ci_run_id }}
+      source_sha: ${{ steps.release.outputs.source_sha }}
+    steps:
+      - name: Require successful main CI and explicit manual confirmation
+        id: release
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          CI_RUN_ID: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || inputs.ci_run_id }}
+          SOURCE_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          SOURCE_BRANCH: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_branch || 'main' }}
+          CI_CONCLUSION: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion || 'success' }}
+          PUBLISH: ${{ github.event_name == 'workflow_run' || inputs.publish }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "workflow_dispatch" && "$REF" != "refs/heads/main" ]]; then
+            echo "Release runs are allowed only from main (received $REF)." >&2
+            exit 1
+          fi
+          if [[ "$PUBLISH" != "true" ]]; then
+            echo "Set publish=true to start a package release." >&2
+            exit 1
+          fi
+          if [[ ! "$CI_RUN_ID" =~ ^[0-9]+$ ]]; then
+            echo "ci_run_id must be a numeric GitHub Actions run ID." >&2
+            exit 1
+          fi
+          if [[ "$SOURCE_BRANCH" != "main" || "$CI_CONCLUSION" != "success" ]]; then
+            echo "Only successful CI runs from main can be released (got $SOURCE_BRANCH/$CI_CONCLUSION)." >&2
+            exit 1
+          fi
+          if [[ ! "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Source CI run did not provide a full commit SHA." >&2
+            exit 1
+          fi
+          {
+            echo "ci_run_id=$CI_RUN_ID"
+            echo "source_sha=$SOURCE_SHA"
+          } >> "$GITHUB_OUTPUT"
+
+  prepare:
+    name: Prepare packages from tested CI artifacts
+    needs: guard
+    runs-on: ubuntu-latest
+    outputs:
+      release_version: ${{ steps.version.outputs.release_version }}
+      source_sha: ${{ needs.guard.outputs.source_sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.guard.outputs.source_sha }}
+
+      - name: Read the release version from the workspace
+        id: version
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import tomllib
+          from pathlib import Path
+          print("release_version=" + tomllib.loads(Path("Cargo.toml").read_text())["workspace"]["package"]["version"])
+          PY
+
+      - name: Validate the source CI run and required artifacts
+        uses: actions/github-script@v7
+        env:
+          CI_RUN_ID: ${{ needs.guard.outputs.ci_run_id }}
+          SOURCE_SHA: ${{ needs.guard.outputs.source_sha }}
+        with:
+          script: |
+            const runId = Number(process.env.CI_RUN_ID);
+            const { data: run } = await github.rest.actions.getWorkflowRun({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              run_id: runId,
+            });
+            if (run.path !== '.github/workflows/ci.yml') {
+              throw new Error(`Run ${runId} is ${run.path}, not the CI workflow.`);
+            }
+            if (run.status !== 'completed' || run.conclusion !== 'success') {
+              throw new Error(`CI run ${runId} is not successful (${run.status}/${run.conclusion}).`);
+            }
+            if (run.head_branch !== 'main' || run.head_sha !== process.env.SOURCE_SHA) {
+              throw new Error(`CI run ${runId} must match ${process.env.SOURCE_SHA}; got ${run.head_branch}@${run.head_sha}.`);
+            }
+            const artifacts = await github.paginate(github.rest.actions.listWorkflowRunArtifacts, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              run_id: runId,
+              per_page: 100,
+            });
+            const names = new Set(artifacts.filter(a => !a.expired).map(a => a.name));
+            const required = [
+              'ish-wheel-linux-x86_64',
+              'ish-wheel-linux-aarch64',
+              'ish-wheel-macos-arm64',
+              'ish-wheel-windows-x86_64',
+              'ish-c-abi-linux-x86_64',
+              'ish-c-abi-linux-aarch64',
+              'ish-c-abi-macos-arm64',
+              'ish-c-abi-windows-x86_64',
+              'ish-typescript-npm-tarball',
+            ];
+            const missing = required.filter(name => !names.has(name));
+            if (missing.length) throw new Error(`CI run ${runId} is missing artifacts: ${missing.join(', ')}`);
+            core.info(`Validated successful CI run ${runId} at ${run.head_sha} with all 9 release inputs.`);
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - uses: astral-sh/setup-uv@v10.4.1
+        with:
+          enable-cache: true
+          cache-dependency-glob: sdks/python/uv.lock
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+          cache-dependency-path: sdks/java/pom.xml
+
+      - name: Download tested Python wheels from CI
+        uses: actions/download-artifact@v7
+        with:
+          pattern: ish-wheel-*
+          path: dist/ci-wheels
+          merge-multiple: true
+          run-id: ${{ needs.guard.outputs.ci_run_id }}
+          repository: ${{ github.repository }}
+          github-token: ${{ github.token }}
+
+      - name: Download the tested TypeScript npm tarball from CI
+        uses: actions/download-artifact@v7
+        with:
+          name: ish-typescript-npm-tarball
+          path: dist/prepared/npm
+          run-id: ${{ needs.guard.outputs.ci_run_id }}
+          repository: ${{ github.repository }}
+          github-token: ${{ github.token }}
+
+      - name: Download tested native libraries from CI
+        uses: actions/download-artifact@v7
+        with:
+          name: ish-c-abi-linux-x86_64
+          path: dist/ci-native/linux-x86_64
+          run-id: ${{ needs.guard.outputs.ci_run_id }}
+          repository: ${{ github.repository }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v7
+        with:
+          name: ish-c-abi-linux-aarch64
+          path: dist/ci-native/linux-aarch64
+          run-id: ${{ needs.guard.outputs.ci_run_id }}
+          repository: ${{ github.repository }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v7
+        with:
+          name: ish-c-abi-macos-arm64
+          path: dist/ci-native/macos-arm64
+          run-id: ${{ needs.guard.outputs.ci_run_id }}
+          repository: ${{ github.repository }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v7
+        with:
+          name: ish-c-abi-windows-x86_64
+          path: dist/ci-native/windows-x86_64
+          run-id: ${{ needs.guard.outputs.ci_run_id }}
+          repository: ${{ github.repository }}
+          github-token: ${{ github.token }}
+
+      - name: Build only the Python source distribution
+        run: |
+          set -euo pipefail
+          uv build --sdist --out-dir ../../dist/prepared/pypi
+        working-directory: sdks/python
+
+      - name: Add prebuilt wheels and assemble the NuGet package
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist/prepared/pypi dist/prepared/nuget
+          shopt -s nullglob
+          wheels=(dist/ci-wheels/*.whl)
+          if [[ ${#wheels[@]} -ne 4 ]]; then
+            echo "Expected four prebuilt platform wheels, found ${#wheels[@]}: ${wheels[*]}" >&2
+            exit 1
+          fi
+          cp "${wheels[@]}" dist/prepared/pypi/
+
+          copy_runtime() {
+            local source_root="$1" source_name="$2" destination="$3"
+            local source
+            source="$(find "$source_root" -type f -name "$source_name" -print -quit)"
+            if [[ -z "$source" ]]; then
+              echo "Missing $source_name in $source_root" >&2
+              exit 1
+            fi
+            mkdir -p "$destination"
+            cp "$source" "$destination/"
+          }
+
+          copy_runtime dist/ci-native/linux-x86_64 libish_core.so sdks/csharp/runtimes/linux-x64/native
+          copy_runtime dist/ci-native/linux-aarch64 libish_core.so sdks/csharp/runtimes/linux-arm64/native
+          copy_runtime dist/ci-native/macos-arm64 libish_core.dylib sdks/csharp/runtimes/osx-arm64/native
+          copy_runtime dist/ci-native/windows-x86_64 ish_core.dll sdks/csharp/runtimes/win-x64/native
+
+          dotnet pack sdks/csharp/Ish.csproj --configuration Release --output dist/prepared/nuget
+          dotnet pack sdks/csharp/aspnet/Ish.AspNetCore.csproj --configuration Release --output dist/prepared/nuget
+
+      - name: Assemble and verify the Java bundle from CI native libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+          copy_runtime() {
+            local source_root="$1" source_name="$2" destination="$3"
+            local source
+            source="$(find "$source_root" -type f -name "$source_name" -print -quit)"
+            if [[ -z "$source" ]]; then
+              echo "Missing $source_name in $source_root" >&2
+              exit 1
+            fi
+            mkdir -p "$destination"
+            cp "$source" "$destination/"
+          }
+          copy_runtime dist/ci-native/linux-x86_64 libish_core.so sdks/java/src/main/resources/native/linux-x86_64
+          copy_runtime dist/ci-native/linux-aarch64 libish_core.so sdks/java/src/main/resources/native/linux-aarch64
+          copy_runtime dist/ci-native/macos-arm64 libish_core.dylib sdks/java/src/main/resources/native/macos-arm64
+          copy_runtime dist/ci-native/windows-x86_64 ish_core.dll sdks/java/src/main/resources/native/windows-x86_64
+
+          mvn -B -f sdks/java/pom.xml -DskipTests package
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          jars = list(Path("sdks/java/target").glob("ish-harness-0.1.0.jar"))
+          if len(jars) != 1:
+              raise SystemExit(f"Expected one Java SDK jar, found {jars}")
+          expected = {
+              "native/linux-x86_64/libish_core.so",
+              "native/linux-aarch64/libish_core.so",
+              "native/macos-arm64/libish_core.dylib",
+              "native/windows-x86_64/ish_core.dll",
+          }
+          with ZipFile(jars[0]) as archive:
+              missing = sorted(expected - set(archive.namelist()))
+          if missing:
+              raise SystemExit(f"Java jar is missing native assets: {missing}")
+          print(f"Verified all {len(expected)} Rust runtime assets in {jars[0]}")
+          PY
+          mkdir -p dist/prepared/java
+          cp sdks/java/target/ish-harness-0.1.0.jar dist/prepared/java/
+          cp sdks/java/target/ish-harness-0.1.0-sources.jar dist/prepared/java/
+          cp sdks/java/target/ish-harness-0.1.0-javadoc.jar dist/prepared/java/
+          cp sdks/java/pom.xml dist/prepared/java/ish-harness-0.1.0.pom
+
+      - name: Verify prepared release set and write provenance manifest
+        env:
+          CI_RUN_ID: ${{ needs.guard.outputs.ci_run_id }}
+          CI_SHA: ${{ needs.guard.outputs.source_sha }}
+          RELEASE_VERSION: ${{ steps.version.outputs.release_version }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import tarfile
+          from pathlib import Path
+
+          root = Path("dist/prepared")
+          pypi = sorted(p.name for p in (root / "pypi").iterdir())
+          nuget = sorted(p.name for p in (root / "nuget").glob("*.nupkg"))
+          java = sorted(p.name for p in (root / "java").iterdir())
+          npm = sorted(p.name for p in (root / "npm").glob("*.tgz"))
+          if len([name for name in pypi if name.endswith(".whl")]) != 4 or not any(name.endswith(".tar.gz") for name in pypi):
+              raise SystemExit(f"Unexpected PyPI artifact set: {pypi}")
+          if len(nuget) != 2:
+              raise SystemExit(f"Expected two NuGet packages, found: {nuget}")
+          if len([name for name in java if name.endswith(".jar")]) != 3 or not any(name.endswith(".pom") for name in java):
+              raise SystemExit(f"Unexpected Maven artifact set: {java}")
+          if len(npm) != 1:
+              raise SystemExit(f"Expected one tested npm tarball, found: {npm}")
+          with tarfile.open(root / "npm" / npm[0], "r:gz") as archive:
+              package = json.load(archive.extractfile("package/package.json"))
+          release_version = os.environ["RELEASE_VERSION"]
+          if package.get("name") != "ish-harness" or package.get("version") != release_version:
+              raise SystemExit(f"npm tarball is {package.get('name')}@{package.get('version')}, expected ish-harness@{release_version}")
+          (root / "release-manifest.json").write_text(json.dumps({
+              "ci_run_id": os.environ["CI_RUN_ID"],
+              "git_sha": os.environ["CI_SHA"],
+              "version": release_version,
+              "pypi": pypi,
+              "nuget": nuget,
+              "maven": java,
+              "npm": npm,
+          }, indent=2) + "\n")
+          print("Prepared PyPI, NuGet, Maven, and npm package sets from tested CI artifacts.")
+          PY
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ish-prepared-release
+          path: dist/prepared/
+          if-no-files-found: error
+          retention-days: 7
+
+  approve:
+    name: Approve coordinated package release
+    needs: prepare
+    runs-on: ubuntu-latest
+    environment:
+      name: release-approval
+    steps:
+      - name: Confirm the prepared release
+        run: echo "The tested release packages are prepared; approval authorizes publication to all registries and creation of the Go module tag."
+
+  publish:
+    name: Publish and track all registries
+    needs: [approve, prepare]
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Dispatch publishers and the Go module tag workflow, then wait
+        uses: actions/github-script@v7
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.release_version }}
+          SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
+        with:
+          script: |
+            const targets = [
+              '.github/workflows/publish-crates.yml',
+              '.github/workflows/release-pypi.yml',
+              '.github/workflows/release-nuget.yml',
+              '.github/workflows/release-maven.yml',
+              '.github/workflows/release-npm.yml',
+              '.github/workflows/release-go.yml',
+            ];
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const priorIds = new Map();
+            const workflows = new Map();
+            for (const path of targets) {
+              const { data: workflow } = await github.rest.actions.getWorkflow({ owner, repo, workflow_id: path });
+              workflows.set(path, workflow.id);
+              const { data } = await github.rest.actions.listWorkflowRuns({ owner, repo, workflow_id: workflow.id, branch: 'main', per_page: 100 });
+              priorIds.set(path, new Set(data.workflow_runs.map(run => run.id)));
+            }
+            const startedAt = Date.now() - 5000;
+            const inputs = {
+              publish: true,
+              release_run_id: String(context.runId),
+            };
+            for (const path of targets) {
+              const dispatchInputs = path.endsWith('/release-go.yml')
+                ? { version: process.env.RELEASE_VERSION, source_sha: process.env.SOURCE_SHA, release_run_id: String(context.runId) }
+                : inputs;
+              await github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id: path, ref: 'main', inputs: dispatchInputs });
+              core.info(`Dispatched ${path} using prepared artifact run ${context.runId}.`);
+            }
+
+            const started = new Map();
+            const completed = new Map();
+            const deadline = Date.now() + 2 * 60 * 60 * 1000;
+            while (Date.now() < deadline) {
+              for (const path of targets) {
+                if (completed.has(path)) continue;
+                const { data } = await github.rest.actions.listWorkflowRuns({
+                  owner,
+                  repo,
+                  workflow_id: workflows.get(path),
+                  branch: 'main',
+                  event: 'workflow_dispatch',
+                  per_page: 100,
+                });
+                let run = started.get(path);
+                if (!run) {
+                  run = data.workflow_runs.find(candidate =>
+                    !priorIds.get(path).has(candidate.id) &&
+                    Date.parse(candidate.created_at) >= startedAt &&
+                    candidate.head_sha === context.sha
+                  );
+                  if (run) {
+                    started.set(path, run);
+                    core.info(`${path} started as run ${run.id}.`);
+                  }
+                } else {
+                  const latest = data.workflow_runs.find(candidate => candidate.id === run.id);
+                  if (latest) run = latest;
+                }
+                if (!run) continue;
+                if (run.status === 'waiting') {
+                  throw new Error(`${path} is waiting for a second environment approval. Remove reviewer rules from its registry environment; release-approval is the single gate.`);
+                }
+                if (run.status === 'completed') {
+                  if (run.conclusion !== 'success') {
+                    completed.set(path, run.conclusion || 'failure');
+                    core.error(`${path} run ${run.id} concluded ${run.conclusion}.`);
+                  } else {
+                    completed.set(path, 'success');
+                    core.info(`${path} run ${run.id} succeeded.`);
+                  }
+                }
+              }
+              if (completed.size === targets.length) {
+                const failures = [...completed].filter(([, conclusion]) => conclusion !== 'success');
+                if (failures.length) throw new Error(`Publisher workflows failed: ${failures.map(([path, result]) => `${path}=${result}`).join(', ')}`);
+                core.info('All registry publishers and the Go module tag workflow completed successfully.');
+                return;
+              }
+              await new Promise(resolve => setTimeout(resolve, 15000));
+            }
+            const pending = targets.filter(path => !completed.has(path));
+            throw new Error(`Timed out waiting for publisher workflows: ${pending.join(', ')}`);
