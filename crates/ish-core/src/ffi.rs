@@ -71,6 +71,29 @@ where
         .map_err(|error| format!("Tokio FFI task failed: {error}"))
 }
 
+/// Run callback-driven workflow execution on a dedicated Rust-owned runtime
+/// thread. Storage and step callbacks are dispatched to separate host threads,
+/// so no Tokio enter guard crosses the C callback boundary. Isolating these
+/// workflows from the shared runtime also avoids Windows cgo thread-local
+/// context corruption when the workflow performs concurrent connector calls.
+fn run_on_ffi_current_thread_runtime<T, F>(future: F) -> Result<T, String>
+where
+    T: Send,
+    F: Future<Output = T> + Send,
+{
+    std::thread::scope(|scope| {
+        let task = scope.spawn(move || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| format!("failed to build workflow FFI runtime: {error}"))
+                .map(|runtime| runtime.block_on(future))
+        });
+        task.join()
+            .map_err(|_| "Tokio workflow FFI task panicked".to_string())?
+    })
+}
+
 async fn run_on_host_callback_thread<T, F>(name: &'static str, callback: F) -> Result<T, String>
 where
     T: Send + 'static,
@@ -111,8 +134,8 @@ fn ensure_outside_tokio_runtime() -> Result<(), String> {
 #[cfg(test)]
 mod host_callback_thread_tests {
     use super::{
-        run_on_host_callback_thread, run_on_host_callback_thread_sync,
-        run_on_shared_ffi_runtime_no_enter,
+        run_on_ffi_current_thread_runtime, run_on_host_callback_thread,
+        run_on_host_callback_thread_sync, run_on_shared_ffi_runtime_no_enter,
     };
 
     #[test]
@@ -156,6 +179,24 @@ mod host_callback_thread_tests {
             assert!(!callback_saw_runtime);
             assert!(tokio::runtime::Handle::try_current().is_ok());
         });
+    }
+
+    #[test]
+    fn callback_workflow_runtime_isolated_from_host_and_callback_threads() {
+        let result = run_on_ffi_current_thread_runtime(async {
+            assert!(tokio::runtime::Handle::try_current().is_ok());
+            run_on_host_callback_thread("test-current-thread-workflow-callback", || {
+                tokio::runtime::Handle::try_current().is_ok()
+            })
+            .await
+            .unwrap()
+        })
+        .unwrap();
+        assert!(
+            !result,
+            "host callback must not inherit Tokio runtime context"
+        );
+        assert!(tokio::runtime::Handle::try_current().is_err());
     }
 }
 
