@@ -176,7 +176,7 @@ pub unsafe extern "C" fn ish_ffi_workflow_graph_run(
             user_data: user_data as usize,
             step_name: None,
         };
-        let outcome = super::run_on_shared_ffi_runtime_callback(async move {
+        let outcome = super::run_on_shared_ffi_runtime_no_enter(async move {
             crate::workflows::Workflow::run_spec_json(
                 &logger,
                 &workflow_id,
@@ -278,7 +278,7 @@ pub unsafe extern "C" fn ish_ffi_workflow_callback_step_run(
         };
         super::ensure_outside_tokio_runtime()?;
         let cancellation = token.as_ref().map(|token| token.token.clone());
-        let outcome = super::run_on_shared_ffi_runtime_callback(async move {
+        let outcome = super::run_on_shared_ffi_runtime_no_enter(async move {
             crate::workflows::run_durable_step_with_store_cancelable(
                 store.as_ref(),
                 &workflow_id,

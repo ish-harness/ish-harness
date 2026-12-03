@@ -384,7 +384,7 @@ pub(super) fn dispatch(
                 Some(Value::String(version)) => Some(version.clone()),
                 Some(_) => return Err("client_version must be a string or null".into()),
             };
-            let client = super::run_on_shared_ffi_runtime(async move {
+            let client = super::run_on_shared_ffi_runtime_no_enter(async move {
                 crate::mcp::transports::NativeMcpClient::start_stdio_with_client_info(
                     command,
                     cwd,
@@ -432,7 +432,7 @@ pub(super) fn dispatch(
                 Some(Value::String(version)) => Some(version.clone()),
                 Some(_) => return Err("client_version must be a string or null".into()),
             };
-            let client = super::run_on_shared_ffi_runtime(async move {
+            let client = super::run_on_shared_ffi_runtime_no_enter(async move {
                 crate::mcp::transports::NativeMcpClient::start_http_with_client_info(
                     url,
                     headers,
@@ -460,7 +460,7 @@ pub(super) fn dispatch(
                 .unwrap_or("")
                 .to_owned();
             let params = args.get("params").cloned().unwrap_or_else(|| json!({}));
-            let result = super::run_on_shared_ffi_runtime(async move {
+            let result = super::run_on_shared_ffi_runtime_no_enter(async move {
                 match action.as_str() {
                     "list_tools" => client
                         .list_tools()
@@ -539,7 +539,7 @@ pub(super) fn dispatch(
                 .ok_or("method is required")?
                 .to_owned();
             let params = args.get("params").cloned().unwrap_or_else(|| json!({}));
-            super::run_on_shared_ffi_runtime(async move {
+            super::run_on_shared_ffi_runtime_no_enter(async move {
                 client.send_notification(&method, &params).await
             })??;
             Ok(json!({"sent":true}))
