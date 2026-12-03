@@ -307,7 +307,7 @@ jobs:
           from pathlib import Path
 
           root = Path("dist/prepared")
-          pypi = sorted(p.name for p in (root / "pypi").iterdir())
+          pypi = sorted(p.name for p in (root / "pypi").iterdir() if p.name.endswith((".whl", ".tar.gz")))
           nuget = sorted(p.name for p in (root / "nuget").glob("*.nupkg"))
           java = sorted(p.name for p in (root / "java").iterdir())
           npm = sorted(p.name for p in (root / "npm").glob("*.tgz"))
@@ -353,102 +353,319 @@ jobs:
       - name: Confirm the prepared release
         run: echo "The tested release packages are prepared; approval authorizes publication to all registries and creation of the Go module tag."
 
-  publish:
-    name: Publish and track all registries
+  publish-crates:
+    name: Publish Rust crates
+    needs: [approve, prepare]
+    runs-on: ubuntu-latest
+    environment: crates-io
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.source_sha }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v7
+        with:
+          name: ish-prepared-release
+          path: dist/prepared
+      - name: Verify release manifest and source commit
+        env:
+          EXPECTED_SHA: ${{ needs.prepare.outputs.source_sha }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          manifest = json.loads(Path('dist/prepared/release-manifest.json').read_text())
+          if manifest.get('git_sha') != os.environ['EXPECTED_SHA']:
+              raise SystemExit('Prepared release manifest does not match the approved source commit')
+          PY
+      - name: Verify crate archives and package builds
+        run: python3 sdks/conformance/check_rust_packages.py
+      - name: Require crates.io publishing token
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          if [[ -z "${CARGO_REGISTRY_TOKEN:-}" ]]; then
+            echo "The crates-io environment needs CARGO_REGISTRY_TOKEN." >&2
+            exit 1
+          fi
+      - name: Publish crates in dependency order
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: python3 sdks/conformance/publish_crates.py
+
+  publish-pypi:
+    name: Publish Python packages to PyPI
+    needs: [approve, prepare]
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: ish-prepared-release
+          path: dist/prepared
+      - name: Verify prepared distributions
+        env:
+          EXPECTED_SHA: ${{ needs.prepare.outputs.source_sha }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          root = Path('dist/prepared')
+          manifest = json.loads((root / 'release-manifest.json').read_text())
+          if manifest.get('git_sha') != os.environ['EXPECTED_SHA']:
+              raise SystemExit('Prepared PyPI release does not match the approved source commit')
+          actual = sorted(p.name for p in (root / 'pypi').iterdir() if p.is_file() and p.name.endswith(('.whl', '.tar.gz')))
+          expected = sorted(n for n in manifest.get('pypi', []) if n.endswith(('.whl', '.tar.gz')))
+          if len([n for n in actual if n.endswith('.whl')]) != 4 or len([n for n in actual if n.endswith('.tar.gz')]) != 1 or actual != expected:
+              raise SystemExit(f'Prepared PyPI files differ from manifest: {actual} != {expected}')
+          PY
+      - name: Publish to PyPI using trusted publishing
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/prepared/pypi/
+
+  publish-nuget:
+    name: Publish .NET packages to NuGet
+    needs: [approve, prepare]
+    runs-on: ubuntu-latest
+    environment: nuget
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/download-artifact@v7
+        with:
+          name: ish-prepared-release
+          path: dist/prepared
+      - name: Verify prepared NuGet packages
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          root = Path('dist/prepared')
+          manifest = json.loads((root / 'release-manifest.json').read_text())
+          actual = sorted(p.name for p in (root / 'nuget').glob('*.nupkg'))
+          expected = sorted(manifest.get('nuget', []))
+          if len(expected) != 2 or actual != expected:
+              raise SystemExit(f'Prepared NuGet packages differ from manifest: {actual} != {expected}')
+          PY
+      - name: Authenticate with NuGet trusted publishing
+        id: nuget-login
+        uses: NuGet/login@v1
+        with:
+          user: harishmashetty
+      - name: Push prepared packages to nuget.org
+        run: dotnet nuget push 'dist/prepared/nuget/*.nupkg' --api-key "${{ steps.nuget-login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate
+
+  publish-maven:
+    name: Sign and publish Java package to Maven Central
+    needs: [approve, prepare]
+    runs-on: ubuntu-latest
+    environment: maven-central
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          gpg-private-key: ${{ secrets.MAVEN_GPG_PRIVATE_KEY }}
+          gpg-passphrase: MAVEN_GPG_PASSPHRASE
+      - uses: actions/download-artifact@v7
+        with:
+          name: ish-prepared-release
+          path: dist/prepared
+      - name: Verify prepared Maven coordinates and files
+        id: prepared
+        env:
+          EXPECTED_SHA: ${{ needs.prepare.outputs.source_sha }}
+        run: |
+          python3 - <<'PY'
+          import json, os, xml.etree.ElementTree as ET
+          from pathlib import Path
+          root = Path('dist/prepared')
+          manifest = json.loads((root / 'release-manifest.json').read_text())
+          if manifest.get('git_sha') != os.environ['EXPECTED_SHA']:
+              raise SystemExit('Prepared Maven release does not match the approved source commit')
+          java_dir = root / 'java'
+          poms = list(java_dir.glob('*.pom'))
+          if len(poms) != 1:
+              raise SystemExit(f'Expected exactly one Maven POM, found {poms}')
+          ns = {'m': 'http://maven.apache.org/POM/4.0.0'}
+          pom = ET.parse(poms[0]).getroot()
+          group = pom.findtext('m:groupId', namespaces=ns)
+          artifact = pom.findtext('m:artifactId', namespaces=ns)
+          version = pom.findtext('m:version', namespaces=ns)
+          expected = {f'{artifact}-{version}.jar', f'{artifact}-{version}-sources.jar', f'{artifact}-{version}-javadoc.jar', f'{artifact}-{version}.pom'}
+          actual = {p.name for p in java_dir.iterdir() if p.is_file()}
+          if group != 'io.github.ish-harness' or artifact != 'ish-harness' or not version or actual != expected or set(manifest.get('maven', [])) != expected:
+              raise SystemExit(f'Unexpected Maven coordinates or files: {group}:{artifact}:{version}, {sorted(actual)}')
+          output = os.environ['GITHUB_OUTPUT']
+          with open(output, 'a', encoding='utf-8') as f:
+              f.write(f'group_path={group.replace(".", "/")}\nartifact={artifact}\nversion={version}\n')
+          PY
+      - name: Sign prepared artifacts and build Central bundle
+        id: bundle
+        env:
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${MAVEN_GPG_PASSPHRASE:-}" ]]; then echo 'MAVEN_GPG_PASSPHRASE is required.' >&2; exit 1; fi
+          staging="${RUNNER_TEMP}/maven-central-staging/${{ steps.prepared.outputs.group_path }}/${{ steps.prepared.outputs.artifact }}/${{ steps.prepared.outputs.version }}"
+          mkdir -p "$staging"
+          cp dist/prepared/java/* "$staging/"
+          for artifact in "$staging"/*.jar "$staging"/*.pom; do
+            gpg --batch --yes --pinentry-mode loopback --passphrase "$MAVEN_GPG_PASSPHRASE" --armor --detach-sign --output "${artifact}.asc" "$artifact"
+            md5sum "$artifact" | cut -d ' ' -f 1 > "${artifact}.md5"
+            sha1sum "$artifact" | cut -d ' ' -f 1 > "${artifact}.sha1"
+          done
+          bundle="${RUNNER_TEMP}/ish-harness-${{ steps.prepared.outputs.version }}-central-bundle.zip"
+          (cd "${RUNNER_TEMP}/maven-central-staging" && zip -qr "$bundle" .)
+          echo "bundle=$bundle" >> "$GITHUB_OUTPUT"
+      - name: Upload and wait for Maven Central publication
+        env:
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          BUNDLE: ${{ steps.bundle.outputs.bundle }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${MAVEN_CENTRAL_USERNAME:-}" || -z "${MAVEN_CENTRAL_PASSWORD:-}" ]]; then echo 'Maven Central user-token credentials are required.' >&2; exit 1; fi
+          auth="$(printf '%s:%s' "$MAVEN_CENTRAL_USERNAME" "$MAVEN_CENTRAL_PASSWORD" | base64 | tr -d '\n')"
+          deployment_id="$(curl --fail --silent --show-error --header "Authorization: Bearer ${auth}" --form "bundle=@${BUNDLE};type=application/octet-stream" 'https://central.sonatype.com/api/v1/publisher/upload?publishingType=AUTOMATIC&name=ish-harness-java')"
+          if [[ -z "$deployment_id" ]]; then echo 'Maven Central did not return a deployment ID.' >&2; exit 1; fi
+          echo "Submitted Java release bundle as deployment ${deployment_id}."
+          for attempt in $(seq 1 120); do
+            status_json="$(curl --fail --silent --show-error --request POST --header "Authorization: Bearer ${auth}" "https://central.sonatype.com/api/v1/publisher/status?id=${deployment_id}")"
+            state="$(jq -r '.deploymentState // empty' <<< "$status_json")"
+            case "$state" in
+              PUBLISHED) echo 'Maven Central reports the Java release as PUBLISHED.'; exit 0 ;;
+              FAILED) echo "$status_json" | jq . >&2; exit 1 ;;
+              PENDING|VALIDATING|VALIDATED|PUBLISHING) echo "Maven Central deployment ${deployment_id}: ${state} (${attempt}/120)." ;;
+              *) echo "Unexpected Maven Central response: $status_json" >&2; exit 1 ;;
+            esac
+            sleep 15
+          done
+          echo "Timed out waiting for Maven Central deployment ${deployment_id}." >&2
+          exit 1
+
+  inspect-npm:
+    name: Check prepared npm version
+    needs: [approve, prepare]
+    runs-on: ubuntu-latest
+    outputs:
+      exists: ${{ steps.inspect.outputs.exists }}
+      tarball: ${{ steps.inspect.outputs.tarball }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: ish-prepared-release
+          path: dist/prepared
+      - name: Verify npm artifact and query registry
+        id: inspect
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, tarfile
+          from pathlib import Path
+          root = Path('dist/prepared')
+          manifest = json.loads((root / 'release-manifest.json').read_text())
+          tarballs = sorted((root / 'npm').glob('ish-harness-*.tgz'))
+          if len(tarballs) != 1 or manifest.get('npm') != [tarballs[0].name]:
+              raise SystemExit(f'Unexpected npm tarball set: {[p.name for p in tarballs]}')
+          with tarfile.open(tarballs[0], 'r:gz') as archive:
+              package = json.load(archive.extractfile('package/package.json'))
+          if package.get('name') != 'ish-harness' or package.get('version') != manifest.get('version'):
+              raise SystemExit('Prepared npm tarball does not match the release manifest')
+          print(f"version={manifest['version']}")
+          print(f'tarball={tarballs[0].name}')
+          PY
+          version="$(sed -n 's/^version=//p' "$GITHUB_OUTPUT" | tail -n 1)"
+          status="$(curl --silent --show-error --output /tmp/npm-version.json --write-out '%{http_code}' "https://registry.npmjs.org/ish-harness/${version}")"
+          case "$status" in
+            200) echo 'exists=true' >> "$GITHUB_OUTPUT"; echo "ish-harness@${version} already exists; publishing will be skipped." ;;
+            404) echo 'exists=false' >> "$GITHUB_OUTPUT"; echo "ish-harness@${version} is not published." ;;
+            *) cat /tmp/npm-version.json >&2; echo "Unexpected npm registry response: HTTP ${status}" >&2; exit 1 ;;
+          esac
+
+  publish-npm:
+    name: Publish npm package via OIDC
+    needs: [approve, inspect-npm]
+    if: needs.inspect-npm.outputs.exists != 'true'
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@v7
+        with:
+          name: ish-prepared-release
+          path: dist/prepared
+      - name: Upgrade npm for trusted publishing
+        run: npm install --global npm@latest
+      - name: Publish tested tarball with provenance
+        run: npm publish "dist/prepared/npm/${{ needs.inspect-npm.outputs.tarball }}" --provenance --access public
+
+  publish-go-tag:
+    name: Create Go module version tag
     needs: [approve, prepare]
     runs-on: ubuntu-latest
     permissions:
-      actions: write
-      contents: read
+      actions: read
+      contents: write
     steps:
-      - name: Dispatch publishers and the Go module tag workflow, then wait
-        uses: actions/github-script@v7
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.source_sha }}
+          fetch-depth: 0
+      - uses: actions/download-artifact@v7
+        with:
+          name: ish-prepared-release
+          path: dist/prepared
+      - name: Validate manifest and create tag
         env:
           RELEASE_VERSION: ${{ needs.prepare.outputs.release_version }}
           SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
-        with:
-          script: |
-            const targets = [
-              '.github/workflows/publish-crates.yml',
-              '.github/workflows/release-pypi.yml',
-              '.github/workflows/release-nuget.yml',
-              '.github/workflows/release-maven.yml',
-              '.github/workflows/release-npm.yml',
-              '.github/workflows/release-go.yml',
-            ];
-            const owner = context.repo.owner;
-            const repo = context.repo.repo;
-            const priorIds = new Map();
-            const workflows = new Map();
-            for (const path of targets) {
-              const { data: workflow } = await github.rest.actions.getWorkflow({ owner, repo, workflow_id: path });
-              workflows.set(path, workflow.id);
-              const { data } = await github.rest.actions.listWorkflowRuns({ owner, repo, workflow_id: workflow.id, branch: 'main', per_page: 100 });
-              priorIds.set(path, new Set(data.workflow_runs.map(run => run.id)));
-            }
-            const startedAt = Date.now() - 5000;
-            const inputs = {
-              publish: true,
-              release_run_id: String(context.runId),
-            };
-            for (const path of targets) {
-              const dispatchInputs = path.endsWith('/release-go.yml')
-                ? { version: process.env.RELEASE_VERSION, source_sha: process.env.SOURCE_SHA, release_run_id: String(context.runId) }
-                : inputs;
-              await github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id: path, ref: 'main', inputs: dispatchInputs });
-              core.info(`Dispatched ${path} using prepared artifact run ${context.runId}.`);
-            }
-
-            const started = new Map();
-            const completed = new Map();
-            const deadline = Date.now() + 2 * 60 * 60 * 1000;
-            while (Date.now() < deadline) {
-              for (const path of targets) {
-                if (completed.has(path)) continue;
-                const { data } = await github.rest.actions.listWorkflowRuns({
-                  owner,
-                  repo,
-                  workflow_id: workflows.get(path),
-                  branch: 'main',
-                  event: 'workflow_dispatch',
-                  per_page: 100,
-                });
-                let run = started.get(path);
-                if (!run) {
-                  run = data.workflow_runs.find(candidate =>
-                    !priorIds.get(path).has(candidate.id) &&
-                    Date.parse(candidate.created_at) >= startedAt &&
-                    candidate.head_sha === context.sha
-                  );
-                  if (run) {
-                    started.set(path, run);
-                    core.info(`${path} started as run ${run.id}.`);
-                  }
-                } else {
-                  const latest = data.workflow_runs.find(candidate => candidate.id === run.id);
-                  if (latest) run = latest;
-                }
-                if (!run) continue;
-                if (run.status === 'waiting') {
-                  throw new Error(`${path} is waiting for a second environment approval. Remove reviewer rules from its registry environment; release-approval is the single gate.`);
-                }
-                if (run.status === 'completed') {
-                  if (run.conclusion !== 'success') {
-                    completed.set(path, run.conclusion || 'failure');
-                    core.error(`${path} run ${run.id} concluded ${run.conclusion}.`);
-                  } else {
-                    completed.set(path, 'success');
-                    core.info(`${path} run ${run.id} succeeded.`);
-                  }
-                }
-              }
-              if (completed.size === targets.length) {
-                const failures = [...completed].filter(([, conclusion]) => conclusion !== 'success');
-                if (failures.length) throw new Error(`Publisher workflows failed: ${failures.map(([path, result]) => `${path}=${result}`).join(', ')}`);
-                core.info('All registry publishers and the Go module tag workflow completed successfully.');
-                return;
-              }
-              await new Promise(resolve => setTimeout(resolve, 15000));
-            }
-            const pending = targets.filter(path => !completed.has(path));
-            throw new Error(`Timed out waiting for publisher workflows: ${pending.join(', ')}`);
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          manifest = json.loads(Path('dist/prepared/release-manifest.json').read_text())
+          if manifest.get('version') != os.environ['RELEASE_VERSION'] or manifest.get('git_sha') != os.environ['SOURCE_SHA']:
+              raise SystemExit('Go tag does not match the approved release manifest')
+          PY
+          tag="sdks/go/v${RELEASE_VERSION}"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          remote_refs="$(git ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}")"
+          if [[ -n "$remote_refs" ]]; then
+            tagged_sha="$(printf '%s\n' "$remote_refs" | awk '$2 ~ /\^\{\}$/ { print $1; exit }')"
+            if [[ -z "$tagged_sha" ]]; then tagged_sha="$(printf '%s\n' "$remote_refs" | awk -v tag="refs/tags/$tag" '$2 == tag { print $1; exit }')"; fi
+            [[ "$tagged_sha" == "$SOURCE_SHA" ]] || { echo "$tag points to $tagged_sha, expected $SOURCE_SHA." >&2; exit 1; }
+            echo "$tag already points to the approved commit."
+            exit 0
+          fi
+          git tag -a "$tag" -m "chore(go): release $tag"
+          git push origin "$tag"

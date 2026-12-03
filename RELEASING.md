@@ -1,59 +1,57 @@
 # Coordinated package release
 
-The **Release all packages** workflow automatically starts after a successful
-`CI` run on `main`. It prepares the Rust crate source, Python wheels and source
-distribution, .NET NuGet packages, Java Maven artifacts, and the tested npm
-tarball, then pauses once at `release-approval`. After approval it publishes the
-prepared packages and creates the Go module tag. Native libraries, Python
-wheels, and the npm tarball are reused from CI; they are not rebuilt for release.
+The **Release all packages** workflow runs after successful CI on `main`. It
+prepares the release from the exact tested commit, then pauses once at the
+`release-approval` environment. After approval, jobs in that same
+`.github/workflows/release-all.yml` workflow publish Rust crates, Python wheels,
+NuGet packages, Maven artifacts, and the npm package, and create the Go module
+tag. CI-built native libraries, Python wheels, and the npm tarball are reused.
 
-## Approval gate configuration
+## Approval and registry configuration
 
-The `release-approval` environment is configured to require Harish's approval
-and accepts deployments from protected branches. This is the one human approval
-gate for a coordinated release.
+Only `release-approval` should require a human reviewer. The registry
+environments (`crates-io`, `pypi`, `nuget`, `maven-central`, and `npm`) must not
+have required-reviewer rules; they hold credentials and scope OIDC identities.
 
-Keep the existing `crates-io`, `pypi`, `nuget`, `maven-central`, and `npm` environment
-names and their secrets/trusted-publisher configuration. Remove reviewer
-requirements from those registry environments after the publisher
-workflows reach `main`, so the publisher workflows do not pause for a second
-approval. Keep their secrets and trusted-publisher configuration. The npm OIDC
-trusted publisher must identify `.github/workflows/release-npm.yml` and use the
-`npm` environment; no npm token secret is used. Publisher workflow filenames
-are part of registry trust configuration and must remain unchanged.
+Trusted publishers that match an individual workflow filename must be updated
+to the consolidated filename `.github/workflows/release-all.yml` (provider UIs
+usually ask for the filename `release-all.yml`, without the directory prefix):
 
-## Publish
+- **PyPI**: publisher owner `ish-harness`, repository `ish-harness`, workflow
+  `release-all.yml`, environment `pypi`.
+- **npm**: publisher owner `ish-harness`, repository `ish-harness`, workflow
+  `release-all.yml`, environment `npm`.
+- **NuGet**: trusted publishing owner `ish-harness`, repository `ish-harness`,
+  workflow `release-all.yml`, environment `nuget`.
+- **crates.io**: this workflow currently uses the `CARGO_REGISTRY_TOKEN` secret
+  in the `crates-io` environment. If switching to crates.io Trusted Publishing,
+  register owner `ish-harness`, repository `ish-harness`, workflow
+  `release-all.yml`, environment `crates-io`, and update the job to exchange its
+  OIDC token for a short-lived Cargo token.
+- **Maven Central**: this workflow uses the Maven Central user-token and GPG
+  signing secrets stored in `maven-central`; it does not use workflow OIDC.
 
-1. Let `CI` finish successfully on `main`. The coordinator checks that the run
-   produced four `ish-wheel-*` artifacts, four `ish-c-abi-*` artifacts, and the
-   `ish-typescript-npm-tarball`. Artifacts are retained for seven days.
-2. The coordinator checks out the exact commit tested by CI, builds the Python
-   source distribution, assembles NuGet and Java packages from the tested
-   native libraries, and uploads the complete release manifest.
-3. Approve the single deployment to `release-approval`. The coordinator then
-   dispatches the registry publishers and Go tag workflow and waits for them.
+Keep all listed environments and their secrets. Only the trusted-publisher
+workflow identity changes. The workflow needs the `id-token: write` permission
+for the PyPI, npm, and NuGet publishing jobs.
 
-For a deliberate retry or manually selected successful CI run, use **Actions →
-Release all packages** on `main`, enter its `ci_run_id`, and set `publish` to
-`true`. The selected CI run must be successful and correspond to the current
-`main` commit.
+## Release steps
 
-The publisher workflows retain their existing paths:
+1. Let CI finish successfully on `main`. The coordinator validates the tested
+   run and its four Python wheel artifacts, four native library artifacts, and
+   tested npm tarball.
+2. The coordinator checks out the tested commit, builds the Python source
+   distribution, and assembles the NuGet and Java packages from CI's native
+   libraries. It uploads one prepared release artifact and manifest.
+3. Approve the single deployment to `release-approval`. Registry publishing
+   jobs then run in parallel from the same workflow and consume that artifact.
 
-- `.github/workflows/publish-crates.yml`
-- `.github/workflows/release-pypi.yml`
-- `.github/workflows/release-nuget.yml`
-- `.github/workflows/release-maven.yml`
-- `.github/workflows/release-npm.yml`
-- `.github/workflows/release-go.yml`
+For a deliberate retry, use **Actions → Release all packages** on `main`, enter
+the successful CI run ID, and set `publish` to `true`. The selected CI run must
+be successful on `main` and match the current source commit.
 
-Each publisher receives the coordinated workflow run ID and retrieves its
-prepared package from that run. npm publication uses OIDC trusted publishing
-with provenance and skips cleanly if the exact version is already on npm. The
-Go workflow creates `sdks/go/v<version>` only after the same approval and treats
-an existing tag at the approved commit as a successful no-op.
-
-If crates.io reports a temporary new-crate rate limit, the publisher may have
-already published earlier crates in dependency order. Wait until the time in
-the crates.io response, then rerun the failed release with a fresh coordinator
-run. The crate publishing script skips versions already present on crates.io.
+The npm job skips publication if the exact version already exists. The Go tag
+job treats an existing `sdks/go/v<version>` tag at the approved commit as a
+successful no-op. Crate publishing is dependency ordered and may partially
+complete before a registry rate limit; the script skips crate versions already
+published when a later release run retries.
