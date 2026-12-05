@@ -18,26 +18,28 @@ public final class BM25Index implements AutoCloseable {
   private boolean closed;
 
   public BM25Index(IshClient client) {
-    this(client, 1.5, 0.75);
+    this(client, JSON.createObjectNode());
   }
 
   public BM25Index(IshClient client, double k1, double b) {
+    this(client, JSON.valueToTree(Map.of("k1", k1, "b", b)));
+  }
+
+  private BM25Index(IshClient client, JsonNode options) {
     this.client = Objects.requireNonNull(client, "client");
     this.handle =
         client
-            .invoke("bm25.create", JSON.valueToTree(Map.of("k1", k1, "b", b)))
+            .invoke("bm25.create", options)
             .path("handle")
             .asText();
     if (handle.isBlank()) throw new IshClient.IshException("Rust did not return a BM25 handle");
   }
 
   public int documentCount() {
-    ensureOpen();
     return invoke("bm25.num_docs", Map.of("handle", handle)).path("num_docs").asInt();
   }
 
   public List<String> tokenize(String text) {
-    ensureOpen();
     List<String> result = new ArrayList<>();
     invoke("bm25.tokenize", Map.of("text", text)).path("tokens").forEach(token -> result.add(token.asText()));
     return List.copyOf(result);
@@ -48,7 +50,6 @@ public final class BM25Index implements AutoCloseable {
   }
 
   public int addDocument(String text, Object metadataValue) {
-    ensureOpen();
     var payload = JSON.createObjectNode();
     payload.put("handle", handle);
     payload.put("text", text);
@@ -57,14 +58,17 @@ public final class BM25Index implements AutoCloseable {
   }
 
   public List<Hit> search(String query) {
-    return search(query, 5);
+    return searchResults(invoke("bm25.search", Map.of("handle", handle, "query", query)));
   }
 
   public List<Hit> search(String query, int topK) {
-    ensureOpen();
+    return searchResults(
+        invoke("bm25.search", Map.of("handle", handle, "query", query, "top_k", topK)));
+  }
+
+  private List<Hit> searchResults(JsonNode response) {
     List<Hit> hits = new ArrayList<>();
-    invoke("bm25.search", Map.of("handle", handle, "query", query, "top_k", topK))
-        .path("results")
+    response.path("results")
         .forEach(
             item -> {
               int id = item.path("doc_id").asInt();
@@ -84,7 +88,5 @@ public final class BM25Index implements AutoCloseable {
     return client.invoke(operation, JSON.valueToTree(payload));
   }
 
-  private void ensureOpen() {
-    if (closed) throw new IllegalStateException("BM25Index is closed");
-  }
+
 }

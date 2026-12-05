@@ -45,8 +45,6 @@ public final class TransactionalSideEffectSupport {
 
   public TransactionalSideEffectSupport(IshClient client, String persistenceHandle) {
     this.client = Objects.requireNonNull(client, "client");
-    if (persistenceHandle == null || persistenceHandle.isBlank())
-      throw new IllegalArgumentException("persistenceHandle is required");
     this.persistenceHandle = persistenceHandle;
   }
 

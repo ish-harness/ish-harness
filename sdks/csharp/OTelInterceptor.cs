@@ -4,7 +4,7 @@ namespace Ish.Harness;
 
 public sealed record OTelInterceptorOptions(string? Endpoint = null, string? ServiceName = null,
     IReadOnlyDictionary<string, string>? Headers = null, string? TraceExportData = null,
-    bool ExportToMemory = false, bool Disabled = false, double ExportTimeoutSeconds = 0.0);
+    bool? ExportToMemory = null, bool? Disabled = null, double? ExportTimeoutSeconds = null);
 
 /// <summary>Thin lifecycle adapter for the Rust-owned OTLP exporter.</summary>
 public class OTelInterceptor : IDisposable
@@ -13,7 +13,7 @@ public class OTelInterceptor : IDisposable
     private readonly string _handle;
     private bool _closed;
 
-    public OTelInterceptor(IshClient client, OTelInterceptorOptions? options = null, bool genai = false,
+    public OTelInterceptor(IshClient client, OTelInterceptorOptions? options = null, bool? genai = null,
         string? preset = null, string? apiKey = null, string? secretKey = null)
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
@@ -27,12 +27,10 @@ public class OTelInterceptor : IDisposable
             secret_key = secretKey,
             service_name = configuration.ServiceName,
             trace_export_data = configuration.TraceExportData,
-            export_to_memory = configuration.ExportToMemory ? true : (bool?)null,
-            disabled = configuration.Disabled ? true : (bool?)null,
-            export_timeout = configuration.ExportTimeoutSeconds > 0
-                ? configuration.ExportTimeoutSeconds
-                : (double?)null,
-            genai = genai ? true : (bool?)null,
+            export_to_memory = configuration.ExportToMemory,
+            disabled = configuration.Disabled,
+            export_timeout = configuration.ExportTimeoutSeconds,
+            genai,
         });
         _handle = created.GetProperty("handle").GetString()!;
     }
@@ -43,17 +41,14 @@ public class OTelInterceptor : IDisposable
     /// <summary>Assign to AgentRunRequest.Lifecycle. Rust suppresses exporter errors.</summary>
     public JsonElement? OnLifecycle(JsonElement request)
     {
-        if (_closed) return null;
-        try { _client.Call("otel.exporter.on_lifecycle", new { handle = _handle, request }); }
-        catch { /* Export failures must not affect the agent run. */ }
+        _client.Call("otel.exporter.on_lifecycle", new { handle = _handle, request });
         return null;
     }
 
     public void Dispose()
     {
         if (_closed) return;
-        try { _client.Call("handle.close", new { handle = _handle }); }
-        catch { }
+        _client.Call("handle.close", new { handle = _handle });
         _closed = true;
     }
 }

@@ -44,7 +44,7 @@ pub fn mcp_server_dispatch_py(
 }
 
 #[pyfunction]
-#[pyo3(signature = (id_json, result_json, kind, resource_uri=None, prompt_description=None, modern=false, cacheable=false, server_name="ish-mcp-server", server_version="0.1.0"))]
+#[pyo3(signature = (id_json, result_json, kind, resource_uri=None, prompt_description=None, modern=false, cacheable=false, server_name="ish-mcp-server", server_version="0.1.1"))]
 pub fn mcp_server_complete_result_py(
     id_json: &str,
     result_json: &str,

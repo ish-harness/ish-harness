@@ -27,7 +27,6 @@ public sealed class TransactionalSideEffectSupport
     public TransactionalSideEffectSupport(IshClient client, string persistenceHandle)
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
-        ArgumentException.ThrowIfNullOrWhiteSpace(persistenceHandle);
         _persistenceHandle = persistenceHandle;
     }
 

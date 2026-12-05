@@ -15,11 +15,11 @@ crate-type = ["cdylib"]
 [dependencies]
 async-trait.workspace = true
 futures.workspace = true
-ish-data-plane = { version = "0.1.0", path = "../ish-data-plane" }
-ish-core = { version = "0.1.0", path = "../ish-core" }
-ish-engine = { version = "0.1.0", path = "../ish-engine" }
-ish-models = { version = "0.1.0", path = "../ish-models" }
-ish-workflows = { version = "0.1.0", path = "../ish-workflows" }
+ish-data-plane = { version = "0.1.1", path = "../ish-data-plane" }
+ish-core = { version = "0.1.1", path = "../ish-core" }
+ish-engine = { version = "0.1.1", path = "../ish-engine" }
+ish-models = { version = "0.1.1", path = "../ish-models" }
+ish-workflows = { version = "0.1.1", path = "../ish-workflows" }
 napi = { version = "3", features = ["async", "tokio_rt", "napi6"] }
 napi-derive = "3"
 serde_json.workspace = true

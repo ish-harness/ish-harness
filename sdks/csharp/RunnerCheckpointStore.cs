@@ -9,17 +9,14 @@ public sealed class RunnerCheckpointStore : IDisposable
     private bool _closed;
     public string Handle { get; }
 
-    public RunnerCheckpointStore(IshClient client, string databasePath)
+    public RunnerCheckpointStore(IshClient client, string persistenceHandle)
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
-        ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
-        Handle = _client.Call("persistence.create", new { path = databasePath, mode = "DiskSync" })
-            .GetProperty("handle").GetString()!;
+        Handle = persistenceHandle;
     }
 
     public JsonElement? Get(string runId)
     {
-        EnsureOpen();
         var checkpoint = _client.Call("runner.checkpoint.get", new { handle = Handle, run_id = runId })
             .GetProperty("checkpoint");
         return checkpoint.ValueKind == JsonValueKind.Null ? null : checkpoint.Clone();
@@ -27,7 +24,6 @@ public sealed class RunnerCheckpointStore : IDisposable
 
     public JsonElement Reconcile(string runId, ulong expectedRevision, ulong sequence, JsonElement state)
     {
-        EnsureOpen();
         return _client.Call("runner.checkpoint.reconcile", new
         {
             handle = Handle,
@@ -40,7 +36,6 @@ public sealed class RunnerCheckpointStore : IDisposable
 
     public void Flush()
     {
-        EnsureOpen();
         _client.Call("persistence.flush", new { handle = Handle });
     }
 
@@ -50,6 +45,4 @@ public sealed class RunnerCheckpointStore : IDisposable
         _client.Call("handle.close", new { handle = Handle });
         _closed = true;
     }
-
-    private void EnsureOpen() => ObjectDisposedException.ThrowIf(_closed, this);
 }

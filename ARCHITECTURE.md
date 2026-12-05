@@ -56,9 +56,9 @@ transport adapters.
 ## ABI checks
 
 The synchronized C ABI is version 1.99 with 361 registered operations and 208
-published request schemas. The declared differential suite contains 157 cases
-across six SDKs (942 comparisons). The strict gate also checks the two API
-inventories: 2,330 Rust declarations and 6,490 SDK declarations are mapped
+published request schemas. The declared differential suite contains 150 cases
+across six SDKs (900 comparisons). The strict gate also checks the two API
+inventories: 2,330 Rust declarations and 5,677 SDK declarations are mapped
 with zero unmapped items. The StorageConnector case covers connector-backed agent
 traces, spans, session messages, snapshot and approval-resume CAS, runner
 checkpoint digest rejection, and post-close errors; unified durable workflow control flow is also exercised across all six SDKs. API inventories map the public declarations

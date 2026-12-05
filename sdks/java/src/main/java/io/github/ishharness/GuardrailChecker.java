@@ -3,6 +3,7 @@ package io.github.ishharness;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 
@@ -14,22 +15,22 @@ public final class GuardrailChecker implements AutoCloseable {
   private boolean closed;
 
   public GuardrailChecker(IshClient client) {
-    this(client, List.of(), List.of());
+    this(client, null, null);
   }
 
   public GuardrailChecker(
       IshClient client, List<String> deniedCommands, List<String> blockedKeywords) {
     this.client = Objects.requireNonNull(client, "client");
+    Map<String, Object> request = new LinkedHashMap<>();
+    if (deniedCommands != null) request.put("denied_commands", deniedCommands);
+    if (blockedKeywords != null) request.put("blocked_keywords", blockedKeywords);
     this.handle =
-        invoke(
-                "guardrail.create",
-                Map.of("denied_commands", deniedCommands, "blocked_keywords", blockedKeywords))
+        invoke("guardrail.create", request)
             .path("handle")
             .asText();
   }
 
   public JsonNode check(String payload) {
-    ensureOpen();
     JsonNode violation =
         invoke("guardrail.check", Map.of("handle", handle, "payload", payload)).get("violation");
     return violation == null || violation.isNull() ? null : violation.deepCopy();
@@ -46,7 +47,5 @@ public final class GuardrailChecker implements AutoCloseable {
     return client.invoke(operation, JSON.valueToTree(values));
   }
 
-  private void ensureOpen() {
-    if (closed) throw new IllegalStateException("GuardrailChecker is closed");
-  }
+
 }

@@ -13,4 +13,4 @@ keywords = ["agents", "llm", "harness", "async"]
 categories = ["api-bindings", "asynchronous", "development-tools"]
 
 [dependencies]
-ish-core = { version = "0.1.0", path = "../ish-core" }
+ish-core = { version = "0.1.1", path = "../ish-core" }

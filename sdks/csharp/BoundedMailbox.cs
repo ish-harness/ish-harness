@@ -24,38 +24,35 @@ public sealed class BoundedMailbox : IDisposable
             tenant_id = tenantId
         }).GetProperty("handle").GetString()!;
     }
-    public long Send(string topic, JsonElement payload, string messageClass = "BestEffortTelemetry")
+    public long Send(string topic, JsonElement payload, string? messageClass = null)
     {
-        EnsureOpen();
-        return _client.Call("events.mailbox.send", new { handle = Handle, topic, payload, message_class = messageClass })
+        var request = new Dictionary<string, object?> { ["handle"] = Handle, ["topic"] = topic, ["payload"] = payload };
+        if (messageClass is not null) request["message_class"] = messageClass;
+        return _client.Call("events.mailbox.send", request)
             .GetProperty("sequence").GetInt64();
     }
     public JsonElement? Pop()
     {
-        EnsureOpen();
         var message = _client.Call("events.mailbox.pop", new { handle = Handle }).GetProperty("message");
         return message.ValueKind == JsonValueKind.Null ? null : message.Clone();
     }
     public JsonElement Stats()
     {
-        EnsureOpen();
         return _client.Call("events.mailbox.stats", new { handle = Handle });
     }
     public IReadOnlyList<JsonElement> DrainDeliveryGaps()
     {
-        EnsureOpen();
         return _client.Call("events.mailbox.delivery_gaps", new { handle = Handle }).GetProperty("delivery_gaps")
             .EnumerateArray().Select(item => item.Clone()).ToArray();
     }
     public IReadOnlyDictionary<string, string> StaticTelemetryTags(string messageClass, string status)
     {
-        EnsureOpen();
         var tags = _client.Call("events.mailbox.telemetry_tags", new { message_class = messageClass, status })
             .GetProperty("tags");
         return new Dictionary<string, string>
         {
-            ["event_class"] = tags.GetProperty("event_class").GetString() ?? "",
-            ["status"] = tags.GetProperty("status").GetString() ?? "",
+            ["event_class"] = tags.GetProperty("event_class").GetString()!,
+            ["status"] = tags.GetProperty("status").GetString()!,
         };
     }
     public void Dispose()
@@ -64,8 +61,5 @@ public sealed class BoundedMailbox : IDisposable
         _client.Call("handle.close", new { handle = Handle });
         _closed = true;
     }
-    private void EnsureOpen()
-    {
-        if (_closed) throw new ObjectDisposedException(nameof(BoundedMailbox));
-    }
+
 }

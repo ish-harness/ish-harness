@@ -12,7 +12,7 @@ public sealed partial class DurableWorkflow
     private readonly Dictionary<string, string> _workflowReducers = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Func<JsonElement, object?>> _workflowHandlers = new(StringComparer.Ordinal);
     private int? _workflowMaxSteps;
-    private bool _workflowCompensate;
+    private bool? _workflowCompensate;
 
     public DurableWorkflow Entry(string stepId) { _entry = stepId; return this; }
 
@@ -46,32 +46,34 @@ public sealed partial class DurableWorkflow
     }
     public DurableWorkflow AddJoinNode(string id, string handler) => AddJoinStep(id, handler);
 
-    public DurableWorkflow AddMapStep(string id, string handler, string itemsPath, string outputKey, int maxConcurrency = 1) =>
+    public DurableWorkflow AddMapStep(string id, string handler, string itemsPath, string outputKey, int? maxConcurrency = null) =>
         AddMapStep(id, handler, itemsPath, outputKey, maxConcurrency, null);
 
-    public DurableWorkflow AddMapStep(string id, string handler, string itemsPath, string outputKey, int maxConcurrency, JsonElement? options)
+    public DurableWorkflow AddMapStep(string id, string handler, string itemsPath, string outputKey, int? maxConcurrency, JsonElement? options)
     {
         var node = new Dictionary<string, object?> { ["id"] = id, ["kind"] = "map_fan_out", ["handler"] = handler,
-            ["items_path"] = itemsPath, ["output_key"] = outputKey, ["max_concurrency"] = maxConcurrency };
+            ["items_path"] = itemsPath, ["output_key"] = outputKey };
+        if (maxConcurrency.HasValue) node["max_concurrency"] = maxConcurrency.Value;
         if (options is { ValueKind: JsonValueKind.Object } value)
             foreach (var property in value.EnumerateObject()) node[property.Name] = property.Value.Clone();
         _workflowNodes.Add(node);
         return this;
     }
-    public DurableWorkflow AddMapStep(string id, Func<JsonElement, object?> handler, string itemsPath, string outputKey, int maxConcurrency = 1) =>
+    public DurableWorkflow AddMapStep(string id, Func<JsonElement, object?> handler, string itemsPath, string outputKey, int? maxConcurrency = null) =>
         AddMapStep(id, handler, itemsPath, outputKey, maxConcurrency, null);
 
-    public DurableWorkflow AddMapStep(string id, Func<JsonElement, object?> handler, string itemsPath, string outputKey, int maxConcurrency, JsonElement? options)
+    public DurableWorkflow AddMapStep(string id, Func<JsonElement, object?> handler, string itemsPath, string outputKey, int? maxConcurrency, JsonElement? options)
     {
         var node = new Dictionary<string, object?> { ["id"] = id, ["kind"] = "map_fan_out", ["handler"] = id,
-            ["items_path"] = itemsPath, ["output_key"] = outputKey, ["max_concurrency"] = maxConcurrency };
+            ["items_path"] = itemsPath, ["output_key"] = outputKey };
+        if (maxConcurrency.HasValue) node["max_concurrency"] = maxConcurrency.Value;
         if (options is { ValueKind: JsonValueKind.Object } value)
             foreach (var property in value.EnumerateObject()) node[property.Name] = property.Value.Clone();
         _workflowNodes.Add(node);
         _workflowHandlers[id] = handler;
         return this;
     }
-    public DurableWorkflow AddMapNode(string id, string handler, string itemsPath, string outputKey, int maxConcurrency = 1) =>
+    public DurableWorkflow AddMapNode(string id, string handler, string itemsPath, string outputKey, int? maxConcurrency = null) =>
         AddMapStep(id, handler, itemsPath, outputKey, maxConcurrency);
 
     public DurableWorkflow AddEdge(string from, string to)
@@ -87,23 +89,22 @@ public sealed partial class DurableWorkflow
     public DurableWorkflow SetReducer(string field, string reducer) { _workflowReducers[field] = reducer; return this; }
     public DurableWorkflow MaxSteps(int value) { _workflowMaxSteps = value; return this; }
     public DurableWorkflow WithMaxSteps(int value) => MaxSteps(value);
-    public DurableWorkflow CompensateOnFailure(bool enabled = true) { _workflowCompensate = enabled; return this; }
+    public DurableWorkflow CompensateOnFailure(bool? enabled = null) { _workflowCompensate = enabled; return this; }
 
     private Dictionary<string, object?> WorkflowSpec()
     {
         var spec = new Dictionary<string, object?> { ["entry"] = _entry, ["nodes"] = _workflowNodes,
             ["edges"] = _workflowEdges, ["parallel_edges"] = _workflowParallel,
-            ["conditional_edges"] = _workflowConditional, ["reducers"] = _workflowReducers,
-            ["compensate_on_failure"] = _workflowCompensate };
+            ["conditional_edges"] = _workflowConditional, ["reducers"] = _workflowReducers };
         if (_workflowMaxSteps is not null) spec["max_steps"] = _workflowMaxSteps;
+        if (_workflowCompensate.HasValue) spec["compensate_on_failure"] = _workflowCompensate.Value;
         return spec;
     }
 
-    public JsonElement Validate() { EnsureOpen(); return _client.Call("workflow.graph.validate", new { graph = WorkflowSpec() }); }
+    public JsonElement Validate() { return _client.Call("workflow.graph.validate", new { graph = WorkflowSpec() }); }
 
     public JsonElement Run(JsonElement initialState, Func<string, JsonElement, object?>? handler = null)
     {
-        EnsureOpen();
         var graphJson = JsonSerializer.Serialize(WorkflowSpec(), IshClient.JsonDefaults.Options);
         return _client.RunWorkflowGraph(graphJson, _workflowId, initialState.GetRawText(), _persistenceHandle, (name, input) =>
         {

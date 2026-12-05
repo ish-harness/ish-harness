@@ -14,13 +14,17 @@ public final class SecretMasker implements AutoCloseable {
   private final String handle;
   private boolean closed;
 
-  public record Options(String sessionId, String tenantId, double defaultTtlSecs) {
+  public record Options(String sessionId, String tenantId, Double defaultTtlSecs) {
     public Options() {
-      this(null, null, 3600.0);
+      this(null, null, null);
     }
 
     public Options(String sessionId, String tenantId) {
-      this(sessionId, tenantId, 3600.0);
+      this(sessionId, tenantId, null);
+    }
+
+    public Options(String sessionId, String tenantId, double defaultTtlSecs) {
+      this(sessionId, tenantId, Double.valueOf(defaultTtlSecs));
     }
   }
 
@@ -31,15 +35,12 @@ public final class SecretMasker implements AutoCloseable {
       List<String> allowedArgumentPaths,
       Double ttlSecs) {
     public CapabilityOptions {
-      provenance = provenance == null ? "system" : provenance;
-      callingPrincipal = callingPrincipal == null ? "*" : callingPrincipal;
-      allowedTargets = allowedTargets == null ? List.of("*") : List.copyOf(allowedTargets);
-      allowedArgumentPaths =
-          allowedArgumentPaths == null ? List.of("*") : List.copyOf(allowedArgumentPaths);
+      if (allowedTargets != null) allowedTargets = List.copyOf(allowedTargets);
+      if (allowedArgumentPaths != null) allowedArgumentPaths = List.copyOf(allowedArgumentPaths);
     }
 
     public CapabilityOptions() {
-      this("system", "*", null, null, null);
+      this(null, null, null, null, null);
     }
   }
 
@@ -48,15 +49,10 @@ public final class SecretMasker implements AutoCloseable {
       String targetTool,
       String argumentPath,
       String policyHandle,
-      boolean failClosed) {
-    public UnmaskOptions {
-      principal = principal == null ? "agent" : principal;
-      targetTool = targetTool == null ? "*" : targetTool;
-      argumentPath = argumentPath == null ? "" : argumentPath;
-    }
+      Boolean failClosed) {
 
     public UnmaskOptions() {
-      this("agent", "*", "", null, false);
+      this(null, null, null, null, null);
     }
   }
 
@@ -64,13 +60,10 @@ public final class SecretMasker implements AutoCloseable {
     this.client = Objects.requireNonNull(client, "client");
     Options config = options == null ? new Options() : options;
     Map<String, Object> args = new LinkedHashMap<>();
-    args.put("known_secrets", knownSecrets == null ? List.of() : knownSecrets);
-    args.put("session_id", config.sessionId());
-    args.put("tenant_id", config.tenantId());
-    // The public options value retains its historical default for source
-    // compatibility, but leave the ABI field unset so Rust applies the
-    // canonical TTL. Explicit overrides still cross the boundary.
-    if (config.defaultTtlSecs() != 3600.0) {
+    if (knownSecrets != null) args.put("known_secrets", knownSecrets);
+    if (config.sessionId() != null) args.put("session_id", config.sessionId());
+    if (config.tenantId() != null) args.put("tenant_id", config.tenantId());
+    if (config.defaultTtlSecs() != null) {
       args.put("default_ttl_secs", config.defaultTtlSecs());
     }
     this.handle = invoke("security.masker.create", args).path("handle").asText();
@@ -101,21 +94,18 @@ public final class SecretMasker implements AutoCloseable {
   }
 
   public boolean hasToken(String token) {
-    ensureOpen();
     return invoke("security.masker.has", Map.of("handle", handle, "token", token))
         .path("has_token")
         .asBoolean();
   }
 
   public boolean isValidToken(String token) {
-    ensureOpen();
     return invoke("security.masker.valid", Map.of("handle", handle, "token", token))
         .path("valid")
         .asBoolean();
   }
 
   public String register(String secret, String provenance) {
-    ensureOpen();
     return invoke(
             "security.masker.register",
             Map.of("handle", handle, "secret", secret, "provenance", provenance))
@@ -128,16 +118,15 @@ public final class SecretMasker implements AutoCloseable {
   }
 
   public String registerCapability(String secret, CapabilityOptions options) {
-    ensureOpen();
     CapabilityOptions config = options == null ? new CapabilityOptions() : options;
     Map<String, Object> args = new LinkedHashMap<>();
     args.put("handle", handle);
     args.put("secret", secret);
-    args.put("provenance", config.provenance());
-    args.put("calling_principal", config.callingPrincipal());
-    args.put("allowed_targets", config.allowedTargets());
-    args.put("allowed_argument_paths", config.allowedArgumentPaths());
-    args.put("ttl_secs", config.ttlSecs());
+    if (config.provenance() != null) args.put("provenance", config.provenance());
+    if (config.callingPrincipal() != null) args.put("calling_principal", config.callingPrincipal());
+    if (config.allowedTargets() != null) args.put("allowed_targets", config.allowedTargets());
+    if (config.allowedArgumentPaths() != null) args.put("allowed_argument_paths", config.allowedArgumentPaths());
+    if (config.ttlSecs() != null) args.put("ttl_secs", config.ttlSecs());
     return invoke("security.masker.register_capability", args).path("reference").asText();
   }
 
@@ -146,7 +135,6 @@ public final class SecretMasker implements AutoCloseable {
   }
 
   public String mask(String text, String provenance) {
-    ensureOpen();
     return invoke(
             "security.masker.mask",
             Map.of("handle", handle, "text", text, "provenance", provenance))
@@ -159,13 +147,12 @@ public final class SecretMasker implements AutoCloseable {
   }
 
   public String unmask(String text, UnmaskOptions options) {
-    ensureOpen();
     UnmaskOptions config = options == null ? new UnmaskOptions() : options;
     Map<String, Object> args = new LinkedHashMap<>();
     args.put("handle", handle);
     args.put("text", text);
-    args.put("principal", config.principal());
-    args.put("target_tool", config.targetTool());
+    if (config.principal() != null) args.put("principal", config.principal());
+    if (config.targetTool() != null) args.put("target_tool", config.targetTool());
     if (config.policyHandle() != null) args.put("policy_handle", config.policyHandle());
     return invoke("security.masker.unmask", args).path("text").asText();
   }
@@ -176,37 +163,36 @@ public final class SecretMasker implements AutoCloseable {
 
   public String resolveSecretReference(
       String token, String principal, String targetTool, String argumentPath, String policyHandle) {
-    ensureOpen();
     Map<String, Object> args = new LinkedHashMap<>();
     args.put("handle", handle);
     args.put("token", token);
-    args.put("principal", principal == null ? "agent" : principal);
-    args.put("target_tool", targetTool == null ? "*" : targetTool);
-    args.put("argument_path", argumentPath == null ? "*" : argumentPath);
+    if (principal != null) args.put("principal", principal);
+    if (targetTool != null) args.put("target_tool", targetTool);
+    if (argumentPath != null) args.put("argument_path", argumentPath);
     if (policyHandle != null) args.put("policy_handle", policyHandle);
     return invoke("security.masker.resolve", args).path("secret").asText();
   }
 
   public String resolveSecretReference(String token) {
-    return resolveSecretReference(token, "agent", "*", "*", null);
+    return invoke("security.masker.resolve", Map.of("handle", handle, "token", token))
+        .path("secret")
+        .asText();
   }
 
   public JsonNode unmaskNested(JsonNode value, UnmaskOptions options) {
-    ensureOpen();
     UnmaskOptions config = options == null ? new UnmaskOptions() : options;
     Map<String, Object> args = new LinkedHashMap<>();
     args.put("handle", handle);
     args.put("value", value);
-    args.put("principal", config.principal());
-    args.put("target_tool", config.targetTool());
-    args.put("argument_path", config.argumentPath());
-    args.put("fail_closed", config.failClosed());
+    if (config.principal() != null) args.put("principal", config.principal());
+    if (config.targetTool() != null) args.put("target_tool", config.targetTool());
+    if (config.argumentPath() != null) args.put("argument_path", config.argumentPath());
+    if (config.failClosed() != null) args.put("fail_closed", config.failClosed());
     if (config.policyHandle() != null) args.put("policy_handle", config.policyHandle());
     return invoke("security.masker.unmask_nested", args);
   }
 
   public boolean revoke(String token) {
-    ensureOpen();
     return invoke("security.masker.revoke", Map.of("handle", handle, "token", token))
         .path("revoked")
         .asBoolean();
@@ -220,7 +206,6 @@ public final class SecretMasker implements AutoCloseable {
   }
 
   private JsonNode info() {
-    ensureOpen();
     return invoke("security.masker.info", Map.of("handle", handle));
   }
 
@@ -228,7 +213,5 @@ public final class SecretMasker implements AutoCloseable {
     return client.invoke(operation, JSON.valueToTree(payload));
   }
 
-  private void ensureOpen() {
-    if (closed) throw new IllegalStateException("SecretMasker is closed");
-  }
+
 }

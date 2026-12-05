@@ -1,4 +1,5 @@
 from __future__ import annotations
+from mock_model import MockModel
 
 from typing import Optional
 
@@ -7,10 +8,10 @@ from ish import (
     Agent,
     tool,
     workflow,
-    InMemoryPersistence,
-    MockModel,
+    SQLiteLogger,
     ModelResponse,
     ToolCall,
+    Tool,
 )
 from ish.primitives.base import minify_json_schema
 
@@ -38,7 +39,7 @@ def test_json_schema_minification_is_recursive_and_preserves_nonempty_metadata()
     }
 
 
-@tool
+@tool(parameters_schema={'type': 'object', 'properties': {'a': {'type': 'integer'}, 'b': {'type': 'integer'}}, 'required': ['a', 'b']}, name='add_numbers', description='Add two numbers together.')
 async def add_numbers(a: int, b: int) -> int:
     """Add two numbers together."""
     return a + b
@@ -53,17 +54,17 @@ def sync_factory(value: int):
     return resolve()
 
 
-@tool
+@tool(name='resolve_value', description='Test helper for resolve_value.')
 def resolve_value(value: int) -> object:
     return sync_factory(value)
 
 
-@tool
+@tool(parameters_schema={'type': 'object', 'properties': {'label': {'anyOf': [{'type': 'string'}, {'type': 'null'}], 'default': None}}}, name='optional_label', description='Test helper for optional_label.')
 def optional_label(label: Optional[str] = None) -> str:
     return label or "unset"
 
 
-@workflow
+@workflow(name='sync_format', description='Uppercase text synchronously.')
 def sync_format(text: str) -> str:
     """Uppercase text synchronously."""
     return text.upper()
@@ -98,6 +99,61 @@ def test_optional_tool_argument_schema_allows_null():
     assert label["anyOf"] == [{"type": "string"}, {"type": "null"}]
 
 
+def test_tool_schema_is_not_inferred_from_python_signature():
+    @tool(name='parameterized', description='Test helper for parameterized.')
+    def parameterized(value: int, enabled: bool = False):
+        return value, enabled
+
+    assert parameterized.parameters_schema is None
+    assert "parameters" not in parameterized.to_openai_tool()["function"]
+
+
+def test_tool_descriptor_does_not_infer_identity_or_execution_metadata():
+    def callback(token: str) -> str:
+        """A docstring that is not treated as descriptor metadata."""
+        return token
+
+    callback.unfoldable = True
+    callback.unfold_strategy = "zip"
+    callback.secret_inputs = ["token"]
+    callback.read_only = False
+    callback.mutates = True
+    callback.parallel_safe = False
+    descriptor = Tool(callback)
+
+    assert descriptor.name is None
+    assert descriptor.description is None
+    assert descriptor.unfoldable is False
+    assert descriptor.unfold_strategy is None
+    assert descriptor.secret_inputs == []
+    assert descriptor.read_only is True
+    assert descriptor.mutates is False
+    assert descriptor.parallel_safe is None
+    assert descriptor.parameters_schema is None
+
+
+def test_tool_options_do_not_mutate_the_explicit_schema():
+    schema = {
+        "type": "object",
+        "properties": {"token": {"type": "string"}, "items": {"type": "array"}},
+    }
+
+    @tool(
+        name="schema_options",
+        parameters_schema=schema,
+        secret_inputs=["token"],
+        unfoldable=True,
+        unfold_strategy="zip",
+    )
+    def schema_options(token: str, items: list[str]):
+        return token, items
+
+    assert schema_options.parameters_schema == schema
+    assert "x-ish-unfoldable" not in schema_options.parameters_schema
+    assert "x-ish-unfold-strategy" not in schema_options.parameters_schema
+    assert "x-ish-secret-input" not in schema["properties"]["token"]
+
+
 @pytest.mark.asyncio
 async def test_sync_workflow_execution():
     assert sync_format.name == "sync_format"
@@ -106,11 +162,11 @@ async def test_sync_workflow_execution():
 
 
 @pytest.mark.asyncio
-async def test_in_memory_persistence():
-    """Verify non-SQLite InMemoryPersistence runs agent loops and captures traces/spans."""
-    mem_store = InMemoryPersistence()
+async def test_in_memory_sqlite_logger():
+    """Verify SQLiteLogger in memory captures agent traces and spans."""
+    mem_store = SQLiteLogger(db_path=":memory:")
 
-    @tool
+    @tool(name='multiply', description='Test helper for multiply.')
     async def multiply(a: int, b: int) -> int:
         return a * b
 

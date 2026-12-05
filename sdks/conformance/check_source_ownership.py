@@ -60,7 +60,12 @@ def named_brace_body(source: str, signature: str) -> str | None:
     start = source.find(signature)
     if start < 0 or source.find(signature, start + len(signature)) >= 0:
         return None
-    opening = source.find("{", start + len(signature))
+    signature_end = start + len(signature)
+    opening = (
+        signature_end - 1
+        if signature.rstrip().endswith("{")
+        else source.find("{", signature_end)
+    )
     if opening < 0:
         return None
     depth = 0
@@ -627,7 +632,7 @@ def verify_rust_feature_dispatch(sdk: str, item: dict, body: str) -> bool:
     name = (item.get("name") or "").lower()
     node = source_text(ROOT / "crates/ish-node/src/lib.rs")
     c_api = source_text(ROOT / "crates/ish-core/src/ffi/c_api.rs")
-    workflows = source_text(ROOT / "crates/ish-workflows/src/graph.rs")
+    workflows = source_text(ROOT / "crates/ish-workflows/src/lib.rs")
     if capability == "agent.run" and sdk == "typescript":
         entries = {
             "runAgentJson": ("run_agent_json", "execute_run"),
@@ -650,13 +655,13 @@ def verify_rust_feature_dispatch(sdk: str, item: dict, body: str) -> bool:
                 return "prepare_run" in fn_body and "execute_run(" in fn_body and "run_with_history_events_typed" in delegated_body
             return delegated in fn_body and "run_with_history_events_typed" in delegated_body
     if capability in {"workflow.graph.validate", "workflow-graph-validation"} and name.lower() == "run":
+        rust_runner = (
+            "pub async fn run_spec_json(" in workflows
+            and "Workflow::run_spec_json(" in c_api
+        )
         if sdk == "typescript" and "runWorkflowGraphJson" in body:
             fn_body = named_brace_body(node, "pub fn run_workflow_graph_json(")
-            return bool(
-                fn_body
-                and "let graph: WorkflowGraph" in fn_body
-                and re.search(r"graph\s*\.run\s*\(\s*&logger", fn_body)
-            )
+            return bool(fn_body and "Workflow::run_spec_json(" in fn_body and rust_runner)
         if sdk == "go" and "runWorkflowGraph" in body:
             go_bridge = source_text(ROOT / "sdks/go/ffi.go")
             go_c = source_text(ROOT / "sdks/go/bridge.c")
@@ -665,10 +670,15 @@ def verify_rust_feature_dispatch(sdk: str, item: dict, body: str) -> bool:
                 "ish_go_workflow_graph_run" in go_bridge
                 and "ish_ffi_workflow_graph_run" in go_c
                 and fn_body is not None
-                and "WorkflowGraph" in fn_body
-                and "graph.run(" in fn_body
-                and "pub async fn run(" in workflows
+                and "Workflow::run_spec_json(" in fn_body
+                and rust_runner
             )
+        if sdk == "csharp" and "RunWorkflowGraph" in body:
+            sdk_client = source_text(ROOT / "sdks/csharp/IshClient.cs")
+            return "ish_ffi_workflow_graph_run" in sdk_client and rust_runner
+        if sdk == "java" and "runWorkflowGraph" in body:
+            sdk_client = source_text(ROOT / "sdks/java/src/main/java/io/github/ishharness/IshClient.java")
+            return "ish_ffi_workflow_graph_run" in sdk_client and rust_runner
     if capability == "workflows-checkpoints-approval-resume" and name == "runhoststep":
         if sdk == "typescript" and "runWorkflowCallbackStepJson" in body:
             return "run_durable_step_with_store_cancelable" in node
@@ -754,6 +764,8 @@ def check_call_path_records(
                     symbol = detail.get("symbol") or item.get("name")
                     owner = item.get("type")
                     source_paths = list(dict.fromkeys([*(sdk_sources or []), source]))
+                    if source.endswith("/context/document.py"):
+                        source_paths.append(source.rsplit("/", 1)[0] + "/__init__.py")
                     source_code = [source_text(ROOT / current) for current in source_paths]
                     callable_found = python_named_callable(
                         source_code, symbol, item.get("name", ""), owner
@@ -918,9 +930,43 @@ def check_call_path_records(
                     errors.append(f"{label}: Python manual bridge record lacks a source symbol/trace")
                 elif symbol.rsplit(".", 1)[-1] not in source_text(ROOT / source):
                     errors.append(f"{label}: Python bridge symbol {symbol!r} is absent from {source}")
+                elif (
+                    kind == "rust_bridge_with_host_callback_adapter"
+                    and item.get("public_path") == "ish.primitives.workflows.DurableWorkflow.run"
+                ):
+                    workflow_body = python_named_callable(
+                        [source_text(ROOT / source)], "run", "run", "DurableWorkflow"
+                    )
+                    body = workflow_body[0] if workflow_body else ""
+                    adapter_source = source_text(ROOT / "crates/ish-py/src/persistence_bindings.rs")
+                    if not all(token in body for token in (
+                        "workflow_graph_run_py", "workflow_sequence_run_py",
+                        "run_sync", "dispatch",
+                    )):
+                        errors.append(f"{label}: workflow run body does not prove Rust execution plus host callback dispatch")
+                    if not all(token in adapter_source for token in (
+                        "ish_workflows::run_sequence_cancelable",
+                        "Workflow::run_spec_json",
+                    )):
+                        errors.append(f"{label}: PyO3 workflow adapter does not reach the Rust workflow engine")
+                elif (
+                    kind == "rust_runner_with_host_callback_adapter"
+                    and item.get("public_path") == "ish.primitives.agent.Agent.run"
+                ):
+                    agent_source = source_text(ROOT / "sdks/python/src/ish/primitives/agent.py")
+                    runner_source = source_text(ROOT / "sdks/python/src/ish/primitives/runner.py")
+                    binding_source = source_text(ROOT / "crates/ish-py/src/runner_bindings.rs")
+                    agent_body = python_named_callable([agent_source], "run", "run", "Agent")
+                    runner_body = python_named_callable([runner_source], "run", "run", "Runner")
+                    if agent_body is None or "self.runner.run(" not in agent_body[0]:
+                        errors.append(f"{label}: Agent.run does not delegate execution to Runner.run")
+                    if runner_body is None or "_build_native_runner(" not in runner_body[0] or "nr.run_sync(" not in runner_body[0]:
+                        errors.append(f"{label}: Runner.run does not reach the PyO3 NativeRunner")
+                    if "CoreRunner::with_config" not in binding_source or "run_with_history_events_typed(" not in binding_source:
+                        errors.append(f"{label}: PyO3 NativeRunner does not dispatch through Rust CoreRunner")
                 if kind == "rust_persistence_adapter_with_local_precondition" and not detail.get("trace", "").startswith("Calls persistence"):
                     errors.append(f"{label}: Python persistence adapter has an unreviewed local precondition")
-            elif kind not in {"host_callback_protocol", "host_resource_lifecycle", "host_async_stream_adapter", "host_filesystem_adapter", "resource_lifecycle_glue", "host_dto_serialization", "compatibility_noop", "portable_descriptor_builder", "portable_descriptor_alias", "portable_descriptor_builder_with_host_callback"}:
+            elif kind not in {"host_callback_protocol", "host_resource_lifecycle", "host_async_stream_adapter", "host_filesystem_adapter", "resource_lifecycle_glue", "host_dto_serialization", "compatibility_noop", "portable_descriptor_builder", "portable_descriptor_alias", "portable_descriptor_builder_with_host_callback", "rust_runner_with_host_callback_adapter"}:
                 errors.append(f"{label}: unrecognized Python source-ownership category {kind!r}")
         elif item.get("sdk") in {"go", "typescript"}:
             evidence = row.get("call_evidence")
@@ -986,11 +1032,41 @@ def check_call_path_records(
                     ):
                         verified_native = True
                         break
+                if not verified_native and item.get("sdk") == "typescript" and item.get("public_path") in {
+                    "ish.Agent.run", "ish.Agent.stream"
+                }:
+                    source_path = ROOT / "sdks/typescript/src/index.ts"
+                    source_text_ts = source_text(source_path)
+                    method_name = item.get("name")
+                    methods = typescript_callable_bodies(str(source_path)).get(method_name or "", [])
+                    ts_agent_methods = [
+                        body for _signature, body, owner in methods if owner == "Agent"
+                    ]
+                    planner_body = named_brace_body(source_text_ts, "function planAgentRequest(")
+                    node_source = source_text(ROOT / "crates/ish-node/src/lib.rs")
+                    addon_name = "runAgentJson" if method_name == "run" else "streamAgentJson"
+                    verified_native = bool(
+                        len(ts_agent_methods) == 1
+                        and "planAgentRequest(" in ts_agent_methods[0]
+                        and addon_name in ts_agent_methods[0]
+                        and planner_body
+                        and '"agent.request.plan"' in planner_body
+                        and "fn prepare_run_with_model(" in node_source
+                        and "fn execute_run(" in node_source
+                        and "run_with_history_events_typed(" in node_source
+                    )
                 if not verified_native:
                     errors.append(f"{label}: no verified native Rust feature-dispatch path for {cap!r}")
             if cap in operations and detail.get("kind") not in {"staged_dto", "direct_operation_call"}:
-                verified = False
+                verified = bool(
+                    cap in capabilities
+                    and detail.get("kind") == "native_ffi_entrypoint"
+                    and item.get("sdk") == "typescript"
+                    and item.get("public_path") in {"ish.Agent.run", "ish.Agent.stream"}
+                )
                 for entry, current_body, current_owner in zip(bodies, callable_bodies, callable_owners):
+                    if verified:
+                        break
                     if verify_rust_feature_dispatch(item["sdk"], item, current_body) or trace_go_ts_operation(
                         item["sdk"], current_body, current_owner, entry["source"],
                         item.get("name") or "<callable>", cap,
@@ -1467,8 +1543,8 @@ def verify_csharp_java_feature_dispatch(item: dict, evidence: dict, rust_sources
         return (
             ("RunWorkflowGraph" in joined or "runWorkflowGraph" in joined)
             and "ish_ffi_workflow_graph_run" in sdk_client
-            and "graph.run(" in c_api
-            and "pub async fn run(" in rust_text
+            and "Workflow::run_spec_json(" in c_api
+            and "pub async fn run_spec_json(" in rust_text
         )
     if cap == "workflows-checkpoints-approval-resume":
         if sdk == "java" and symbol == "runHostStepSync":
@@ -1521,33 +1597,6 @@ def method_call_evidence(item: dict, sdk_paths: list[Path], all_sources: dict[st
     sdk = item["sdk"]
     name = item.get("name", "")
     public_path = item.get("public_path", "")
-    if sdk == "csharp" and public_path == "Ish.Harness.AsyncDelegationFleet.Cancel":
-        top = next((declaration for path in sdk_paths for declaration in method_declarations(path, name)
-                    if declaration_matches_parameters(item, declaration)), None)
-        fleet_path = ROOT / "sdks/csharp/AsyncDelegationFleet.cs"
-        store_path = ROOT / "sdks/csharp/AsyncJobStore.cs"
-        result_step = next((declaration for declaration in method_declarations(store_path, "RecordCallbackResult")
-                            if len(declaration["parameters"]) == 4), None)
-        format_step = next((declaration for declaration in method_declarations(fleet_path, "Format")
-                            if len(declaration["parameters"]) == 2), None)
-        if top and result_step and format_step:
-            return {
-                "kind": "multi_operation_adapter",
-                "operation": "async_jobs.callback_result",
-                "operations": ["async_jobs.callback_result", "async_job.format"],
-                "source": str(fleet_path.relative_to(ROOT)),
-                "symbol": name,
-                "source_signature": top["signature"],
-                "steps": [
-                    {"source": str(store_path.relative_to(ROOT)), "symbol": "RecordCallbackResult",
-                     "source_signature": result_step["signature"], "operation": "async_jobs.callback_result",
-                     "call_arity": 4},
-                    {"source": str(fleet_path.relative_to(ROOT)), "symbol": "Format",
-                     "source_signature": format_step["signature"], "operation": "async_job.format",
-                     "call_arity": 2},
-                ],
-                "host_callback": "CancellationToken.Cancel",
-            }
     if item.get("kind") == "constructor" and name in {"PlanStep", "EnvironmentFingerprint"}:
         source = next((path for path in sdk_paths if path.is_file()), None)
         if source is not None:
@@ -1701,13 +1750,22 @@ def sdk_sources(item: dict, all_sources: dict[str, list[Path]]) -> list[Path]:
         return []
     # Type-to-file lookup is exact when names follow the SDK's public type
     # convention; retain all exact declaration hits for partial classes.
-    pattern = re.compile(
-        rf"\b(?:class|interface|struct|record|enum|type)\s+{re.escape(needle)}\b"
-    )
+    # C# public delegates are host callback types. Their generated Invoke
+    # members have no hand-written body, but the delegate declaration is the
+    # concrete SDK source and must resolve just like a class declaration.
+    declaration_kinds = r"class|interface|struct|record|enum|type"
+    pattern = re.compile(rf"\b(?:{declaration_kinds})\s+{re.escape(needle)}\b")
+    if sdk == "csharp":
+        delegate_pattern = re.compile(
+            rf"\bdelegate\s+[\w?.<>]+\s+{re.escape(needle)}\s*\("
+        )
+    else:
+        delegate_pattern = None
     hits = []
     for path in candidates:
         try:
-            if pattern.search(path.read_text(errors="ignore")):
+            text = path.read_text(errors="ignore")
+            if pattern.search(text) or (delegate_pattern and delegate_pattern.search(text)):
                 hits.append(path)
         except OSError:
             pass

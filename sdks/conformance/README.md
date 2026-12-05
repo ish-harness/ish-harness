@@ -64,10 +64,10 @@ the Rust schema has a typed entry point in each SDK, accounting for deliberate
 idiomatic aliases such as Python `instructions` for `system_prompt` and Java
 `maxTokens` for `max_total_tokens`. This is a declaration-surface check; the
 mock-model matrix provides behavioral evidence for the contracts and host-adapter
-families linked below. The regenerated SDK inventory contains 6,490 declarations,
+families linked below. The regenerated SDK inventory contains 5,677 declarations,
 with zero unmapped. The Rust inventory enumerates 2,330 declarations across 13
-crates, all mapped to portable contracts or explicitly Rust-specific APIs. The declared suite contains 157 cases and
-942 SDK-case pairs across `rust`, `python`, `typescript`, `csharp`, `java`, and
+crates, all mapped to portable contracts or explicitly Rust-specific APIs. The declared suite contains 150 cases and
+900 SDK-case pairs across `rust`, `python`, `typescript`, `csharp`, `java`, and
 `go`. The StorageConnector case covers connector-backed traces, spans, session messages, snapshot and
 approval-resume CAS transitions, checkpoint digest tampering, and post-close
 rejection. Unified durable workflow control flow is also exercised across all six SDKs. The
@@ -128,8 +128,8 @@ read-only tools, that its tool result reaches the primary model run, and that
 tool-call and usage accounting are combined. The shared helper contract verifies
 Rust-backed BM25 tokenization, document counts, search, environment
 fingerprinting, and file-tool permission explanations. Network domain policy
-checks are compared through Python's `NetworkPolicy` and the corresponding
-`SecurityClient` methods in TypeScript, C#, and Java.
+checks call the shared `security.check_domain` operation through each SDK
+binding, without a Python-only policy wrapper.
 
 The literal-argument sanitization case exercises the shared Rust sanitizer
 through a deterministic host policy callback in each binding. C# and Java use
@@ -148,12 +148,6 @@ in-memory WAL logger and persists a completed trace with agent-run and model
 spans. The logger is internal to the Rust runner, so this persistence detail is
 verified at the engine boundary rather than read back through each SDK.
 
-The separate `HostObjectTable` host-adapter case compares arbitrary object
-identity, custom references, default lookups, deletion (including stored nulls),
-counting, and clearing. These objects remain in the SDK process because an
-arbitrary host object cannot be serialized through Rust; Python's existing
-`ObjectTable` name remains as a compatibility alias for this behavior.
-
 The host-subagent case verifies that each SDK advertises the same Rust-generated
 `task` schema, normalizes arguments through Rust, and dispatches to a host child
 callback with the same prompt and direct-return behavior. Python also exposes
@@ -161,10 +155,11 @@ the generic Rust operation entry point as `abi_invoke`, matching the other SDK
 clients. A shared helper case checks matching success data and the same error
 for an unknown operation across all six entrypoints.
 
-The async-delegation case checks host callback scheduling, generated tool names,
-job completion, invalid child registration, and durable claim, update, retry,
-failure, cancellation, close, and reconciliation transitions across the six
-SDKs.
+The SDK-specific asynchronous delegation fleet helpers were removed during the
+ownership cleanup. The underlying Rust async-job operations remain available
+through the shared runtime API; the former fleet-level conformance case was
+retired because it tested wrapper-owned scheduling rather than a shared Rust
+contract.
 
 The portable byte-oriented `ObjectTable` is Rust-backed in all six SDKs. Its
 shared surface includes binary store/read, UTF-8 lookup, reference checks,

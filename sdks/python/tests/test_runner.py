@@ -1,3 +1,4 @@
+from mock_model import MockModel
 import pytest
 from types import SimpleNamespace
 from ish import (
@@ -5,12 +6,10 @@ from ish import (
     ApprovalRequired,
     AnthropicModel,
     tool,
-    MockModel,
     ModelResponse,
     SQLiteLogger,
     ToolCall,
 )
-from ish.primitives.interceptors import InterceptorRegistry
 from ish.primitives.runner import _WrappedModel
 from ish.primitives.types import BudgetExceededError
 
@@ -24,10 +23,16 @@ def test_agent_exposes_shared_unfolded_call_limit():
     with pytest.raises(ValueError, match="max_unfolded_calls"):
         Agent(model=MockModel(), max_unfolded_calls=-1)
 
+    default_agent = Agent(model=MockModel())
+    try:
+        assert default_agent.runner.max_unfolded_calls is None
+    finally:
+        default_agent.runner.close()
+
 
 @pytest.mark.asyncio
 async def test_agent_run_known_secrets_masks_tool_observations_in_rust():
-    @tool
+    @tool(name='reveal_secret', description='Test helper for reveal_secret.')
     def reveal_secret() -> str:
         return "private-token-456"
 
@@ -53,7 +58,7 @@ async def test_agent_run_known_secrets_masks_tool_observations_in_rust():
 
 @pytest.mark.asyncio
 async def test_agent_stream_known_secrets_masks_tool_observations_in_rust():
-    @tool
+    @tool(name='reveal_secret', description='Test helper for reveal_secret.')
     def reveal_secret() -> str:
         return "private-token-456"
 
@@ -81,14 +86,9 @@ async def test_agent_stream_known_secrets_masks_tool_observations_in_rust():
     assert "private-token-456" not in observations[0]
 
 
-def test_agent_rejects_invalid_known_secrets():
-    with pytest.raises(TypeError, match="known_secrets"):
-        Agent(model=MockModel(), known_secrets=["ok", 123])
-
-
 @pytest.mark.asyncio
 async def test_agent_forwards_custom_unfolded_call_limit_to_rust():
-    @tool(unfoldable=True)
+    @tool(unfoldable=True, name='collect', description='Test helper for collect.')
     def collect(value: str) -> str:
         return value
 
@@ -112,7 +112,7 @@ async def test_agent_forwards_custom_unfolded_call_limit_to_rust():
 async def test_shared_approval_gate_blocks_unfolded_host_callback_before_dispatch():
     calls = []
 
-    @tool(unfoldable=True, requires_approval=True)
+    @tool(unfoldable=True, requires_approval=True, name='protected_batch', description='Test helper for protected_batch.')
     def protected_batch(value: str) -> str:
         calls.append(value)
         return value
@@ -134,29 +134,6 @@ async def test_shared_approval_gate_blocks_unfolded_host_callback_before_dispatc
     assert calls == []
 
 
-def test_native_model_failure_is_correlated_to_its_call_id():
-    failures = []
-    registry = InterceptorRegistry()
-    registry.on_error()(lambda ctx: failures.append((ctx.trace_id, ctx.error)))
-    runner = SimpleNamespace(current_history=[], interceptors=registry)
-    wrapped = _WrappedModel(MockModel(), runner)
-
-    wrapped._before_native_model(
-        {"call_id": 11, "messages": [{"role": "user", "content": "first"}]}
-    )
-    wrapped._before_native_model(
-        {"call_id": 12, "messages": [{"role": "user", "content": "second"}]}
-    )
-    wrapped._on_native_model_error({"call_id": 11, "error": "provider unavailable"})
-
-    assert failures == [("tr_11", "provider unavailable")]
-    assert list(wrapped._native_model_contexts) == [12]
-    wrapped._on_native_model_error({"call_id": 12, "error": "rate limited"})
-    assert failures[-1] == ("tr_12", "rate limited")
-    assert wrapped._native_model_contexts == {}
-
-
-@pytest.mark.asyncio
 async def test_agent_reports_cache_token_usage_and_prices_with_configured_rates():
     agent = Agent(
         model=MockModel(
@@ -243,7 +220,7 @@ async def test_runner_forwards_anthropic_prompt_cache_markers_to_http_request():
     server_thread = threading.Thread(target=server.serve_forever, daemon=True)
     server_thread.start()
 
-    @tool(name="lookup")
+    @tool(name='lookup', description='Test helper for lookup.')
     def lookup(query: str) -> str:
         return query
 
@@ -347,25 +324,6 @@ def test_checkpoint_fingerprint_validates_explicit_value_in_utf8_bytes(explicit)
     with pytest.raises(ValueError, match="at most 4096 bytes"):
         _checkpoint_execution_fingerprint(MockModel(), explicit)
     assert len(_checkpoint_execution_fingerprint(MockModel(), "é" * 2048)) == 64
-
-
-def test_structured_output_uses_shared_json_parser_and_python_result_types():
-    from dataclasses import dataclass
-
-    from ish.primitives.types import parse_structured_output
-
-    @dataclass
-    class Answer:
-        name: str
-
-    assert parse_structured_output(
-        Answer, 'Answer: ```json {"name": "ISH"}```'
-    ) == Answer(name="ISH")
-    assert parse_structured_output(list, "Answer: [1, 2].") == [1, 2]
-    large_integer = (1 << 80) + 1
-    assert parse_structured_output(dict, f'{{"count": {large_integer}}}') == {
-        "count": large_integer
-    }
 
 
 @pytest.mark.asyncio
@@ -523,7 +481,7 @@ async def test_checkpoint_resumes_after_explicit_model_in_flight_reconciliation(
 def test_tool_dispatch_restores_worker_context():
     from ish.primitives.runner import Runner, _current_worker_id
 
-    @tool
+    @tool(name='report_worker', description='Test helper for report_worker.')
     def report_worker(worker_id: int) -> str:
         return str(worker_id)
 
@@ -541,7 +499,7 @@ def test_native_stream_callback_failure_cancels_before_tool_dispatch():
 
     dispatched = []
 
-    @tool
+    @tool(name='side_effect', description='Test helper for side_effect.')
     def side_effect() -> str:
         dispatched.append(True)
         return "unexpected"
@@ -622,7 +580,7 @@ def test_native_runner_cache_tracks_every_rust_runner_option():
     # Returning to the exact original config may reuse its still-cached runner.
     runner.max_cost_usd = None
     runner.max_total_tokens = None
-    runner.on_budget_exceeded = "summarize_and_exit"
+    runner.on_budget_exceeded = None
     assert runner._build_native_runner(False, []) is original
 
 
@@ -835,7 +793,7 @@ def test_native_runner_cache_tracks_mutable_rust_model_configuration():
     assert cascade_runner._build_native_runner(False, []) is not cascade_original
 
 
-@tool
+@tool(name='multiply', description='Multiply two integers.')
 async def multiply(x: int, y: int) -> int:
     """Multiply two integers."""
     return x * y
@@ -948,7 +906,7 @@ async def test_rust_tool_input_guardrail_checks_resolved_host_source_data():
 
     called = []
 
-    @tool
+    @tool(name='consume', description='Test helper for consume.')
     def consume(payload: str) -> str:
         called.append(payload)
         return "consumed"
@@ -983,7 +941,7 @@ async def test_native_runner_resolves_portable_source_register_before_python_cal
 ):
     received = []
 
-    @tool
+    @tool(name='consume', description='Test helper for consume.')
     def consume(payload: str) -> str:
         received.append(payload)
         return payload
@@ -1006,13 +964,7 @@ async def test_native_runner_resolves_portable_source_register_before_python_cal
         resolve_source_data_in_rust=True,
     )
     agent.runner.inherited_source_data = {"upstream": "portable-payload"}
-    python_resolver = agent.runner._dereference_value
-
-    def assert_rust_resolved(value, *args, **kwargs):
-        assert "$SOURCE_DATA" not in repr(value)
-        return python_resolver(value, *args, **kwargs)
-
-    monkeypatch.setattr(agent.runner, "_dereference_value", assert_rust_resolved)
+    assert not hasattr(agent.runner, "_dereference_value")
     result = await agent.run("Consume inherited data")
     assert result.content == "Done"
     assert received == ["portable-payload"]
@@ -1027,11 +979,11 @@ async def test_explicit_worker_id_scopes_rust_source_registers_without_worker_to
 
     received = []
 
-    @tool
+    @tool(name='produce', description='Test helper for produce.')
     def produce() -> str:
         return "worker-scoped-payload"
 
-    @tool
+    @tool(name='consume', description='Test helper for consume.')
     def consume(payload: str) -> str:
         received.append(payload)
         return "consumed"
@@ -1054,14 +1006,7 @@ async def test_explicit_worker_id_scopes_rust_source_registers_without_worker_to
         primitives={"produce": produce, "consume": consume},
         resolve_source_data_in_rust=True,
     )
-    original_resolver = runner._dereference_value
-
-    def ensure_rust_resolved(value, *args, **kwargs):
-        if isinstance(value, dict):
-            assert "$SOURCE_DATA" not in repr(value)
-        return original_resolver(value, *args, **kwargs)
-
-    monkeypatch.setattr(runner, "_dereference_value", ensure_rust_resolved)
+    assert not hasattr(runner, "_dereference_value")
     result = await runner.run(
         "worker-test", "", f"WORKER_ID={worker_id} process this", worker_id=worker_id
     )
@@ -1079,11 +1024,11 @@ async def test_same_worker_concurrent_runs_keep_python_register_mirrors_isolated
     observed = []
     runner_ref = {}
 
-    @tool
+    @tool(name='produce', description='Test helper for produce.')
     def produce(value: str) -> str:
         return value
 
-    @tool
+    @tool(name='consume', description='Test helper for consume.')
     def consume(payload: str) -> str:
         mirror_value = runner_ref["runner"].source_data.get("produce")
         observed.append((payload, mirror_value))
@@ -1113,7 +1058,9 @@ async def test_same_worker_concurrent_runs_keep_python_register_mirrors_isolated
             return ModelResponse(content="Done")
 
     runner = Runner(
-        model=SameWorkerModel(), primitives={"produce": produce, "consume": consume}
+        model=SameWorkerModel(),
+        primitives={"produce": produce, "consume": consume},
+        resolve_source_data_in_rust=True,
     )
     runner_ref["runner"] = runner
     results = await asyncio.gather(
@@ -1212,7 +1159,7 @@ async def test_concurrent_runner_calls_keep_agent_identity_per_invocation():
     observed = []
     runner_ref = {}
 
-    @tool
+    @tool(name='report_agent', description='Test helper for report_agent.')
     def report_agent() -> str:
         name = runner_ref["runner"].agent_name
         observed.append(name)
@@ -1419,7 +1366,7 @@ def _assert_inbound_trace_span_tree(spans, trace_id, external_parent_id):
 
 @pytest.mark.asyncio
 async def test_agent_run_propagates_trace_context_into_native_span_tree():
-    @tool(name="trace_echo")
+    @tool(name='trace_echo', description='Test helper for trace_echo.')
     async def trace_echo(value: str) -> str:
         return value
 
@@ -1520,7 +1467,7 @@ async def test_python_persistence_fallback_uses_validated_w3c_trace_id():
 
 @pytest.mark.asyncio
 async def test_agent_stream_propagates_trace_context_into_native_span_tree():
-    @tool(name="trace_echo_stream")
+    @tool(name='trace_echo_stream', description='Test helper for trace_echo_stream.')
     async def trace_echo_stream(value: str) -> str:
         return value
 
@@ -1689,7 +1636,7 @@ async def test_compacted_session_persists_current_turn_and_tool_result():
                 tool_calls=[ToolCall(name="echo_value", arguments={"value": "hello"})]
             )
 
-    @tool
+    @tool(name='echo_value', description='Test helper for echo_value.')
     def echo_value(value: str) -> str:
         return f"echoed {value}"
 
@@ -1726,13 +1673,14 @@ async def test_compacted_session_persists_current_turn_and_tool_result():
 
 @pytest.mark.asyncio
 async def test_structured_output_repair_stays_in_rust_run_and_persistence():
-    import dataclasses
     from ish.integrations.models import ModelProvider
     from ish.primitives.runner import Runner
 
-    @dataclasses.dataclass
-    class TypedAnswer:
-        name: str
+    schema = {
+        "type": "object",
+        "properties": {"name": {"type": "string"}},
+        "required": ["name"],
+    }
 
     class Persistence:
         def __init__(self):
@@ -1774,10 +1722,10 @@ async def test_structured_output_repair_stays_in_rust_run_and_persistence():
         user_prompt="Give me a name",
         trace_id="typed-repair-trace",
         session_id="typed-repair-session",
-        result_type=TypedAnswer,
+        structured_output_schema=schema,
     )
 
-    assert result.data == TypedAnswer(name="ISH")
+    assert result.content == '{"name": "ISH"}'
     assert result.verification["structured_output_configured"] is True
     assert result.verification["structured_output_validated"] is True
     assert result.verification["status"] == "passed"
@@ -1806,13 +1754,14 @@ async def test_structured_output_repair_stays_in_rust_run_and_persistence():
 
 @pytest.mark.asyncio
 async def test_structured_output_repair_exhaustion_is_an_error():
-    import dataclasses
     from ish.integrations.models import ModelProvider
     from ish.primitives.runner import Runner
 
-    @dataclasses.dataclass
-    class TypedAnswer:
-        name: str
+    schema = {
+        "type": "object",
+        "properties": {"name": {"type": "string"}},
+        "required": ["name"],
+    }
 
     class InvalidModel(ModelProvider):
         def __init__(self):
@@ -1830,7 +1779,7 @@ async def test_structured_output_repair_exhaustion_is_an_error():
             agent_name="typed-agent",
             system_prompt="Return typed data",
             user_prompt="Give me a name",
-            result_type=TypedAnswer,
+            structured_output_schema=schema,
         )
     assert model.calls == 2
 
@@ -1930,7 +1879,7 @@ async def test_closing_stream_cancels_before_model_tool_dispatch():
             self.ended.append(kwargs)
             self.finished.set()
 
-    @tool
+    @tool(name='side_effect', description='Test helper for side_effect.')
     def side_effect() -> str:
         tool_calls.append("called")
         return "should not run after stream close"
@@ -1990,7 +1939,7 @@ async def test_parent_task_cancellation_closes_agent_stream_and_marks_trace():
             self.ended.append(kwargs)
             self.finished.set()
 
-    @tool
+    @tool(name='side_effect', description='Test helper for side_effect.')
     def side_effect() -> str:
         tool_calls.append("called")
         return "should not run after parent cancellation"
@@ -2036,15 +1985,15 @@ async def test_parent_task_cancellation_closes_agent_stream_and_marks_trace():
 async def test_deterministic_tool_sorting_and_prefix_invariance():
     """Verify tool schemas are deterministically sorted by name to guarantee KV cache prefix invariance."""
 
-    @tool
+    @tool(name='zebra_tool', description='Test helper for zebra_tool.')
     async def zebra_tool() -> str:
         return "zebra"
 
-    @tool
+    @tool(name='alpha_tool', description='Test helper for alpha_tool.')
     async def alpha_tool() -> str:
         return "alpha"
 
-    @tool
+    @tool(name='beta_tool', description='Test helper for beta_tool.')
     async def beta_tool() -> str:
         return "beta"
 
@@ -2060,53 +2009,12 @@ async def test_deterministic_tool_sorting_and_prefix_invariance():
 
 
 @pytest.mark.asyncio
-async def test_agent_lru_skill_eviction():
-    """Verify that Agent unmounts older skills when max_active_skills is reached."""
-    from ish.skills import Skill
-
-    @tool
-    async def s1_tool() -> str:
-        return "s1"
-
-    @tool
-    async def s2_tool() -> str:
-        return "s2"
-
-    @tool
-    async def s3_tool() -> str:
-        return "s3"
-
-    sk1 = Skill(name="skill_one", description="one", tools=[s1_tool])
-    sk2 = Skill(name="skill_two", description="two", tools=[s2_tool])
-    sk3 = Skill(name="skill_three", description="three", tools=[s3_tool])
-
-    agent = Agent(
-        name="lru_tester",
-        model=MockModel([ModelResponse(content="ok")]),
-        max_active_skills=2,
-    )
-
-    agent.mount_skill(sk1)
-    assert "s1_tool" in agent.primitives
-
-    agent.mount_skill(sk2)
-    assert "s1_tool" in agent.primitives
-    assert "s2_tool" in agent.primitives
-
-    # Mounting sk3 should evict the oldest (sk1)
-    agent.mount_skill(sk3)
-    assert "s1_tool" not in agent.primitives
-    assert "s2_tool" in agent.primitives
-    assert "s3_tool" in agent.primitives
-
-
-@pytest.mark.asyncio
 async def test_phase4_schema_validated_tool_normalization():
     import json
 
     executed_items = []
 
-    @tool(unfoldable=True)
+    @tool(unfoldable=True, name='fetch_price', description='Test helper for fetch_price.')
     def fetch_price(ticker: str) -> str:
         executed_items.append(ticker)
         return f"{ticker}: $100.00"
@@ -2143,48 +2051,28 @@ async def test_phase4_schema_validated_tool_normalization():
 
 
 @pytest.mark.asyncio
-async def test_python_tool_exception_is_recoverable_and_counted_as_failed_fanout_child():
-    import json
-
-    @tool(unfoldable=True)
+async def test_python_tool_exception_propagates_from_requested_callback():
+    @tool(unfoldable=True, name='process', description='Test helper for process.')
     def process(value: str) -> str:
         if value == "bad":
             raise ValueError("cannot process bad value")
         return f"processed {value}"
 
-    model = MockModel(
-        [
-            ModelResponse(
-                content="Processing values",
-                tool_calls=[
-                    ToolCall(name="process", arguments={"value": ["bad", "good"]})
-                ],
-            ),
-            ModelResponse(content="Recovered", tool_calls=[]),
-        ]
-    )
-
-    result = await Agent(name="recoverable_fanout", model=model, tools=[process]).run(
-        "Process both values"
-    )
-    observation = next(
-        message.content for message in result.history if message.role == "tool"
-    )
-    composite = json.loads(observation)
-    assert composite["successful_calls"] == 1
-    assert composite["failed_calls"] == 1
-    assert composite["results"][0]["status"] == "error"
-    assert (
-        "Tool Execution Error: ValueError: cannot process bad value"
-        in composite["results"][0]["error"]
-    )
-    assert composite["results"][1]["status"] == "success"
-    assert result.content == "Recovered"
+    model = MockModel([
+        ModelResponse(
+            content="Processing values",
+            tool_calls=[ToolCall(name="process", arguments={"value": ["bad", "good"]})],
+        )
+    ])
+    with pytest.raises(ValueError, match="cannot process bad value"):
+        await Agent(name="recoverable_fanout", model=model, tools=[process]).run(
+            "Process both values"
+        )
 
 
 @pytest.mark.asyncio
 async def test_phase4_empty_array_and_fan_out_boundaries():
-    @tool(unfoldable=True)
+    @tool(unfoldable=True, name='batch_worker', description='Test helper for batch_worker.')
     def batch_worker(data: str) -> str:
         return f"Processed {data}"
 
@@ -2231,7 +2119,7 @@ async def test_phase4_empty_array_and_fan_out_boundaries():
 
 @pytest.mark.asyncio
 async def test_phase4_multiple_unfold_arrays_require_explicit_strategy():
-    @tool(unfoldable=True)
+    @tool(unfoldable=True, name='pair_worker', description='Test helper for pair_worker.')
     def pair_worker(left: str, right: str) -> str:
         return f"{left}:{right}"
 

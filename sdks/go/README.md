@@ -59,13 +59,13 @@ func main() {
 	}
 	fmt.Printf("Stored goal at revision %d\n", rev)
 
-	agent := ish.NewAgent(client, ish.AgentRunRequest{
+	_, err = client.Run(ctx, ish.AgentRunRequest{
 		Model:        &ish.AgentModel{Provider: "openai_chat", Name: "gpt-4o-mini"},
 		Context:      store,
 		MaxTurns:     ish.IntPtr(8),
 		SystemPrompt: ish.StringPtr("Use the blackboard context store when needed."),
+		UserPrompt:   ish.StringPtr("Summarize goal"),
 	})
-	_ = agent // call agent.Run(context.Background(), "Summarize goal")
 }
 ```
 
@@ -75,8 +75,8 @@ All core abstractions delegate to `ish-core` via the C ABI and share the same
 Rust semantics as Rust, Python, TypeScript, C#, and Java:
 
 - **Client & Agent Loop**: `NewClient`, `NewClientWithOptions`, `NewAgent`, `NewModelCascade`, `Run`, `RunAgent`, `Stream`, `StreamAgent`, `Invoke`, `AbiSchema`, `AbiValidate`, and `NewCancellationToken`.
-- **Context, Search & Memory**: `ContextStore`, `ProgressiveContext`, `DocumentIndex`, `ContextOffloader`, `ContextCompactor`, `BM25Index`, `LwwScratchpad`, `MemoryStore`, `AgentsMdMemory`, `SkillCatalog`, `ObjectTable`, `HostObjectTable`, and `BlobTable`.
-- **Persistence & Workflows**: `PersistenceStore`, `RunnerCheckpointStore`, `DurableWorkflow` (`RunStep`, `RunHostStep`, `Approve`, `Reject`, `ExecutionClaims`, `ReconcileClaim`), `TransactionalSideEffectSupport`, and `ApprovalResumeSupport`.
+- **Context, Search & Memory**: `ContextStore`, `BM25Index`, `LwwScratchpad`, `MemoryStore`, `AgentsMdMemory`, `SkillCatalog`, `ObjectTable`, and `BlobTable`.
+- **Persistence & Workflows**: `PersistenceStore`, `RunnerCheckpointStore`, `DurableWorkflow` (`RunStep`, `Approve`, `Reject`, `ExecutionClaims`, `ReconcileClaim`), `TransactionalSideEffectSupport`.
 
 ### Dialogue, context, memory
 
@@ -89,7 +89,11 @@ namespace)` or `NewMemoryStoreWithPersistence(client, defaultScope,
 persistence, namespace)`. Create a new store with that same namespace to load
 its saved state. Use different namespaces for different tenants or users.
 - **Security & Sandbox**: `PermissionsManager`, `DataPlanePolicy`, `SecretMasker`, `SecurityClient`, `GuardrailChecker`, `CycleDetector`, `Sandbox` (file operations, process sandbox, kernel isolation), `WebAgentTools`, and `FetchWebPage`.
-- **Orchestration, Protocols & Observability**: `SubagentSupport`, `AsyncJobStore`, `AsyncDelegationFleet`, `McpProtocol`, `McpServer`, `StartMcpStdioTransport`, `StartMcpHTTPTransport`, `AcpServer`, `A2ARouter`, `ValidateAGUIEvent`, `FormatAGUISSE`, `HttpServerPolicy`, `AgentHttpServer`, `EvaluationClient`, `AgentEvaluator`, `EventBus`, `BoundedMailbox`, `DurableMailbox`, `Metrics`, `MetricsInterceptor`, and `OTelInterceptor`.
+- **Orchestration, Protocols & Observability**: `SubagentSupport`, `AsyncJobStore`, `McpProtocol`, `McpServer`, `StartMcpStdioTransport`, `StartMcpHTTPTransport`, `ValidateAGUIEvent`, `FormatAGUISSE`, `HttpServerPolicy`, `EvaluationClient`, `EventBus`, `BoundedMailbox`, `DurableMailbox`, `Metrics`, `MetricsInterceptor`, and `OTelInterceptor`.
+
+`EventBus` exposes Rust-backed publish, subscribe, poll, history, inbox, and
+diagnostic operations. It does not register Go callback handlers or dispatch
+callbacks after publish.
 
 See [`../c/README.md`](../c/README.md) for the underlying C ABI contract and
 operation inventory.

@@ -1,3 +1,4 @@
+from mock_model import MockModel
 import pytest
 import ish
 from ish.primitives import (
@@ -12,18 +13,12 @@ from ish.primitives import (
     DurableWorkflow,
     StepPrimitive,
     BasePrimitive,
-    InterceptorRegistry,
-    BaseInterceptor,
     MetricsInterceptor,
-    GuardrailInterceptor,
     PermissionRule,
     PermissionsManager,
-    PermissionsInterceptor,
     PlanStep,
     Plan,
-    PlanningInterceptor,
     AsyncJob,
-    AsyncDelegationFleet,
     EntityType,
     LifecycleContext,
     AgentResult,
@@ -36,14 +31,12 @@ from ish.primitives import (
 from ish.context import (
     Context,
     ContextEntry,
-    ContextOffloadInterceptor,
     ContextCompactor,
     mark_prompt_cacheable,
 )
 from ish.memory import (
     AgentsMdMemory,
     MemoryStore,
-    ScopedMemoryEntry,
 )
 from ish.events import (
     EventBus,
@@ -52,7 +45,6 @@ from ish.events import (
 from ish.skills import (
     Skill,
     SkillRegistry,
-    create_skill_tool,
 )
 from ish.integrations import (
     ModelProvider,
@@ -61,15 +53,12 @@ from ish.integrations import (
     GeminiModel,
     OpenAIResponsesModel,
     resolve_model,
-    MockModel,
     Sandbox,
     LocalSandbox,
     filesystem_tools,
     eval_code,
     SQLiteLogger,
-    InMemoryPersistence,
     PersistenceProvider,
-    SQLPersistence,
     resolve_persistence,
     HTTPServer,
     serve,
@@ -81,7 +70,6 @@ from ish.integrations import (
     A2AMessage,
     A2ARouter,
     AGUIEvent,
-    AGUIStream,
 )
 
 
@@ -108,40 +96,40 @@ def test_primitives_exports():
     assert Runner is not None
 
 
+def test_agent_does_not_expose_python_only_memory_aggregation():
+    with pytest.raises(TypeError, match="memory"):
+        Agent(name="memory-api-check", memory=None)
+
+
 @pytest.mark.asyncio
 async def test_concept_integration_flow():
     """Build a complete mini-system using the new concept imports."""
     # 1. Context: Working scratchpad
-    ctx = Context(initial_data={"project": "ish-engine"})
+    ctx = Context()
+    ctx.set("project", "ish-engine")
     ctx.set("architecture", "concept-based")
 
-    # 2. Memory: Persistent agent memory
-    mem = MemoryStore(
-        initial_entries=[
-            ScopedMemoryEntry(
-                key="guideline", value="Keep dependencies zero", scope="agent"
-            )
-        ]
-    )
+    # 2. Memory: Rust-backed memory operations, attached explicitly to the run
+    mem = MemoryStore()
+    mem.store("guideline", "Keep dependencies zero", scope="agent")
 
     # 3. Integrations: Model mock
     model = MockModel(responses=[ModelResponse(content="Task complete successfully.")])
 
     # 4. Events: Signaling
     bus = EventBus()
-    received_events = []
-    bus.subscribe("system.*", lambda e: received_events.append(e))
+    subscription = bus.subscribe("system.*")
     await bus.publish("system.ready", {"status": "ok"}, source="tester")
 
-    assert len(received_events) == 1
-    assert received_events[0].topic == "system.ready"
+    assert bus.poll(subscription)["messages"] == ['{"status":"ok"}']
 
     # 5. Primitives: Create and execute agent
     agent = Agent(
         name="concept_test_agent",
         model=model,
         context=ctx,
-        memory=mem,
+        instructions=mem.get_system_prompt_block(),
+        tools=mem.get_tools(),
     )
 
     res = await agent.run("Verify concept architecture")

@@ -131,7 +131,7 @@ def test_rust_native_runner_execution():
         def __init__(self):
             self.turn = 0
 
-        def _generate_sync(self, history):
+        def _generate_sync(self, history, tools=None, on_chunk=None, **_kwargs):
             self.turn += 1
             if self.turn == 1:
                 tc = type(
@@ -192,7 +192,7 @@ def test_rust_native_runner_execution():
 
 def test_native_runner_types_malformed_tool_arguments_without_changing_message():
     class MalformedArgumentsModel:
-        def _generate_sync(self, history, tools=None):
+        def _generate_sync(self, history, tools=None, on_chunk=None, **_kwargs):
             return SimpleNamespace(
                 content=None,
                 tool_calls=[
@@ -233,7 +233,7 @@ def test_native_runner_keeps_unknown_tool_as_model_visible_observation():
             self.calls = 0
             self.follow_up_history = None
 
-        def _generate_sync(self, history, tools=None):
+        def _generate_sync(self, history, tools=None, on_chunk=None, **_kwargs):
             self.calls += 1
             if self.calls == 1:
                 return SimpleNamespace(
@@ -281,7 +281,7 @@ def test_native_runner_keeps_python_exceptions_fatal_and_tool_returns_recoverabl
             self.tool_name = tool_name
             self.verify_tool_result = verify_tool_result
 
-        def _generate_sync(self, history, tools=None):
+        def _generate_sync(self, history, tools=None, on_chunk=None, **_kwargs):
             self.turn += 1
             if self.turn == 1:
                 return SimpleNamespace(
@@ -350,7 +350,7 @@ def test_native_runner_return_direct_skips_follow_up_model_call():
         def __init__(self):
             self.calls = 0
 
-        def _generate_sync(self, history):
+        def _generate_sync(self, history, tools=None, on_chunk=None, **_kwargs):
             self.calls += 1
             tc = type(
                 "TC",
@@ -397,7 +397,7 @@ async def test_native_runner_async_tool_uses_captured_loop_and_rejects_direct_bl
         def __init__(self):
             self.turn = 0
 
-        def _generate_sync(self, history):
+        def _generate_sync(self, history, tools=None, on_chunk=None, **_kwargs):
             self.turn += 1
             if self.turn == 1:
                 call = SimpleNamespace(
@@ -477,7 +477,7 @@ def test_native_runner_async_tool_rejects_a_stopped_captured_loop():
         def __init__(self):
             self.turn = 0
 
-        def _generate_sync(self, history):
+        def _generate_sync(self, history, tools=None, on_chunk=None, **_kwargs):
             self.turn += 1
             if self.turn == 1:
                 call = SimpleNamespace(
@@ -544,7 +544,7 @@ def test_native_runner_async_callback_exits_if_captured_loop_stops_mid_call():
         def __init__(self):
             self.calls = 0
 
-        def _generate_sync(self, history):
+        def _generate_sync(self, history, tools=None, on_chunk=None, **_kwargs):
             self.calls += 1
             if self.calls == 1:
                 call = SimpleNamespace(id="mid-stop", name="wait", arguments={})
@@ -660,8 +660,7 @@ def test_all_native_rust_core_primitives_exposed(tmp_path):
 
 
 def test_native_guardrail_stage_api_preserves_first_violation_details():
-    from ish import GuardrailViolationError, _ish_core
-    from ish.primitives.runner import _check_tool_output_guardrails
+    from ish import _ish_core
 
     checkers = [
         _ish_core.NativeGuardrailChecker([], ["blocked-keyword"]),
@@ -673,13 +672,6 @@ def test_native_guardrail_stage_api_preserves_first_violation_details():
         "tool_output",
         "ValueError",
         "Content Policy Violation: Keyword 'blocked-keyword' is not permitted.",
-    )
-    with pytest.raises(GuardrailViolationError) as error:
-        _check_tool_output_guardrails(checkers, payload)
-    assert error.value.stage == "tool_output"
-    assert error.value.violation_type == "ValueError"
-    assert error.value.message == (
-        "Content Policy Violation: Keyword 'blocked-keyword' is not permitted."
     )
     with pytest.raises(ValueError, match="unsupported tool guardrail stage"):
         _ish_core.check_guardrails_py(checkers, "input", payload)
@@ -748,24 +740,14 @@ def test_crypto_backend_dispatch_and_parity():
         assert info_apple["backend"] == "apple-commoncrypto"
 
 
-def test_python_eventbus_topictrie_dedup_and_batching():
-    """Verify EventBus TopicTrie routing, subscriber deduplication, and batch FFI (Phase 2)."""
+def test_python_eventbus_polling_and_batching():
+    """Verify Rust-backed EventBus subscription polling and batch FFI."""
     from ish import EventBus
 
     bus = EventBus(topic_grammar="fnmatch")
-    received_calls = []
-
-    def single_handler(ev):
-        received_calls.append(ev.payload)
-
-    # Register the same handler on multiple overlapping patterns
-    bus.subscribe("incident.*", single_handler)
-    bus.subscribe("incident.p0", single_handler)
-    bus.subscribe("*", single_handler)
-
-    # Deduplication Invariant: despite matching 3 patterns, the handler must be called exactly once
+    subscription = bus.subscribe("incident.*")
     bus.publish_sync("incident.p0", "fire_alarm")
-    assert received_calls == ["fire_alarm"]
+    assert bus.poll(subscription)["messages"] == ['"fire_alarm"']
 
     # Batched FFI delivery
     batch = [
@@ -775,22 +757,17 @@ def test_python_eventbus_topictrie_dedup_and_batching():
     ]
     delivered = bus.publish_batch(batch)
     assert len(delivered) == 3
-    assert received_calls == ["fire_alarm", "db_down", "slow_query", "heartbeat"]
 
     # MQTT grammar
     mqtt_bus = EventBus(topic_grammar="mqtt")
-    mqtt_calls = []
-    mqtt_bus.subscribe("sensor.+", lambda ev: mqtt_calls.append(f"single:{ev.payload}"))
-    mqtt_bus.subscribe("sensor.#", lambda ev: mqtt_calls.append(f"multi:{ev.payload}"))
-
+    single = mqtt_bus.subscribe("sensor.+")
+    multi = mqtt_bus.subscribe("sensor.#")
     mqtt_bus.publish_sync("sensor.cpu", "90%")
-    assert "single:90%" in mqtt_calls
-    assert "multi:90%" in mqtt_calls
-
-    mqtt_calls.clear()
+    assert mqtt_bus.poll(single)["messages"] == ['"90%"']
+    assert mqtt_bus.poll(multi)["messages"] == ['"90%"']
     mqtt_bus.publish_sync("sensor.server.cpu", "95%")
-    assert "single:95%" not in mqtt_calls
-    assert "multi:95%" in mqtt_calls
+    assert mqtt_bus.poll(single)["messages"] == []
+    assert mqtt_bus.poll(multi)["messages"] == ['"95%"']
 
 
 def test_eventbus_unset_defaults_are_resolved_by_rust():
@@ -803,6 +780,18 @@ def test_eventbus_unset_defaults_are_resolved_by_rust():
     assert event.source == "system"
     polled = bus.poll(subscription)
     assert polled["messages"] == ['"payload"']
+
+
+def test_channel_event_requires_timestamp_from_shared_event_record():
+    from ish.events import ChannelEvent
+
+    with pytest.raises(TypeError, match="timestamp"):
+        ChannelEvent(event_id="e1", topic="t", source="s", payload=None)
+
+    event = ChannelEvent(
+        event_id="e1", topic="t", source="s", payload=None, timestamp=1.25
+    )
+    assert event.timestamp == 1.25
 
 
 def test_phase5_bounded_backpressure_and_delivery_gaps():
@@ -867,7 +856,9 @@ def test_memory_mailbox_encodes_json_payloads_consistently():
     assert mailbox.is_empty()
     mailbox.send("events.data", {"z": 1, "a": [True, "café"]})
     assert not mailbox.is_empty()
-    assert mailbox.pop()["payload"] == '{"a":[true,"café"],"z":1}'
+    first = mailbox.pop()
+    assert first["payload"] == '{"a":[true,"café"],"z":1}'
+    assert first["class"] == "BestEffortTelemetry"
     assert mailbox.is_empty()
     mailbox.send("events.data", "verbatim\nstring")
     assert mailbox.pop()["payload"] == "verbatim\nstring"

@@ -144,7 +144,6 @@ public final class McpTransportClient implements AutoCloseable {
   }
 
   public void notify(String method, JsonNode params) {
-    ensureOpen();
     Map<String, Object> payload = new LinkedHashMap<>();
     payload.put("handle", handle);
     payload.put("method", method);
@@ -160,15 +159,12 @@ public final class McpTransportClient implements AutoCloseable {
   }
 
   private JsonNode call(String action, Object params) {
-    ensureOpen();
     return client.invoke(
         "mcp.transport.call",
         JSON.valueToTree(Map.of("handle", handle, "action", action, "params", params)));
   }
 
-  private void ensureOpen() {
-    if (closed) throw new IllegalStateException("MCP transport client is closed");
-  }
+
 
   private List<JsonNode> list(JsonNode array) {
     ArrayList<JsonNode> values = new ArrayList<>();

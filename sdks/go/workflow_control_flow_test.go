@@ -38,18 +38,50 @@ func TestWorkflowConditionBuildersAndDurableWorkflowBuilder(t *testing.T) {
 	}
 }
 
-func TestDurableWorkflowRejectsInvalidStepHandler(t *testing.T) {
+func TestWorkflowMaxStepsZeroIsForwardedForRustValidation(t *testing.T) {
 	client := testClient(t)
-	wf := &DurableWorkflow{client: client, workflowID: "invalid-handler", graphNodes: []map[string]any{},
-		graphEdges: map[string][]string{}, graphParallel: map[string][]string{},
-		graphConditional: map[string]map[string]any{}, graphReducers: map[string]string{},
-		graphHandlers: map[string]func(map[string]any) (any, error){}}
-	wf.Entry("bad").AddStepWithOptions("bad", 42, nil)
-	if _, err := wf.Validate(); err == nil || !strings.Contains(err.Error(), "handler must be a string or func") {
-		t.Fatalf("Validate error = %v, want clear invalid-handler error", err)
+	wf, err := NewDurableWorkflow(client, "zero-max-steps", "")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := wf.Run(map[string]any{}, nil); err == nil || !strings.Contains(err.Error(), "handler must be a string or func") {
-		t.Fatalf("Run error = %v, want clear invalid-handler error", err)
+	defer wf.Close()
+	wf.Entry("step").MaxSteps(0).AddStep("step", "noop")
+	if _, err := wf.Validate(); err == nil || !strings.Contains(err.Error(), "workflow graph max_steps must be at least 1") {
+		t.Fatalf("MaxSteps(0) validation = %v, want Rust max_steps validation", err)
+	}
+}
+
+func TestWorkflowInvalidHandlerValidationComesFromRust(t *testing.T) {
+	client := testClient(t)
+	wf, err := NewDurableWorkflow(client, "invalid-handler", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer wf.Close()
+	wf.Entry("step").AddStep("step", 42)
+	if _, err := wf.Validate(); err == nil || !strings.Contains(err.Error(), "requires handler") {
+		t.Fatalf("Rust validation error = %v, want missing-handler error", err)
+	}
+
+	mapWf, err := NewDurableWorkflow(client, "invalid-map-handler", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mapWf.Close()
+	mapWf.Entry("map").AddMapStep("map", nil, "items", "results", 2)
+	if _, err := mapWf.Validate(); err == nil || !strings.Contains(err.Error(), "requires handler") {
+		t.Fatalf("Rust map validation error = %v, want missing-handler error", err)
+	}
+
+	typedNilWf, err := NewDurableWorkflow(client, "typed-nil-handler", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer typedNilWf.Close()
+	var nilHandler func(map[string]any) (any, error)
+	typedNilWf.Entry("step").AddStep("step", nilHandler)
+	if _, err := typedNilWf.Validate(); err == nil || !strings.Contains(err.Error(), "requires handler") {
+		t.Fatalf("Rust typed-nil validation error = %v, want missing-handler error", err)
 	}
 }
 

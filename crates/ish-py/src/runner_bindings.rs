@@ -280,7 +280,7 @@ impl Default for PyCancellationToken {
 #[pymethods]
 impl PyNativeRunner {
     #[new]
-    #[pyo3(signature = (model, tools, max_turns=None, artifact_barrier=false, expected_artifacts=None, max_artifact_retries=2, config_json=None, secret_masker=None, policy=None, blob_table=None, object_table=None, policy_engine=None, persistence=None, speculative_draft_model=None, lifecycle_observer=None))]
+    #[pyo3(signature = (model, tools, max_turns=None, artifact_barrier=false, expected_artifacts=None, max_artifact_retries=2, config_json=None, secret_masker=None, policy=None, blob_table=None, object_table=None, policy_engine=None, persistence=None, speculative_draft_model=None, lifecycle_observer=None, context_store=None))]
     pub fn new(
         model: Py<PyAny>,
         tools: Vec<Py<PyAny>>,
@@ -297,6 +297,7 @@ impl PyNativeRunner {
         persistence: Option<&PySqliteWalLogger>,
         speculative_draft_model: Option<Py<PyAny>>,
         lifecycle_observer: Option<Py<PyAny>>,
+        context_store: Option<&PyContextStore>,
     ) -> PyResult<Self> {
         let shared_err: Arc<Mutex<Option<PyErr>>> = Arc::new(Mutex::new(None));
         let allow_event_loop_sync = config_json
@@ -636,6 +637,9 @@ impl PyNativeRunner {
         }
         if let Some(logger) = persistence {
             runner_cfg.wal_logger = Some(logger.inner.clone());
+        }
+        if let Some(context) = context_store {
+            runner_cfg.context_store = Some(context.inner.clone());
         }
 
         if let Some(max_turns) = max_turns {

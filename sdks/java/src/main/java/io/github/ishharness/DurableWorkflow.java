@@ -21,8 +21,6 @@ public final class DurableWorkflow implements AutoCloseable {
   private final String workflowId;
   private final String persistenceHandle;
   private final boolean ownsPersistence;
-  private final Object positionsLock = new Object();
-  private String positionsHandle;
   private final ObjectNode workflowSpec = JSON.createObjectNode();
   private final ArrayNode workflowNodes = workflowSpec.putArray("nodes");
   private final ObjectNode workflowEdges = workflowSpec.putObject("edges");
@@ -31,7 +29,7 @@ public final class DurableWorkflow implements AutoCloseable {
   private final ObjectNode workflowReducers = workflowSpec.putObject("reducers");
   private final Map<String, Function<JsonNode, JsonNode>> workflowHandlers = new LinkedHashMap<>();
   private Integer workflowMaxSteps;
-  private boolean workflowCompensate;
+  private Boolean workflowCompensate;
   private volatile boolean closed;
 
   @FunctionalInterface
@@ -45,12 +43,12 @@ public final class DurableWorkflow implements AutoCloseable {
   public record HostStepOptions(
       Integer position,
       String stepKey,
-      boolean requiresApproval,
-      int retries,
-      double backoffSeconds,
-      double backoffFactor) {
+      Boolean requiresApproval,
+      Integer retries,
+      Double backoffSeconds,
+      Double backoffFactor) {
     public HostStepOptions() {
-      this(null, null, false, 0, 0.5, 2.0);
+      this(null, null, null, null, null, null);
     }
 
     public HostStepOptions(
@@ -59,7 +57,13 @@ public final class DurableWorkflow implements AutoCloseable {
         int retries,
         double backoffSeconds,
         double backoffFactor) {
-      this(null, stepKey, requiresApproval, retries, backoffSeconds, backoffFactor);
+      this(
+          null,
+          stepKey,
+          Boolean.valueOf(requiresApproval),
+          Integer.valueOf(retries),
+          Double.valueOf(backoffSeconds),
+          Double.valueOf(backoffFactor));
     }
   }
 
@@ -69,15 +73,9 @@ public final class DurableWorkflow implements AutoCloseable {
 
   public DurableWorkflow(IshClient client, String workflowId, String databasePath) {
     this.client = Objects.requireNonNull(client, "client");
-    if (workflowId == null || workflowId.isBlank())
-      throw new IllegalArgumentException("workflowId is required");
     this.workflowId = workflowId;
     Map<String, Object> request = new LinkedHashMap<>();
-    if (databasePath == null) request.put("mode", "Memory");
-    else {
-      request.put("path", databasePath);
-      request.put("mode", "DiskSync");
-    }
+    if (databasePath != null) request.put("path", databasePath);
     this.persistenceHandle =
         client.invoke("persistence.create", JSON.valueToTree(request)).path("handle").asText();
     this.ownsPersistence = true;
@@ -87,7 +85,6 @@ public final class DurableWorkflow implements AutoCloseable {
 
   public DurableWorkflow(IshClient client, String workflowId, PersistenceStore persistence) {
     this.client = Objects.requireNonNull(client, "client");
-    if (workflowId == null || workflowId.isBlank()) throw new IllegalArgumentException("workflowId is required");
     this.workflowId = workflowId;
     this.persistenceHandle = Objects.requireNonNull(persistence, "persistence").handle();
     this.ownsPersistence = false;
@@ -154,13 +151,12 @@ public final class DurableWorkflow implements AutoCloseable {
   public DurableWorkflow maxSteps(int max) { workflowMaxSteps = max; return this; }
   public DurableWorkflow compensateOnFailure(boolean enabled) { workflowCompensate = enabled; return this; }
   private ObjectNode workflowRequest() {
-    workflowSpec.put("compensate_on_failure", workflowCompensate);
+    if (workflowCompensate != null) workflowSpec.put("compensate_on_failure", workflowCompensate);
     if (workflowMaxSteps != null) workflowSpec.put("max_steps", workflowMaxSteps);
     return workflowSpec.deepCopy();
   }
-  public JsonNode validate() { ensureOpen(); return client.invoke("workflow.graph.validate", JSON.valueToTree(Map.of("graph", workflowRequest()))); }
+  public JsonNode validate() { return client.invoke("workflow.graph.validate", JSON.valueToTree(Map.of("graph", workflowRequest()))); }
   public JsonNode run(JsonNode initialState, StepHandler handler) {
-    ensureOpen();
     ObjectNode spec = workflowRequest();
     return client.runWorkflowGraph(spec.toString(), workflowId, initialState.toString(), persistenceHandle, (name, input) -> {
       Function<JsonNode, JsonNode> registered = workflowHandlers.get(name);
@@ -178,7 +174,7 @@ public final class DurableWorkflow implements AutoCloseable {
   }
 
   public JsonNode runStep(String stepName, String operation, JsonNode input) {
-    return runStep(stepName, operation, input, null, null, null, false, 0, 0.5, 2.0);
+    return runStep(stepName, operation, input, null, null, null, null, null, null, null);
   }
 
   public JsonNode runStep(
@@ -188,22 +184,20 @@ public final class DurableWorkflow implements AutoCloseable {
       Integer position,
       String stepKey,
       JsonNode basePayload,
-      boolean requiresApproval,
-      int retries,
-      double backoffSeconds,
-      double backoffFactor) {
-    ensureOpen();
-    if (position == null && stepKey == null) position = nextStepPosition(stepName);
+      Boolean requiresApproval,
+      Integer retries,
+      Double backoffSeconds,
+      Double backoffFactor) {
     ObjectNode request =
         JSON.createObjectNode()
             .put("handle", persistenceHandle)
             .put("workflow_id", workflowId)
             .put("step_name", stepName)
-            .put("operation", operation)
-            .put("requires_approval", requiresApproval)
-            .put("retries", retries)
-            .put("backoff_seconds", backoffSeconds)
-            .put("backoff_factor", backoffFactor);
+            .put("operation", operation);
+    if (requiresApproval != null) request.put("requires_approval", requiresApproval);
+    if (retries != null) request.put("retries", retries);
+    if (backoffSeconds != null) request.put("backoff_seconds", backoffSeconds);
+    if (backoffFactor != null) request.put("backoff_factor", backoffFactor);
     request.set("input", input == null ? JSON.getNodeFactory().nullNode() : input.deepCopy());
     if (position != null) request.put("position", position);
     if (stepKey != null) request.put("step_key", stepKey);
@@ -235,21 +229,13 @@ public final class DurableWorkflow implements AutoCloseable {
       HostStepExecutor execute,
       HostStepOptions options,
       WorkflowStepCancellationToken cancellation) {
-    ensureOpen();
     Objects.requireNonNull(execute, "execute");
     Objects.requireNonNull(cancellation, "cancellation");
-    if (stepName == null || stepName.isBlank())
-      throw new IllegalArgumentException("stepName is required");
     if (cancellation.isCancelled())
       return CompletableFuture.failedFuture(
           new java.util.concurrent.CancellationException("Durable workflow step was cancelled"));
     JsonNode value = input == null ? JSON.getNodeFactory().nullNode() : input.deepCopy();
     String stepKey = options == null ? null : options.stepKey();
-    if (stepKey == null) {
-      Integer position = options == null ? null : options.position();
-      if (position == null) position = nextStepPosition(stepName);
-      stepKey = stepKey(stepName, position, value);
-    }
     String durableStepKey = stepKey;
     return CompletableFuture.supplyAsync(() -> {
       try (IshClient.CancellationToken nativeToken = client.newCancellationToken()) {
@@ -258,13 +244,15 @@ public final class DurableWorkflow implements AutoCloseable {
           ObjectNode request = JSON.createObjectNode()
               .put("handle", persistenceHandle)
               .put("workflow_id", workflowId)
-              .put("step_name", stepName)
-              .put("step_key", durableStepKey);
+              .put("step_name", stepName);
+          if (durableStepKey != null) request.put("step_key", durableStepKey);
+          if (options != null && options.position() != null)
+            request.put("position", options.position());
           if (options != null) {
-            request.put("requires_approval", options.requiresApproval());
-            request.put("retries", options.retries());
-            request.put("backoff_seconds", options.backoffSeconds());
-            request.put("backoff_factor", options.backoffFactor());
+            if (Boolean.TRUE.equals(options.requiresApproval())) request.put("requires_approval", true);
+            if (options.retries() != null) request.put("retries", options.retries());
+            if (options.backoffSeconds() != null) request.put("backoff_seconds", options.backoffSeconds());
+            if (options.backoffFactor() != null) request.put("backoff_factor", options.backoffFactor());
           }
           request.set("input", value.deepCopy());
           return client.runWorkflowCallbackStep(JSON.writeValueAsString(request), stepName,
@@ -291,15 +279,8 @@ public final class DurableWorkflow implements AutoCloseable {
         }
       }
     }).thenApply(outcome -> {
-      String status = outcome.path("status").asText();
-      if ("pending_approval".equals(status))
-        throw new CompletionException(new WorkflowStepApprovalRequiredException(
-            stepName, outcome.path("snapshot_id").asText()));
-      if (!"completed".equals(status))
-        throw new CompletionException(new IshClient.IshException(
-            "Unknown durable step state '" + status + "'"));
       JsonNode output = outcome.get("output");
-      return output == null ? JSON.getNodeFactory().nullNode() : output.deepCopy();
+      return output == null || output.isNull() ? outcome.deepCopy() : output.deepCopy();
     });
   }
 
@@ -336,7 +317,6 @@ public final class DurableWorkflow implements AutoCloseable {
   }
 
   public String stepKey(String stepName, int position, JsonNode input) {
-    ensureOpen();
     ObjectNode request =
         JSON.createObjectNode().put("step_name", stepName).put("position", position);
     request.set("input", input == null ? JSON.getNodeFactory().nullNode() : input.deepCopy());
@@ -349,7 +329,6 @@ public final class DurableWorkflow implements AutoCloseable {
       JsonNode storedOutput,
       JsonNode input,
       boolean requiresApproval) {
-    ensureOpen();
     ObjectNode request = JSON.createObjectNode().put("requires_approval", requiresApproval);
     if (status != null) request.put("status", status);
     if (storedInput != null) request.set("stored_input", storedInput.deepCopy());
@@ -360,7 +339,6 @@ public final class DurableWorkflow implements AutoCloseable {
 
   public JsonNode retryPolicy(
       int retries, double backoffSeconds, double backoffFactor, Integer failedAttempt) {
-    ensureOpen();
     ObjectNode request =
         JSON.createObjectNode()
             .put("retries", retries)
@@ -371,14 +349,12 @@ public final class DurableWorkflow implements AutoCloseable {
   }
 
   public void approve(String snapshotId) {
-    ensureOpen();
     client.invoke(
         "workflow.approve",
         JSON.valueToTree(Map.of("handle", persistenceHandle, "snapshot_id", snapshotId)));
   }
 
   public void reject(String snapshotId, String feedback) {
-    ensureOpen();
     ObjectNode request =
         JSON.createObjectNode().put("handle", persistenceHandle).put("snapshot_id", snapshotId);
     if (feedback != null) request.put("feedback", feedback);
@@ -397,7 +373,6 @@ public final class DurableWorkflow implements AutoCloseable {
       JsonNode output,
       boolean processStopped,
       boolean safeToRetry) {
-    ensureOpen();
     ObjectNode request =
         JSON.createObjectNode()
             .put("handle", persistenceHandle)
@@ -412,7 +387,6 @@ public final class DurableWorkflow implements AutoCloseable {
   }
 
   public List<JsonNode> steps() {
-    ensureOpen();
     List<JsonNode> result = new ArrayList<>();
     client
         .invoke(
@@ -424,7 +398,6 @@ public final class DurableWorkflow implements AutoCloseable {
   }
 
   public List<JsonNode> executionClaims() {
-    ensureOpen();
     List<JsonNode> result = new ArrayList<>();
     client
         .invoke(
@@ -435,31 +408,12 @@ public final class DurableWorkflow implements AutoCloseable {
     return List.copyOf(result);
   }
 
-  private void ensureOpen() {
-    if (closed) throw new IllegalStateException("DurableWorkflow is closed");
-  }
+
 
   @Override
   public void close() {
     if (closed) return;
     if (ownsPersistence) client.invoke("handle.close", JSON.valueToTree(Map.of("handle", persistenceHandle)));
-    synchronized (positionsLock) {
-      if (closed) return;
-      if (positionsHandle != null)
-        client.invoke("handle.close", JSON.createObjectNode().put("handle", positionsHandle));
-      closed = true;
-    }
-  }
-
-  private int nextStepPosition(String stepName) {
-    synchronized (positionsLock) {
-      ensureOpen();
-      if (positionsHandle == null)
-        positionsHandle = client.invoke("workflow.positions.create", JSON.createObjectNode())
-            .required("handle").asText();
-      return client.invoke("workflow.positions.next",
-          JSON.createObjectNode().put("handle", positionsHandle).put("step_name", stepName))
-          .required("position").intValue();
-    }
+    closed = true;
   }
 }

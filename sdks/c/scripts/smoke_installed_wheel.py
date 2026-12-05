@@ -8,7 +8,7 @@ import sys
 import sysconfig
 from pathlib import Path
 
-from ish import Agent, MockModel, ModelResponse, _ish_core
+from ish import Agent, HostModelProvider, ModelResponse, _ish_core
 
 
 def _under(path: Path, parent: Path) -> bool:
@@ -20,7 +20,10 @@ def _under(path: Path, parent: Path) -> bool:
 
 
 async def _run_agent() -> None:
-    agent = Agent(model=MockModel([ModelResponse(content="installed wheel works")]), tools=[])
+    model = HostModelProvider(
+        lambda _request: ModelResponse(content="installed wheel works")
+    )
+    agent = Agent(model=model, tools=[])
     result = await agent.run("Reply with the smoke test phrase.")
     if result.content != "installed wheel works":
         raise SystemExit(f"Unexpected Agent.run output: {result.content!r}")

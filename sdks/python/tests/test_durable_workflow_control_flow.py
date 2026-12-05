@@ -12,7 +12,9 @@ def test_conditions_and_workflow_alias():
             {"op": "lt", "path": "score", "value": 5},
         ]
     }
-    assert Workflow is DurableWorkflow
+    from ish.primitives.base import Workflow as BaseWorkflow
+
+    assert Workflow is BaseWorkflow
 
 
 def test_durable_workflow_runs_callbacks_and_reuses_caller_owned_persistence():
@@ -47,7 +49,10 @@ def test_durable_workflow_runs_callbacks_and_reuses_caller_owned_persistence():
 
 def test_durable_workflow_map_fanout_reducers_and_bounded_loop():
     async def run_case():
-        wf = DurableWorkflow(workflow_id="python-durable-fanout", entry="start").max_steps(24)
+        store = SQLiteLogger(wal_mode="Memory")
+        wf = DurableWorkflow(
+            workflow_id="python-durable-fanout", entry="start", persistence=store
+        ).max_steps(24)
         wf.add_step("start", "noop")
         wf.add_map_step("map", "map_item", "items", "mapped", max_concurrency=2)
         wf.add_step("fork", "noop").add_step("branch_a", "branch_a").add_step("branch_b", "branch_b")
@@ -85,6 +90,7 @@ def test_durable_workflow_map_fanout_reducers_and_bounded_loop():
         assert result["state"]["score"] == 0.8
         assert calls.count("map_item") == 3 and maximum <= 2
         await wf.close()
+        await store.close()
 
     asyncio.run(run_case())
 
@@ -94,7 +100,10 @@ def test_per_step_async_callbacks_keep_caller_loop_and_accept_one_argument():
         lock = asyncio.Lock()
         active = 0
         maximum = 0
-        workflow = DurableWorkflow(workflow_id="python-one-arg-async-steps", entry="start")
+        store = SQLiteLogger(wal_mode="Memory")
+        workflow = DurableWorkflow(
+            workflow_id="python-one-arg-async-steps", entry="start", persistence=store
+        )
 
         async def start(_payload):
             return {"items": list(range(8))}
@@ -136,5 +145,6 @@ def test_per_step_async_callbacks_keep_caller_loop_and_accept_one_argument():
             assert maximum == 4
         finally:
             await workflow.close()
+            await store.close()
 
     asyncio.run(run_case())

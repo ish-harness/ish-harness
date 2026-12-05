@@ -202,8 +202,9 @@ public final class AgentHttpServer implements AutoCloseable {
         String value = lines[index].substring(colon + 1).trim();
         if (name.equalsIgnoreCase("Authorization")) authorization = value;
         if (name.equalsIgnoreCase("Content-Length")) {
-          if (hasContentLength) throw new IllegalArgumentException("Invalid Content-Length");
-          contentLength = parseContentLength(value);
+          if (!hasContentLength) {
+            contentLength = parseContentLength(value);
+          }
           hasContentLength = true;
         }
         if (name.equalsIgnoreCase("Transfer-Encoding")) {
@@ -238,11 +239,11 @@ public final class AgentHttpServer implements AutoCloseable {
         try {
           body = readChunkedBody(input, maxBodyBytes);
         } catch (java.net.SocketTimeoutException timeout) {
-          sendRawJson(client, 408, plannedError(408, "Request timed out"));
+          sendRawOutcome(client, "timeout", null);
           return;
         }
         if (body == null) {
-          sendRawJson(client, 413, plannedError(413, "Request body too large"));
+          sendRawOutcome(client, "request_too_large", null);
           return;
         }
       } else if (contentLength > 0) {
@@ -250,11 +251,11 @@ public final class AgentHttpServer implements AutoCloseable {
         try {
           body = input.readNBytes(Math.toIntExact(contentLength));
         } catch (java.net.SocketTimeoutException timeout) {
-          sendRawJson(client, 408, plannedError(408, "Request timed out"));
+          sendRawOutcome(client, "timeout", null);
           return;
         }
         if (body.length != contentLength) {
-          sendRawJson(client, 408, plannedError(408, "Request timed out"));
+          sendRawOutcome(client, "timeout", null);
           return;
         }
       } else body = new byte[0];
@@ -279,12 +280,12 @@ public final class AgentHttpServer implements AutoCloseable {
       }
     } catch (java.net.SocketTimeoutException timeout) {
       try {
-        sendRawJson(client, 408, plannedError(408, "Request timed out"));
+        sendRawOutcome(client, "timeout", null);
       } catch (IOException ignored) {
       }
     } catch (IllegalArgumentException invalid) {
       try {
-        sendRawJson(client, 400, plannedError(400, invalid.getMessage()));
+        sendRawOutcome(client, "bad_request", invalid.getMessage());
       } catch (IOException ignored) {
       }
     } catch (IOException ignored) {
@@ -426,7 +427,7 @@ public final class AgentHttpServer implements AutoCloseable {
       }
       if (timedOut.get()) return;
       if (body.length > maxBodyBytes) {
-        sendJson(exchange, 413, plannedError(413, "Request body too large"));
+        sendOutcome(exchange, "request_too_large", null);
         return;
       }
       String bodyText = new String(body, StandardCharsets.UTF_8);
@@ -443,12 +444,12 @@ public final class AgentHttpServer implements AutoCloseable {
         case "events" -> events(exchange, route);
         case "approval_lookup" -> lookup(exchange, route);
         case "approval_resume" -> resume(exchange, route);
-        default -> sendJson(exchange, 404, JSON.valueToTree(Map.of("path", route.path() == null ? "/" : route.path())));
+        default -> sendOutcome(exchange, "not_found", route.path() == null ? "/" : route.path());
       }
     } catch (IllegalArgumentException error) {
-      sendJson(exchange, 400, plannedError(400, error.getMessage()));
+      sendOutcome(exchange, "bad_request", error.getMessage());
     } catch (Exception error) {
-      sendJson(exchange, 500, plannedError(500, error.getMessage()));
+      sendOutcome(exchange, "server_error", error.getMessage());
     } finally {
       exchange.close();
     }
@@ -459,40 +460,34 @@ public final class AgentHttpServer implements AutoCloseable {
       sendJson(exchange, 200, agent.run.apply(route.prompt() == null ? "" : route.prompt()));
     } catch (ApprovalRequiredException error) {
       if (agent.onApprovalRequired != null) agent.onApprovalRequired.accept(error);
-      String boundHost = listener.getInetAddress().getHostAddress();
-      if (boundHost.contains(":") && !boundHost.startsWith("[")) boundHost = "[" + boundHost + "]";
-      String approvalBase = publicBaseUrl == null || publicBaseUrl.isBlank()
-          ? "http://" + boundHost + ":" + listener.getLocalPort() : publicBaseUrl;
       ObjectNode approvalRequest = JSON.createObjectNode()
           .put("outcome", "approval_required")
-          .put("public_base_url", approvalBase)
           .put("snapshot_id", error.snapshotId())
           .put("reason", error.reason());
+      if (publicBaseUrl != null) approvalRequest.put("public_base_url", publicBaseUrl);
       approvalRequest.set("action", error.action().deepCopy());
       JsonNode approvalPlan = client.invoke("server.response_plan", approvalRequest);
-      if (webhookUrl != null && !webhookUrl.isBlank()) {
-        try {
-          Map<String, Object> webhook = new LinkedHashMap<>();
-          webhook.put("url", webhookUrl);
-          webhook.put("host", listener.getInetAddress().getHostAddress());
-          webhook.put("port", listener.getLocalPort());
-          webhook.put("public_base_url", approvalBase);
-          webhook.put("snapshot_id", error.snapshotId());
-          webhook.put("reason", error.reason());
-          webhook.put("action", error.action());
-          webhook.put("timeout_seconds", webhookTimeoutSeconds);
-          client.invoke("server.notify_webhook", JSON.valueToTree(webhook));
-        } catch (RuntimeException ignored) { /* best-effort webhook */ }
+      if (webhookUrl != null && !webhookUrl.isEmpty()) {
+        Map<String, Object> webhook = new LinkedHashMap<>();
+        webhook.put("url", webhookUrl);
+        webhook.put("host", listener.getInetAddress().getHostAddress());
+        webhook.put("port", listener.getLocalPort());
+        if (publicBaseUrl != null) webhook.put("public_base_url", publicBaseUrl);
+        webhook.put("snapshot_id", error.snapshotId());
+        webhook.put("reason", error.reason());
+        webhook.put("action", error.action());
+        webhook.put("timeout_seconds", webhookTimeoutSeconds);
+        client.invoke("server.notify_webhook", JSON.valueToTree(webhook));
       }
       sendJson(exchange, approvalPlan.path("status").asInt(), approvalPlan.path("data"));
     } catch (Exception error) {
-      sendJson(exchange, 500, plannedError(500, error.getMessage()));
+      sendOutcome(exchange, "server_error", error.getMessage());
     }
   }
 
   private void stream(HttpExchange exchange, HttpServerPolicy.RoutePlan route) throws IOException {
     if (agent.stream == null) {
-      sendJson(exchange, 501, plannedError(501, "Agent streaming is not configured"));
+      sendOutcome(exchange, "not_configured", "Agent streaming is not configured");
       return;
     }
     boolean ndjson = route.ndjson();
@@ -547,7 +542,7 @@ public final class AgentHttpServer implements AutoCloseable {
 
   private void events(HttpExchange exchange, HttpServerPolicy.RoutePlan route) throws IOException {
     if (agent.events == null) {
-      sendJson(exchange, 501, plannedError(501, "Agent event stream is not configured"));
+      sendOutcome(exchange, "not_configured", "Agent event stream is not configured");
       return;
     }
     JsonNode streamPlan = client.invoke("server.stream_plan", JSON.valueToTree(Map.of("format", "sse")));
@@ -577,19 +572,19 @@ public final class AgentHttpServer implements AutoCloseable {
 
   private void lookup(HttpExchange exchange, HttpServerPolicy.RoutePlan route) throws IOException {
     if (agent.lookupApproval == null) {
-      sendJson(exchange, 501, plannedError(501, "Approval lookup is not configured"));
+      sendOutcome(exchange, "not_configured", "Approval lookup is not configured");
       return;
     }
     try {
       sendJson(exchange, 200, agent.lookupApproval.apply(route.snapshotId()));
     } catch (Exception error) {
-      sendJson(exchange, 404, plannedError(404, error.getMessage()));
+      sendOutcome(exchange, "lookup_error", error.getMessage());
     }
   }
 
   private void resume(HttpExchange exchange, HttpServerPolicy.RoutePlan route) throws IOException {
     if (agent.resume == null) {
-      sendJson(exchange, 501, plannedError(501, "Approval resume is not configured"));
+      sendOutcome(exchange, "not_configured", "Approval resume is not configured");
       return;
     }
     try {
@@ -598,7 +593,7 @@ public final class AgentHttpServer implements AutoCloseable {
           200,
           agent.resume.resume(route.snapshotId(), route.approved(), route.feedback()));
     } catch (Exception error) {
-      sendJson(exchange, 500, plannedError(500, error.getMessage()));
+      sendOutcome(exchange, "server_error", error.getMessage());
     }
   }
 
@@ -617,8 +612,7 @@ public final class AgentHttpServer implements AutoCloseable {
     Map<String, Object> data = new LinkedHashMap<>();
     if (message != null) data.put("error", message);
     JsonNode plan = client.invoke(
-        "server.response_plan",
-        JSON.valueToTree(Map.of("status", status, "data", data)));
+        "server.response_plan", JSON.valueToTree(Map.of("status", status, "data", data)));
     try {
       return JSON.readTree(plan.path("body").asText("{}"));
     } catch (IOException error) {
@@ -626,14 +620,42 @@ public final class AgentHttpServer implements AutoCloseable {
     }
   }
 
-  private void sendJson(HttpExchange exchange, int status, JsonNode value)
+  private JsonNode outcomePlan(String outcome, String message) {
+    Map<String, Object> request = new LinkedHashMap<>();
+    request.put("outcome", outcome);
+    if (message != null) request.put("error", message);
+    return client.invoke("server.response_plan", JSON.valueToTree(request));
+  }
+
+  private void sendOutcome(HttpExchange exchange, String outcome, String message)
       throws IOException {
-    JsonNode encoded = responsePlan(status, value);
+    sendPlan(exchange, outcomePlan(outcome, message));
+  }
+
+  private void sendPlan(HttpExchange exchange, JsonNode encoded) throws IOException {
     byte[] body = encoded.path("body").asText().getBytes(StandardCharsets.UTF_8);
     exchange.getResponseHeaders().set("Content-Type", encoded.path("content_type").asText());
     exchange.getResponseHeaders().set("Connection", encoded.path("connection").asText());
     exchange.sendResponseHeaders(encoded.path("status").asInt(), body.length);
     exchange.getResponseBody().write(body);
+  }
+
+  private void sendRawOutcome(Socket client, String outcome, String message) throws IOException {
+    JsonNode encoded = outcomePlan(outcome, message);
+    byte[] body = encoded.path("body").asText().getBytes(StandardCharsets.UTF_8);
+    var output = client.getOutputStream();
+    output.write(("HTTP/1.1 " + encoded.path("status").asInt() + " "
+        + encoded.path("reason_phrase").asText("Error") + "\r\nContent-Type: "
+        + encoded.path("content_type").asText() + "\r\nContent-Length: " + body.length
+        + "\r\nConnection: " + encoded.path("connection").asText() + "\r\n\r\n")
+        .getBytes(StandardCharsets.US_ASCII));
+    output.write(body);
+    output.flush();
+  }
+
+  private void sendJson(HttpExchange exchange, int status, JsonNode value)
+      throws IOException {
+    sendPlan(exchange, responsePlan(status, value));
   }
 
   private JsonNode responsePlan(int status, JsonNode value) {

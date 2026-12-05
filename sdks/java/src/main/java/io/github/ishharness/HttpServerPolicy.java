@@ -67,7 +67,16 @@ public final class HttpServerPolicy {
 
   public RequestValidation validateRequest(
       String authorization, String authToken, long contentLength, long maxBodyBytes) {
-    return validateRequest(authorization, authToken, contentLength, maxBodyBytes, "", false);
+    Map<String, Object> request = new java.util.LinkedHashMap<>();
+    request.put("authorization", Objects.requireNonNull(authorization, "authorization"));
+    request.put("auth_token", authToken);
+    request.put("content_length", contentLength);
+    request.put("max_body_bytes", maxBodyBytes);
+    JsonNode result = client.invoke("server.validate_request", JSON.valueToTree(request));
+    return new RequestValidation(
+        result.path("allowed").asBoolean(),
+        result.path("status").asInt(),
+        result.hasNonNull("error") ? result.path("error").asText() : null);
   }
 
   public RequestValidation validateRequest() {
@@ -79,19 +88,12 @@ public final class HttpServerPolicy {
   }
 
   public RoutePlan planRoute(String method, String target, String body, String accept) {
-    JsonNode result =
-        client.invoke(
-            "server.route",
-            JSON.valueToTree(
-                Map.of(
-                    "method",
-                    Objects.requireNonNull(method, "method"),
-                    "target",
-                    Objects.requireNonNull(target, "target"),
-                    "body",
-                    body == null ? "" : body,
-                    "accept",
-                    accept == null ? "" : accept)));
+    Map<String, Object> request = new java.util.LinkedHashMap<>();
+    request.put("method", Objects.requireNonNull(method, "method"));
+    request.put("target", Objects.requireNonNull(target, "target"));
+    if (body != null) request.put("body", body);
+    if (accept != null) request.put("accept", accept);
+    JsonNode result = client.invoke("server.route", JSON.valueToTree(request));
     return new RoutePlan(
         result.path("action").asText(),
         result.hasNonNull("prompt") ? result.path("prompt").asText() : null,
@@ -104,6 +106,6 @@ public final class HttpServerPolicy {
   }
 
   public RoutePlan planRoute(String method, String target) {
-    return planRoute(method, target, "", "");
+    return planRoute(method, target, null, null);
   }
 }

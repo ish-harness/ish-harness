@@ -1,3 +1,4 @@
+from mock_model import MockModel
 import asyncio
 import json
 import pytest
@@ -7,10 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from ish import (
     Agent,
-    InMemoryPersistence,
-    MockModel,
     ModelResponse,
-    SQLPersistence,
     SQLiteLogger,
     DurableWorkflow,
     ConnectorPersistence,
@@ -210,6 +208,33 @@ async def test_end_trace_uses_epoch_seconds_like_start_trace():
 
 
 @pytest.mark.asyncio
+async def test_end_trace_does_not_infer_status_from_error_text():
+    logger = SQLiteLogger()
+    try:
+        await logger.start_trace("explicit-status")
+        await logger.end_trace("explicit-status", error="failure text")
+        trace = next(
+            item
+            for item in await logger.list_traces()
+            if item["trace_id"] == "explicit-status"
+        )
+        assert trace["status"] == "completed"
+
+        await logger.start_trace("explicit-failed-status")
+        await logger.end_trace(
+            "explicit-failed-status", error="failure text", status="failed"
+        )
+        trace = next(
+            item
+            for item in await logger.list_traces()
+            if item["trace_id"] == "explicit-failed-status"
+        )
+        assert trace["status"] == "failed"
+    finally:
+        await logger.close()
+
+
+@pytest.mark.asyncio
 async def test_persistence_json_helpers_reject_non_json_values():
     logger = SQLiteLogger()
     try:
@@ -331,10 +356,10 @@ def test_resolve_persistence(tmp_path):
 
     # 2. In-Memory
     p_mem = resolve_persistence(":memory:")
-    assert isinstance(p_mem, InMemoryPersistence)
+    assert isinstance(p_mem, SQLiteLogger)
 
     p_dsn_mem = resolve_persistence("sqlite:///:memory:")
-    assert isinstance(p_dsn_mem, InMemoryPersistence)
+    assert isinstance(p_dsn_mem, SQLiteLogger)
 
     # 3. SQLite URI (isolated to temp dir so it doesn't pollute the repository root)
     db_file = str(tmp_path / "my_agents.db")
@@ -355,13 +380,6 @@ def test_resolve_persistence(tmp_path):
     assert str(direct_error.value) == expected_error
     with pytest.raises(NotImplementedError, match="mysql"):
         resolve_persistence("mysql://root:secret@localhost:3306/prod_agents")
-
-
-def test_sql_persistence_rejects_unimplemented_dialects():
-    with pytest.raises(NotImplementedError, match="postgresql"):
-        SQLPersistence("postgresql://localhost/db")
-    with pytest.raises(NotImplementedError, match="mysql"):
-        SQLPersistence("mysql://localhost/db")
 
 
 def test_commit_latency_telemetry_is_bounded_and_starts_empty():
@@ -404,14 +422,6 @@ def test_commit_latency_telemetry_can_be_sampled_while_writers_run():
     assert logger.get_commit_latency_percentiles()["count"] == 4096
 
 
-def test_sql_persistence_custom_executor_is_not_misrepresented_as_backend():
-    async def mock_executor(sql, params):
-        return []
-
-    with pytest.raises(NotImplementedError, match="complete persistence backend"):
-        SQLPersistence("sqlite:///:memory:", executor=mock_executor)
-
-
 @pytest.mark.asyncio
 async def test_agent_with_string_persistence():
     """Verify Agent accepts a connection string directly."""
@@ -421,7 +431,7 @@ async def test_agent_with_string_persistence():
         model=mock,
         persistence=":memory:",
     )
-    assert isinstance(agent.persistence, InMemoryPersistence)
+    assert isinstance(agent.persistence, SQLiteLogger)
     res = await agent.run("test")
     assert res.content == "Done"
     assert len(agent.persistence.traces) == 1

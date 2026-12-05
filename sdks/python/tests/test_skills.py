@@ -1,22 +1,16 @@
+from mock_model import MockModel
 import json
 import pytest
 from pathlib import Path
 import ish
 from ish import (
     Agent,
-    Subagent,
-    tool,
     workflow,
     step,
-    ApprovalRequired,
-    MemoryStore,
-    MockModel,
     ModelResponse,
-    SQLiteLogger,
     Skill,
     SkillRegistry,
     ToolCall,
-    create_skill_tool,
 )
 
 
@@ -73,18 +67,27 @@ Use validate_table before loading into production.
         'print("cleaning")', encoding="utf-8"
     )
 
-    skill = Skill.from_directory(skill_dir)
-    assert skill.name == "table-cleanup"
-    assert skill.description == "Clean and normalize database tables"
-    assert "Table Cleanup Guide" in skill.read_content()
+    registry = SkillRegistry()
+    try:
+        loaded = registry.add_search_path(skill_dir)
+        assert loaded.loaded == ["table-cleanup"]
+        skill = registry.get("table-cleanup")
+        assert skill.description == "Clean and normalize database tables"
+        assert "Table Cleanup Guide" in skill.content
 
-    # Level 3 references
-    assert skill.read_reference("references/schema.json") == '{"type": "table"}'
-    assert skill.read_reference("scripts/clean.py") == 'print("cleaning")'
+        # Level 3 reference reads go through the shared Rust catalog operation.
+        assert registry.read_reference(
+            skill.directory, skill.name, "references/schema.json"
+        ) == '{"type": "table"}'
+        assert registry.read_reference(
+            skill.directory, skill.name, "scripts/clean.py"
+        ) == 'print("cleaning")'
 
-    # Security: Directory traversal must be blocked
-    with pytest.raises(PermissionError):
-        skill.read_reference("../outside.txt")
+        # Rust owns traversal rejection and its error mapping.
+        with pytest.raises(ValueError):
+            registry.read_reference(skill.directory, skill.name, "../outside.txt")
+    finally:
+        registry.close()
 
 
 def test_skill_registry_and_catalog(tmp_path):
@@ -171,11 +174,7 @@ def test_python_tools_files_are_not_loaded_as_skill_features(tmp_path):
 
     assert registry.get("valid") is not None
     assert registry.get("broken") is not None
-    diagnostics = registry.load_diagnostics
-    assert diagnostics == ()
-
-    registry.clear_load_diagnostics()
-    assert registry.load_diagnostics == ()
+    assert {name for name, _description in registry.list()} == {"valid", "broken"}
 
 
 def test_skill_scripts_and_python_tools_remain_inert(tmp_path):
@@ -199,7 +198,7 @@ def test_skill_scripts_and_python_tools_remain_inert(tmp_path):
 
     catalog = SkillRegistry(search_paths=[skills_root])
     assert catalog.get("scripted") is not None
-    assert catalog.get("scripted").tools == []
+    assert not hasattr(catalog.get("scripted"), "tools")
     catalog.activate_current("scripted")
     assert not marker.exists()
 
@@ -207,7 +206,7 @@ def test_skill_scripts_and_python_tools_remain_inert(tmp_path):
     assert not marker.exists()
 
 
-def test_skill_from_directory_ignores_python_tools_file(tmp_path):
+def test_skill_catalog_ignores_python_tools_file(tmp_path):
     skill_dir = tmp_path / "single-skill"
     skill_dir.mkdir()
     marker = tmp_path / "tools-imported.txt"
@@ -220,12 +219,16 @@ def test_skill_from_directory_ignores_python_tools_file(tmp_path):
         encoding="utf-8",
     )
 
-    skill = Skill.from_directory(skill_dir)
-    assert skill.tools == []
-    assert not marker.exists()
-
-    Skill.from_directory(skill_dir)
-    assert not marker.exists()
+    registry = SkillRegistry()
+    try:
+        registry.add_search_path(skill_dir)
+        skill = registry.get("single-skill")
+        assert not hasattr(skill, "tools")
+        assert not marker.exists()
+        registry.get("single-skill")
+        assert not marker.exists()
+    finally:
+        registry.close()
 
 
 def test_catalog_rust_management_surface_returns_loads_and_removes_skills(tmp_path):
@@ -259,38 +262,20 @@ def test_catalog_rust_management_surface_returns_loads_and_removes_skills(tmp_pa
     assert registry.get("retire-me") is None
 
 
-def test_catalog_bind_tool_uses_skill_activation_without_mutating_original():
+def test_catalog_does_not_cache_skill_state_outside_rust():
+    from ish.abi import abi_invoke
+
     registry = SkillRegistry()
-    registry.register("incident-review", "Review incident evidence", "Use source notes.")
-
-    @tool(name="review_document", description="Review a case document.")
-    def review_document(case_id: str) -> str:
-        return case_id
-
-    bound = registry.bind_tool(review_document, "incident-review")
-
-    assert bound is not review_document
-    assert bound.name == review_document.name
-    assert bound.requires_skill == "incident-review"
-    assert review_document.requires_skill is None
-    from ish import _ish_core
-
-    original = _ish_core.ish_invoke_json_py
-
-    def record_rust_validation(operation, payload):
-        if operation == "async_job.format":
-            assert '"validate_skill_name"' in payload
-            assert '"skill_name": " "' in payload
-        return original(operation, payload)
-
-    _ish_core.ish_invoke_json_py = record_rust_validation
     try:
-        with pytest.raises(ValueError, match="subagent name must not be blank"):
-            registry.bind_tool(review_document, " ")
+        registry.register(Skill(name="one-source", description="Rust owns this", content="body"))
+        assert registry.get("one-source").content == "body"
+        abi_invoke(
+            "skills.remove", {"handle": registry._handle, "name": "one-source"}
+        )
+        assert registry.get("one-source") is None
+        assert not hasattr(registry, "_skills")
     finally:
-        _ish_core.ish_invoke_json_py = original
-    with pytest.raises(KeyError, match="not found"):
-        registry.bind_tool(review_document, "missing")
+        registry.close()
 
 
 @pytest.mark.asyncio
@@ -325,7 +310,7 @@ See references/cve_rules.md for the scoring policy.
             ModelResponse(
                 content="Checking security audit instructions...",
                 tool_calls=[
-                    ToolCall(name="read_skill", arguments={"skill_name": "sec-audit"})
+                    ToolCall(name="read_skill", arguments={"name": "sec-audit"})
                 ],
             ),
             ModelResponse(
@@ -334,7 +319,7 @@ See references/cve_rules.md for the scoring policy.
                     ToolCall(
                         name="read_skill",
                         arguments={
-                            "skill_name": "sec-audit",
+                            "name": "sec-audit",
                             "file_path": "references/cve_rules.md",
                         },
                     )
@@ -346,10 +331,11 @@ See references/cve_rules.md for the scoring policy.
         ]
     )
 
+    registry = SkillRegistry(search_paths=[skills_dir])
     agent = Agent(
         name="sec_bot",
         model=mock_model,
-        skills=[skills_dir],
+        skills=registry,
     )
 
     # 1. Level 1 check: Catalog injected in system prompt
@@ -383,11 +369,10 @@ Run the enrichment pipeline defined in scripts/pipeline.py.
     )
 
     # User authors an ish workflow as a script inside the skill
-    @step
     async def enrich_step(record_id: str) -> dict:
         return {"id": record_id, "status": "enriched"}
 
-    @workflow(name="enrich_pipeline")
+    @workflow(name='enrich_pipeline', description='Test helper for enrich_pipeline.')
     async def run_enrichment(record_id: str) -> dict:
         return await enrich_step(record_id)
 
@@ -396,9 +381,14 @@ Run the enrichment pipeline defined in scripts/pipeline.py.
     assert result == {"id": "rec_999", "status": "enriched"}
 
     # And the skill documentation cleanly references it
-    skill = Skill.from_directory(skill_dir)
-    assert skill.name == "data-enricher"
-    assert "scripts/pipeline.py" in skill.read_content()
+    registry = SkillRegistry()
+    try:
+        registry.add_search_path(skill_dir)
+        skill = registry.get("data-enricher")
+        assert skill.name == "data-enricher"
+        assert "scripts/pipeline.py" in skill.content
+    finally:
+        registry.close()
 
 
 @pytest.mark.asyncio
@@ -428,230 +418,43 @@ Follow the guidelines in references/REFERENCE.md and forms in references/FORMS.m
         "# Form Templates\nForm ADV-W template format.", encoding="utf-8"
     )
 
-    skill = Skill.from_directory(skill_dir)
-
-    # 1. References list discovery
-    refs = skill.list_references()
-    assert "references/REFERENCE.md" in refs
-    assert "references/FORMS.md" in refs
-
-    # 2. Reading via explicit path
-    ref_doc = skill.read_reference("references/REFERENCE.md")
-    assert "SEC Rule 17a-4" in ref_doc
-
-    # 3. Reading via shorthand resolution (agents passing "FORMS.md")
-    forms_doc = skill.read_reference("FORMS.md")
-    assert "Form ADV-W" in forms_doc
-
-    # 4. read_skill tool includes references in the Level 2 footer
     registry = SkillRegistry()
-    registry.register(skill)
-    tool = create_skill_tool(registry)
+    try:
+        registry.add_search_path(skill_dir)
+        skill = registry.get("compliance-review")
 
-    overview = await tool("compliance-review")
-    overview_result = json.loads(overview)
-    assert "# Compliance Review" in overview_result["content"]
-    assert overview_result["references"] == [
-        "references/FORMS.md",
-        "references/REFERENCE.md",
-    ]
+        # Catalog file operations invoke Rust directly.
+        refs = registry.list_files(skill_dir)
+        assert "references/REFERENCE.md" in refs
+        assert "references/FORMS.md" in refs
+        ref_doc = registry.read_reference(
+            skill_dir, skill.name, "references/REFERENCE.md"
+        )
+        assert "SEC Rule 17a-4" in ref_doc
+        forms_doc = registry.read_reference(skill_dir, skill.name, "FORMS.md")
+        assert "Form ADV-W" in forms_doc
 
-
-@pytest.mark.asyncio
-async def test_skill_with_bundled_tools_and_subagents():
-    """Verifies that a Skill can bundle executable tools and subagents as active capabilities."""
-
-    @tool(name="calculate_discount", description="Calculate a discount percentage.")
-    async def calculate_discount(amount: float, rate: float) -> str:
-        return f"Discounted: {amount * (1 - rate):.2f}"
-
-    async def fraud_scan(account_id: str) -> str:
-        return f"Account {account_id} risk score: low"
-
-    fraud_subagent = Subagent(
-        fraud_scan,
-        name="fraud_agent",
-        description="Specialized subagent for fraud analysis.",
-    )
-
-    commerce_skill = Skill(
-        name="commerce_suite",
-        description="Suite for retail calculations and fraud checks.",
-        instructions="Use calculate_discount for prices and fraud_agent for risk checks.",
-        tools=[calculate_discount],
-        subagents=[fraud_subagent],
-    )
-
-    mock_model = MockModel(
-        [
-            ModelResponse(
-                content="Calculating discount...",
-                tool_calls=[
-                    ToolCall(
-                        name="calculate_discount",
-                        arguments={"amount": 100.0, "rate": 0.15},
-                    )
-                ],
-            ),
-            ModelResponse(
-                content="Checking fraud risk...",
-                tool_calls=[
-                    ToolCall(
-                        name="task",
-                        arguments={
-                            "subagent_name": "fraud_agent",
-                            "prompt": "Check acc_123",
-                        },
-                    )
-                ],
-            ),
-            ModelResponse(content="Finalized transaction.", tool_calls=[]),
+        read_skill = next(t for t in registry.agent_tools() if t.name == "read_skill")
+        overview = await read_skill(name="compliance-review")
+        overview_result = json.loads(overview)
+        assert "# Compliance Review" in overview_result["content"]
+        assert overview_result["references"] == [
+            "references/FORMS.md",
+            "references/REFERENCE.md",
         ]
-    )
-
-    agent = Agent(
-        name="store_manager",
-        model=mock_model,
-        skills=[commerce_skill],
-    )
-
-    # Primitive registration check
-    assert "calculate_discount" in agent.primitives
-    assert "fraud_agent" in agent.primitives
-    assert "task" in agent.primitives
-    assert "### Active Skill: commerce_suite" in agent.instructions
-
-    result = await agent.run("Process order for $100 on acc_123")
-    assert "Finalized transaction" in result.content
-    assert result.tool_calls_count == 2
+    finally:
+        registry.close()
 
 
-@pytest.mark.asyncio
-async def test_dynamic_activate_skill_at_runtime():
-    """Verifies runtime progressive disclosure where an agent dynamically activates a skill via tool call."""
+def test_skill_and_agent_expose_no_python_only_skill_bundles():
+    skill = Skill(name="review", content="Read the review guide.")
+    agent = Agent(model=MockModel([]))
+    assert not hasattr(skill, "tools")
+    assert not hasattr(skill, "subagents")
+    assert not hasattr(skill, "memory")
+    assert not hasattr(agent, "mount_skill")
+    assert not hasattr(agent, "unmount_skill")
 
-    @tool(name="inspect_packet", description="Deep inspect a network packet.")
-    async def inspect_packet(packet_id: str) -> str:
-        return f"Packet {packet_id} payload clean"
-
-    forensics_skill = Skill(
-        name="network_forensics",
-        description="Inspect and dissect network packets.",
-        instructions="Always inspect suspicious packets.",
-        tools=[inspect_packet],
-    )
-
-    registry = SkillRegistry()
-    registry.register(forensics_skill)
-
-    mock_model = MockModel(
-        [
-            # Step 1: Agent inspects catalog and decides to activate skill
-            ModelResponse(
-                content="Activating forensics skill...",
-                tool_calls=[
-                    ToolCall(
-                        name="activate_skill",
-                            arguments={"name": "network_forensics"},
-                    )
-                ],
-            ),
-            # Step 2: Agent now has inspect_packet tool available and calls it
-            ModelResponse(
-                content="Running packet inspection...",
-                tool_calls=[
-                    ToolCall(name="inspect_packet", arguments={"packet_id": "pkt_777"})
-                ],
-            ),
-            ModelResponse(content="Forensics complete: clean.", tool_calls=[]),
-        ]
-    )
-
-    agent = Agent(
-        name="sec_operator",
-        model=mock_model,
-        skills=registry,
-    )
-
-    # Rust keeps the host callback registered for the run lifetime but hides
-    # it from the model until the shared skill catalog activates the skill.
-    assert "inspect_packet" in agent.primitives
-    assert agent.runner._wrapped_tools()["inspect_packet"].available_to_model() is False
-    assert "activate_skill" in agent.primitives
-
-    result = await agent.run("Analyze packet pkt_777")
-    assert "Forensics complete: clean" in result.content
-    # After activation, Rust exposes the pre-registered callback.
-    assert "inspect_packet" in agent.primitives
-    assert agent.runner._wrapped_tools()["inspect_packet"].available_to_model() is True
-    assert agent.skill_registry.active_skills == ["network_forensics"]
-    activation_result = next(
-        m.content
-        for m in result.history
-        if m.role == "tool" and m.name == "activate_skill"
-    )
-    assert "Always inspect suspicious packets." in activation_result
-    assert agent.unmount_skill("network_forensics") is True
-    assert agent.skill_registry.active_skills == []
-    assert "inspect_packet" in agent.primitives
-    assert agent.runner._wrapped_tools()["inspect_packet"].available_to_model() is False
-
-
-@pytest.mark.asyncio
-async def test_skill_with_memory_and_approval_gate(tmp_path):
-    """Verifies that a skill can bind scoped memory and pause at an approval gate."""
-    mem_store = MemoryStore()
-    mem_store.store("company_policy", "Wire transfers over $500 require approval.")
-
-    @tool(name="execute_wire", description="Execute a wire transfer.")
-    async def execute_wire(amount: float, recipient: str) -> str:
-        return f"Transferred ${amount} to {recipient}"
-
-    banking_skill = Skill(
-        name="banking",
-        description="Execute bank transactions with policy awareness.",
-        tools=[execute_wire],
-        memory=mem_store,
-    )
-
-    mock_model = MockModel(
-        [
-            ModelResponse(
-                content="Initiating wire transfer...",
-                tool_calls=[
-                    ToolCall(
-                        name="execute_wire",
-                        arguments={"amount": 1000.0, "recipient": "Acme Inc"},
-                    )
-                ],
-            ),
-            ModelResponse(content="Transfer completed.", tool_calls=[]),
-        ]
-    )
-
-    agent = Agent(
-        name="banker",
-        model=mock_model,
-        skills=[banking_skill],
-        require_approval=["execute_wire"],
-        persistence=SQLiteLogger(db_path=str(tmp_path / "traces.db")),
-    )
-
-    # Memory tools should be mounted
-    assert "recall_memory" in agent.primitives
-    assert "persist_memory" in agent.primitives
-
-    # Run agent: should halt at approval gate
-    with pytest.raises(ApprovalRequired) as exc_info:
-        await agent.run("Send $1000 to Acme Inc")
-
-    signal = exc_info.value
-    assert signal.action.name == "execute_wire"
-    assert signal.action.arguments == {"amount": 1000.0, "recipient": "Acme Inc"}
-
-    # Resume with approval
-    final_res = await agent.resume(signal.snapshot_id, approved=True)
-    assert "Transfer completed" in final_res.content
 
 
 @pytest.mark.asyncio
@@ -664,7 +467,7 @@ async def test_hundreds_of_skills_progressive_search_and_load():
         skill = Skill(
             name=f"skill_module_{i:03d}",
             description=f"Automated handler for cloud component {i:03d}",
-            instructions=f"# Guide for Component {i:03d}\nStep 1: Check health.\nStep 2: Apply patch {i:03d}.",
+            content=f"# Guide for Component {i:03d}\nStep 1: Check health.\nStep 2: Apply patch {i:03d}.",
         )
         registry.register(skill)
 
@@ -672,7 +475,7 @@ async def test_hundreds_of_skills_progressive_search_and_load():
     target_skill = Skill(
         name="k8s-pod-recovery",
         description="Troubleshoot and recover CrashLoopBackOff pods in Kubernetes clusters.",
-        instructions="# Kubernetes Pod Recovery Protocol\n1. Run kubectl logs.\n2. Inspect exit code.\n3. Roll back deployment if exit code is 137 (OOMKilled).",
+        content="# Kubernetes Pod Recovery Protocol\n1. Run kubectl logs.\n2. Inspect exit code.\n3. Roll back deployment if exit code is 137 (OOMKilled).",
     )
     registry.register(target_skill)
 
@@ -704,7 +507,7 @@ async def test_hundreds_of_skills_progressive_search_and_load():
                 content="Loading pod recovery playbook...",
                 tool_calls=[
                     ToolCall(
-                        name="read_skill", arguments={"skill_name": "k8s-pod-recovery"}
+                        name="read_skill", arguments={"name": "k8s-pod-recovery"}
                     )
                 ],
             ),

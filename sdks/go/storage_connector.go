@@ -96,12 +96,13 @@ func NewConnectorPersistenceStore(client *IshClient, connector StorageConnector,
 	if connector == nil {
 		return nil, errors.New("StorageConnector is required")
 	}
-	optionsPayload := map[string]any{"capacity": capacity}
-	if mode != "" {
-		optionsPayload["mode"] = mode
-	}
-	if overflowPolicy != "" {
-		optionsPayload["overflow_policy"] = overflowPolicy
+	// These are required constructor arguments. Preserve their supplied values,
+	// including zero/empty values, so the shared Rust constructor validates them
+	// instead of silently substituting defaults in this SDK.
+	optionsPayload := map[string]any{
+		"capacity":        capacity,
+		"mode":            mode,
+		"overflow_policy": overflowPolicy,
 	}
 	options, err := json.Marshal(optionsPayload)
 	if err != nil {
@@ -110,6 +111,7 @@ func NewConnectorPersistenceStore(client *IshClient, connector StorageConnector,
 	handle := cgo.NewHandle(&storageConnectorState{connector: connector})
 	response, err := client.bridge.openStorageConnector(string(options), handle)
 	if err != nil {
+		handle.Delete()
 		return nil, err
 	}
 	var envelope struct {

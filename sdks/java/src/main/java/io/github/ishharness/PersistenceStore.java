@@ -77,13 +77,16 @@ public final class PersistenceStore implements AutoCloseable {
       String mode, long capacity, String overflowPolicy) {
     Objects.requireNonNull(client, "client");
     Objects.requireNonNull(connector, "connector");
-    ObjectNode options = JSON.createObjectNode().put("mode", mode == null ? "DiskSync" : mode)
-        .put("capacity", capacity).put("overflow_policy", overflowPolicy == null ? "Reject" : overflowPolicy);
+    ObjectNode options = JSON.createObjectNode().put("capacity", capacity);
+    if (mode != null) options.put("mode", mode);
+    if (overflowPolicy != null) options.put("overflow_policy", overflowPolicy);
     return new PersistenceStore(client, client.openStorageConnector(connector, options.toString()));
   }
 
   public static PersistenceStore fromConnector(IshClient client, StorageConnector connector) {
-    return fromConnector(client, connector, "DiskSync", 1024, "Reject");
+    Objects.requireNonNull(client, "client");
+    Objects.requireNonNull(connector, "connector");
+    return new PersistenceStore(client, client.openStorageConnector(connector, "{}"));
   }
 
   public String handle() {
@@ -91,14 +94,12 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public void awaitDurableAck(long sequence, Double timeoutMs) {
-    ensureOpen();
     ObjectNode request = base().put("seq", sequence);
     if (timeoutMs != null) request.put("timeout_ms", timeoutMs);
     client.invoke("persistence.await_durable_ack", request);
   }
 
   public RingBufferStats ringBufferStats() {
-    ensureOpen();
     JsonNode result = client.invoke("persistence.ring_buffer_stats", base());
     return new RingBufferStats(
         result.path("head").asLong(),
@@ -108,7 +109,6 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public void startTrace(String traceId, String agentName, String inputPrompt, Double startTime) {
-    ensureOpen();
     ObjectNode r =
         base()
             .put("trace_id", traceId)
@@ -127,11 +127,10 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public void startTrace(String traceId) {
-    startTrace(traceId, "agent", "", null);
+    client.invoke("persistence.trace.start", base().put("trace_id", traceId));
   }
 
   public void finishTrace(String traceId, String status, Double endTime) {
-    ensureOpen();
     ObjectNode r = base().put("trace_id", traceId).put("status", status);
     if (endTime != null) r.put("end_time", endTime);
     client.invoke("persistence.trace.finish", r);
@@ -142,15 +141,14 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public void finishTrace(String traceId) {
-    finishTrace(traceId, "completed", null);
+    client.invoke("persistence.trace.finish", base().put("trace_id", traceId));
   }
 
   public JsonNode listTraces() {
-    return listTraces(100);
+    return client.invoke("persistence.trace.list", base()).path("traces").deepCopy();
   }
 
   public JsonNode listTraces(int limit) {
-    ensureOpen();
     return client
         .invoke("persistence.trace.list", base().put("limit", limit))
         .path("traces")
@@ -159,12 +157,8 @@ public final class PersistenceStore implements AutoCloseable {
 
   /** Lists traces with an exact unsigned-64-bit limit for connector implementations. */
   public JsonNode listTraces(BigInteger limit) {
-    ensureOpen();
-    if (limit == null || limit.signum() < 0 || limit.bitLength() > 64) {
-      throw new IllegalArgumentException("limit must be an unsigned 64-bit integer");
-    }
     ObjectNode request = base();
-    request.put("limit", limit);
+    if (limit != null) request.put("limit", limit);
     return client.invoke("persistence.trace.list", request).path("traces").deepCopy();
   }
 
@@ -176,7 +170,6 @@ public final class PersistenceStore implements AutoCloseable {
       JsonNode output,
       String parentSpanId,
       Double durationMs) {
-    ensureOpen();
     ObjectNode r =
         base()
             .put("span_id", spanId)
@@ -190,7 +183,6 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public JsonNode listSpans(String traceId) {
-    ensureOpen();
     return client
         .invoke("persistence.span.list", base().put("trace_id", traceId))
         .path("spans")
@@ -205,7 +197,6 @@ public final class PersistenceStore implements AutoCloseable {
       String toolCallId,
       String name,
       Double createdAt) {
-    ensureOpen();
     ObjectNode r = base().put("session_id", sessionId).put("role", role);
     if (content != null) r.put("content", content);
     if (toolCalls != null) r.set("tool_calls", toolCalls);
@@ -216,7 +207,6 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public JsonNode getSessionMessages(String sessionId) {
-    ensureOpen();
     return client
         .invoke("persistence.session.get_messages", base().put("session_id", sessionId))
         .path("messages")
@@ -233,7 +223,6 @@ public final class PersistenceStore implements AutoCloseable {
       JsonNode output,
       String error,
       Double durationMs) {
-    ensureOpen();
     ObjectNode r = base().put("workflow_id", workflowId).put("step_name", stepName);
     if (snapshotId != null) r.put("snapshot_id", snapshotId);
     if (stepKey != null) r.put("step_key", stepKey);
@@ -246,14 +235,12 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public JsonNode getStep(String snapshotId) {
-    ensureOpen();
     JsonNode value =
         client.invoke("persistence.step.get", base().put("snapshot_id", snapshotId)).get("step");
     return value == null || value.isNull() ? null : value.deepCopy();
   }
 
   public JsonNode getWorkflowSteps(String workflowId) {
-    ensureOpen();
     return client
         .invoke("persistence.workflow.steps", base().put("workflow_id", workflowId))
         .path("steps")
@@ -261,7 +248,6 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public JsonNode listWorkflows(int limit) {
-    ensureOpen();
     return client
         .invoke("persistence.workflow.list", base().put("limit", limit))
         .path("workflows")
@@ -269,11 +255,10 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public JsonNode listWorkflows() {
-    return listWorkflows(100);
+    return client.invoke("persistence.workflow.list", base()).path("workflows").deepCopy();
   }
 
   public long saveIntent(SideEffectIntent intent) {
-    ensureOpen();
     Objects.requireNonNull(intent, "intent");
     ObjectNode value =
         JSON.createObjectNode()
@@ -294,7 +279,6 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public IrreversibleIntentClaim claimIrreversibleIntent(SideEffectIntent intent) {
-    ensureOpen();
     Objects.requireNonNull(intent, "intent");
     ObjectNode value =
         JSON.createObjectNode()
@@ -319,14 +303,12 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public JsonNode getIntent(String intentId) {
-    ensureOpen();
     JsonNode value =
         client.invoke("persistence.intent.get", base().put("intent_id", intentId)).get("intent");
     return value == null || value.isNull() ? null : value.deepCopy();
   }
 
   public JsonNode getIntentByIdempotencyKey(String key) {
-    ensureOpen();
     JsonNode value =
         client
             .invoke("persistence.intent.get_by_key", base().put("idempotency_key", key))
@@ -336,7 +318,6 @@ public final class PersistenceStore implements AutoCloseable {
 
   public long updateIntentStatus(
       String intentId, SideEffectStatus status, String resultJson, String error) {
-    ensureOpen();
     ObjectNode request = base().put("intent_id", intentId).put("status", status.name());
     if (resultJson != null) request.put("result_json", resultJson);
     if (error != null) request.put("error", error);
@@ -344,7 +325,6 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public void saveSnapshot(String snapshotId, JsonNode payload, Double updatedAt) {
-    ensureOpen();
     ObjectNode r = base().put("snapshot_id", snapshotId);
     r.set("payload", Objects.requireNonNull(payload, "payload"));
     if (updatedAt != null) r.put("updated_at", updatedAt);
@@ -352,7 +332,6 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public Snapshot getSnapshot(String snapshotId) {
-    ensureOpen();
     JsonNode result =
         client.invoke("persistence.snapshot.get", base().put("snapshot_id", snapshotId));
     JsonNode payload = result.get("payload"), revision = result.get("revision");
@@ -367,7 +346,6 @@ public final class PersistenceStore implements AutoCloseable {
       String claimToken,
       JsonNode payload,
       Double updatedAt) {
-    ensureOpen();
     ObjectNode r =
         base()
             .put("snapshot_id", snapshotId)
@@ -383,7 +361,6 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public boolean claimResume(String snapshotId, long expectedRevision, String claimToken) {
-    ensureOpen();
     return client
         .invoke(
             "persistence.snapshot.claim_resume",
@@ -396,7 +373,6 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public boolean finishResume(String snapshotId, String claimToken, String status) {
-    ensureOpen();
     return client
         .invoke(
             "persistence.snapshot.finish_resume",
@@ -409,7 +385,6 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public JsonNode getResumeClaim(String snapshotId) {
-    ensureOpen();
     JsonNode value =
         client
             .invoke("persistence.snapshot.get_resume_claim", base().put("snapshot_id", snapshotId))
@@ -419,7 +394,6 @@ public final class PersistenceStore implements AutoCloseable {
 
   public boolean reconcileResume(
       String snapshotId, String resolution, boolean processStopped, boolean safeToRetry) {
-    ensureOpen();
     return client
         .invoke(
             "persistence.snapshot.reconcile_resume",
@@ -433,34 +407,27 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public void setDiagnosticCapacity(long capacity) {
-    ensureOpen();
     client.invoke("persistence.telemetry", base().put("action", "configure").put("diagnostic_capacity", capacity));
   }
   public JsonNode diagnostics() {
-    ensureOpen();
     return client.invoke("persistence.telemetry", base().put("action", "diagnostics")).get("diagnostics");
   }
   public void clearDiagnostics() {
-    ensureOpen();
     client.invoke("persistence.telemetry", base().put("action", "clear_diagnostics"));
   }
   public void recordDiagnostic(String operation, String errorType, String message, Double timestamp) {
-    ensureOpen();
     ObjectNode request = base().put("action", "record_diagnostic").put("operation", operation).put("error_type", errorType).put("message", message);
     if (timestamp != null) request.put("timestamp", timestamp);
     client.invoke("persistence.telemetry", request);
   }
   public void recordCommitLatency(double elapsedMs) {
-    ensureOpen();
     client.invoke("persistence.telemetry", base().put("action", "record_latency").put("elapsed_ms", elapsedMs));
   }
   public JsonNode getCommitLatencyPercentiles() {
-    ensureOpen();
     return client.invoke("persistence.telemetry", base().put("action", "latency_percentiles"));
   }
 
   public void flush() {
-    ensureOpen();
     client.invoke("persistence.flush", base());
   }
 
@@ -475,7 +442,5 @@ public final class PersistenceStore implements AutoCloseable {
     return JSON.createObjectNode().put("handle", handle);
   }
 
-  private void ensureOpen() {
-    if (closed) throw new IllegalStateException("PersistenceStore is closed");
-  }
+
 }

@@ -108,7 +108,6 @@ public final class DurableMailbox implements AutoCloseable {
   }
 
   public long send(String topic, JsonNode payload) {
-    ensureOpen();
     return invoke(
             "events.durable_mailbox.send",
             Map.of("handle", handle, "topic", topic, "payload", payload))
@@ -117,14 +116,12 @@ public final class DurableMailbox implements AutoCloseable {
   }
 
   public JsonNode pop() {
-    ensureOpen();
     JsonNode message =
         invoke("events.durable_mailbox.pop", Map.of("handle", handle)).get("message");
     return message == null || message.isNull() ? null : message.deepCopy();
   }
 
   public JsonNode claim(double leaseSeconds) {
-    ensureOpen();
     JsonNode claim =
         invoke(
                 "events.durable_mailbox.claim",
@@ -134,13 +131,11 @@ public final class DurableMailbox implements AutoCloseable {
   }
 
   public JsonNode claim() {
-    ensureOpen();
     JsonNode value = invoke("events.durable_mailbox.claim", Map.of("handle", handle)).get("claim");
     return value == null || value.isNull() ? null : value.deepCopy();
   }
 
   public boolean ack(long sequence, String leaseToken) {
-    ensureOpen();
     return invoke(
             "events.durable_mailbox.ack",
             Map.of("handle", handle, "seq", sequence, "lease_token", leaseToken))
@@ -149,7 +144,6 @@ public final class DurableMailbox implements AutoCloseable {
   }
 
   public JsonNode stats() {
-    ensureOpen();
     return invoke("events.durable_mailbox.stats", Map.of("handle", handle));
   }
 
@@ -164,7 +158,5 @@ public final class DurableMailbox implements AutoCloseable {
     return client.invoke(operation, JSON.valueToTree(payload));
   }
 
-  private void ensureOpen() {
-    if (closed) throw new IllegalStateException("DurableMailbox is closed");
-  }
+
 }

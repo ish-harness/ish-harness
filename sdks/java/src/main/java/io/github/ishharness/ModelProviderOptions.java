@@ -30,7 +30,7 @@ public final class ModelProviderOptions {
   }
 
   public ModelProviderOptions temperature(double temperature) {
-    value.put("temperature", finite(temperature, "temperature"));
+    value.put("temperature", temperature);
     return this;
   }
 
@@ -103,7 +103,6 @@ public final class ModelProviderOptions {
 
   private ModelProviderOptions putObject(String name, JsonNode item) {
     Objects.requireNonNull(item, name);
-    if (!item.isObject()) throw new IllegalArgumentException(name + " must be a JSON object");
     value.set(name, item.deepCopy());
     return this;
   }
@@ -113,8 +112,4 @@ public final class ModelProviderOptions {
     return this;
   }
 
-  private static double finite(double number, String name) {
-    if (!Double.isFinite(number)) throw new IllegalArgumentException(name + " must be finite");
-    return number;
-  }
 }

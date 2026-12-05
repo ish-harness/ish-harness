@@ -13,7 +13,10 @@ public final class LwwScratchpad implements AutoCloseable {
   private boolean closed;
 
   public LwwScratchpad(IshClient client) {
-    this(client, "default");
+    this.client = Objects.requireNonNull(client, "client");
+    this.handle = invoke("scratchpad.create", Map.of()).path("handle").asText();
+    if (handle.isBlank())
+      throw new IshClient.IshException("Rust did not return a scratchpad handle");
   }
 
   public LwwScratchpad(IshClient client, String nodeId) {
@@ -24,30 +27,25 @@ public final class LwwScratchpad implements AutoCloseable {
   }
 
   public void set(String key, Object value, double timestamp) {
-    ensureOpen();
     invoke(
         "scratchpad.set",
         Map.of("handle", handle, "key", key, "value", value, "timestamp", timestamp));
   }
 
   public void set(String key, Object value) {
-    ensureOpen();
     invoke("scratchpad.set", Map.of("handle", handle, "key", key, "value", value));
   }
 
   public JsonNode get(String key) {
-    ensureOpen();
     JsonNode value = invoke("scratchpad.get", Map.of("handle", handle, "key", key)).get("value");
     return value == null || value.isNull() ? null : value;
   }
 
   public JsonNode export() {
-    ensureOpen();
     return invoke("scratchpad.export", Map.of("handle", handle));
   }
 
   public int merge(Map<String, ?> entries) {
-    ensureOpen();
     return invoke("scratchpad.merge", Map.of("handle", handle, "entries", entries))
         .path("merged")
         .asInt();
@@ -64,7 +62,5 @@ public final class LwwScratchpad implements AutoCloseable {
     return client.invoke(operation, JSON.valueToTree(payload));
   }
 
-  private void ensureOpen() {
-    if (closed) throw new IllegalStateException("LwwScratchpad is closed");
-  }
+
 }

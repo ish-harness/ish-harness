@@ -323,7 +323,7 @@ async def test_mcp_completion_rejects_bad_refs_and_callback_result():
 async def test_mcp_server_validates_tool_schema_before_python_callback():
     calls = []
 
-    @tool
+    @tool(parameters_schema={'type': 'object', 'properties': {'query': {'type': 'string'}}, 'required': ['query']}, name='lookup', description='Test helper for lookup.')
     async def lookup(query: str) -> str:
         calls.append(query)
         return f"found:{query}"
@@ -361,7 +361,7 @@ async def test_mcp_server_validates_structured_tool_output_in_rust():
         "required": ["count"],
     }
 
-    @tool(output_schema=schema)
+    @tool(output_schema=schema, name='count_items', description='Test helper for count_items.')
     async def count_items() -> dict:
         return {"count": 2}
 

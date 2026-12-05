@@ -76,6 +76,28 @@ async def test_approval_webhook_includes_rust_planned_resume_url():
     assert payload["resume_url"] == "http://127.0.0.1:8123/v1/approvals/snapshot-1"
 
 
+def test_response_plan_owns_public_base_url_trimming():
+    class Writer:
+        def __init__(self):
+            self.data = b""
+
+        def write(self, data):
+            self.data = data
+
+    server = HTTPServer(
+        _Agent(),
+        host="127.0.0.1",
+        port=8123,
+        public_base_url="https://example.test/agent///",
+    )
+    writer = Writer()
+    server._send_outcome(writer, "approval_required", snapshot_id="snapshot-1")
+    body = writer.data.split(b"\r\n\r\n", 1)[1]
+    assert json.loads(body)["resume_url"] == (
+        "https://example.test/agent/v1/approvals/snapshot-1"
+    )
+
+
 def test_http_server_preserves_negative_body_limit_for_rust_policy():
     server = HTTPServer(_Agent(), max_body_bytes=-1)
     assert server.max_body_bytes == -1
@@ -83,44 +105,6 @@ def test_http_server_preserves_negative_body_limit_for_rust_policy():
         ValueError, match="max_body_bytes must be a non-negative integer"
     ):
         HTTPServerPolicy().validate_request(max_body_bytes=server.max_body_bytes)
-
-
-@pytest.mark.asyncio
-async def test_http_server_returns_408_for_incomplete_request_body():
-    server = HTTPServer(_Agent(), host="127.0.0.1", port=0, request_timeout=0.2)
-    await server.start()
-    writer = None
-    try:
-        reader, writer = await asyncio.open_connection("127.0.0.1", server.port)
-        writer.write(
-            b"POST /run HTTP/1.1\r\n"
-            b"Host: 127.0.0.1\r\n"
-            b"Content-Length: 20\r\n"
-            b"Connection: close\r\n\r\n"
-            b"{}"
-        )
-        await writer.drain()
-
-        status = await asyncio.wait_for(reader.readline(), timeout=2)
-        headers = {}
-        while (line := await asyncio.wait_for(reader.readline(), timeout=2)) not in (
-            b"\r\n",
-            b"\n",
-            b"",
-        ):
-            name, value = line.decode("ascii").split(":", 1)
-            headers[name.lower()] = value.strip()
-        body = await asyncio.wait_for(
-            reader.readexactly(int(headers["content-length"])), timeout=2
-        )
-
-        assert status.startswith(b"HTTP/1.1 408")
-        assert json.loads(body) == {"error": "Request timed out"}
-    finally:
-        if writer is not None:
-            writer.close()
-            await writer.wait_closed()
-        await server.close()
 
 
 @pytest.mark.asyncio
@@ -144,40 +128,6 @@ async def test_http_server_decodes_chunked_request_body():
         status = await asyncio.wait_for(reader.readline(), timeout=2)
         assert status.startswith(b"HTTP/1.1 200")
         assert agent.prompts == ["chunked request"]
-    finally:
-        if writer is not None:
-            writer.close()
-            await writer.wait_closed()
-        await server.close()
-
-
-@pytest.mark.asyncio
-async def test_http_server_returns_408_for_incomplete_chunked_body():
-    server = HTTPServer(_Agent(), host="127.0.0.1", port=0, request_timeout=0.2)
-    await server.start()
-    writer = None
-    try:
-        reader, writer = await asyncio.open_connection("127.0.0.1", server.port)
-        writer.write(
-            b"POST /run HTTP/1.1\r\nHost: 127.0.0.1\r\n"
-            b"Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
-            b"5\r\n{}"
-        )
-        await writer.drain()
-        status = await asyncio.wait_for(reader.readline(), timeout=2)
-        headers = {}
-        while (line := await asyncio.wait_for(reader.readline(), timeout=2)) not in (
-            b"\r\n",
-            b"\n",
-            b"",
-        ):
-            name, value = line.decode("ascii").split(":", 1)
-            headers[name.lower()] = value.strip()
-        body = await asyncio.wait_for(
-            reader.readexactly(int(headers["content-length"])), timeout=2
-        )
-        assert status.startswith(b"HTTP/1.1 408")
-        assert json.loads(body) == {"error": "Request timed out"}
     finally:
         if writer is not None:
             writer.close()

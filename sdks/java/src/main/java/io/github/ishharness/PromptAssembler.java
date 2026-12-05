@@ -25,13 +25,11 @@ public final class PromptAssembler {
       List<ContextProjection> contextProjections,
       String contextBlock) {
     var request = JSON.createObjectNode();
-    request.put("base_instructions", baseInstructions == null ? "" : baseInstructions);
-    request.set("subagents", JSON.valueToTree(subagents == null ? List.of() : subagents));
-    request.set(
-        "context_projections",
-        JSON.valueToTree(contextProjections == null ? List.of() : contextProjections));
-    if (contextBlock == null) request.putNull("context_block");
-    else request.put("context_block", contextBlock);
+    if (baseInstructions != null) request.put("base_instructions", baseInstructions);
+    if (subagents != null) request.set("subagents", JSON.valueToTree(subagents));
+    if (contextProjections != null)
+      request.set("context_projections", JSON.valueToTree(contextProjections));
+    if (contextBlock != null) request.put("context_block", contextBlock);
     JsonNode result = client.invoke("prompt.assemble", request);
     return result.path("prompt").asText();
   }

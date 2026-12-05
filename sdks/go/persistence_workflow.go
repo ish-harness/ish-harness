@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"runtime/cgo"
-	"sync"
 	"sync/atomic"
 )
 
@@ -104,9 +103,6 @@ func NewPersistenceStore(client *IshClient, path string, mode string, capacity *
 }
 
 func (p *PersistenceStore) AwaitDurableAck(sequence uint64, timeoutMs *float64) error {
-	if p.closed {
-		return errors.New("PersistenceStore is closed")
-	}
 	payload := map[string]any{"handle": p.Handle, "seq": sequence}
 	if timeoutMs != nil {
 		payload["timeout_ms"] = *timeoutMs
@@ -116,9 +112,6 @@ func (p *PersistenceStore) AwaitDurableAck(sequence uint64, timeoutMs *float64) 
 }
 
 func (p *PersistenceStore) GetRingBufferStats() (RingBufferStats, error) {
-	if p.closed {
-		return RingBufferStats{}, errors.New("PersistenceStore is closed")
-	}
 	res, err := p.client.Invoke("persistence.ring_buffer_stats", map[string]any{"handle": p.Handle})
 	if err != nil {
 		return RingBufferStats{}, err
@@ -132,14 +125,9 @@ func (p *PersistenceStore) GetRingBufferStats() (RingBufferStats, error) {
 }
 
 func (p *PersistenceStore) StartTrace(traceID string, agentName string, inputPrompt string, startTime *float64) error {
-	if p.closed {
-		return errors.New("PersistenceStore is closed")
-	}
-	if agentName == "" {
-		agentName = "agent"
-	}
-	payload := map[string]any{
-		"handle": p.Handle, "trace_id": traceID, "agent_name": agentName, "input_prompt": inputPrompt,
+	payload := map[string]any{"handle": p.Handle, "trace_id": traceID, "input_prompt": inputPrompt}
+	if agentName != "" {
+		payload["agent_name"] = agentName
 	}
 	if startTime != nil {
 		payload["start_time"] = *startTime
@@ -149,13 +137,10 @@ func (p *PersistenceStore) StartTrace(traceID string, agentName string, inputPro
 }
 
 func (p *PersistenceStore) FinishTrace(traceID string, status string, endTime *float64) error {
-	if p.closed {
-		return errors.New("PersistenceStore is closed")
+	payload := map[string]any{"handle": p.Handle, "trace_id": traceID}
+	if status != "" {
+		payload["status"] = status
 	}
-	if status == "" {
-		status = "completed"
-	}
-	payload := map[string]any{"handle": p.Handle, "trace_id": traceID, "status": status}
 	if endTime != nil {
 		payload["end_time"] = *endTime
 	}
@@ -164,14 +149,11 @@ func (p *PersistenceStore) FinishTrace(traceID string, status string, endTime *f
 }
 
 func (p *PersistenceStore) ListTraces(limit *uint64) ([]map[string]any, error) {
-	if p.closed {
-		return nil, errors.New("PersistenceStore is closed")
-	}
-	l := uint64(100)
+	payload := map[string]any{"handle": p.Handle}
 	if limit != nil {
-		l = *limit
+		payload["limit"] = *limit
 	}
-	res, err := p.client.Invoke("persistence.trace.list", map[string]any{"handle": p.Handle, "limit": l})
+	res, err := p.client.Invoke("persistence.trace.list", payload)
 	if err != nil {
 		return nil, err
 	}
@@ -179,9 +161,6 @@ func (p *PersistenceStore) ListTraces(limit *uint64) ([]map[string]any, error) {
 }
 
 func (p *PersistenceStore) LogSpan(spanID string, traceID string, name string, entityType string, output any, parentSpanID *string, durationMs *float64) error {
-	if p.closed {
-		return errors.New("PersistenceStore is closed")
-	}
 	payload := map[string]any{
 		"handle": p.Handle, "span_id": spanID, "trace_id": traceID, "name": name, "entity_type": entityType,
 	}
@@ -199,9 +178,6 @@ func (p *PersistenceStore) LogSpan(spanID string, traceID string, name string, e
 }
 
 func (p *PersistenceStore) ListSpans(traceID string) ([]map[string]any, error) {
-	if p.closed {
-		return nil, errors.New("PersistenceStore is closed")
-	}
 	res, err := p.client.Invoke("persistence.span.list", map[string]any{"handle": p.Handle, "trace_id": traceID})
 	if err != nil {
 		return nil, err
@@ -210,9 +186,6 @@ func (p *PersistenceStore) ListSpans(traceID string) ([]map[string]any, error) {
 }
 
 func (p *PersistenceStore) SaveSessionMessage(sessionID string, role string, content *string, toolCalls any, toolCallID *string, name *string, createdAt *float64) error {
-	if p.closed {
-		return errors.New("PersistenceStore is closed")
-	}
 	payload := map[string]any{"handle": p.Handle, "session_id": sessionID, "role": role}
 	if content != nil {
 		payload["content"] = *content
@@ -234,9 +207,6 @@ func (p *PersistenceStore) SaveSessionMessage(sessionID string, role string, con
 }
 
 func (p *PersistenceStore) GetSessionMessages(sessionID string) ([]map[string]any, error) {
-	if p.closed {
-		return nil, errors.New("PersistenceStore is closed")
-	}
 	res, err := p.client.Invoke("persistence.session.get_messages", map[string]any{"handle": p.Handle, "session_id": sessionID})
 	if err != nil {
 		return nil, err
@@ -245,18 +215,14 @@ func (p *PersistenceStore) GetSessionMessages(sessionID string) ([]map[string]an
 }
 
 func (p *PersistenceStore) SaveStep(workflowID string, stepName string, snapshotID string, stepKey string, status string, input any, output any, errMsg *string, durationMs float64) (string, error) {
-	if p.closed {
-		return "", errors.New("PersistenceStore is closed")
-	}
-	if status == "" {
-		status = "completed"
-	}
 	payload := map[string]any{
 		"handle":      p.Handle,
 		"workflow_id": workflowID,
 		"step_name":   stepName,
-		"status":      status,
 		"duration_ms": durationMs,
+	}
+	if status != "" {
+		payload["status"] = status
 	}
 	if snapshotID != "" {
 		payload["snapshot_id"] = snapshotID
@@ -281,9 +247,6 @@ func (p *PersistenceStore) SaveStep(workflowID string, stepName string, snapshot
 }
 
 func (p *PersistenceStore) GetStep(snapshotID string) (map[string]any, bool, error) {
-	if p.closed {
-		return nil, false, errors.New("PersistenceStore is closed")
-	}
 	res, err := p.client.Invoke("persistence.step.get", map[string]any{"handle": p.Handle, "snapshot_id": snapshotID})
 	if err != nil {
 		return nil, false, err
@@ -293,9 +256,6 @@ func (p *PersistenceStore) GetStep(snapshotID string) (map[string]any, bool, err
 }
 
 func (p *PersistenceStore) GetWorkflowSteps(workflowID string) ([]map[string]any, error) {
-	if p.closed {
-		return nil, errors.New("PersistenceStore is closed")
-	}
 	res, err := p.client.Invoke("persistence.workflow.steps", map[string]any{"handle": p.Handle, "workflow_id": workflowID})
 	if err != nil {
 		return nil, err
@@ -304,24 +264,22 @@ func (p *PersistenceStore) GetWorkflowSteps(workflowID string) ([]map[string]any
 }
 
 func (p *PersistenceStore) ListWorkflows(limit *uint64) ([]map[string]any, error) {
-	if p.closed {
-		return nil, errors.New("PersistenceStore is closed")
-	}
-	l := uint64(100)
-	if limit != nil {
-		l = *limit
-	}
-	res, err := p.client.Invoke("persistence.workflow.list", map[string]any{"handle": p.Handle, "limit": l})
+	res, err := p.client.Invoke("persistence.workflow.list", persistenceWorkflowListRequest(p.Handle, limit))
 	if err != nil {
 		return nil, err
 	}
 	return toMapSlice(res["workflows"]), nil
 }
 
-func (p *PersistenceStore) SaveIntent(intent SideEffectIntent) (uint64, error) {
-	if p.closed {
-		return 0, errors.New("PersistenceStore is closed")
+func persistenceWorkflowListRequest(handle string, limit *uint64) map[string]any {
+	payload := map[string]any{"handle": handle}
+	if limit != nil {
+		payload["limit"] = *limit
 	}
+	return payload
+}
+
+func (p *PersistenceStore) SaveIntent(intent SideEffectIntent) (uint64, error) {
 	res, err := p.client.Invoke("persistence.intent.save", map[string]any{"handle": p.Handle, "intent": intent})
 	if err != nil {
 		return 0, err
@@ -330,9 +288,6 @@ func (p *PersistenceStore) SaveIntent(intent SideEffectIntent) (uint64, error) {
 }
 
 func (p *PersistenceStore) ClaimIrreversibleIntent(intent SideEffectIntent) (IrreversibleIntentClaim, error) {
-	if p.closed {
-		return IrreversibleIntentClaim{}, errors.New("PersistenceStore is closed")
-	}
 	res, err := p.client.Invoke("persistence.intent.claim_irreversible", map[string]any{"handle": p.Handle, "intent": intent})
 	if err != nil {
 		return IrreversibleIntentClaim{}, err
@@ -346,9 +301,6 @@ func (p *PersistenceStore) ClaimIrreversibleIntent(intent SideEffectIntent) (Irr
 }
 
 func (p *PersistenceStore) GetIntent(intentID string) (map[string]any, bool, error) {
-	if p.closed {
-		return nil, false, errors.New("PersistenceStore is closed")
-	}
 	res, err := p.client.Invoke("persistence.intent.get", map[string]any{"handle": p.Handle, "intent_id": intentID})
 	if err != nil {
 		return nil, false, err
@@ -358,9 +310,6 @@ func (p *PersistenceStore) GetIntent(intentID string) (map[string]any, bool, err
 }
 
 func (p *PersistenceStore) GetIntentByIdempotencyKey(key string) (map[string]any, bool, error) {
-	if p.closed {
-		return nil, false, errors.New("PersistenceStore is closed")
-	}
 	res, err := p.client.Invoke("persistence.intent.get_by_key", map[string]any{"handle": p.Handle, "idempotency_key": key})
 	if err != nil {
 		return nil, false, err
@@ -370,9 +319,6 @@ func (p *PersistenceStore) GetIntentByIdempotencyKey(key string) (map[string]any
 }
 
 func (p *PersistenceStore) UpdateIntentStatus(intentID string, status SideEffectStatus, resultJSON *string, errMsg *string) (uint64, error) {
-	if p.closed {
-		return 0, errors.New("PersistenceStore is closed")
-	}
 	payload := map[string]any{"handle": p.Handle, "intent_id": intentID, "status": string(status)}
 	if resultJSON != nil {
 		payload["result_json"] = *resultJSON
@@ -388,9 +334,6 @@ func (p *PersistenceStore) UpdateIntentStatus(intentID string, status SideEffect
 }
 
 func (p *PersistenceStore) SaveSnapshot(snapshotID string, payload any, updatedAt *float64) error {
-	if p.closed {
-		return errors.New("PersistenceStore is closed")
-	}
 	req := map[string]any{"handle": p.Handle, "snapshot_id": snapshotID, "payload": payload}
 	if updatedAt != nil {
 		req["updated_at"] = *updatedAt
@@ -400,9 +343,6 @@ func (p *PersistenceStore) SaveSnapshot(snapshotID string, payload any, updatedA
 }
 
 func (p *PersistenceStore) GetSnapshot(snapshotID string) (*Snapshot, error) {
-	if p.closed {
-		return nil, errors.New("PersistenceStore is closed")
-	}
 	res, err := p.client.Invoke("persistence.snapshot.get", map[string]any{"handle": p.Handle, "snapshot_id": snapshotID})
 	if err != nil {
 		return nil, err
@@ -415,9 +355,6 @@ func (p *PersistenceStore) GetSnapshot(snapshotID string) (*Snapshot, error) {
 }
 
 func (p *PersistenceStore) SaveSnapshotClaimed(snapshotID string, expectedRevision int64, claimToken string, payload any, updatedAt *float64) (SnapshotSaveResult, error) {
-	if p.closed {
-		return SnapshotSaveResult{}, errors.New("PersistenceStore is closed")
-	}
 	req := map[string]any{
 		"handle":            p.Handle,
 		"snapshot_id":       snapshotID,
@@ -442,9 +379,6 @@ func (p *PersistenceStore) SaveSnapshotClaimed(snapshotID string, expectedRevisi
 }
 
 func (p *PersistenceStore) ClaimResume(snapshotID string, expectedRevision int64, claimToken string) (bool, error) {
-	if p.closed {
-		return false, errors.New("PersistenceStore is closed")
-	}
 	res, err := p.client.Invoke("persistence.snapshot.claim_resume", map[string]any{
 		"handle": p.Handle, "snapshot_id": snapshotID, "expected_revision": expectedRevision, "claim_token": claimToken,
 	})
@@ -456,9 +390,6 @@ func (p *PersistenceStore) ClaimResume(snapshotID string, expectedRevision int64
 }
 
 func (p *PersistenceStore) FinishResume(snapshotID string, claimToken string, status string) (bool, error) {
-	if p.closed {
-		return false, errors.New("PersistenceStore is closed")
-	}
 	res, err := p.client.Invoke("persistence.snapshot.finish_resume", map[string]any{
 		"handle": p.Handle, "snapshot_id": snapshotID, "claim_token": claimToken, "status": status,
 	})
@@ -470,9 +401,6 @@ func (p *PersistenceStore) FinishResume(snapshotID string, claimToken string, st
 }
 
 func (p *PersistenceStore) GetResumeClaim(snapshotID string) (map[string]any, bool, error) {
-	if p.closed {
-		return nil, false, errors.New("PersistenceStore is closed")
-	}
 	res, err := p.client.Invoke("persistence.snapshot.get_resume_claim", map[string]any{
 		"handle": p.Handle, "snapshot_id": snapshotID,
 	})
@@ -484,9 +412,6 @@ func (p *PersistenceStore) GetResumeClaim(snapshotID string) (map[string]any, bo
 }
 
 func (p *PersistenceStore) ReconcileResume(snapshotID string, resolution string, processStopped bool, safeToRetry bool) (bool, error) {
-	if p.closed {
-		return false, errors.New("PersistenceStore is closed")
-	}
 	res, err := p.client.Invoke("persistence.snapshot.reconcile_resume", map[string]any{
 		"handle":          p.Handle,
 		"snapshot_id":     snapshotID,
@@ -502,9 +427,6 @@ func (p *PersistenceStore) ReconcileResume(snapshotID string, resolution string,
 }
 
 func (p *PersistenceStore) Flush() error {
-	if p.closed {
-		return errors.New("PersistenceStore is closed")
-	}
 	_, err := p.client.Invoke("persistence.flush", map[string]any{"handle": p.Handle})
 	return err
 }
@@ -532,10 +454,11 @@ func NewRunnerCheckpointStore(client *IshClient, databasePath string) (*RunnerCh
 	if client == nil {
 		return nil, errors.New("client must not be nil")
 	}
-	if databasePath == "" {
-		return nil, errors.New("databasePath must not be empty")
+	payload := map[string]any{}
+	if databasePath != "" {
+		payload["path"] = databasePath
 	}
-	res, err := client.Invoke("persistence.create", map[string]any{"path": databasePath, "mode": "DiskSync"})
+	res, err := client.Invoke("persistence.create", payload)
 	if err != nil {
 		return nil, err
 	}
@@ -543,9 +466,6 @@ func NewRunnerCheckpointStore(client *IshClient, databasePath string) (*RunnerCh
 }
 
 func (s *RunnerCheckpointStore) Get(runID string) (map[string]any, bool, error) {
-	if s.closed {
-		return nil, false, errors.New("RunnerCheckpointStore is closed")
-	}
 	res, err := s.client.Invoke("runner.checkpoint.get", map[string]any{"handle": s.Handle, "run_id": runID})
 	if err != nil {
 		return nil, false, err
@@ -555,9 +475,6 @@ func (s *RunnerCheckpointStore) Get(runID string) (map[string]any, bool, error) 
 }
 
 func (s *RunnerCheckpointStore) Reconcile(runID string, expectedRevision uint64, sequence uint64, state map[string]any) (map[string]any, error) {
-	if s.closed {
-		return nil, errors.New("RunnerCheckpointStore is closed")
-	}
 	res, err := s.client.Invoke("runner.checkpoint.reconcile", map[string]any{
 		"handle":            s.Handle,
 		"run_id":            runID,
@@ -573,9 +490,6 @@ func (s *RunnerCheckpointStore) Reconcile(runID string, expectedRevision uint64,
 }
 
 func (s *RunnerCheckpointStore) Flush() error {
-	if s.closed {
-		return errors.New("RunnerCheckpointStore is closed")
-	}
 	_, err := s.client.Invoke("persistence.flush", map[string]any{"handle": s.Handle})
 	return err
 }
@@ -589,42 +503,27 @@ func (s *RunnerCheckpointStore) Close() error {
 	return err
 }
 
-// HostDurableStepOptions configures host callback steps inside DurableWorkflow.
+// HostDurableStepOptions contains values forwarded to Rust's callback-step ABI.
 type HostDurableStepOptions struct {
-	Position         *int
-	StepKey          string
-	RequiresApproval bool
-	Retries          int
-	BackoffSeconds   float64
-	BackoffFactor    float64
-	// Set these flags when explicitly requesting a zero backoff value. When
-	// unset, zero-valued fields are omitted and Rust applies its shared defaults.
+	StepKey           string
+	RequiresApproval  bool
+	Retries           int
+	BackoffSeconds    float64
+	BackoffFactor     float64
 	BackoffSecondsSet bool
 	BackoffFactorSet  bool
 }
 
-// WorkflowStepApprovalRequiredError indicates a workflow paused for human approval.
-type WorkflowStepApprovalRequiredError struct {
-	StepName   string
-	SnapshotID string
-}
-
-func (e *WorkflowStepApprovalRequiredError) Error() string {
-	return fmt.Sprintf("Workflow step '%s' requires approval (snapshot %s).", e.StepName, e.SnapshotID)
-}
-
-// DurableWorkflow orchestrates durable steps through Rust SQLite WAL snapshots.
+// DurableWorkflow wraps Rust durable step and graph operations.
 type DurableWorkflow struct {
 	client            *IshClient
 	workflowID        string
 	persistenceHandle string
-	positionsMu       sync.Mutex
-	positionsHandle   string
 	ownsPersistence   bool
 	store             *PersistenceStore
 	closed            atomic.Bool
 	graphEntry        string
-	graphMaxSteps     int
+	graphMaxSteps     *int
 	graphNodes        []map[string]any
 	graphEdges        map[string][]string
 	graphParallel     map[string][]string
@@ -632,21 +531,13 @@ type DurableWorkflow struct {
 	graphReducers     map[string]string
 	graphCompensate   bool
 	graphHandlers     map[string]func(map[string]any) (any, error)
-	specErr           error
 }
 
-func NewDurableWorkflow(client *IshClient, workflowID string, databasePaths ...string) (*DurableWorkflow, error) {
+func NewDurableWorkflow(client *IshClient, workflowID string, databasePath string) (*DurableWorkflow, error) {
 	if client == nil {
 		return nil, errors.New("client must not be nil")
 	}
-	if workflowID == "" {
-		return nil, errors.New("workflowID must not be empty")
-	}
 	payload := map[string]any{}
-	databasePath := ""
-	if len(databasePaths) > 0 {
-		databasePath = databasePaths[0]
-	}
 	if databasePath != "" {
 		payload["path"] = databasePath
 	}
@@ -659,8 +550,7 @@ func NewDurableWorkflow(client *IshClient, workflowID string, databasePaths ...s
 		workflowID:        workflowID,
 		persistenceHandle: asString(res["handle"]),
 		ownsPersistence:   true,
-		graphNodes:        []map[string]any{},
-		graphEdges:        map[string][]string{}, graphParallel: map[string][]string{},
+		graphNodes:        []map[string]any{}, graphEdges: map[string][]string{}, graphParallel: map[string][]string{},
 		graphConditional: map[string]map[string]any{}, graphReducers: map[string]string{},
 		graphHandlers: map[string]func(map[string]any) (any, error){},
 	}, nil
@@ -669,8 +559,8 @@ func NewDurableWorkflow(client *IshClient, workflowID string, databasePaths ...s
 // NewDurableWorkflowWithStore shares a caller-owned persistence handle. Close
 // releases only this workflow wrapper; the caller remains responsible for the store.
 func NewDurableWorkflowWithStore(client *IshClient, workflowID string, store *PersistenceStore) (*DurableWorkflow, error) {
-	if store == nil || store.closed {
-		return nil, errors.New("PersistenceStore is closed")
+	if store == nil {
+		return nil, errors.New("store must not be nil")
 	}
 	if client == nil || client.closed {
 		return nil, errors.New("IshClient is closed")
@@ -678,12 +568,8 @@ func NewDurableWorkflowWithStore(client *IshClient, workflowID string, store *Pe
 	if store.client != client {
 		return nil, errors.New("PersistenceStore belongs to a different IshClient")
 	}
-	if workflowID == "" {
-		return nil, errors.New("workflowID must not be empty")
-	}
 	return &DurableWorkflow{client: client, workflowID: workflowID, persistenceHandle: store.Handle,
-		store: store, graphNodes: []map[string]any{},
-		graphEdges: map[string][]string{}, graphParallel: map[string][]string{},
+		store: store, graphNodes: []map[string]any{}, graphEdges: map[string][]string{}, graphParallel: map[string][]string{},
 		graphConditional: map[string]map[string]any{}, graphReducers: map[string]string{},
 		graphHandlers: map[string]func(map[string]any) (any, error){}}, nil
 }
@@ -691,16 +577,7 @@ func NewDurableWorkflowWithStore(client *IshClient, workflowID string, store *Pe
 func (w *DurableWorkflow) Handle() string { return w.persistenceHandle }
 
 func (w *DurableWorkflow) RunStep(stepName string, operation string, input any, position *int, stepKey string, basePayload any, requiresApproval *bool, retries *int, backoffSeconds *float64, backoffFactor *float64) (map[string]any, error) {
-	if w.closed.Load() {
-		return nil, errors.New("DurableWorkflow is closed")
-	}
-	if position == nil && stepKey == "" {
-		pos, err := w.nextStepPosition(stepName)
-		if err != nil {
-			return nil, err
-		}
-		position = &pos
-	}
+
 	payload := map[string]any{
 		"handle":      w.persistenceHandle,
 		"workflow_id": w.workflowID,
@@ -732,37 +609,21 @@ func (w *DurableWorkflow) RunStep(stepName string, operation string, input any, 
 	return w.client.Invoke("workflow.run_step", payload)
 }
 
-func (w *DurableWorkflow) RunHostStep(ctx context.Context, stepName string, input any, execute func(ctx context.Context, input any) (any, error), opts HostDurableStepOptions) (any, error) {
-	if w.closed.Load() {
-		return nil, errors.New("DurableWorkflow is closed")
+// RunHostStep asks Rust to run the durable callback-step lifecycle. Go only
+// forwards the options, bridges cancellation, and invokes the callback Rust requests.
+func (w *DurableWorkflow) RunHostStep(ctx context.Context, stepName string, input any, execute func(context.Context, any) (any, error), opts HostDurableStepOptions) (any, error) {
+	if execute == nil {
+		return nil, errors.New("execute callback is required")
 	}
-	if stepName == "" || execute == nil {
-		return nil, errors.New("stepName and execute are required")
+	request := map[string]any{"handle": w.persistenceHandle, "workflow_id": w.workflowID, "step_name": stepName, "input": input}
+	if opts.StepKey != "" {
+		request["step_key"] = opts.StepKey
 	}
-	if ctx != nil && ctx.Err() != nil {
-		return nil, ctx.Err()
+	if opts.RequiresApproval {
+		request["requires_approval"] = true
 	}
-	stepKey := opts.StepKey
-	if stepKey == "" {
-		pos := 0
-		var err error
-		if opts.Position != nil {
-			pos = *opts.Position
-		} else {
-			pos, err = w.nextStepPosition(stepName)
-			if err != nil {
-				return nil, err
-			}
-		}
-		stepKey, err = w.StepKey(stepName, pos, input)
-		if err != nil {
-			return nil, err
-		}
-	}
-	request := map[string]any{
-		"handle": w.persistenceHandle, "workflow_id": w.workflowID,
-		"step_name": stepName, "step_key": stepKey, "input": input,
-		"requires_approval": opts.RequiresApproval, "retries": opts.Retries,
+	if opts.Retries != 0 {
+		request["retries"] = opts.Retries
 	}
 	if opts.BackoffSeconds != 0 || opts.BackoffSecondsSet {
 		request["backoff_seconds"] = opts.BackoffSeconds
@@ -774,7 +635,7 @@ func (w *DurableWorkflow) RunHostStep(ctx context.Context, stepName string, inpu
 	if err != nil {
 		return nil, err
 	}
-	state := &nativeCallbackState{workflowCtx: ctx, workflowStep: func(callbackCtx context.Context, name string, callbackInput any) (any, error) {
+	state := &nativeCallbackState{workflowCtx: ctx, workflowStep: func(callbackCtx context.Context, _ string, callbackInput any) (any, error) {
 		return execute(callbackCtx, callbackInput)
 	}}
 	handle := cgo.NewHandle(state)
@@ -784,29 +645,17 @@ func (w *DurableWorkflow) RunHostStep(ctx context.Context, stepName string, inpu
 		return nil, err
 	}
 	data, err := parseEnvelope(raw)
-	if ctx != nil && ctx.Err() != nil {
-		return nil, ctx.Err()
-	}
 	if err != nil {
 		if callbackErr := state.getWorkflowError(); callbackErr != nil {
 			return nil, callbackErr
 		}
 		return nil, err
 	}
-	result, ok := data.(map[string]any)
-	if !ok {
-		return nil, fmt.Errorf("workflow callback-step runner returned non-object data (%T)", data)
-	}
-	if asString(result["status"]) == "pending_approval" {
-		return nil, &WorkflowStepApprovalRequiredError{StepName: stepName, SnapshotID: asString(result["snapshot_id"])}
-	}
-	return result["output"], nil
+	return data, nil
 }
 
-func (w *DurableWorkflow) StepKey(stepName string, position int, input any) (string, error) {
-	if w.closed.Load() {
-		return "", errors.New("DurableWorkflow is closed")
-	}
+func (w *DurableWorkflow) StepKey(
+	stepName string, position int, input any) (string, error) {
 	res, err := w.client.Invoke("workflow.step_key", map[string]any{"step_name": stepName, "position": position, "input": input})
 	if err != nil {
 		return "", err
@@ -815,9 +664,6 @@ func (w *DurableWorkflow) StepKey(stepName string, position int, input any) (str
 }
 
 func (w *DurableWorkflow) DecideStep(status *string, storedInput any, storedOutput any, input any, requiresApproval bool) (map[string]any, error) {
-	if w.closed.Load() {
-		return nil, errors.New("DurableWorkflow is closed")
-	}
 	payload := map[string]any{"input": input, "requires_approval": requiresApproval}
 	if status != nil {
 		payload["status"] = *status
@@ -832,9 +678,6 @@ func (w *DurableWorkflow) DecideStep(status *string, storedInput any, storedOutp
 }
 
 func (w *DurableWorkflow) RetryPolicy(retries int, backoffSeconds float64, backoffFactor float64, failedAttempt *int) (map[string]any, error) {
-	if w.closed.Load() {
-		return nil, errors.New("DurableWorkflow is closed")
-	}
 	payload := map[string]any{
 		"retries": retries, "backoff_seconds": backoffSeconds, "backoff_factor": backoffFactor,
 	}
@@ -845,17 +688,11 @@ func (w *DurableWorkflow) RetryPolicy(retries int, backoffSeconds float64, backo
 }
 
 func (w *DurableWorkflow) Approve(snapshotID string) error {
-	if w.closed.Load() {
-		return errors.New("DurableWorkflow is closed")
-	}
 	_, err := w.client.Invoke("workflow.approve", map[string]any{"handle": w.persistenceHandle, "snapshot_id": snapshotID})
 	return err
 }
 
 func (w *DurableWorkflow) Reject(snapshotID string, feedback string) error {
-	if w.closed.Load() {
-		return errors.New("DurableWorkflow is closed")
-	}
 	payload := map[string]any{"handle": w.persistenceHandle, "snapshot_id": snapshotID}
 	if feedback != "" {
 		payload["feedback"] = feedback
@@ -865,9 +702,6 @@ func (w *DurableWorkflow) Reject(snapshotID string, feedback string) error {
 }
 
 func (w *DurableWorkflow) ReconcileClaim(workflowID string, stepName string, stepKey string, resolution string, output any, processStopped bool, safeToRetry bool) (map[string]any, error) {
-	if w.closed.Load() {
-		return nil, errors.New("DurableWorkflow is closed")
-	}
 	return w.client.Invoke("workflow.reconcile_claim", map[string]any{
 		"handle":          w.persistenceHandle,
 		"workflow_id":     workflowID,
@@ -881,9 +715,6 @@ func (w *DurableWorkflow) ReconcileClaim(workflowID string, stepName string, ste
 }
 
 func (w *DurableWorkflow) Steps() ([]map[string]any, error) {
-	if w.closed.Load() {
-		return nil, errors.New("DurableWorkflow is closed")
-	}
 	res, err := w.client.Invoke("persistence.workflow.steps", map[string]any{"handle": w.persistenceHandle, "workflow_id": w.workflowID})
 	if err != nil {
 		return nil, err
@@ -892,9 +723,6 @@ func (w *DurableWorkflow) Steps() ([]map[string]any, error) {
 }
 
 func (w *DurableWorkflow) ExecutionClaims() ([]map[string]any, error) {
-	if w.closed.Load() {
-		return nil, errors.New("DurableWorkflow is closed")
-	}
 	res, err := w.client.Invoke("persistence.workflow.steps", map[string]any{"handle": w.persistenceHandle, "workflow_id": w.workflowID})
 	if err != nil {
 		return nil, err
@@ -902,90 +730,19 @@ func (w *DurableWorkflow) ExecutionClaims() ([]map[string]any, error) {
 	return toMapSlice(res["execution_claims"]), nil
 }
 
-func (w *DurableWorkflow) nextStepPosition(stepName string) (int, error) {
-	w.positionsMu.Lock()
-	defer w.positionsMu.Unlock()
-	if w.closed.Load() {
-		return 0, errors.New("DurableWorkflow is closed")
-	}
-	if w.positionsHandle == "" {
-		created, err := w.client.Invoke("workflow.positions.create", nil)
-		if err != nil {
-			return 0, err
-		}
-		w.positionsHandle = asString(created["handle"])
-	}
-	result, err := w.client.Invoke("workflow.positions.next", map[string]any{
-		"handle": w.positionsHandle, "step_name": stepName,
-	})
-	if err != nil {
-		return 0, err
-	}
-	return int(toInt64(result["position"])), nil
-}
-
 func (w *DurableWorkflow) Close() error {
-	w.positionsMu.Lock()
 	if w.closed.Swap(true) {
-		w.positionsMu.Unlock()
 		return nil
 	}
-	positionsHandle := w.positionsHandle
-	w.positionsMu.Unlock()
-	var positionsErr, persistenceErr error
-	if positionsHandle != "" {
-		_, positionsErr = w.client.Invoke("handle.close", map[string]any{"handle": positionsHandle})
-	}
 	if w.ownsPersistence {
-		_, persistenceErr = w.client.Invoke("handle.close", map[string]any{"handle": w.persistenceHandle})
+		_, err := w.client.Invoke("handle.close", map[string]any{"handle": w.persistenceHandle})
+		return err
 	}
-	if persistenceErr != nil {
-		return persistenceErr
-	}
-	return positionsErr
-}
-
-// ApprovalRequiredError describes a human-approval pause during agent/workflow resumption.
-type ApprovalRequiredError struct {
-	Reason              string
-	Action              map[string]any
-	SnapshotID          string
-	History             []map[string]any
-	SourceData          map[string]any
-	InheritedSourceData map[string]any
-}
-
-func (e *ApprovalRequiredError) Error() string {
-	return fmt.Sprintf("Approval required: %s", e.Reason)
-}
-
-// ApprovalEnvironmentDriftError indicates workspace files drifted since snapshot creation.
-type ApprovalEnvironmentDriftError struct {
-	Drift map[string]any
-}
-
-func (e *ApprovalEnvironmentDriftError) Error() string {
-	return fmt.Sprintf("Environmental drift: %d files modified.", len(e.Drift))
-}
-
-// ApprovalResumeSession tracks a claimed approval-resume attempt in Rust persistence.
-type ApprovalResumeSession struct {
-	Snapshot   map[string]any
-	Plan       map[string]any
-	Revision   int64
-	ClaimToken string
-}
-
-// ApprovalResumeContext is passed to continuation callbacks on resume.
-type ApprovalResumeContext struct {
-	Snapshot           map[string]any
-	Plan               map[string]any
-	History            []any
-	EnvironmentDrift   map[string]any
-	EnvironmentWarning string
+	return nil
 }
 
 // TransactionalSideEffectRequest defines a tool call executed through Rust's side-effect state machine.
+
 type TransactionalSideEffectRequest struct {
 	IntentID       string
 	StepID         string
@@ -1065,259 +822,13 @@ func (s *TransactionalSideEffectSupport) Execute(
 	return data, nil
 }
 
-// ApprovalResumeSupport orchestrates approval.resume.* persistence checkpoints around host continuations.
-type ApprovalResumeSupport struct {
-	client            *IshClient
-	persistenceHandle string
-	sideEffects       *TransactionalSideEffectSupport
-}
-
-func NewApprovalResumeSupport(client *IshClient, persistenceHandle string) (*ApprovalResumeSupport, error) {
-	se, err := NewTransactionalSideEffectSupport(client, persistenceHandle)
-	if err != nil {
-		return nil, err
-	}
-	return &ApprovalResumeSupport{client: client, persistenceHandle: persistenceHandle, sideEffects: se}, nil
-}
-
-func (a *ApprovalResumeSupport) Begin(snapshotID string, expectedRevision *int64, approved bool, feedback string) (*ApprovalResumeSession, error) {
-	if snapshotID == "" {
-		return nil, errors.New("snapshotID must not be empty")
-	}
-	payload := map[string]any{"handle": a.persistenceHandle, "snapshot_id": snapshotID, "approved": approved}
-	if expectedRevision != nil {
-		payload["expected_revision"] = *expectedRevision
-	}
-	if feedback != "" {
-		payload["feedback"] = feedback
-	}
-	res, err := a.client.Invoke("approval.resume.begin", payload)
-	if err != nil {
-		return nil, err
-	}
-	snap, _ := res["snapshot"].(map[string]any)
-	plan, _ := res["plan"].(map[string]any)
-	return &ApprovalResumeSession{
-		Snapshot:   snap,
-		Plan:       plan,
-		Revision:   toInt64(res["revision"]),
-		ClaimToken: asString(res["claim_token"]),
-	}, nil
-}
-
-func (a *ApprovalResumeSupport) SaveProgress(session *ApprovalResumeSession, history any) error {
-	if session == nil {
-		return errors.New("session must not be nil")
-	}
-	approved := true
-	if v, ok := session.Plan["approved"].(bool); ok {
-		approved = v
-	}
-	res, err := a.client.Invoke("approval.resume.save_progress", map[string]any{
-		"handle":            a.persistenceHandle,
-		"snapshot_id":       asString(session.Plan["snapshot_id"]),
-		"expected_revision": session.Revision,
-		"claim_token":       session.ClaimToken,
-		"approved":          approved,
-		"history":           history,
-	})
-	if err != nil {
-		return err
-	}
-	if ok, _ := res["saved"].(bool); !ok {
-		return errors.New("approval snapshot changed or resume claim was lost")
-	}
-	session.Revision = toInt64(res["revision"])
-	snapshot, ok := res["snapshot"].(map[string]any)
-	if !ok {
-		return errors.New("Rust approval progress response omitted the saved snapshot")
-	}
-	session.Snapshot = snapshot
-	return nil
-}
-
-func (a *ApprovalResumeSupport) Finish(session *ApprovalResumeSession, status string) error {
-	if session == nil {
-		return errors.New("session must not be nil")
-	}
-	if status == "" {
-		status = "completed"
-	}
-	if status != "completed" && status != "uncertain" {
-		return errors.New("status must be completed or uncertain")
-	}
-	res, err := a.client.Invoke("approval.resume.finish", map[string]any{
-		"handle":      a.persistenceHandle,
-		"snapshot_id": asString(session.Plan["snapshot_id"]),
-		"claim_token": session.ClaimToken,
-		"status":      status,
-	})
-	if err != nil {
-		return err
-	}
-	if fin, _ := res["finished"].(bool); !fin {
-		return errors.New("approval resume claim is no longer owned by this invocation")
-	}
-	return nil
-}
-
-func (a *ApprovalResumeSupport) settleResume(session *ApprovalResumeSession, outcome string, fields map[string]any) error {
-	if session == nil {
-		return errors.New("session must not be nil")
-	}
-	request := map[string]any{
-		"handle":      a.persistenceHandle,
-		"snapshot_id": asString(session.Plan["snapshot_id"]),
-		"claim_token": session.ClaimToken,
-		"outcome":     outcome,
-	}
-	for key, value := range fields {
-		request[key] = value
-	}
-	_, err := a.client.Invoke("approval.resume.settle", request)
-	return err
-}
-
-func (a *ApprovalResumeSupport) Resume(
-	ctx context.Context,
-	snapshotID string,
-	continueRun func(ctx context.Context, rc ApprovalResumeContext) (any, error),
-	executeAction func(action map[string]any) (string, error),
-	expectedRevision *int64,
-	approved bool,
-	feedback string,
-	verifyEnvironment bool,
-	onDrift string,
-	baseDir string,
-) (any, error) {
-	if continueRun == nil {
-		return nil, errors.New("continueRun must not be nil")
-	}
-	inspectPayload := map[string]any{
-		"handle": a.persistenceHandle, "snapshot_id": snapshotID,
-		"verify_environment": verifyEnvironment,
-	}
-	if onDrift != "" {
-		inspectPayload["on_drift"] = onDrift
-	}
-	if baseDir != "" {
-		inspectPayload["base_dir"] = baseDir
-	}
-	insp, err := a.client.Invoke("approval.resume.inspect", inspectPayload)
-	if err != nil {
-		return nil, err
-	}
-	drift, _ := insp["drift"].(map[string]any)
-	if blocked, _ := insp["blocked"].(bool); blocked {
-		return nil, &ApprovalEnvironmentDriftError{Drift: drift}
-	}
-	rev := toInt64(insp["revision"])
-	if expectedRevision != nil {
-		rev = *expectedRevision
-	}
-	session, err := a.Begin(snapshotID, &rev, approved, feedback)
-	if err != nil {
-		return nil, err
-	}
-	history, _ := session.Plan["history"].([]any)
-	if history == nil {
-		history = []any{}
-	}
-	warning := asString(insp["warning"])
-	actionResults := make([]any, 0)
-	if actions, ok := session.Plan["actions"].([]any); ok {
-		for _, rawAct := range actions {
-			act, _ := rawAct.(map[string]any)
-			name := asString(act["name"])
-			id := asString(act["id"])
-			if executeAction != nil {
-				out, actErr := a.sideEffects.Execute(ctx, TransactionalSideEffectRequest{
-					IntentID:       asString(act["intent_id"]),
-					StepID:         id,
-					IdempotencyKey: asString(act["idempotency_key"]),
-					ToolName:       name,
-					Arguments:      act["arguments"],
-					CapabilityTier: SideEffectTierNeither,
-				}, func(_ context.Context, _ string, _ any, _ string) (any, error) {
-					return executeAction(act)
-				}, nil)
-				if actErr != nil {
-					_ = a.settleResume(session, "failed", nil)
-					return nil, actErr
-				}
-				actionResults = append(actionResults, map[string]any{"id": id, "content": fmt.Sprint(out)})
-			}
-		}
-	}
-	historyArgs := map[string]any{"history": history, "actions": session.Plan["actions"], "action_results": actionResults}
-	if warning != "" {
-		historyArgs["warning"] = warning
-	}
-	formatted, err := a.client.Invoke("approval.resume.history", historyArgs)
-	if err != nil {
-		_ = a.settleResume(session, "failed", nil)
-		return nil, err
-	}
-	history, _ = formatted["history"].([]any)
-	if history == nil {
-		history = []any{}
-	}
-	if err := a.SaveProgress(session, history); err != nil {
-		_ = a.settleResume(session, "failed", nil)
-		return nil, err
-	}
-	result, err := continueRun(ctx, ApprovalResumeContext{
-		Snapshot:           session.Snapshot,
-		Plan:               session.Plan,
-		History:            history,
-		EnvironmentDrift:   drift,
-		EnvironmentWarning: warning,
-	})
-	if err != nil {
-		var appErr *ApprovalRequiredError
-		if errors.As(err, &appErr) {
-			traceID := asString(session.Plan["trace_id"])
-			if traceID == "" {
-				traceID = "tr_default"
-			}
-			histAny := any(history)
-			if appErr.History != nil {
-				histAny = appErr.History
-			}
-			if perr := a.settleResume(session, "approval_required", map[string]any{
-				"previous_snapshot_id":  snapshotID,
-				"next_snapshot_id":      appErr.SnapshotID,
-				"trace_id":              traceID,
-				"history":               histAny,
-				"action":                appErr.Action,
-				"source_data":           appErr.SourceData,
-				"inherited_source_data": appErr.InheritedSourceData,
-			}); perr != nil {
-				return nil, perr
-			}
-			return nil, err
-		}
-		_ = a.settleResume(session, "failed", nil)
-		return nil, err
-	}
-	if err := a.settleResume(session, "completed", nil); err != nil {
-		return nil, err
-	}
-	return result, nil
-}
-
 // SetDiagnosticCapacity changes the Rust-owned bounded diagnostic FIFO.
+
 func (p *PersistenceStore) SetDiagnosticCapacity(capacity int) error {
-	if p.closed {
-		return errors.New("PersistenceStore is closed")
-	}
 	_, err := p.client.Invoke("persistence.telemetry", map[string]any{"handle": p.Handle, "action": "configure", "diagnostic_capacity": capacity})
 	return err
 }
 func (p *PersistenceStore) Diagnostics() ([]any, error) {
-	if p.closed {
-		return nil, errors.New("PersistenceStore is closed")
-	}
 	result, err := p.client.Invoke("persistence.telemetry", map[string]any{"handle": p.Handle, "action": "diagnostics"})
 	if err != nil {
 		return nil, err
@@ -1326,16 +837,10 @@ func (p *PersistenceStore) Diagnostics() ([]any, error) {
 	return values, nil
 }
 func (p *PersistenceStore) ClearDiagnostics() error {
-	if p.closed {
-		return errors.New("PersistenceStore is closed")
-	}
 	_, err := p.client.Invoke("persistence.telemetry", map[string]any{"handle": p.Handle, "action": "clear_diagnostics"})
 	return err
 }
 func (p *PersistenceStore) RecordDiagnostic(operation, errorType, message string, timestamp *float64) error {
-	if p.closed {
-		return errors.New("PersistenceStore is closed")
-	}
 	request := map[string]any{"handle": p.Handle, "action": "record_diagnostic", "operation": operation, "error_type": errorType, "message": message}
 	if timestamp != nil {
 		request["timestamp"] = *timestamp
@@ -1344,15 +849,9 @@ func (p *PersistenceStore) RecordDiagnostic(operation, errorType, message string
 	return err
 }
 func (p *PersistenceStore) RecordCommitLatency(elapsedMs float64) error {
-	if p.closed {
-		return errors.New("PersistenceStore is closed")
-	}
 	_, err := p.client.Invoke("persistence.telemetry", map[string]any{"handle": p.Handle, "action": "record_latency", "elapsed_ms": elapsedMs})
 	return err
 }
 func (p *PersistenceStore) GetCommitLatencyPercentiles() (map[string]any, error) {
-	if p.closed {
-		return nil, errors.New("PersistenceStore is closed")
-	}
 	return p.client.Invoke("persistence.telemetry", map[string]any{"handle": p.Handle, "action": "latency_percentiles"})
 }

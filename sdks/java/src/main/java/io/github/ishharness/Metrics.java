@@ -18,7 +18,6 @@ public final class Metrics implements AutoCloseable {
   }
 
   public void recordCall(String entityType, Double durationMs) {
-    ensureOpen();
     Map<String, Object> payload = new java.util.LinkedHashMap<>();
     payload.put("handle", handle);
     payload.put("entity_type", entityType);
@@ -31,17 +30,14 @@ public final class Metrics implements AutoCloseable {
   }
 
   public void recordError() {
-    ensureOpen();
     invoke("metrics.record_error", Map.of("handle", handle));
   }
 
   public void onLifecycle(JsonNode request) {
-    ensureOpen();
     invoke("metrics.on_lifecycle", Map.of("handle", handle, "request", request));
   }
 
   public JsonNode snapshot() {
-    ensureOpen();
     return invoke("metrics.snapshot", Map.of("handle", handle));
   }
 
@@ -56,7 +52,5 @@ public final class Metrics implements AutoCloseable {
     return client.invoke(operation, JSON.valueToTree(payload));
   }
 
-  private void ensureOpen() {
-    if (closed) throw new IllegalStateException("Metrics is closed");
-  }
+
 }

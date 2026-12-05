@@ -10,7 +10,6 @@ import java.util.Map;
 /** Transport-independent MCP JSON-RPC helpers implemented by Rust. */
 public final class McpProtocol {
   private static final ObjectMapper JSON = new ObjectMapper();
-  public static final String MODERN_VERSION = "2026-07-28";
   private final IshClient client;
 
   public McpProtocol(IshClient client) {
@@ -106,8 +105,7 @@ public final class McpProtocol {
   }
 
   public JsonNode serverDispatch(JsonNode request) {
-    return serverDispatch(
-        request, List.of(), List.of(), List.of(), List.of(), null, null, null);
+    return call("mcp.server.dispatch", Map.of("request", request));
   }
 
   JsonNode serverDispatchRaw(String request, String serverName, String serverVersion) {
@@ -119,9 +117,12 @@ public final class McpProtocol {
   }
 
   public JsonNode completeTool(JsonNode id, String text, boolean isError, boolean modern) {
-    return call(
-        "mcp.server.complete_tool",
-        Map.of("id", id, "text", text, "is_error", isError, "modern", modern));
+    var args = JSON.createObjectNode();
+    args.set("id", id);
+    args.put("text", text);
+    if (isError) args.put("is_error", true);
+    if (modern) args.put("modern", true);
+    return call("mcp.server.complete_tool", args);
   }
 
   public JsonNode completeTool(JsonNode id, String text) {
@@ -143,8 +144,8 @@ public final class McpProtocol {
     var args = JSON.createObjectNode();
     args.set("id", id.deepCopy());
     args.set("tool_result", toolResult.deepCopy());
-    args.put("is_error", isError);
-    args.put("modern", modern);
+    if (isError) args.put("is_error", true);
+    if (modern) args.put("modern", true);
     if (serverName != null) args.put("server_name", serverName);
     if (outputSchema != null) args.set("output_schema", outputSchema.deepCopy());
     if (serverVersion != null) args.put("server_version", serverVersion);
@@ -162,8 +163,8 @@ public final class McpProtocol {
     var args = JSON.createObjectNode();
     args.set("id", id.deepCopy());
     args.set("tool_value", toolValue.deepCopy());
-    args.put("is_error", isError);
-    args.put("modern", modern);
+    if (isError) args.put("is_error", true);
+    if (modern) args.put("modern", true);
     if (serverName != null) args.put("server_name", serverName);
     if (outputSchema != null) args.set("output_schema", outputSchema.deepCopy());
     if (serverVersion != null) args.put("server_version", serverVersion);
@@ -183,7 +184,7 @@ public final class McpProtocol {
   }
 
   public JsonNode completeResult(JsonNode id, JsonNode result) {
-    return completeResult(id, result, "generic", false);
+    return completeResult(id, result, null, false);
   }
 
   public JsonNode completeResult(JsonNode id, JsonNode result, String kind) {
@@ -203,9 +204,9 @@ public final class McpProtocol {
     var request = JSON.createObjectNode();
     request.set("id", id.deepCopy());
     request.set("result", result.deepCopy());
-    request.put("kind", kind);
-    request.put("modern", modern);
-    request.put("cacheable", cacheable);
+    if (kind != null && !kind.equals("generic")) request.put("kind", kind);
+    if (modern) request.put("modern", true);
+    if (cacheable) request.put("cacheable", true);
     if (serverName != null) request.put("server_name", serverName);
     if (resourceUri != null) request.put("resource_uri", resourceUri);
     if (promptDescription != null) request.put("prompt_description", promptDescription);

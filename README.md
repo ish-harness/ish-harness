@@ -28,7 +28,7 @@ If you use ISH in research, please cite the relevant work:
 - **Durable agent state**: persist session conversation history with a stable session ID, and opt into namespaced durable `ContextStore` working state or cross-session `MemoryStore` using the same SQLite or `StorageConnector` persistence backend.
 - **Embedded SQLite WAL durability** for traces, spans, approvals, workflows, checkpoints, and persistence-backed state.
 - **Versioned C ABI**: ABI 1.99, 361 registered operations, and 208 published request schemas.
-- **Six SDKs connected to the Rust core**: Rust, Python, TypeScript, Go, C#, and Java. The [conformance suite](sdks/conformance/README.md) has 157 cases (942 case-and-SDK pairs). The SDK API inventory contains 6,490 declarations with zero unmapped items; the Rust inventory contains 2,330 declarations across 13 crates.
+- **Six SDKs connected to the Rust core**: Rust, Python, TypeScript, Go, C#, and Java. The [conformance suite](sdks/conformance/README.md) has 150 cases (900 case-and-SDK pairs). The SDK API inventory contains 5,677 declarations with zero unmapped items; the Rust inventory contains 2,330 declarations across 13 crates.
 - **Optional `ish-server` Control Plane**: HTTP/SSE service and SQLite inspection CLI. SDK applications run without the server.
 
 ## Quickstart

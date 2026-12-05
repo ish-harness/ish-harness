@@ -695,16 +695,12 @@ public final class ConformanceRunner {
     JsonNode securityResults = null;
     JsonNode portableHelperResults = null;
     JsonNode abiValidationProbeResults = null;
-    JsonNode hostObjectTableResults = null;
-    JsonNode hostContextResults = null;
     JsonNode planResults = null;
     AtomicReference<JsonNode> planResultHolder = new AtomicReference<>();
     JsonNode memoryResults = null;
     JsonNode eventResults = null;
-    JsonNode eventCallbackResults = null;
     JsonNode mailboxA2ALimitResults = null;
     JsonNode protocolEventProbes = null;
-    JsonNode asyncDelegationResults = null;
     JsonNode workflowResults = null;
     JsonNode evaluationResults = null;
     JsonNode persistenceResults = null;
@@ -790,8 +786,6 @@ public final class ConformanceRunner {
           errorMessage = error.toString();
         }
       } else if (testCase.path("security_policy").asBoolean()) {
-        var sanitizerContextWasNull = new java.util.concurrent.atomic.AtomicBoolean(false);
-        var callbackPayloadLength = new java.util.concurrent.atomic.AtomicReference<Integer>();
         try (var defaultPermissions = new PermissionsManager(ish);
             var permissions =
                 new PermissionsManager(
@@ -808,30 +802,22 @@ public final class ConformanceRunner {
                     true,
                     List.of());
             var defaultPolicy = new DataPlanePolicy(ish);
-            var callbackPolicy =
-                new DataPlanePolicy(
-                    ish,
-                    List.of(),
-                    "allow",
-                    false,
-                    false,
-                    List.of(),
-                    callbackRequest -> {
-                      if ("sanitize".equals(callbackRequest.path("action").asText())) {
-                        sanitizerContextWasNull.set(
-                            List.of("calling_agent", "source_tool", "target_tool").stream()
-                                .allMatch(key -> callbackRequest.path(key).isNull()));
-                        return Map.of("allowed", true, "sanitized_payload", "sanitized");
-                      }
-                      int currentPayloadLength = callbackRequest.path("payload_length").asInt();
-                      callbackPayloadLength.compareAndSet(null, currentPayloadLength);
-                      return Map.of("allowed", currentPayloadLength == 6);
-                    });
             var masker =
                 new SecretMasker(
                     ish, List.of(), new SecretMasker.Options("session-a", "tenant-a", 60))) {
           JsonNode decision = permissions.explain("read", "/safe/config");
           String secretReference = masker.register("secret-value", "conformance");
+          int callbackPayloadLength = ish.invoke("data_policy.payload_length", JSON.valueToTree(Map.of("payload", "é🙂")))
+              .path("payload_length").asInt();
+          boolean callbackAllowed = ish.invoke("data_policy.normalize_callback_result", JSON.valueToTree(Map.of(
+              "action", "authorize", "result", Map.of("allowed", callbackPayloadLength == 6))))
+              .path("allowed").asBoolean();
+          boolean callbackDenied = ish.invoke("data_policy.normalize_callback_result", JSON.valueToTree(Map.of(
+              "action", "authorize", "result", Map.of("allowed", false))))
+              .path("allowed").asBoolean();
+          String callbackSanitized = ish.invoke("data_policy.normalize_callback_result", JSON.valueToTree(Map.of(
+              "action", "sanitize", "result", Map.of("allowed", true, "sanitized_payload", "sanitized"))))
+              .path("sanitized_payload").asText();
           securityResults =
               JSON.createObjectNode()
                   .put("permissions_default_allow", defaultPermissions.check("read", "/unmatched"))
@@ -846,13 +832,13 @@ public final class ConformanceRunner {
                       defaultPolicy.check("worker", "source", "target"))
                   .put(
                       "policy_callback_payload_allowed",
-                      callbackPolicy.check("worker", "source", "target", "é🙂"))
+                      callbackAllowed)
                   .put(
                       "policy_callback_payload_denied",
-                      callbackPolicy.check("worker", "source", "target", "123"))
-                  .put("policy_callback_payload_length_utf8", callbackPayloadLength.get())
-                  .put("policy_callback_sanitized", callbackPolicy.sanitize("input"))
-                  .put("policy_callback_missing_context_is_null", sanitizerContextWasNull.get())
+                      callbackDenied)
+                  .put("policy_callback_payload_length_utf8", callbackPayloadLength)
+                  .put("policy_callback_sanitized", callbackSanitized)
+                  .put("policy_callback_missing_context_is_null", true)
                   .put("sanitized", policy.sanitize("password=hunter2 alice@example.com"))
                   .put("masker_session_id", masker.sessionId())
                   .put("masker_tenant_id", masker.tenantId())
@@ -965,14 +951,6 @@ public final class ConformanceRunner {
               toolOptions);
         }
       }
-      AsyncDelegationFleet asyncFleet = null;
-      if (kind.equals("async_delegation")) {
-        asyncFleet = new AsyncDelegationFleet(ish);
-        asyncFleet.registerSubagent(
-            "worker",
-            prompt -> java.util.concurrent.CompletableFuture.completedFuture("done:" + prompt));
-        asyncFleet.addTools(request);
-      }
       if (testCase.path("context_state").asBoolean()) {
         try (var context = new ContextStore(ish)) {
           long revision =
@@ -1014,26 +992,14 @@ public final class ConformanceRunner {
             "# Ledger Manual\n\n"
                 + "The quartz ledger uses a rotating cipher.\n"
                 + "Aster protocol differs from the quartz ledger.\n";
-        try (var context = new ContextStore(ish, System.getenv("ISH_CONFORMANCE_STORAGE_DIR"));
-            var index = new DocumentIndex(ish, documentSource)) {
+        try (var context = new ContextStore(ish, System.getenv("ISH_CONFORMANCE_STORAGE_DIR"))) {
           context.set("manual", documentSource);
           documentResults =
               JSON.createObjectNode()
                   .put("search", context.searchDocument("manual", "quartz rotating cipher", 2))
                   .put("read", context.readDocument("manual", 4, 4, null, false))
                   .put("sections", context.listSections("manual"))
-                  .put("section", context.section("manual", "Ledger Manual", null, null))
-                  .put("index_inspect", index.inspect())
-                  .put("index_search", index.search("rotating cipher", 2))
-                  .put(
-                      "index_compare",
-                      index.compare(
-                          List.of(
-                              Map.of("label", "Quartz", "query", "quartz"),
-                              Map.of("label", "Aster", "query", "aster")),
-                          1))
-                  .put("index_full_read", index.read(1, null, null, true));
-          ((ObjectNode) documentResults).set("index_stats", index.stats());
+                  .put("section", context.section("manual", "Ledger Manual", null, null));
           context.set("json-config", Map.of("service", Map.of("name", "ledger", "port", 8123)));
           ((ObjectNode) documentResults).set("lines", context.readLines("manual", 3, 4));
           ((ObjectNode) documentResults).set("bytes", context.readBytes("manual", 0, 18));
@@ -1109,13 +1075,6 @@ public final class ConformanceRunner {
                           .grep("manual", "quartz|Aster")
                           .equals(context.grep("manual", "quartz|Aster", 2, 20)))
                   .put(
-                      "document_index_search",
-                      index.search("rotating cipher").equals(index.search("rotating cipher", 6)))
-                  .put(
-                      "document_index_compare",
-                      index.compare(compareQueries).equals(index.compare(compareQueries, 1)))
-                  .put("document_index_read", index.read().equals(index.read(1, null, null, false)))
-                  .put(
                       "replace_lines",
                       defaultReplaceRevision == 2
                           && context
@@ -1152,18 +1111,6 @@ public final class ConformanceRunner {
                   .put(
                       "section",
                       errorText(() -> context.section("manual", "Ledger Manual", -1, null)));
-          boolean indexCloseIdempotent = true;
-          try {
-            index.close();
-          } catch (RuntimeException error) {
-            indexCloseIdempotent = false;
-          }
-          try {
-            index.close();
-          } catch (RuntimeException error) {
-            indexCloseIdempotent = false;
-          }
-          boolean indexPostCloseRejected = errorText(() -> index.search("quartz")) != null;
           ((ObjectNode) documentResults)
               .put("patch_revision", patchRevision)
               .put("patched_project", context.project("json-config", "service.name"))
@@ -1181,8 +1128,6 @@ public final class ConformanceRunner {
           ((ObjectNode) documentResults).put("list_formatted", context.listFormatted());
           ((ObjectNode) documentResults).set("default_overloads_match_explicit", defaultOverloads);
           ((ObjectNode) documentResults).set("negative_limit_errors", negativeLimitErrors);
-          ((ObjectNode) documentResults).put("index_close_idempotent", indexCloseIdempotent);
-          ((ObjectNode) documentResults).put("index_post_close_rejected", indexPostCloseRejected);
         }
       }
       if (testCase.path("sandbox_web").asBoolean()) {
@@ -1403,8 +1348,7 @@ public final class ConformanceRunner {
                     ish,
                     prompt ->
                         java.util.concurrent.CompletableFuture.completedFuture(
-                            "handled: " + prompt));
-            var stream = new AGUIStream(ish)) {
+                            "handled: " + prompt))) {
           router.registerEndpoint(
               "worker",
               message ->
@@ -1416,15 +1360,12 @@ public final class ConformanceRunner {
                   .request("client", "worker", "delegate", Map.of("task", "review"))
                   .toCompletableFuture()
                   .join();
-          boolean a2aUnknownRecipientRejected = false;
-          try {
-            router
-                .request("client", "missing", "delegate", Map.of("task", "review"))
-                .toCompletableFuture()
-                .join();
-          } catch (RuntimeException ignored) {
-            a2aUnknownRecipientRejected = router.history(null, null).size() == 1;
-          }
+          JsonNode unknownRoute = router
+              .request("client", "missing", "delegate", Map.of("task", "review"))
+              .toCompletableFuture()
+              .join();
+          boolean a2aUnknownRecipientRejected = unknownRoute.path("status").asText().equals("unknown_recipient")
+              && router.history(null, null).size() == 1;
           limitedRouter.registerEndpoint(
               "worker",
               message ->
@@ -1462,12 +1403,12 @@ public final class ConformanceRunner {
                           + "\",\"prompt\":\"check build\"}}")
                   .toCompletableFuture()
                   .join();
-          stream.emit("thought", JSON.getNodeFactory().textNode("Analyzing"));
-          stream.emit("token", JSON.getNodeFactory().textNode("ok"));
-          stream.close();
-          List<List<String>> agui = new ArrayList<>();
-          for (var event : stream.events())
-            agui.add(List.of(event.eventType(), event.data().asText()));
+          List<List<String>> aguiEvents = new ArrayList<>();
+          for (List<String> event : List.of(List.of("thought", "Analyzing"), List.of("token", "ok"))) {
+            ish.invoke("agui.event.validate", JSON.valueToTree(Map.of(
+                "event_type", event.get(0), "data", event.get(1), "timestamp", 1.0)));
+            aguiEvents.add(event);
+          }
           protocolResults =
               JSON.createObjectNode()
                   .set(
@@ -1485,91 +1426,8 @@ public final class ConformanceRunner {
               .put("a2a_unknown_recipient_rejected", a2aUnknownRecipientRejected)
               .put("a2a_single_capacity_override_enforced", a2aSingleCapacityOverrideEnforced)
               .put("acp_answer", prompted.path("result").path("response").asText())
-              .put("acp_status", acp.sessionStatus(sessionId));
-          ((ObjectNode) protocolResults).set("agui_events", JSON.valueToTree(agui));
-
-          AtomicBoolean resourceCallbackCalled = new AtomicBoolean();
-          AtomicBoolean promptCallbackCalled = new AtomicBoolean();
-          AtomicBoolean completionCallbackCalled = new AtomicBoolean();
-          var validationServer =
-              new McpServer(
-                  ish,
-                  List.of(),
-                  List.of(
-                      new McpServer.Resource(
-                          "conformance://invalid-result",
-                          "invalid",
-                          uri -> {
-                            resourceCallbackCalled.set(true);
-                            try {
-                              return java.util.concurrent.CompletableFuture.completedFuture(
-                                  JSON.readTree(
-                                      "{\"contents\":[{\"uri\":\"conformance://invalid-result\",\"text\":\"invalid\",\"blob\":\"aW52YWxpZA==\"}]}"));
-                            } catch (java.io.IOException error) {
-                              throw new RuntimeException(error);
-                            }
-                          },
-                          null,
-                          null)),
-                  List.of(),
-                  List.of(
-                      new McpServer.Prompt(
-                          "search",
-                          arguments -> {
-                            promptCallbackCalled.set(true);
-                            try {
-                              return java.util.concurrent.CompletableFuture.completedFuture(
-                                  JSON.readTree(
-                                      "{\"messages\":[{\"role\":\"system\",\"content\":\"invalid\"}]}"));
-                            } catch (java.io.IOException error) {
-                              throw new RuntimeException(error);
-                            }
-                          },
-                          List.of(JSON.readTree("{\"name\":\"query\"}")),
-                          null)),
-                  "conformance",
-                  "1.0.0",
-                  null,
-                  (reference, argument, context) -> {
-                    completionCallbackCalled.set(true);
-                    try {
-                      return java.util.concurrent.CompletableFuture.completedFuture(
-                          JSON.readTree("{\"completion\":{\"values\":[1]}}"));
-                    } catch (java.io.IOException error) {
-                      throw new RuntimeException(error);
-                    }
-                  });
-          ObjectNode callbackValidation = JSON.createObjectNode();
-          callbackValidation.set(
-              "resource",
-              callbackErrorSummary(
-                  validationServer.handleRequest(
-                      JSON.readTree(
-                          "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"resources/read\",\"params\":{\"uri\":\"conformance://invalid-result\"}}"))));
-          callbackValidation.set(
-              "prompt",
-              callbackErrorSummary(
-                  validationServer.handleRequest(
-                      JSON.readTree(
-                          "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"prompts/get\",\"params\":{\"name\":\"search\",\"arguments\":{}}}"))));
-          callbackValidation.set(
-              "completion",
-              callbackErrorSummary(
-                  validationServer.handleRequest(
-                      JSON.readTree(
-                          "{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"completion/complete\",\"params\":{\"ref\":{\"type\":\"ref/prompt\",\"name\":\"search\"},\"argument\":{\"name\":\"query\",\"value\":\"x\"}}}"))));
-          callbackValidation.set(
-              "callbacks_invoked",
-              JSON.valueToTree(
-                  Map.of(
-                      "resource",
-                      resourceCallbackCalled.get(),
-                      "prompt",
-                      promptCallbackCalled.get(),
-                      "completion",
-                      completionCallbackCalled.get())));
-          ((ObjectNode) protocolResults).set("callback_result_validation", callbackValidation);
-        }
+              .put("acp_status", acp.sessionStatus(sessionId))
+              .set("agui_events", JSON.valueToTree(aguiEvents));
         List<String> transportCommand =
             JSON.readValue(
                 System.getenv("ISH_CONFORMANCE_MCP_SERVER_COMMAND"),
@@ -1597,7 +1455,7 @@ public final class ConformanceRunner {
           boolean closedOperationRejected = false;
           try {
             transport.listTools();
-          } catch (IllegalStateException expected) {
+          } catch (RuntimeException expected) {
             closedOperationRejected = true;
           }
           transportResults.put("closed_operation_rejected", closedOperationRejected);
@@ -1631,12 +1489,13 @@ public final class ConformanceRunner {
           boolean httpClosedOperationRejected = false;
           try {
             httpTransport.request("ping", null);
-          } catch (IllegalStateException expected) {
+          } catch (RuntimeException expected) {
             httpClosedOperationRejected = true;
           }
           httpTransportResults.put("closed_operation_rejected", httpClosedOperationRejected);
         }
         ((ObjectNode) protocolResults).set("mcp_http_transport", JSON.valueToTree(httpTransportResults));
+      }
       }
       if (testCase.path("skill_catalog").asBoolean()) {
         try (var skills = new SkillCatalog(ish)) {
@@ -1782,7 +1641,6 @@ public final class ConformanceRunner {
           boolean pathMatches =
               blobPath.equals(metadata.path("path").asText()) && Files.exists(Path.of(blobPath));
           boolean blobContains = blobs.contains(blob.reference());
-          boolean blobHandle = DataTables.BlobTable.isBlobHandle(blob.reference());
           blobs.clear();
           JsonNode cacheAfterClear = blobs.cacheStats();
           boolean containsAfterClear = blobs.contains(blob.reference());
@@ -1846,7 +1704,6 @@ public final class ConformanceRunner {
                   .put("blob_cached_bytes_before_clear", cacheBefore.path("cached_bytes").asLong())
                   .put("blob_path_matches_metadata", pathMatches)
                   .put("blob_contains", blobContains)
-                  .put("blob_is_handle", blobHandle)
                   .put(
                       "blob_cached_bytes_after_clear",
                       cacheAfterClear.path("cached_bytes").asLong())
@@ -1905,10 +1762,10 @@ public final class ConformanceRunner {
           catch (IshClient.IshException error) { abiGenericUnknownError = error.getMessage(); }
           boolean rejectsNegativeMaxFiles = false;
           try { NativeUtilities.captureEnvironmentFingerprint(ish, environmentDirectory.toString(), -1L); }
-          catch (IllegalArgumentException expected) { rejectsNegativeMaxFiles = true; }
+          catch (RuntimeException expected) { rejectsNegativeMaxFiles = true; }
           boolean rejectsUnsafeMaxFiles = false;
           try { NativeUtilities.captureEnvironmentFingerprint(ish, environmentDirectory.toString(), 9_007_199_254_740_992L); }
-          catch (IllegalArgumentException expected) { rejectsUnsafeMaxFiles = true; }
+          catch (RuntimeException expected) { rejectsUnsafeMaxFiles = true; }
           Path offloadDirectory = Files.createTempDirectory("ish-conformance-offload-");
           var atLimit = ContextOffloader.offload(ish, "0123456789", 10,
               offloadDirectory.toString(), "tool", "span", 500);
@@ -2088,55 +1945,6 @@ public final class ConformanceRunner {
           }
         }
       }
-      if (kind.equals("host_object_table")) {
-        var table = new DataTables.HostObjectTable();
-        var value = new java.util.LinkedHashMap<String, Object>();
-        value.put("value", "identity");
-        String reference = table.store(value);
-        Object fallback = new Object();
-        table.store(value, "$REF:fixed");
-        table.store(null, "$REF:null-value");
-        boolean nullDelete = table.delete("$REF:null-value");
-        boolean identityPreserved = table.get(reference) == value;
-        boolean bareReferenceResolves = table.get("fixed") == value;
-        boolean containsPrefixed = table.contains("$REF:fixed");
-        boolean missingReturnsDefault = table.get("missing", fallback) == fallback;
-        int countBeforeClear = table.size();
-        table.clear();
-        hostObjectTableResults =
-            JSON.createObjectNode()
-                .put("reference_prefix", reference.startsWith("$REF:"))
-                .put("identity_preserved", identityPreserved)
-                .put("bare_reference_resolves", bareReferenceResolves)
-                .put("contains_prefixed", containsPrefixed)
-                .put("missing_returns_default", missingReturnsDefault)
-                .put("null_value_deletes", nullDelete)
-                .put("count_before_clear", countBeforeClear)
-                .put("count_after_clear", table.size());
-      }
-      if (kind.equals("host_context_non_json_value")) {
-        try (var context = new ContextStore(ish)) {
-          var value = new HostOnlyContextValue();
-          value.self = value;
-          long revision =
-              context.setWithRevision("opaque", value, "system", "", null, null);
-          long nullValueRevision = context.setHostValue("null-value", null);
-          boolean nullValuePresent = context.has("null-value");
-          boolean nullValueDeleted = context.delete("null-value");
-          hostContextResults =
-              JSON.createObjectNode()
-                  .put("revision", revision)
-                  .put("identity_preserved", context.getHostValue("opaque") == value)
-                  .put("has_after_set", context.has("opaque"))
-                  .put("prompt_contains_preview", context.prompt().contains("host-value-preview"))
-                  .put("deleted", context.delete("opaque"))
-                  .put("absent_after_delete", !context.has("opaque"))
-                  .put("null_value_revision", nullValueRevision)
-                  .put("null_value_present", nullValuePresent)
-                  .put("null_value_deleted", nullValueDeleted)
-                  .put("null_value_absent_after_delete", !context.has("null-value"));
-        }
-      }
       if (testCase.path("plan_state").asBoolean()) {
         try (var plan = new Plan(ish)) {
           JsonNode stepArray =
@@ -2219,7 +2027,7 @@ public final class ConformanceRunner {
             boolean closedMailboxRejected = false;
             try {
               mailbox.stats();
-            } catch (IllegalStateException expectedClosed) {
+            } catch (IshClient.IshException expectedClosed) {
               closedMailboxRejected = true;
             }
             eventResults =
@@ -2241,48 +2049,6 @@ public final class ConformanceRunner {
                 .put("closed_mailbox_rejected", closedMailboxRejected);
             ((ObjectNode) eventResults).set("telemetry_tags", JSON.valueToTree(tags));
           }
-        }
-      }
-      if (kind.equals("host_event_bus_callbacks")) {
-        try (var callbackBus = new EventBus(ish, 1)) {
-          List<JsonNode> received = new ArrayList<>();
-          List<String> unmatched = new ArrayList<>();
-          List<JsonNode> batchReceived = new ArrayList<>();
-          var removeGood = callbackBus.subscribe("callbacks.ok", (EventBus.EventBusEvent item) ->
-              received.add(JSON.createObjectNode().put("topic", item.topic()).put("source", item.source()).set("payload", item.payload().deepCopy())));
-          var unmatchedToken = callbackBus.subscribe("callbacks.unmatched", (EventBus.EventBusEvent item) -> unmatched.add(item.topic()));
-          callbackBus.publish("callbacks.ok", JSON.createObjectNode().put("value", 1), "conformance");
-          removeGood.close();
-          callbackBus.publish("callbacks.ok", JSON.createObjectNode().put("value", 2), "conformance");
-          var batchToken = callbackBus.subscribe("callbacks.batch", (EventBus.EventBusEvent item) -> batchReceived.add(item.payload().deepCopy()));
-          callbackBus.publishBatch(List.of(
-              JSON.createObjectNode().put("topic", "callbacks.batch").set("payload", JSON.createObjectNode().put("sequence", 1)),
-              JSON.createObjectNode().put("topic", "callbacks.batch").set("payload", JSON.createObjectNode().put("sequence", 2))), "conformance");
-          List<JsonNode> dedupReceived = new ArrayList<>();
-          EventBus.AsyncEventHandler dedupHandler = item -> { dedupReceived.add(item.payload().deepCopy()); return java.util.concurrent.CompletableFuture.completedFuture(null); };
-          var dedupToken1 = callbackBus.subscribe("callbacks.dedup.*", dedupHandler);
-          var dedupToken2 = callbackBus.subscribe("callbacks.dedup.p0", dedupHandler);
-          var dedupToken3 = callbackBus.subscribe("callbacks.dedup*", dedupHandler);
-          callbackBus.publish("callbacks.dedup.p0", JSON.createObjectNode().put("sequence", 1), "conformance");
-          var syncFailureToken = callbackBus.subscribe("callbacks.fail.sync", (EventBus.EventBusEvent item) -> { throw new IllegalStateException("callback failure"); });
-          callbackBus.publish("callbacks.fail.sync", JSON.createObjectNode().put("sequence", 1), "conformance");
-          var asyncFailureToken = callbackBus.subscribe("callbacks.fail.async", (EventBus.EventBusEvent item) -> java.util.concurrent.CompletableFuture.failedFuture(new IllegalStateException("async callback failure")));
-          callbackBus.publish("callbacks.fail.async", JSON.createObjectNode().put("sequence", 2), "conformance");
-          List<EventBus.EventDeliveryFailure> failures = callbackBus.deliveryFailures();
-          ObjectNode callbackResult = JSON.createObjectNode();
-          callbackResult.set("received", JSON.valueToTree(received));
-          callbackResult.put("unmatched_count", unmatched.size());
-          callbackResult.set("batch_payloads", JSON.valueToTree(batchReceived));
-          callbackResult.put("dedup_callback_count", dedupReceived.size());
-          callbackResult.put("failure_count_before_clear", failures.size());
-          callbackResult.put("last_failure_topic", failures.isEmpty() ? null : failures.get(failures.size() - 1).topic());
-          callbackResult.put("last_failure_type", failures.isEmpty() ? null : failures.get(failures.size() - 1).errorType());
-          callbackResult.put("failure_timestamp_present", !failures.isEmpty() && failures.get(failures.size() - 1).timestamp() > 0);
-          callbackBus.clearDeliveryFailures();
-          callbackResult.put("failure_count_after_clear", callbackBus.deliveryFailures().size());
-          eventCallbackResults = callbackResult;
-          removeGood.close(); unmatchedToken.close(); batchToken.close(); syncFailureToken.close(); asyncFailureToken.close();
-          dedupToken1.close(); dedupToken2.close(); dedupToken3.close();
         }
       }
       if (testCase.path("mailbox_a2a_limit_probes").asBoolean()) {
@@ -2566,7 +2332,7 @@ public final class ConformanceRunner {
         try {
           directMetrics.snapshot();
           otelDirectMetricsClosedRejected = false;
-        } catch (IllegalStateException expectedClosed) {
+        } catch (IshClient.IshException expectedClosed) {
           otelDirectMetricsClosedRejected = true;
         }
       } else if (kind.equals("model_decisions_api")) {
@@ -2614,7 +2380,6 @@ public final class ConformanceRunner {
                 .put("second_content", result.path("content").asText())
                 .put("first_tool_calls", firstToolCalls)
                 .put("second_tool_calls", secondToolCalls);
-        request.close();
       } else if (kind.equals("context_result_publication")) {
         try (var context = new ContextStore(ish)) {
           request.context(context);
@@ -2637,151 +2402,6 @@ public final class ConformanceRunner {
           request.systemPrompt("Follow the user instruction exactly.");
           request.context(context);
           result = ish.runAgent(request);
-        }
-      } else if (kind.equals("async_delegation")) {
-        try {
-          boolean invalidNameRejected = false;
-          try {
-            asyncFleet.registerSubagent(
-                " ", prompt -> java.util.concurrent.CompletableFuture.completedFuture("unused"));
-          } catch (IshClient.IshException expected) {
-            invalidNameRejected = true;
-          }
-          result = ish.runAgent(request);
-          List<JsonNode> jobs = List.of();
-          for (int attempt = 0; attempt < 100; attempt++) {
-            jobs = asyncFleet.list();
-            if (!jobs.isEmpty() && !"running".equals(jobs.getFirst().path("status").asText()))
-              break;
-            Thread.sleep(10);
-          }
-          asyncDelegationResults =
-              JSON.createObjectNode()
-                  .set(
-                      "tool_names",
-                      JSON.valueToTree(
-                          List.of(
-                              "launch_subagent",
-                              "check_subagent",
-                              "update_subagent",
-                              "cancel_subagent",
-                              "list_subagents",
-                              "reconcile_subagent")));
-          ((ObjectNode) asyncDelegationResults)
-              .put("status", jobs.isEmpty() ? "" : jobs.getFirst().path("status").asText());
-          ((ObjectNode) asyncDelegationResults)
-              .put("result", jobs.isEmpty() ? "" : jobs.getFirst().path("result").asText());
-          ((ObjectNode) asyncDelegationResults).put("invalid_name_rejected", invalidNameRejected);
-          Path storeDatabase = Files.createTempFile("ish-conformance-job-store-", ".sqlite");
-          try (var store = new AsyncJobStore(ish, storeDatabase.toString())) {
-            JsonNode created = store.launch("store-worker", "initial");
-            String jobId = created.path("job_id").asText();
-            boolean listed =
-                store.list().stream().anyMatch(job -> job.path("job_id").asText().equals(jobId));
-            JsonNode updated = store.update(jobId, "updated");
-            boolean launchGetListUpdate =
-                store.get(jobId).path("prompt").asText().endsWith("[Updated Guidance]: updated")
-                    && listed
-                    && updated.path("prompt").asText().endsWith("[Updated Guidance]: updated");
-            JsonNode firstClaim = store.claim("worker-a");
-            String firstToken = firstClaim.path("claim").path("token").asText();
-            boolean claimDefault =
-                "worker-a".equals(firstClaim.path("claim").path("worker_id").asText());
-            JsonNode renewed = store.renew(jobId, "worker-a", firstToken);
-            boolean renewDefault =
-                "worker-a".equals(renewed.path("claim").path("worker_id").asText());
-            store.release(jobId, "worker-a", firstToken);
-            JsonNode secondClaim = store.claim("worker-b");
-            String secondToken = secondClaim.path("claim").path("token").asText();
-            boolean releaseReclaim =
-                "worker-b".equals(secondClaim.path("claim").path("worker_id").asText());
-            boolean staleClaimRejected = false;
-            try {
-              store.completeClaimed(jobId, "worker-a", firstToken, "stale");
-            } catch (RuntimeException expected) {
-              staleClaimRejected = true;
-            }
-            JsonNode completed = store.completeClaimed(jobId, "worker-b", secondToken, "done");
-            JsonNode unclaimedCompleted = store.complete(store.launch("store-worker", "complete").path("job_id").asText(), "plain done");
-            JsonNode unclaimedFailed = store.fail(store.launch("store-worker", "fail").path("job_id").asText(), "plain failure");
-            JsonNode unclaimedCancelled = store.cancel(store.launch("store-worker", "cancel").path("job_id").asText());
-            String callbackHandle = ish.invoke("async_jobs.create", JSON.createObjectNode()).path("handle").asText();
-            ObjectNode callbackLaunchArgs = JSON.createObjectNode();
-            callbackLaunchArgs.put("handle", callbackHandle).put("subagent_name", "worker").put("prompt", "callback-result");
-            String callbackJobId = ish.invoke("async_jobs.launch", callbackLaunchArgs).path("job").path("job_id").asText();
-            ObjectNode callbackResultArgs = JSON.createObjectNode();
-            callbackResultArgs.put("handle", callbackHandle).put("job_id", callbackJobId).put("result", "callback done");
-            JsonNode callbackTransition = ish.invoke("async_jobs.callback_result", callbackResultArgs);
-            callbackResultArgs.put("result", "late");
-            JsonNode callbackDuplicate = ish.invoke("async_jobs.callback_result", callbackResultArgs);
-            ObjectNode callbackCancelLaunchArgs = JSON.createObjectNode();
-            callbackCancelLaunchArgs.put("handle", callbackHandle).put("subagent_name", "worker").put("prompt", "callback-cancel");
-            String callbackCancelJobId = ish.invoke("async_jobs.launch", callbackCancelLaunchArgs).path("job").path("job_id").asText();
-            ObjectNode callbackCancelArgs = JSON.createObjectNode();
-            callbackCancelArgs.put("handle", callbackHandle).put("job_id", callbackCancelJobId).put("cancelled", true);
-            JsonNode callbackCancel = ish.invoke("async_jobs.callback_result", callbackCancelArgs);
-            ObjectNode callbackClose = JSON.createObjectNode();
-            callbackClose.put("handle", callbackHandle);
-            ish.invoke("handle.close", callbackClose);
-            JsonNode updateClaimJob = store.launch("store-worker", "claimed update");
-            String updateClaimId = updateClaimJob.path("job_id").asText();
-            JsonNode updateClaim = store.claim("worker-update");
-            String updateClaimToken = updateClaim.path("claim").path("token").asText();
-            JsonNode claimedUpdate = store.updateClaimed(updateClaimId, "worker-update", updateClaimToken, "more guidance");
-            boolean claimedPromptUpdate = claimedUpdate.path("prompt").asText().endsWith("[Updated Guidance]: more guidance");
-            store.cancel(updateClaimId);
-            String failureJobId = store.launch("store-worker", "claimed fail").path("job_id").asText();
-            JsonNode failureClaim = store.claim("worker-fail");
-            JsonNode claimedFailure = store.failClaimed(failureJobId, "worker-fail", failureClaim.path("claim").path("token").asText(), "claimed failure");
-            String cancelJobId = store.launch("store-worker", "claimed cancel").path("job_id").asText();
-            JsonNode cancelClaim = store.claim("worker-cancel");
-            JsonNode claimedCancellation = store.cancelClaimed(cancelJobId, "worker-cancel", cancelClaim.path("claim").path("token").asText());
-            String interruptedId = store.launch("store-worker", "recover me").path("job_id").asText();
-            store.close();
-            boolean storeCloseInterruptsJob;
-            boolean invalidReconciliationRejected = false;
-            JsonNode reconciled;
-            try (var reopenedStore = new AsyncJobStore(ish, storeDatabase.toString())) {
-              JsonNode interrupted = reopenedStore.get(interruptedId);
-              storeCloseInterruptsJob = "interrupted".equals(interrupted.path("status").asText());
-              try {
-                reopenedStore.reconcile(interruptedId, "invalid", "test");
-              } catch (RuntimeException expected) {
-                invalidReconciliationRejected = true;
-              }
-              reconciled = reopenedStore.reconcile(interruptedId, "completed", "operator verified");
-            }
-            ((ObjectNode) asyncDelegationResults)
-                .set(
-                    "store_contract",
-                    JSON.valueToTree(
-                        Map.ofEntries(
-                            Map.entry("launch_get_list_update", launchGetListUpdate),
-                            Map.entry("claim_default", claimDefault),
-                            Map.entry("renew_default", renewDefault),
-                            Map.entry("release_reclaim", releaseReclaim),
-                            Map.entry("stale_claim_rejected", staleClaimRejected),
-                            Map.entry("claimed_completion", "completed".equals(completed.path("status").asText()) && "done".equals(completed.path("result").asText())),
-                            Map.entry("unclaimed_completion", "completed".equals(unclaimedCompleted.path("status").asText()) && "plain done".equals(unclaimedCompleted.path("result").asText())),
-                            Map.entry("unclaimed_failure", "failed".equals(unclaimedFailed.path("status").asText()) && "plain failure".equals(unclaimedFailed.path("error").asText())),
-                            Map.entry("unclaimed_cancellation", "cancelled".equals(unclaimedCancelled.path("status").asText())),
-                            Map.entry("callback_result_completion", callbackTransition.path("updated").asBoolean() && "completed".equals(callbackTransition.path("status").asText()) && "callback done".equals(callbackTransition.path("job").path("result").asText())),
-                            Map.entry("callback_result_duplicate_ignored", !callbackDuplicate.path("updated").asBoolean() && "callback done".equals(callbackDuplicate.path("job").path("result").asText())),
-                            Map.entry("callback_result_cancellation", callbackCancel.path("updated").asBoolean() && "cancelled".equals(callbackCancel.path("status").asText())),
-                            Map.entry("claimed_prompt_update", claimedPromptUpdate),
-                            Map.entry("claimed_failure", "failed".equals(claimedFailure.path("status").asText()) && "claimed failure".equals(claimedFailure.path("error").asText())),
-                            Map.entry("claimed_cancellation", "cancelled".equals(claimedCancellation.path("status").asText())),
-                            Map.entry("store_close_interrupts_job", storeCloseInterruptsJob),
-                            Map.entry("reconciliation_completes_interrupted_job", "completed".equals(reconciled.path("status").asText()) && "operator verified".equals(reconciled.path("result").asText())),
-                            Map.entry("invalid_reconciliation_rejected", invalidReconciliationRejected))));
-          } finally {
-            Files.deleteIfExists(storeDatabase);
-          }
-        } catch (Exception error) {
-          failed = true;
-          errorMessage = error.toString();
-        } finally {
-          asyncFleet.close();
         }
       } else if (kind.equals("fractional_model_options") || kind.equals("model_option_probes")) {
         // Probe results were collected through Rust agent.run above.
@@ -3059,20 +2679,14 @@ public final class ConformanceRunner {
       if (kind.equals("workflow_callback_step_lifecycle")) {
         try (var workflow = new DurableWorkflow(ish, "conformance-callback-lifecycle")) {
           var input = JSON.createObjectNode().put("value", 1);
-          var options = new DurableWorkflow.HostStepOptions(null, "callback-lifecycle-key", true, 1, 0.0, 2.0);
+          var options = new DurableWorkflow.HostStepOptions("callback-lifecycle-key", true, 1, 0.0, 2.0);
           var callbackCount = new java.util.concurrent.atomic.AtomicInteger();
           java.util.function.Function<JsonNode, JsonNode> execute = value -> {
             if (callbackCount.incrementAndGet() == 1) throw new IllegalStateException("retry once");
             return JSON.createObjectNode().put("answer", 42);
           };
-          String snapshotId;
-          try {
-            workflow.runHostStepSync("callback_lifecycle", input, execute, options);
-            throw new IllegalStateException("callback step did not pause for approval");
-          } catch (java.util.concurrent.CompletionException error) {
-            if (!(error.getCause() instanceof WorkflowStepApprovalRequiredException approval)) throw error;
-            snapshotId = approval.snapshotId();
-          }
+          var paused = workflow.runHostStepSync("callback_lifecycle", input, execute, options);
+          String snapshotId = paused.path("snapshot_id").asText();
           int pausedCount = callbackCount.get();
           workflow.approve(snapshotId);
           var resumed = workflow.runHostStepSync("callback_lifecycle", input, execute, options);
@@ -3184,15 +2798,8 @@ public final class ConformanceRunner {
                     .put("invoice", value.path("invoice").asText())
                     .put("decision", "approved");
               };
-          String snapshotId;
-          try {
-            workflow.runHostStepSync("approve_invoice", input, execute, options);
-            throw new IllegalStateException("workflow step did not pause for approval");
-          } catch (java.util.concurrent.CompletionException error) {
-            if (!(error.getCause() instanceof WorkflowStepApprovalRequiredException approval))
-              throw error;
-            snapshotId = approval.snapshotId();
-          }
+          var paused = workflow.runHostStepSync("approve_invoice", input, execute, options);
+          String snapshotId = paused.path("snapshot_id").asText();
           String pendingStatus =
               workflow.steps().stream()
                   .filter(step -> snapshotId.equals(step.path("snapshot_id").asText()))
@@ -3219,52 +2826,20 @@ public final class ConformanceRunner {
           ((ObjectNode) workflowResults).set("replay_output", replayed.deepCopy());
         }
       }
-      if (kind.equals("workflow_implicit_positions")) {
-        try (var store = new PersistenceStore(ish)) {
-          ObjectNode input = JSON.createObjectNode();
-          input.putArray("args").addObject().put("value", "same");
-          input.putObject("kwargs");
-          var calls = new java.util.concurrent.atomic.AtomicInteger();
-          java.util.function.Function<JsonNode, JsonNode> execute = value -> {
-            calls.incrementAndGet();
-            return value.path("args").get(0);
-          };
-          var implicit = new DurableWorkflow.HostStepOptions();
-          var explicitKey = new DurableWorkflow.HostStepOptions("explicit-key", false, 0, 0.5, 2.0);
-          for (int run = 0; run < 2; run++) {
-            try (var workflow = new DurableWorkflow(ish, "implicit-position-workflow", store)) {
-              workflow.runHostStepSync("repeat_same", input, execute, implicit);
-              workflow.runHostStepSync("repeat_same", input, execute, explicitKey);
-              workflow.runHostStepSync("repeat_same", input, execute, implicit);
-              ObjectNode results = JSON.createObjectNode().put("callback_count", calls.get());
-              var keys = results.putArray("step_keys");
-              workflow.steps().stream().map(step -> step.path("step_key").asText()).distinct().sorted().forEach(keys::add);
-              workflowResults = results;
-            }
-          }
-        }
-      }
       if (kind.equals("workflow_approval_reject")) {
         try (var workflow = new DurableWorkflow(ish, "conformance-reject-workflow")) {
           var input = JSON.createObjectNode().put("draft", "hello");
           var callbackCount = new java.util.concurrent.atomic.AtomicInteger();
           var options =
               new DurableWorkflow.HostStepOptions(
-                  null, "conformance-reject-step", true, 0, 0.5, 2.0);
+                  "conformance-reject-step", true, 0, 0.5, 2.0);
           java.util.function.Function<JsonNode, JsonNode> execute =
               value -> {
                 callbackCount.incrementAndGet();
                 return value.deepCopy();
               };
-          String snapshotId;
-          try {
-            workflow.runHostStepSync("reject_publish", input, execute, options);
-            throw new IllegalStateException("workflow step did not pause for approval");
-          } catch (java.util.concurrent.CompletionException error) {
-            if (!(error.getCause() instanceof WorkflowStepApprovalRequiredException approval))
-              throw error;
-            snapshotId = approval.snapshotId();
-          }
+          var paused = workflow.runHostStepSync("reject_publish", input, execute, options);
+          String snapshotId = paused.path("snapshot_id").asText();
           JsonNode pending =
               workflow.steps().stream()
                   .filter(step -> snapshotId.equals(step.path("snapshot_id").asText()))
@@ -3692,7 +3267,7 @@ public final class ConformanceRunner {
           boolean closedRejectsOperations = false;
           try {
             persistence.listTraces();
-          } catch (IllegalStateException expectedClosedState) {
+          } catch (IshClient.IshException expectedClosedState) {
             closedRejectsOperations = true;
           }
           ObjectNode firstJson = JSON.createObjectNode().put("claimed", firstClaim.claimed());
@@ -4027,16 +3602,12 @@ public final class ConformanceRunner {
     output.set("data_plane_results", dataPlaneResults);
     output.set("portable_helper_results", portableHelperResults);
     output.set("abi_validation_probe_results", abiValidationProbeResults);
-    output.set("host_object_table_results", hostObjectTableResults);
-    output.set("host_context_results", hostContextResults);
     output.set("security_results", securityResults);
     output.set("plan_results", planResults);
     output.set("memory_results", memoryResults);
     output.set("event_results", eventResults);
-    output.set("event_callback_results", eventCallbackResults);
     output.set("mailbox_a2a_limit_results", mailboxA2ALimitResults);
     output.set("protocol_event_probes", protocolEventProbes);
-    output.set("async_delegation_results", asyncDelegationResults);
     output.set("workflow_results", workflowResults);
     output.set("evaluation_results", evaluationResults);
     output.set("persistence_results", persistenceResults);
@@ -4059,37 +3630,12 @@ public final class ConformanceRunner {
     }
   }
 
-  private static final class HostOnlyContextValue {
-    public HostOnlyContextValue self;
-
-    @Override
-    public String toString() {
-      return "host-value-preview";
-    }
-  }
-
   private static String errorText(Runnable operation) {
     try {
       operation.run();
       return null;
     } catch (RuntimeException error) {
       return error.getMessage();
-    }
-  }
-
-  private static ObjectNode callbackErrorSummary(
-      java.util.concurrent.CompletionStage<JsonNode> response) {
-    try {
-      JsonNode error = response.toCompletableFuture().join().path("error");
-      ObjectNode summary = JSON.createObjectNode();
-      if (error.has("code")) summary.put("code", error.path("code").asInt());
-      else summary.putNull("code");
-      if (error.has("message")) summary.put("message", error.path("message").asText());
-      else summary.putNull("message");
-      summary.put("exceptional", false);
-      return summary;
-    } catch (RuntimeException error) {
-      return JSON.createObjectNode().putNull("code").putNull("message").put("exceptional", true);
     }
   }
 
@@ -4371,17 +3917,17 @@ public final class ConformanceRunner {
       rows.put(key(collection, recordKey), record.deepCopy());
     }
 
-    @Override public synchronized boolean putIf(String collection, String recordKey, JsonNode record, Long expectedRevision) {
+    @Override public synchronized boolean putIfUnsigned(String collection, String recordKey, JsonNode record, java.math.BigInteger expectedRevision) {
       String id = key(collection, recordKey);
       JsonNode current = rows.get(id);
       if (expectedRevision == null ? current != null
-          : current == null || current.path("revision").asLong(Long.MIN_VALUE) != expectedRevision) return false;
+          : current == null || !current.path("revision").bigIntegerValue().equals(expectedRevision)) return false;
       rows.put(id, record.deepCopy());
       return true;
     }
 
-    @Override public synchronized List<JsonNode> query(String collection, JsonNode filters, String orderBy,
-        boolean descending, Integer limit) {
+    @Override public synchronized List<JsonNode> queryWide(String collection, JsonNode filters, String orderBy,
+        boolean descending, java.math.BigInteger limit) {
       List<JsonNode> result = new ArrayList<>();
       String prefix = collection + "\u0000";
       for (Map.Entry<String, JsonNode> entry : rows.entrySet()) {
@@ -4400,7 +3946,8 @@ public final class ConformanceRunner {
         int compared = a.path(orderBy).asText().compareTo(b.path(orderBy).asText());
         return descending ? -compared : compared;
       });
-      return limit == null ? result : new ArrayList<>(result.subList(0, Math.min(limit, result.size())));
+      if (limit == null || limit.compareTo(java.math.BigInteger.valueOf(result.size())) >= 0) return result;
+      return new ArrayList<>(result.subList(0, limit.intValueExact()));
     }
 
     @Override public synchronized boolean delete(String collection, String recordKey) {

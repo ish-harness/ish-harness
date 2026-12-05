@@ -40,13 +40,11 @@ public sealed class MemoryStore : IDisposable
 
     public void Store(string key, string content, string? scope = null)
     {
-        EnsureOpen();
         _client.Call("memory.store", new { handle = _handle, key, content, scope });
     }
 
     public string? Get(string key, string? scope = null)
     {
-        EnsureOpen();
         var result = _client.Call("memory.get", new { handle = _handle, key, scope });
         var value = result.GetProperty("value");
         return value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined ? null : value.GetString();
@@ -54,35 +52,31 @@ public sealed class MemoryStore : IDisposable
 
     public MemorySearchResult Search(string query, string? scope = null)
     {
-        EnsureOpen();
         var result = _client.Call("memory.search", new { handle = _handle, query, scope });
         var entries = result.GetProperty("results").EnumerateArray()
             .Select(item => new MemoryEntry(
-                item.GetProperty("scope").GetString() ?? "",
-                item.GetProperty("key").GetString() ?? "",
-                item.GetProperty("content").GetString() ?? ""))
+                item.GetProperty("scope").GetString()!,
+                item.GetProperty("key").GetString()!,
+                item.GetProperty("content").GetString()!))
             .ToArray();
-        return new MemorySearchResult(entries, result.GetProperty("prompt_block").GetString() ?? "");
+        return new MemorySearchResult(entries, result.GetProperty("prompt_block").GetString()!);
     }
 
     public string RecallFormatted(string query, string? scope = null)
     {
-        EnsureOpen();
         return _client.Call("memory.recall", new { handle = _handle, query, scope })
-            .GetProperty("text").GetString() ?? "";
+            .GetProperty("text").GetString()!;
     }
 
     public string GetSystemPromptBlock()
     {
-        EnsureOpen();
         return _client.Call("memory.prompt", new { handle = _handle })
-            .GetProperty("prompt_block").GetString() ?? "";
+            .GetProperty("prompt_block").GetString()!;
     }
 
     /// <summary>Creates Rust-owned memory search/store tools for an AgentRunRequest.</summary>
     public IReadOnlyList<AgentTool> AgentTools()
     {
-        EnsureOpen();
         var descriptors = _client.Call("memory.agent_tools", new { handle = _handle }).GetProperty("tools");
         return JsonSerializer.Deserialize<AgentTool[]>(descriptors.GetRawText(), IshClient.JsonDefaults.Options)
             ?? throw new IshException("Rust returned an invalid memory tool catalog.");
@@ -90,7 +84,6 @@ public sealed class MemoryStore : IDisposable
 
     public void Clear()
     {
-        EnsureOpen();
         _client.Call("memory.clear", new { handle = _handle });
     }
 
@@ -100,7 +93,5 @@ public sealed class MemoryStore : IDisposable
         _client.Call("handle.close", new { handle = _handle });
         _disposed = true;
     }
-
-    private void EnsureOpen() => ObjectDisposedException.ThrowIf(_disposed, this);
 
 }
