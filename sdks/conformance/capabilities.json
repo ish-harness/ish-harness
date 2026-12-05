@@ -2713,7 +2713,7 @@
     "mapped_item_count": 2333,
     "unmapped_item_count": 0,
     "note": "Rust is the behavioral authority, but its own exported workspace surface must also be mapped to portable capability contracts or explicitly Rust-specific APIs before claiming complete cross-language surface parity.",
-    "surface_fingerprint": "ad3119ac41fc701d3dc41cd3e317de3ea154e5e76d712649ef580901f28e832b"
+    "surface_fingerprint": "88dae3110d5ece388487d30412ae34e8f6d82b5cc2725f11bab986e34513e183"
   },
   "abi_version": "1.100",
   "case_inventory": []

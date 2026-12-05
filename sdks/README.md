@@ -8,7 +8,7 @@ state operations. SDKs expose typed APIs plus callback, runtime, and
 native transport adapters. The declared six-SDK conformance catalog contains
 150 cases (900 case-and-SDK pairs); see [`conformance/README.md`](conformance/README.md)
 for its coverage and platform-specific limits. The inventories contain 5,847
-SDK declarations with zero unmapped items. The Rust inventory maps all 2,330
+SDK declarations with zero unmapped items. The Rust inventory maps all 2,333
 declarations across 13 crates to portable contracts or explicitly Rust-specific
 API records. CI reports are attached to workflow runs.
 
@@ -137,6 +137,13 @@ shared Rust callback dispatcher is future work.
 The `ProcessSandbox` profile defaults (15 CPU seconds and 512 MiB) are resolved
 in Rust and exposed as `ProcessSandbox` in Python and `executeProcessSandbox`
 through the TypeScript, C#, Java, and Go `Sandbox` APIs.
+Shell children do not directly inherit arbitrary application variables; they
+receive a small environment allowlist. This reduces ambient credential
+exposure, but it is not a complete secret boundary because host-shell execution
+can inspect other host resources. Kernel-isolated execution denies network
+access unless enabled, but current profiles still allow host filesystem reads;
+use WASI or a container/VM with minimal mounts when untrusted code must not read
+host files or secrets.
 
 ## Optional Control Plane
 

@@ -11,6 +11,7 @@ use super::{
     client_result_for_id, client_route_response, client_tool_text, MCP_LEGACY_VERSION,
     MCP_MODERN_VERSION,
 };
+use crate::os_sandbox::configure_child_environment;
 
 type PendingRequests = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Value, String>>>>>;
 
@@ -83,6 +84,7 @@ impl NativeMcpClient {
 
         let mut cmd = tokio::process::Command::new(&command[0]);
         cmd.args(&command[1..]);
+        configure_child_environment(&mut cmd);
         if let Some(cwd) = cwd {
             cmd.current_dir(cwd);
         }

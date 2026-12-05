@@ -65,7 +65,7 @@ idiomatic aliases such as Python `instructions` for `system_prompt` and Java
 `maxTokens` for `max_total_tokens`. This is a declaration-surface check; the
 mock-model matrix provides behavioral evidence for the contracts and host-adapter
 families linked below. The regenerated SDK inventory contains 5,847 declarations,
-with zero unmapped. The Rust inventory enumerates 2,330 declarations across 13
+with zero unmapped. The Rust inventory enumerates 2,333 declarations across 13
 crates, all mapped to portable contracts or explicitly Rust-specific APIs. The declared suite contains 150 cases and
 900 SDK-case pairs across `rust`, `python`, `typescript`, `csharp`, `java`, and
 `go`. The StorageConnector case covers connector-backed traces, spans, session messages, snapshot and

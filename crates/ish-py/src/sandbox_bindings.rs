@@ -133,7 +133,7 @@ impl PySandbox {
         })
     }
 
-    #[pyo3(signature = (command, timeout_ms=30000, cpu_time_seconds=None, memory_bytes=None, network=true, process_sandbox=false, disable_cpu_limit=false, disable_memory_limit=false))]
+    #[pyo3(signature = (command, timeout_ms=30000, cpu_time_seconds=None, memory_bytes=None, network=false, process_sandbox=false, disable_cpu_limit=false, disable_memory_limit=false))]
     pub fn execute_kernel_process<'py>(
         &self,
         py: Python<'py>,

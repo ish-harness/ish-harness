@@ -14,7 +14,7 @@ The earlier phase focused on removal and inventory rather than migration. The cu
 
 ## Current status
 
-**Current inventory checkpoint (2026-12-05):** The public SDK API inventory contains **5,847 declarations with zero unmapped items**. The synchronized ABI is **1.100**, with **372 operations** and **219 schemas**. The shared conformance catalog has **150 cases / 900 SDK-case pairs**. Earlier wrapper-only checker measurements below are retained as dated historical results, not as counts for the current inventory.
+**Current inventory checkpoint (2026-12-05):** The public SDK API inventory contains **5,847 declarations with zero unmapped items**; the Rust API inventory contains **2,333 declarations with zero unmapped items**. The synchronized ABI is **1.100**, with **372 operations** and **219 schemas**. The shared conformance catalog has **150 cases / 900 SDK-case pairs**. Earlier wrapper-only checker measurements below are retained as dated historical results, not as counts for the current inventory.
 
 At the 2026-12-05 wrapper-only checkpoint, `python3 sdks/conformance/check_source_ownership.py` passed: **5,667/5,667 SDK declarations**, **2,330/2,330 Rust declarations**, and **1,871** explicit portable SDK → binding → Rust call paths, with zero unresolved links. `check_wrapper_only.py` passes with **2,202/2,202** in-scope methods checked. That historical strict report `/tmp/ish-conformance-wrapper-only-011-final.json` recorded **150 cases, 900/900 SDK-case pairs, zero errors**, complete portable and adapter contract coverage, `sdk_behavioral_identity_complete: true`, and zero unmapped SDK/Rust API inventory items (5,667 and 2,330 items respectively). The Python suite passes **490 tests**.
 

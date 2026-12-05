@@ -162,7 +162,11 @@ and 512 MiB; caller-supplied limits are strict and zero disables that limit. Pro
 execution uses the sandbox root as its working directory; it is not an OS-level
 filesystem or network isolation boundary. `executeKernelProcess()` requests the
 Rust-detected `sandbox-exec` or `bwrap` backend and fails closed when neither is
-available; it can also disable network access.
+available; network access is disabled when the `network` option is omitted.
+Set `network: true` to opt in. Shell commands do not directly inherit arbitrary
+application variables; they receive a reduced environment. This reduces
+ambient credential exposure, but the shell can still inspect host files and
+other resources, so it is not a complete secret boundary.
 `PermissionsManager`, `DataPlanePolicy`, `SecretMasker`, and `SecurityClient`
 wrap the portable Rust permission, masking, sanitization, and domain checks.
 `HttpServerPolicy` exposes Rust's shared remote-bind, bearer-token, and

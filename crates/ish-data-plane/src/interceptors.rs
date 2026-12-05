@@ -504,17 +504,17 @@ impl GuardrailChecker {
         Self {
             denied_commands: denied_commands
                 .into_iter()
-                .map(|s| s.to_lowercase())
+                .map(|s| normalize_guardrail_text(&s))
                 .collect(),
             blocked_keywords: blocked_keywords
                 .into_iter()
-                .map(|s| s.to_lowercase())
+                .map(|s| normalize_guardrail_text(&s))
                 .collect(),
         }
     }
 
     pub fn check(&self, payload_str: &str) -> Option<(String, String)> {
-        let low = payload_str.to_lowercase();
+        let low = normalize_guardrail_text(payload_str);
         for d in &self.denied_commands {
             if low.contains(d) {
                 return Some((
@@ -540,11 +540,19 @@ impl GuardrailChecker {
     pub fn normalize(&mut self) {
         self.denied_commands
             .iter_mut()
-            .for_each(|value| *value = value.to_lowercase());
+            .for_each(|value| *value = normalize_guardrail_text(value));
         self.blocked_keywords
             .iter_mut()
-            .for_each(|value| *value = value.to_lowercase());
+            .for_each(|value| *value = normalize_guardrail_text(value));
     }
+}
+
+fn normalize_guardrail_text(value: &str) -> String {
+    value
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
 }
 
 /// Run an ordered collection of guardrail checkers for one stage and return
@@ -695,6 +703,23 @@ mod guardrail_stage_tests {
                 "Content Policy Violation: Keyword 'blocked-keyword' is not permitted.".into(),
             ))
         );
+    }
+
+    #[test]
+    fn guardrails_collapse_whitespace_before_substring_matching() {
+        // Regression for the original mismatch: configured `rm -rf` did not
+        // match uppercase `RM   -RF` because the old checker only lowercased.
+        // This is a text heuristic, not a shell-command security boundary.
+        let checker = GuardrailChecker::new(vec!["rm -rf".into()], vec![]);
+        assert_eq!(
+            checker.check("RM   -RF /tmp/data"),
+            Some((
+                "PermissionError".to_string(),
+                "Security Policy Violation: Command 'rm -rf' is blocked.".to_string(),
+            ))
+        );
+        assert!(checker.check("rm\t   -rf /tmp/data").is_some());
+        assert!(checker.check("printf harmless").is_none());
     }
 }
 

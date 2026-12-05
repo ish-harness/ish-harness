@@ -7,6 +7,7 @@ authors.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Isolated State Harness: Rust SDK facade over ish-core."
+default-run = "ish"
 documentation = "https://ish-harness.github.io/docs/getting-started/rust"
 readme = "README.md"
 keywords = ["agents", "llm", "harness", "async"]
@@ -14,3 +15,4 @@ categories = ["api-bindings", "asynchronous", "development-tools"]
 
 [dependencies]
 ish-core = { version = "0.1.1", path = "../ish-core" }
+tokio.workspace = true

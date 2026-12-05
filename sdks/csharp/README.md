@@ -186,6 +186,11 @@ memory.Store("preferred_style", "concise", "profile");
   as its working directory; it does not provide OS-level filesystem or network
   isolation. `ExecuteKernelProcess()` uses Rust's detected `sandbox-exec` or
   `bwrap` backend and fails closed when no backend is available.
+  Kernel-isolated execution disables network access when `network` is omitted;
+  pass `network: true` to opt in. Shell commands do not directly inherit
+  arbitrary application variables; they receive a reduced environment. This
+  reduces ambient credential exposure, but the shell can still inspect host
+  files and other resources, so it is not a complete secret boundary.
 - `PermissionsManager`, `DataPlanePolicy`, `SecretMasker`, and `SecurityClient`
   expose the portable Rust permission, masking, sanitization, and domain checks.
   Set `AgentRunRequest.SanitizeLiteralArguments = true` to apply the policy

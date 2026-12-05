@@ -28,7 +28,7 @@ If you use ISH in research, please cite the relevant work:
 - **Durable agent state**: persist session conversation history with a stable session ID, and opt into namespaced durable `ContextStore` working state or cross-session `MemoryStore` using the same SQLite or `StorageConnector` persistence backend.
 - **Embedded SQLite WAL durability** for traces, spans, approvals, workflows, checkpoints, and persistence-backed state.
 - **Versioned C ABI**: ABI 1.100, 372 registered operations, and 219 published request schemas.
-- **Six SDKs connected to the Rust core**: Rust, Python, TypeScript, Go, C#, and Java. The [conformance suite](sdks/conformance/README.md) has 150 cases (900 case-and-SDK pairs). The SDK API inventory contains 5,847 declarations with zero unmapped items; the Rust inventory contains 2,330 declarations across 13 crates.
+- **Six SDKs connected to the Rust core**: Rust, Python, TypeScript, Go, C#, and Java. The [conformance suite](sdks/conformance/README.md) has 150 cases (900 case-and-SDK pairs). The SDK API inventory contains 5,847 declarations with zero unmapped items; the Rust inventory contains 2,333 declarations across 13 crates.
 - **Optional `ish-server` Control Plane**: HTTP/SSE service and SQLite inspection CLI. SDK applications run without the server.
 
 ## Quickstart
@@ -160,6 +160,33 @@ See the [SDK guide](sdks/README.md), the [Python](sdks/python/README.md), [TypeS
 - **Control Plane:** the optional `ish-server` HTTP/SSE daemon provides operational APIs, metrics, authentication, and SQLite inspection commands.
 
 The [conformance guide](sdks/conformance/README.md) describes the checked contracts and limits. Benchmark methodology and reports are maintained in the [ISH benchmarks repository](https://github.com/ish-harness/ish-benchmarks).
+
+## Rust headless task runner
+
+The `ish` binary runs one task through the Rust agent API; it is separate from
+`ish-server`, which serves the Control Plane and its SQLite inspection APIs.
+Build it from this source checkout:
+
+```bash
+cargo run --release -p ish-harness --bin ish -- run \
+  --model gpt-4o-mini --workspace . --mode readonly \
+  --task "Summarize the project's main components"
+```
+
+Set `OPENAI_API_KEY` first. `OPENAI_BASE_URL` can point to an OpenAI-compatible
+endpoint. The model can also be selected with `ISH_MODEL`, `OPENAI_MODEL`, or
+`AZURE_AI_MODEL`; `--model` overrides those defaults. `--task-file PATH` reads a
+task from a file, and `--task-file -` reads it from standard input. `readonly`
+is the default and only mounts file-reading and expression-evaluation tools.
+`--mode auto` also enables file changes and host-shell execution. The workspace
+path roots the filesystem tools and sets the shell working directory; it does
+not isolate shell access to host files. Shell children receive only a small
+environment allowlist rather than inheriting application variables. This
+reduces ambient credential exposure but is not a complete secret boundary:
+the host shell can still inspect host files and other host resources. This is a focused
+single-task runner, not an interactive coding application or a general-purpose
+replacement for the SDK. It has no interactive approval mode; use `readonly` or
+call the SDK directly when approval callbacks are required.
 
 ## `ish-server`
 

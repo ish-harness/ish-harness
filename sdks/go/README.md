@@ -89,6 +89,12 @@ namespace)` or `NewMemoryStoreWithPersistence(client, defaultScope,
 persistence, namespace)`. Create a new store with that same namespace to load
 its saved state. Use different namespaces for different tenants or users.
 - **Security & Sandbox**: `PermissionsManager`, `DataPlanePolicy`, `SecretMasker`, `SecurityClient`, `GuardrailChecker`, `CycleDetector`, `Sandbox` (file operations, process sandbox, kernel isolation), `WebAgentTools`, and `FetchWebPage`.
+
+`Sandbox.ExecuteKernelProcess` requires an explicit network boolean; pass
+`false` unless outbound access is needed. Shell commands do not directly inherit
+arbitrary application variables; they receive a reduced environment. This
+reduces ambient credential exposure, but the shell can still inspect host files
+and other resources, so it is not a complete secret boundary.
 - **Orchestration, Protocols & Observability**: `SubagentSupport`, `AsyncJobStore`, `McpProtocol`, `McpServer`, `StartMcpStdioTransport`, `StartMcpHTTPTransport`, `ValidateAGUIEvent`, `FormatAGUISSE`, `HttpServerPolicy`, `EvaluationClient`, `EventBus`, `BoundedMailbox`, `DurableMailbox`, `Metrics`, `MetricsInterceptor`, and `OTelInterceptor`.
 
 `EventBus` exposes Rust-backed publish, subscribe, poll, history, inbox, and

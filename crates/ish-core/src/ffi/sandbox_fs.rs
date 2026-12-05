@@ -220,6 +220,9 @@ fn blocking_get_with_validated_redirects(
             reqwest::blocking::Client::builder()
                 .timeout(Duration::from_secs_f64(options.timeout_seconds))
                 .user_agent(&options.user_agent)
+                // Environment-configured proxies can resolve the destination
+                // themselves and bypass the address pinning below.
+                .no_proxy()
                 .redirect(reqwest::redirect::Policy::none()),
             &target,
         )
@@ -600,7 +603,8 @@ pub(super) fn dispatch(
                 .and_then(Value::as_bool)
                 .unwrap_or(false)
             {
-                let network = args.get("network").and_then(Value::as_bool).unwrap_or(true);
+                // Network access is opt-in for kernel-isolated commands.
+                let network = kernel_network_enabled(args);
                 sb.execute_kernel_process(command, timeout, limits, network)?
             } else {
                 sb.execute_process(command, timeout, limits)?
@@ -637,9 +641,22 @@ pub(super) fn dispatch(
     })())
 }
 
+fn kernel_network_enabled(args: &Value) -> bool {
+    args.get("network")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kernel_network_access_requires_an_explicit_true_value() {
+        assert!(!kernel_network_enabled(&json!({})));
+        assert!(!kernel_network_enabled(&json!({"network": false})));
+        assert!(kernel_network_enabled(&json!({"network": true})));
+    }
     use crate::ffi::handles::UniversalHandleRegistry;
     use std::fs;
 

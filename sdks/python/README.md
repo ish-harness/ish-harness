@@ -188,6 +188,12 @@ isolation. Use `KernelSandbox` when the host has a supported kernel sandbox.
 Rust detects the host `sandbox-exec` or `bwrap` backend, builds the restricted
 command invocation, and refuses unrestricted fallback when isolation is
 unavailable. The `network` option controls network access for that invocation.
+Kernel-isolated execution disables network access when `network` is omitted.
+Shell processes do not directly inherit arbitrary application variables; ISH
+preserves only ordinary process lookup, locale, and temporary-directory
+settings. This reduces ambient credential exposure, but does not isolate shell
+access to host files or other resources. Do not run untrusted model-generated
+commands on a credentialed host.
 
 ```python
 from ish import Agent, eval_code, filesystem_tools

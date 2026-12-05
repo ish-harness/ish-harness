@@ -1,4 +1,5 @@
 {
+  "schema_version": 1,
   "items": {
     "0004ca8b6ff3f2b46946a72ebec0961add204d77963a6328cffb417ee12cb1a6": {
       "classification": "portable",
@@ -248,7 +249,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown handles produce \u201cInvalid secret masker handle\u201d; unauthorized or invalid secret references return the Rust capability-resolution error through the SDK adapter.",
+      "error_behavior": "Unknown handles produce “Invalid secret masker handle”; unauthorized or invalid secret references return the Rust capability-resolution error through the SDK adapter.",
       "host_contract_ids": [],
       "rust_capability": "security.masker.resolve",
       "side_effects": "Resolves a registered secret reference subject to Rust capability checks; no policy or masker configuration is changed."
@@ -574,7 +575,7 @@
       "error_behavior": "Invalid AGENTS.md handles return the shared Rust binding error. File read failures are converted to an empty base; append_pitfall file-write failures are best-effort and swallowed.",
       "host_contract_ids": [],
       "rust_capability": "agents_md.load",
-      "side_effects": "Reads the configured file and composes it with this handle\u2019s in-memory notes and pitfall state."
+      "side_effects": "Reads the configured file and composes it with this handle’s in-memory notes and pitfall state."
     },
     "02db9b671f8cf070e42a62995b61bf6cfaf39fbf162dda213061d78ca9e0d483": {
       "classification": "portable",
@@ -1012,7 +1013,7 @@
       "contract_ids": [
         "agent.tool-dispatch"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the Go SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the Go SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -1193,7 +1194,7 @@
       "contract_ids": [
         "agent.tool-dispatch"
       ],
-      "error_behavior": "Rust agent execution errors are returned through the shared error envelope; host policy callback failures follow the wrapper\u2019s fail-closed behavior.",
+      "error_behavior": "Rust agent execution errors are returned through the shared error envelope; host policy callback failures follow the wrapper’s fail-closed behavior.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Rust operation owns the observable state transition; C# maps its result through the documented wrapper."
@@ -1323,7 +1324,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown handles produce \u201cInvalid secret masker handle\u201d; unauthorized or invalid secret references return the Rust capability-resolution error through the SDK adapter.",
+      "error_behavior": "Unknown handles produce “Invalid secret masker handle”; unauthorized or invalid secret references return the Rust capability-resolution error through the SDK adapter.",
       "host_contract_ids": [],
       "rust_capability": "security.masker.info",
       "side_effects": "Info reads masker configuration without mutation."
@@ -3461,7 +3462,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown policy handles produce \u201cInvalid data policy handle\u201d; SDK bindings surface Rust errors through language-specific exceptions.",
+      "error_behavior": "Unknown policy handles produce “Invalid data policy handle”; SDK bindings surface Rust errors through language-specific exceptions.",
       "host_contract_ids": [],
       "rust_capability": "data_policy.sanitize",
       "side_effects": "Returns a sanitized payload; does not mutate the registered policy."
@@ -3946,7 +3947,7 @@
         "host.skill-and-context-convenience-adapters"
       ],
       "reason": "Public method availability, idempotence guard, and post-close exception are wrapper lifecycle contracts. Rust owns handle removal, but no shared memory/AGENTS.md lifecycle contract covers these SDK-specific members.",
-      "side_effects": "Releases this wrapper\u2019s Rust handle at most once; does not own or close the shared IshClient."
+      "side_effects": "Releases this wrapper’s Rust handle at most once; does not own or close the shared IshClient."
     },
     "114ab8d36d4d12bdd47a6e245ffb18f565d5473fa74b479cfc940d4234caf482": {
       "classification": "portable",
@@ -4830,7 +4831,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown policy handles produce \u201cInvalid data policy handle\u201d; SDK bindings surface Rust errors through language-specific exceptions.",
+      "error_behavior": "Unknown policy handles produce “Invalid data policy handle”; SDK bindings surface Rust errors through language-specific exceptions.",
       "host_contract_ids": [],
       "rust_capability": "data_policy.check",
       "side_effects": "Evaluates configured access rules without changing policy state."
@@ -4960,7 +4961,7 @@
       "contract_ids": [
         "agent.tool-dispatch"
       ],
-      "error_behavior": "Rust agent execution errors are returned through the shared error envelope; host policy callback failures follow the wrapper\u2019s fail-closed behavior.",
+      "error_behavior": "Rust agent execution errors are returned through the shared error envelope; host policy callback failures follow the wrapper’s fail-closed behavior.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Rust operation owns the observable state transition; C# maps its result through the documented wrapper."
@@ -5231,7 +5232,7 @@
       "contract_ids": [
         "agent.context-compaction"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the C# SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the C# SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -5251,7 +5252,7 @@
       "contract_ids": [
         "workflow.host-callback-approval-resume"
       ],
-      "error_behavior": "Rejects snapshots that are absent or not pending approval with the same Rust-derived error; omitted or empty feedback records \u201cApproval denied\u201d.",
+      "error_behavior": "Rejects snapshots that are absent or not pending approval with the same Rust-derived error; omitted or empty feedback records “Approval denied”.",
       "host_contract_ids": [],
       "rust_capability": "workflow.reject",
       "side_effects": "Atomically changes the pending workflow snapshot to rejected and stores nonempty feedback as the error; does not execute the callback."
@@ -5442,7 +5443,7 @@
       "contract_ids": [
         "agent.tool-dispatch"
       ],
-      "error_behavior": "Rust agent execution errors are returned through the shared error envelope; host policy callback failures follow the wrapper\u2019s fail-closed behavior.",
+      "error_behavior": "Rust agent execution errors are returned through the shared error envelope; host policy callback failures follow the wrapper’s fail-closed behavior.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Rust operation owns the observable state transition; C# maps its result through the documented wrapper."
@@ -5612,7 +5613,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown handles produce \u201cInvalid secret masker handle\u201d; unauthorized or invalid secret references return the Rust capability-resolution error through the SDK adapter.",
+      "error_behavior": "Unknown handles produce “Invalid secret masker handle”; unauthorized or invalid secret references return the Rust capability-resolution error through the SDK adapter.",
       "host_contract_ids": [],
       "rust_capability": "security.masker.resolve",
       "side_effects": "Resolves a registered secret reference subject to Rust capability checks; no policy or masker configuration is changed."
@@ -6473,7 +6474,7 @@
       "contract_ids": [
         "agent.observation-virtualization"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the Go SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the Go SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -6553,7 +6554,7 @@
       "contract_ids": [
         "agent.model-provider"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the Go SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the Go SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -6595,7 +6596,7 @@
       "host_contract_ids": [
         "host.protocol-callback-adapters"
       ],
-      "reason": "Registers a Python recipient callback in the router\u2019s in-memory endpoint dictionary.",
+      "reason": "Registers a Python recipient callback in the router’s in-memory endpoint dictionary.",
       "side_effects": "Mutates local Python callback registry."
     },
     "1d02eb28632fe56f938c501be86243c6238c91b0bc3ab56cfadd689264f1e534": {
@@ -6663,7 +6664,7 @@
       "contract_ids": [
         "agent.context-compaction"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the C# SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the C# SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -7649,7 +7650,7 @@
       "contract_ids": [
         "workflow.host-callback-approval-resume"
       ],
-      "error_behavior": "Rejects snapshots that are absent or not pending approval with the same Rust-derived error; omitted or empty feedback records \u201cApproval denied\u201d.",
+      "error_behavior": "Rejects snapshots that are absent or not pending approval with the same Rust-derived error; omitted or empty feedback records “Approval denied”.",
       "host_contract_ids": [],
       "rust_capability": "workflows-checkpoints-approval-resume",
       "side_effects": "Atomically changes the pending workflow snapshot to rejected and stores nonempty feedback as the error; does not execute the callback."
@@ -8391,7 +8392,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown handles produce the Rust error \u201cInvalid permissions handle\u201d; SDK bindings surface the Rust error envelope using SDK-specific exception types.",
+      "error_behavior": "Unknown handles produce the Rust error “Invalid permissions handle”; SDK bindings surface the Rust error envelope using SDK-specific exception types.",
       "host_contract_ids": [],
       "rust_capability": "permissions.check",
       "side_effects": "check/explain only read the configured rules; construction creates a Rust permissions handle."
@@ -9333,7 +9334,7 @@
       "contract_ids": [
         "agent.structured-output"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the C# SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the C# SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -9666,7 +9667,7 @@
       "contract_ids": [
         "agent.tool-dispatch"
       ],
-      "error_behavior": "Rust agent execution errors are returned through the shared error envelope; host policy callback failures follow the wrapper\u2019s fail-closed behavior.",
+      "error_behavior": "Rust agent execution errors are returned through the shared error envelope; host policy callback failures follow the wrapper’s fail-closed behavior.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Rust operation owns the observable state transition; C# maps its result through the documented wrapper."
@@ -10933,7 +10934,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown handles produce \u201cInvalid secret masker handle\u201d; unauthorized or invalid secret references return the Rust capability-resolution error through the SDK adapter.",
+      "error_behavior": "Unknown handles produce “Invalid secret masker handle”; unauthorized or invalid secret references return the Rust capability-resolution error through the SDK adapter.",
       "host_contract_ids": [],
       "rust_capability": "security.masker.info",
       "side_effects": "Info reads masker configuration without mutation."
@@ -11003,7 +11004,7 @@
       "contract_ids": [
         "agent.context-compaction"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the Go SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the Go SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -11013,7 +11014,7 @@
       "contract_ids": [
         "agent.source-register-resolution"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the C# SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the C# SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -11084,7 +11085,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown handles produce \u201cInvalid secret masker handle\u201d; unauthorized or invalid secret references return the Rust capability-resolution error through the SDK adapter.",
+      "error_behavior": "Unknown handles produce “Invalid secret masker handle”; unauthorized or invalid secret references return the Rust capability-resolution error through the SDK adapter.",
       "host_contract_ids": [],
       "rust_capability": "security.masker.info",
       "side_effects": "Info reads masker configuration without mutation."
@@ -11788,7 +11789,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown handles produce \u201cInvalid secret masker handle\u201d; unauthorized or invalid secret references return the Rust capability-resolution error through the SDK adapter.",
+      "error_behavior": "Unknown handles produce “Invalid secret masker handle”; unauthorized or invalid secret references return the Rust capability-resolution error through the SDK adapter.",
       "host_contract_ids": [],
       "rust_capability": "security.masker.info",
       "side_effects": "Info reads masker configuration without mutation."
@@ -11971,7 +11972,7 @@
       "host_contract_ids": [
         "host.dto-and-builder-bindings"
       ],
-      "reason": "Reads the Python Runner\u2019s configured agent name.",
+      "reason": "Reads the Python Runner’s configured agent name.",
       "side_effects": "Read-only runtime configuration."
     },
     "33e9252a4a6885c4ef02e3a44ba014b6dad3c6e6900150a7e4d4495447ac3b6c": {
@@ -12570,7 +12571,7 @@
       "contract_ids": [
         "agent.circuit-breaker"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the Go SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the Go SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "cycle_detector.record_event",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -13223,7 +13224,7 @@
       "contract_ids": [
         "context.document-retrieval"
       ],
-      "error_behavior": "Close is idempotent; later operations on the closed store/index reject with each SDK\u2019s idiomatic binding error.",
+      "error_behavior": "Close is idempotent; later operations on the closed store/index reject with each SDK’s idiomatic binding error.",
       "host_contract_ids": [],
       "rust_capability": "handle.close",
       "side_effects": "Releases the Rust-owned handle and its document/context state."
@@ -13767,7 +13768,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown policy handles produce \u201cInvalid data policy handle\u201d; SDK bindings surface Rust errors through language-specific exceptions.",
+      "error_behavior": "Unknown policy handles produce “Invalid data policy handle”; SDK bindings surface Rust errors through language-specific exceptions.",
       "host_contract_ids": [],
       "rust_capability": "data_policy.sanitize",
       "side_effects": "Returns a sanitized payload; does not mutate the registered policy."
@@ -14074,7 +14075,7 @@
       "host_contract_ids": [
         "host.dto-and-builder-bindings"
       ],
-      "reason": "Returns the Agent\u2019s configured Python model/provider object.",
+      "reason": "Returns the Agent’s configured Python model/provider object.",
       "side_effects": "Read-only reference to Python provider state."
     },
     "3d389ff03f270440d6a123300c0d8785e9a283a6a568c3e49446ba6557808268": {
@@ -14485,7 +14486,7 @@
       "contract_ids": [
         "agent.options.max-turns"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the Go SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the Go SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -14786,7 +14787,7 @@
       "contract_ids": [
         "agent.source-register-resolution"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the C# SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the C# SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -14926,7 +14927,7 @@
       "contract_ids": [
         "agent.source-register-resolution"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the Go SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the Go SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -14976,7 +14977,7 @@
       "contract_ids": [
         "agent.observation-tombstoning"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the Go SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the Go SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -15037,7 +15038,7 @@
       "contract_ids": [
         "workflow.host-callback-approval-resume"
       ],
-      "error_behavior": "Rejects snapshots that are absent or not pending approval with the same Rust-derived error; omitted or empty feedback records \u201cApproval denied\u201d.",
+      "error_behavior": "Rejects snapshots that are absent or not pending approval with the same Rust-derived error; omitted or empty feedback records “Approval denied”.",
       "host_contract_ids": [],
       "rust_capability": "workflow.reject",
       "side_effects": "Atomically changes the pending workflow snapshot to rejected and stores nonempty feedback as the error; does not execute the callback."
@@ -15279,7 +15280,7 @@
       "contract_ids": [
         "agent.source-register-resolution"
       ],
-      "error_behavior": "Rust uses the run-level worker ID to determine whether a tool call may read that worker\u2019s source/inherited registers; mismatched or missing call IDs resolve against empty registers.",
+      "error_behavior": "Rust uses the run-level worker ID to determine whether a tool call may read that worker’s source/inherited registers; mismatched or missing call IDs resolve against empty registers.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Controls the source-register view supplied for tool argument handle resolution; does not mutate the register itself."
@@ -15400,7 +15401,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown policy handles produce \u201cInvalid data policy handle\u201d; SDK bindings surface Rust errors through language-specific exceptions.",
+      "error_behavior": "Unknown policy handles produce “Invalid data policy handle”; SDK bindings surface Rust errors through language-specific exceptions.",
       "host_contract_ids": [],
       "rust_capability": "data_policy.create",
       "side_effects": "Creates a Rust data-policy handle initialized from the supplied rules and masking options."
@@ -15662,7 +15663,7 @@
       "contract_ids": [
         "agent.tool-dispatch"
       ],
-      "error_behavior": "Rust agent execution errors are returned through the shared error envelope; host policy callback failures follow the wrapper\u2019s fail-closed behavior.",
+      "error_behavior": "Rust agent execution errors are returned through the shared error envelope; host policy callback failures follow the wrapper’s fail-closed behavior.",
       "host_contract_ids": [
         "host.agent-approved-action-adapter"
       ],
@@ -15866,7 +15867,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the C# SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the C# SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -16114,11 +16115,11 @@
     "456c92668d61ea31fa85160c338904069a8995996e7f2beb6efe38e36e3cef36": {
       "classification": "host-specific",
       "contract_ids": [],
-      "error_behavior": "Returns the wrapper\u2019s stored handle string; access itself performs no Rust validation and raises no Rust error.",
+      "error_behavior": "Returns the wrapper’s stored handle string; access itself performs no Rust validation and raises no Rust error.",
       "host_contract_ids": [
         "host.event-bus-dto-adapters"
       ],
-      "reason": "C# wrapper property exposing its opaque native handle string; this accessor only exposes the binding\u2019s handle field and has no standalone Rust operation or cross-SDK observable state behavior.",
+      "reason": "C# wrapper property exposing its opaque native handle string; this accessor only exposes the binding’s handle field and has no standalone Rust operation or cross-SDK observable state behavior.",
       "side_effects": "None; it reveals an opaque identifier already created by events.mailbox.create."
     },
     "4574fa693a7c792cc70113ad7ad951526efd00f172b9d4b376ff5db029ba4f65": {
@@ -16491,7 +16492,7 @@
       "error_behavior": "Invalid AGENTS.md handles return the shared Rust binding error. File read failures are converted to an empty base; append_pitfall file-write failures are best-effort and swallowed.",
       "host_contract_ids": [],
       "rust_capability": "agents_md.load",
-      "side_effects": "Reads the configured file and composes it with this handle\u2019s in-memory notes and pitfall state."
+      "side_effects": "Reads the configured file and composes it with this handle’s in-memory notes and pitfall state."
     },
     "46931a4b0e98de9bc669d8567c53d9f933e704fbbb4fbf70aa78cda5dd0f0ca4": {
       "classification": "portable",
@@ -16578,7 +16579,7 @@
       "contract_ids": [
         "agent.observation-virtualization"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the Go SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the Go SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -16633,16 +16634,6 @@
       ],
       "reason": "Python package-level module/global export declared by `sdks/python/src/ish/__init__.py`; it exposes Python namespace objects or singleton values rather than a Rust operation.",
       "side_effects": "Import/export lookup only; singleton tools may retain Python callback references."
-    },
-    "474d31a349224b35c4843ce36305f8860103dabc0c209b9cb74a0909aec58e05": {
-      "classification": "host-specific",
-      "contract_ids": [],
-      "error_behavior": "Invalid paths, launch failures, timeouts, and isolation/runtime failures surface through the SDK binding; detailed diagnostics and supported controls vary by OS/backend.",
-      "host_contract_ids": [
-        "host.kernel-isolation-adapters"
-      ],
-      "reason": "Executes or queries a local filesystem, process, kernel isolation backend, or WASI runtime; behavior depends on host and configured backend.",
-      "side_effects": "May access or modify files under the configured root, launch a process, or execute guest code and consume host resources."
     },
     "47501697f0528eebed6b23446eb4eb9987b16c8899dcffa5ff13db74adbe1afd": {
       "classification": "host-specific",
@@ -17066,7 +17057,7 @@
         "host.skill-and-context-convenience-adapters"
       ],
       "reason": "Public method availability, idempotence guard, and post-close exception are wrapper lifecycle contracts. Rust owns handle removal, but no shared memory/AGENTS.md lifecycle contract covers these SDK-specific members.",
-      "side_effects": "Releases this wrapper\u2019s Rust handle at most once; does not own or close the shared IshClient."
+      "side_effects": "Releases this wrapper’s Rust handle at most once; does not own or close the shared IshClient."
     },
     "49a4835b477f6e83652f614aa1df2dd13214bfc3df6a9d77e5e17b66218764cc": {
       "classification": "portable",
@@ -17727,7 +17718,7 @@
       "error_behavior": "Invalid AGENTS.md handles return the shared Rust binding error. File read failures are converted to an empty base; append_pitfall file-write failures are best-effort and swallowed.",
       "host_contract_ids": [],
       "rust_capability": "agents_md.load",
-      "side_effects": "Reads the configured file and composes it with this handle\u2019s in-memory notes and pitfall state."
+      "side_effects": "Reads the configured file and composes it with this handle’s in-memory notes and pitfall state."
     },
     "4c690ebd693f6e546a3d44cc91d90c7fffb97a18eb6c99306c1cb1c2792952c7": {
       "classification": "portable",
@@ -18340,7 +18331,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown handles produce \u201cInvalid secret masker handle\u201d; unauthorized or invalid secret references return the Rust capability-resolution error through the SDK adapter.",
+      "error_behavior": "Unknown handles produce “Invalid secret masker handle”; unauthorized or invalid secret references return the Rust capability-resolution error through the SDK adapter.",
       "host_contract_ids": [],
       "rust_capability": "security.masker.info",
       "side_effects": "Info reads masker configuration without mutation."
@@ -18520,7 +18511,7 @@
       "contract_ids": [
         "agent.checkpoint-options"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the Go SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the Go SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -18620,7 +18611,7 @@
       "contract_ids": [
         "agent.model-provider"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the C# SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the C# SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -18781,7 +18772,7 @@
       "contract_ids": [
         "agent.source-register-resolution"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the Go SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the Go SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -19285,7 +19276,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown handles produce \u201cInvalid secret masker handle\u201d; unauthorized or invalid secret references return the Rust capability-resolution error through the SDK adapter.",
+      "error_behavior": "Unknown handles produce “Invalid secret masker handle”; unauthorized or invalid secret references return the Rust capability-resolution error through the SDK adapter.",
       "host_contract_ids": [],
       "rust_capability": "security.masker.info",
       "side_effects": "Info reads masker configuration without mutation."
@@ -19883,7 +19874,7 @@
       "error_behavior": "Invalid AGENTS.md handles return the shared Rust binding error. File read failures are converted to an empty base; append_pitfall file-write failures are best-effort and swallowed.",
       "host_contract_ids": [],
       "rust_capability": "agents_md.load",
-      "side_effects": "Reads the configured file and composes it with this handle\u2019s in-memory notes and pitfall state."
+      "side_effects": "Reads the configured file and composes it with this handle’s in-memory notes and pitfall state."
     },
     "553c31a109cdd33b02633c1712ee253df3c541337b5e8dbd16416d485db48f42": {
       "classification": "portable",
@@ -20336,7 +20327,7 @@
       "error_behavior": "Invalid AGENTS.md handles return the shared Rust binding error. File read failures are converted to an empty base; append_pitfall file-write failures are best-effort and swallowed.",
       "host_contract_ids": [],
       "rust_capability": "agents_md.load",
-      "side_effects": "Reads the configured file and composes it with this handle\u2019s in-memory notes and pitfall state."
+      "side_effects": "Reads the configured file and composes it with this handle’s in-memory notes and pitfall state."
     },
     "56dce395524e997ad1cab8fa1e1074ba0042e1580c88759b7cc8ca1354449d71": {
       "classification": "portable",
@@ -20938,7 +20929,7 @@
       "contract_ids": [
         "agent.circuit-breaker"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the C# SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the C# SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -20999,7 +20990,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown policy handles produce \u201cInvalid data policy handle\u201d; SDK bindings surface Rust errors through language-specific exceptions.",
+      "error_behavior": "Unknown policy handles produce “Invalid data policy handle”; SDK bindings surface Rust errors through language-specific exceptions.",
       "host_contract_ids": [],
       "rust_capability": "data_policy.check",
       "side_effects": "Evaluates configured access rules without changing policy state."
@@ -21342,7 +21333,7 @@
         "host.skill-and-context-convenience-adapters"
       ],
       "reason": "Public method availability, idempotence guard, and post-close exception are wrapper lifecycle contracts. Rust owns handle removal, but no shared memory/AGENTS.md lifecycle contract covers these SDK-specific members.",
-      "side_effects": "Releases this wrapper\u2019s Rust handle at most once; does not own or close the shared IshClient."
+      "side_effects": "Releases this wrapper’s Rust handle at most once; does not own or close the shared IshClient."
     },
     "5afcdcd63ed5fbcaab7b785d9f75de707f75839cbc6439fd7258126ea2aba957": {
       "classification": "portable",
@@ -21479,7 +21470,7 @@
       "contract_ids": [
         "agent.observation-tombstoning"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the C# SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the C# SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -21750,7 +21741,7 @@
       "contract_ids": [
         "agent.tool-dispatch"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the C# SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the C# SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -21830,7 +21821,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown handles produce \u201cInvalid secret masker handle\u201d; unauthorized or invalid secret references return the Rust capability-resolution error through the SDK adapter.",
+      "error_behavior": "Unknown handles produce “Invalid secret masker handle”; unauthorized or invalid secret references return the Rust capability-resolution error through the SDK adapter.",
       "host_contract_ids": [],
       "rust_capability": "security.masker.resolve",
       "side_effects": "Resolves a registered secret reference subject to Rust capability checks; no policy or masker configuration is changed."
@@ -21860,7 +21851,7 @@
       "contract_ids": [
         "agent.artifact-barrier"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the C# SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the C# SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -21903,7 +21894,7 @@
         "host.skill-and-context-convenience-adapters"
       ],
       "reason": "Public method availability, idempotence guard, and post-close exception are wrapper lifecycle contracts. Rust owns handle removal, but no shared memory/AGENTS.md lifecycle contract covers these SDK-specific members.",
-      "side_effects": "Releases this wrapper\u2019s Rust handle at most once; does not own or close the shared IshClient."
+      "side_effects": "Releases this wrapper’s Rust handle at most once; does not own or close the shared IshClient."
     },
     "5db18fbac482cdc31a3a8d88d7714e15fe97739965008380cbad5c186de2176c": {
       "classification": "portable",
@@ -22024,7 +22015,7 @@
       "error_behavior": "Invalid AGENTS.md handles return the shared Rust binding error. File read failures are converted to an empty base; append_pitfall file-write failures are best-effort and swallowed.",
       "host_contract_ids": [],
       "rust_capability": "agents_md.append",
-      "side_effects": "Adds non-empty text to this handle\u2019s in-memory notes; it does not persist appended notes to the file."
+      "side_effects": "Adds non-empty text to this handle’s in-memory notes; it does not persist appended notes to the file."
     },
     "5e1f390c95adbbeecaa879dd51068fea9ccb95a2dd8727fd742f0687b1bc7524": {
       "classification": "host-specific",
@@ -22909,7 +22900,7 @@
       "contract_ids": [
         "agent.checkpoint-options"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the C# SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the C# SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -25219,7 +25210,7 @@
       "contract_ids": [
         "agent.source-register-resolution"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the C# SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the C# SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -25341,7 +25332,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown handles produce the Rust error \u201cInvalid permissions handle\u201d; SDK bindings surface the Rust error envelope using SDK-specific exception types.",
+      "error_behavior": "Unknown handles produce the Rust error “Invalid permissions handle”; SDK bindings surface the Rust error envelope using SDK-specific exception types.",
       "host_contract_ids": [],
       "rust_capability": "permissions.check",
       "side_effects": "check/explain only read the configured rules; construction creates a Rust permissions handle."
@@ -25431,7 +25422,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown handles produce \u201cInvalid secret masker handle\u201d; unauthorized or invalid secret references return the Rust capability-resolution error through the SDK adapter.",
+      "error_behavior": "Unknown handles produce “Invalid secret masker handle”; unauthorized or invalid secret references return the Rust capability-resolution error through the SDK adapter.",
       "host_contract_ids": [],
       "rust_capability": "security.masker.info",
       "side_effects": "Info reads masker configuration without mutation."
@@ -25461,7 +25452,7 @@
       "contract_ids": [
         "agent.tool-dispatch"
       ],
-      "error_behavior": "Rust agent execution errors are returned through the shared error envelope; host policy callback failures follow the wrapper\u2019s fail-closed behavior.",
+      "error_behavior": "Rust agent execution errors are returned through the shared error envelope; host policy callback failures follow the wrapper’s fail-closed behavior.",
       "host_contract_ids": [
         "host.agent-approved-action-adapter"
       ],
@@ -26054,7 +26045,7 @@
     "6fd7c2125fb15386ac8c5bae39ca4855a9d1b7bfa976d92028b329dd3958d246": {
       "classification": "host-specific",
       "contract_ids": [],
-      "error_behavior": "Repeated or invalid disposal follows the host wrapper\u2019s lifecycle rules; any native handle error propagates from the shared close operation.",
+      "error_behavior": "Repeated or invalid disposal follows the host wrapper’s lifecycle rules; any native handle error propagates from the shared close operation.",
       "host_contract_ids": [
         "host.event-bus-dto-adapters"
       ],
@@ -26349,7 +26340,7 @@
       "error_behavior": "Invalid AGENTS.md handles return the shared Rust binding error. File read failures are converted to an empty base; append_pitfall file-write failures are best-effort and swallowed.",
       "host_contract_ids": [],
       "rust_capability": "agents_md.load",
-      "side_effects": "Reads the configured file and composes it with this handle\u2019s in-memory notes and pitfall state."
+      "side_effects": "Reads the configured file and composes it with this handle’s in-memory notes and pitfall state."
     },
     "71620cd56c61af12b790414be7310bc910faad43e2fea1a1fb5f9f862e4e11ee": {
       "classification": "portable",
@@ -26707,7 +26698,7 @@
       "contract_ids": [
         "agent.tool-dispatch"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the Go SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the Go SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -27009,7 +27000,7 @@
       "contract_ids": [
         "agent.tool-dispatch"
       ],
-      "error_behavior": "Rust agent execution errors are returned through the shared error envelope; host policy callback failures follow the wrapper\u2019s fail-closed behavior.",
+      "error_behavior": "Rust agent execution errors are returned through the shared error envelope; host policy callback failures follow the wrapper’s fail-closed behavior.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Rust operation owns the observable state transition; Go maps its result through the documented wrapper."
@@ -27703,7 +27694,7 @@
       "contract_ids": [
         "agent.context-compaction"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the Go SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the Go SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -27925,7 +27916,7 @@
       "host_contract_ids": [
         "host.protocol-callback-adapters"
       ],
-      "reason": "Python MCPToolDefinition is a dataclass DTO with Python-specific dataclass and _BaseTypeMixin serialization helpers; its protocol fields are JSON data, but this public type\u2019s construction/dump behavior belongs to the Python host adapter.",
+      "reason": "Python MCPToolDefinition is a dataclass DTO with Python-specific dataclass and _BaseTypeMixin serialization helpers; its protocol fields are JSON data, but this public type’s construction/dump behavior belongs to the Python host adapter.",
       "side_effects": "Creates an in-process Python value; no MCP request is sent until the containing client/tool adapter uses it."
     },
     "787d9104b3a32104f0345833a8f1fd613787ca31c071598f8d41b42dc4aad882": {
@@ -29366,7 +29357,7 @@
       "error_behavior": "Invalid AGENTS.md handles return the shared Rust binding error. File read failures are converted to an empty base; append_pitfall file-write failures are best-effort and swallowed.",
       "host_contract_ids": [],
       "rust_capability": "agents_md.create",
-      "side_effects": "Reads the configured file and composes it with this handle\u2019s in-memory notes and pitfall state."
+      "side_effects": "Reads the configured file and composes it with this handle’s in-memory notes and pitfall state."
     },
     "7ebe61b8492bc1ef2667500a11d96435869cd6ec57eb23bbdb37c85d9e6e23bc": {
       "classification": "host-specific",
@@ -29615,7 +29606,7 @@
       "contract_ids": [
         "agent.model-provider"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the C# SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the C# SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -30119,7 +30110,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the C# SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the C# SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -31297,7 +31288,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown handles produce \u201cInvalid secret masker handle\u201d; unauthorized or invalid secret references return the Rust capability-resolution error through the SDK adapter.",
+      "error_behavior": "Unknown handles produce “Invalid secret masker handle”; unauthorized or invalid secret references return the Rust capability-resolution error through the SDK adapter.",
       "host_contract_ids": [],
       "rust_capability": "security.masker.resolve",
       "side_effects": "Resolves a registered secret reference subject to Rust capability checks; no policy or masker configuration is changed."
@@ -31724,7 +31715,7 @@
         "host.skill-and-context-convenience-adapters"
       ],
       "reason": "Public method availability, idempotence guard, and post-close exception are wrapper lifecycle contracts. Rust owns handle removal, but no shared memory/AGENTS.md lifecycle contract covers these SDK-specific members.",
-      "side_effects": "Releases this wrapper\u2019s Rust handle at most once; does not own or close the shared IshClient."
+      "side_effects": "Releases this wrapper’s Rust handle at most once; does not own or close the shared IshClient."
     },
     "898c26d5242b1abd452f719993d01da1acaaf3842fd2e6df3e8cc208cbf70643": {
       "classification": "portable",
@@ -31852,7 +31843,7 @@
       "contract_ids": [
         "context.document-retrieval"
       ],
-      "error_behavior": "Close is idempotent; later operations on the closed store/index reject with each SDK\u2019s idiomatic binding error.",
+      "error_behavior": "Close is idempotent; later operations on the closed store/index reject with each SDK’s idiomatic binding error.",
       "host_contract_ids": [],
       "rust_capability": "handle.close",
       "side_effects": "Releases the Rust-owned handle and its document/context state."
@@ -32005,7 +31996,7 @@
       "error_behavior": "Invalid AGENTS.md handles return the shared Rust binding error. File read failures are converted to an empty base; append_pitfall file-write failures are best-effort and swallowed.",
       "host_contract_ids": [],
       "rust_capability": "agents_md.append",
-      "side_effects": "Adds non-empty text to this handle\u2019s in-memory notes; it does not persist appended notes to the file."
+      "side_effects": "Adds non-empty text to this handle’s in-memory notes; it does not persist appended notes to the file."
     },
     "8a8f04c25454b733c3b208cdda79004c505d421f21be8117b61cfb6d24ac9c05": {
       "classification": "portable",
@@ -33257,7 +33248,7 @@
       "contract_ids": [
         "agent.cost-accounting"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the Go SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the Go SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -33407,7 +33398,7 @@
       "contract_ids": [
         "agent.model-provider"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the Go SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the Go SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -33467,7 +33458,7 @@
       "contract_ids": [
         "agent.options.max-turns"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the C# SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the C# SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -33702,7 +33693,7 @@
       "error_behavior": "Invalid AGENTS.md handles return the shared Rust binding error. File read failures are converted to an empty base; append_pitfall file-write failures are best-effort and swallowed.",
       "host_contract_ids": [],
       "rust_capability": "agents_md.append",
-      "side_effects": "Adds non-empty text to this handle\u2019s in-memory notes; it does not persist appended notes to the file."
+      "side_effects": "Adds non-empty text to this handle’s in-memory notes; it does not persist appended notes to the file."
     },
     "9259db5a08d6adb0528b3ab6853d03b0c8df9e1fa1b2ec2089f06f650387df7c": {
       "classification": "host-specific",
@@ -34472,7 +34463,7 @@
       "contract_ids": [
         "agent.tool-dispatch"
       ],
-      "error_behavior": "Rust agent execution errors are returned through the shared error envelope; host policy callback failures follow the wrapper\u2019s fail-closed behavior.",
+      "error_behavior": "Rust agent execution errors are returned through the shared error envelope; host policy callback failures follow the wrapper’s fail-closed behavior.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Rust operation owns the observable state transition; C# maps its result through the documented wrapper."
@@ -34563,7 +34554,7 @@
     "952acdccd41cb4955619c10624e158bb2d6a7f3333b5d7943d56fd63a887e6de": {
       "classification": "host-specific",
       "contract_ids": [],
-      "error_behavior": "UTF-8/JSON parse failures follow the Python loop\u2019s MCP parse-error behavior; I/O errors propagate.",
+      "error_behavior": "UTF-8/JSON parse failures follow the Python loop’s MCP parse-error behavior; I/O errors propagate.",
       "host_contract_ids": [
         "host.protocol-callback-adapters"
       ],
@@ -34837,7 +34828,7 @@
       "contract_ids": [
         "agent.observation-virtualization"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the C# SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the C# SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -35177,7 +35168,7 @@
       "contract_ids": [
         "agent.tool-dispatch"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the C# SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the C# SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -35237,7 +35228,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown handles produce the Rust error \u201cInvalid permissions handle\u201d; SDK bindings surface the Rust error envelope using SDK-specific exception types.",
+      "error_behavior": "Unknown handles produce the Rust error “Invalid permissions handle”; SDK bindings surface the Rust error envelope using SDK-specific exception types.",
       "host_contract_ids": [],
       "rust_capability": "permissions.check",
       "side_effects": "check/explain only read the configured rules; construction creates a Rust permissions handle."
@@ -35388,7 +35379,7 @@
       "contract_ids": [
         "agent.tool-dispatch"
       ],
-      "error_behavior": "Rust agent execution errors are returned through the shared error envelope; host policy callback failures follow the wrapper\u2019s fail-closed behavior.",
+      "error_behavior": "Rust agent execution errors are returned through the shared error envelope; host policy callback failures follow the wrapper’s fail-closed behavior.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Rust operation owns the observable state transition; C# maps its result through the documented wrapper."
@@ -35398,7 +35389,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown handles produce the Rust error \u201cInvalid permissions handle\u201d; SDK bindings surface the Rust error envelope using SDK-specific exception types.",
+      "error_behavior": "Unknown handles produce the Rust error “Invalid permissions handle”; SDK bindings surface the Rust error envelope using SDK-specific exception types.",
       "host_contract_ids": [],
       "rust_capability": "permissions.create",
       "side_effects": "check/explain only read the configured rules; construction creates a Rust permissions handle."
@@ -35569,7 +35560,7 @@
       "contract_ids": [
         "agent.tool-dispatch"
       ],
-      "error_behavior": "Rust agent execution errors are returned through the shared error envelope; host policy callback failures follow the wrapper\u2019s fail-closed behavior.",
+      "error_behavior": "Rust agent execution errors are returned through the shared error envelope; host policy callback failures follow the wrapper’s fail-closed behavior.",
       "host_contract_ids": [
         "host.agent-approved-action-adapter"
       ],
@@ -36143,7 +36134,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown handles produce \u201cInvalid secret masker handle\u201d; unauthorized or invalid secret references return the Rust capability-resolution error through the SDK adapter.",
+      "error_behavior": "Unknown handles produce “Invalid secret masker handle”; unauthorized or invalid secret references return the Rust capability-resolution error through the SDK adapter.",
       "host_contract_ids": [],
       "rust_capability": "security.masker.info",
       "side_effects": "Info reads masker configuration without mutation."
@@ -36163,7 +36154,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown handles produce the Rust error \u201cInvalid permissions handle\u201d; SDK bindings surface the Rust error envelope using SDK-specific exception types.",
+      "error_behavior": "Unknown handles produce the Rust error “Invalid permissions handle”; SDK bindings surface the Rust error envelope using SDK-specific exception types.",
       "host_contract_ids": [],
       "rust_capability": "permissions.check",
       "side_effects": "check/explain only read the configured rules; construction creates a Rust permissions handle."
@@ -36414,7 +36405,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown policy handles produce \u201cInvalid data policy handle\u201d; SDK bindings surface Rust errors through language-specific exceptions.",
+      "error_behavior": "Unknown policy handles produce “Invalid data policy handle”; SDK bindings surface Rust errors through language-specific exceptions.",
       "host_contract_ids": [],
       "rust_capability": "data_policy.create",
       "side_effects": "Creates a Rust data-policy handle initialized from the supplied rules and masking options."
@@ -36664,7 +36655,7 @@
       "contract_ids": [
         "agent.observation-virtualization"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the C# SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the C# SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -36825,7 +36816,7 @@
       "contract_ids": [
         "agent.preset.nano"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the C# SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the C# SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -37045,7 +37036,7 @@
       "contract_ids": [
         "agent.tool-dispatch"
       ],
-      "error_behavior": "Rust agent execution errors are returned through the shared error envelope; host policy callback failures follow the wrapper\u2019s fail-closed behavior.",
+      "error_behavior": "Rust agent execution errors are returned through the shared error envelope; host policy callback failures follow the wrapper’s fail-closed behavior.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Rust operation owns the observable state transition; C# maps its result through the documented wrapper."
@@ -37236,7 +37227,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown handles produce the Rust error \u201cInvalid permissions handle\u201d; SDK bindings surface the Rust error envelope using SDK-specific exception types.",
+      "error_behavior": "Unknown handles produce the Rust error “Invalid permissions handle”; SDK bindings surface the Rust error envelope using SDK-specific exception types.",
       "host_contract_ids": [],
       "rust_capability": "permissions.check",
       "side_effects": "check/explain only read the configured rules; construction creates a Rust permissions handle."
@@ -37396,7 +37387,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown handles produce the Rust error \u201cInvalid permissions handle\u201d; SDK bindings surface the Rust error envelope using SDK-specific exception types.",
+      "error_behavior": "Unknown handles produce the Rust error “Invalid permissions handle”; SDK bindings surface the Rust error envelope using SDK-specific exception types.",
       "host_contract_ids": [],
       "rust_capability": "permissions.create",
       "side_effects": "check/explain only read the configured rules; construction creates a Rust permissions handle."
@@ -37737,7 +37728,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown handles produce the Rust error \u201cInvalid permissions handle\u201d; SDK bindings surface the Rust error envelope using SDK-specific exception types.",
+      "error_behavior": "Unknown handles produce the Rust error “Invalid permissions handle”; SDK bindings surface the Rust error envelope using SDK-specific exception types.",
       "host_contract_ids": [],
       "rust_capability": "permissions.create",
       "side_effects": "check/explain only read the configured rules; construction creates a Rust permissions handle."
@@ -38163,7 +38154,7 @@
         "host.skill-and-context-convenience-adapters"
       ],
       "reason": "Public method availability, idempotence guard, and post-close exception are wrapper lifecycle contracts. Rust owns handle removal, but no shared memory/AGENTS.md lifecycle contract covers these SDK-specific members.",
-      "side_effects": "Releases this wrapper\u2019s Rust handle at most once; does not own or close the shared IshClient."
+      "side_effects": "Releases this wrapper’s Rust handle at most once; does not own or close the shared IshClient."
     },
     "a641d5afa0f458477f3a7d885da3020ebb06e6312409ff267a91f75c84c575ae": {
       "classification": "host-specific",
@@ -38238,7 +38229,7 @@
     "a688f335a9602839b103782be1ec304759f5ae86f9b56ffd0ad57363d8ff837b": {
       "classification": "host-specific",
       "contract_ids": [],
-      "error_behavior": "Returns the wrapper\u2019s stored handle string; access itself performs no Rust validation and raises no Rust error.",
+      "error_behavior": "Returns the wrapper’s stored handle string; access itself performs no Rust validation and raises no Rust error.",
       "host_contract_ids": [
         "host.event-bus-dto-adapters"
       ],
@@ -38611,7 +38602,7 @@
       "contract_ids": [
         "agent.artifact-barrier"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the Go SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the Go SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -38801,7 +38792,7 @@
       "contract_ids": [
         "workflow.host-callback-approval-resume"
       ],
-      "error_behavior": "Rejects snapshots that are absent or not pending approval with the same Rust-derived error; omitted or empty feedback records \u201cApproval denied\u201d.",
+      "error_behavior": "Rejects snapshots that are absent or not pending approval with the same Rust-derived error; omitted or empty feedback records “Approval denied”.",
       "host_contract_ids": [],
       "rust_capability": "workflow.reject",
       "side_effects": "Atomically changes the pending workflow snapshot to rejected and stores nonempty feedback as the error; does not execute the callback."
@@ -38952,7 +38943,7 @@
       "contract_ids": [
         "agent.source-register-resolution"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the Go SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the Go SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -38962,7 +38953,7 @@
       "contract_ids": [
         "agent.cost-accounting"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the C# SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the C# SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -39032,7 +39023,7 @@
       "contract_ids": [
         "agent.options.token-budget"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the Go SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the Go SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -39535,7 +39526,7 @@
       "contract_ids": [
         "workflow.host-callback-approval-resume"
       ],
-      "error_behavior": "Rejects snapshots that are absent or not pending approval with the same Rust-derived error; omitted or empty feedback records \u201cApproval denied\u201d.",
+      "error_behavior": "Rejects snapshots that are absent or not pending approval with the same Rust-derived error; omitted or empty feedback records “Approval denied”.",
       "host_contract_ids": [],
       "rust_capability": "workflow.reject",
       "side_effects": "Atomically changes the pending workflow snapshot to rejected and stores nonempty feedback as the error; does not execute the callback."
@@ -39897,7 +39888,7 @@
       "contract_ids": [
         "agent.circuit-breaker"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the C# SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the C# SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "cycle_detector.record_event",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -39917,7 +39908,7 @@
       "contract_ids": [
         "context.document-retrieval"
       ],
-      "error_behavior": "Close is idempotent; later operations on the closed store/index reject with each SDK\u2019s idiomatic binding error.",
+      "error_behavior": "Close is idempotent; later operations on the closed store/index reject with each SDK’s idiomatic binding error.",
       "host_contract_ids": [],
       "rust_capability": "handle.close",
       "side_effects": "Releases the Rust-owned handle and its document/context state."
@@ -40017,7 +40008,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown handles produce \u201cInvalid secret masker handle\u201d; unauthorized or invalid secret references return the Rust capability-resolution error through the SDK adapter.",
+      "error_behavior": "Unknown handles produce “Invalid secret masker handle”; unauthorized or invalid secret references return the Rust capability-resolution error through the SDK adapter.",
       "host_contract_ids": [],
       "rust_capability": "security.masker.info",
       "side_effects": "Info reads masker configuration without mutation."
@@ -40861,7 +40852,7 @@
       "contract_ids": [
         "agent.artifact-barrier"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the Go SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the Go SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -40961,7 +40952,7 @@
       "contract_ids": [
         "agent.source-register-resolution"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the Go SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the Go SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -41181,7 +41172,7 @@
       "contract_ids": [
         "agent.context-compaction"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the Go SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the Go SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -41427,7 +41418,7 @@
         "host.skill-and-context-convenience-adapters"
       ],
       "reason": "Public method availability, idempotence guard, and post-close exception are wrapper lifecycle contracts. Rust owns handle removal, but no shared memory/AGENTS.md lifecycle contract covers these SDK-specific members.",
-      "side_effects": "Releases this wrapper\u2019s Rust handle at most once; does not own or close the shared IshClient."
+      "side_effects": "Releases this wrapper’s Rust handle at most once; does not own or close the shared IshClient."
     },
     "b43ac4cf5016a6e721dba3338ea116060494430c09796d41e5a7cfd53b26b1ec": {
       "classification": "portable",
@@ -42383,7 +42374,7 @@
       "error_behavior": "Invalid AGENTS.md handles return the shared Rust binding error. File read failures are converted to an empty base; append_pitfall file-write failures are best-effort and swallowed.",
       "host_contract_ids": [],
       "rust_capability": "agents_md.append",
-      "side_effects": "Adds non-empty text to this handle\u2019s in-memory notes; it does not persist appended notes to the file."
+      "side_effects": "Adds non-empty text to this handle’s in-memory notes; it does not persist appended notes to the file."
     },
     "b880ef17499fcf8ffaeb6c9afd969f411e4344bef469eb0059e67bfc0bbfc43b": {
       "classification": "portable",
@@ -42663,7 +42654,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown handles produce the Rust error \u201cInvalid permissions handle\u201d; SDK bindings surface the Rust error envelope using SDK-specific exception types.",
+      "error_behavior": "Unknown handles produce the Rust error “Invalid permissions handle”; SDK bindings surface the Rust error envelope using SDK-specific exception types.",
       "host_contract_ids": [],
       "rust_capability": "permissions.create",
       "side_effects": "check/explain only read the configured rules; construction creates a Rust permissions handle."
@@ -42774,7 +42765,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown policy handles produce \u201cInvalid data policy handle\u201d; SDK bindings surface Rust errors through language-specific exceptions.",
+      "error_behavior": "Unknown policy handles produce “Invalid data policy handle”; SDK bindings surface Rust errors through language-specific exceptions.",
       "host_contract_ids": [],
       "rust_capability": "data_policy.check",
       "side_effects": "Evaluates configured access rules without changing policy state."
@@ -43015,7 +43006,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown handles produce \u201cInvalid secret masker handle\u201d; unauthorized or invalid secret references return the Rust capability-resolution error through the SDK adapter.",
+      "error_behavior": "Unknown handles produce “Invalid secret masker handle”; unauthorized or invalid secret references return the Rust capability-resolution error through the SDK adapter.",
       "host_contract_ids": [],
       "rust_capability": "security.masker.info",
       "side_effects": "Info reads masker configuration without mutation."
@@ -44343,7 +44334,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown policy handles produce \u201cInvalid data policy handle\u201d; SDK bindings surface Rust errors through language-specific exceptions.",
+      "error_behavior": "Unknown policy handles produce “Invalid data policy handle”; SDK bindings surface Rust errors through language-specific exceptions.",
       "host_contract_ids": [],
       "rust_capability": "data_policy.sanitize",
       "side_effects": "Returns a sanitized payload; does not mutate the registered policy."
@@ -44496,7 +44487,7 @@
       "error_behavior": "Invalid AGENTS.md handles return the shared Rust binding error. File read failures are converted to an empty base; append_pitfall file-write failures are best-effort and swallowed.",
       "host_contract_ids": [],
       "rust_capability": "agents_md.append",
-      "side_effects": "Adds non-empty text to this handle\u2019s in-memory notes; it does not persist appended notes to the file."
+      "side_effects": "Adds non-empty text to this handle’s in-memory notes; it does not persist appended notes to the file."
     },
     "c0f1ce9dc1957ec22244722ec250c8d2bb5c4d794504545bddc96bf0c9b93a88": {
       "classification": "portable",
@@ -44633,7 +44624,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown policy handles produce \u201cInvalid data policy handle\u201d; SDK bindings surface Rust errors through language-specific exceptions.",
+      "error_behavior": "Unknown policy handles produce “Invalid data policy handle”; SDK bindings surface Rust errors through language-specific exceptions.",
       "host_contract_ids": [],
       "rust_capability": "data_policy.create",
       "side_effects": "Creates a Rust data-policy handle initialized from the supplied rules and masking options."
@@ -44734,7 +44725,7 @@
       "contract_ids": [
         "agent.observation-tombstoning"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the Go SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the Go SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -45015,7 +45006,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown handles produce \u201cInvalid secret masker handle\u201d; unauthorized or invalid secret references return the Rust capability-resolution error through the SDK adapter.",
+      "error_behavior": "Unknown handles produce “Invalid secret masker handle”; unauthorized or invalid secret references return the Rust capability-resolution error through the SDK adapter.",
       "host_contract_ids": [],
       "rust_capability": "security.masker.resolve",
       "side_effects": "Resolves a registered secret reference subject to Rust capability checks; no policy or masker configuration is changed."
@@ -45075,7 +45066,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown policy handles produce \u201cInvalid data policy handle\u201d; SDK bindings surface Rust errors through language-specific exceptions.",
+      "error_behavior": "Unknown policy handles produce “Invalid data policy handle”; SDK bindings surface Rust errors through language-specific exceptions.",
       "host_contract_ids": [],
       "rust_capability": "data_policy.check",
       "side_effects": "Evaluates configured access rules without changing policy state."
@@ -45085,7 +45076,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown handles produce \u201cInvalid secret masker handle\u201d; unauthorized or invalid secret references return the Rust capability-resolution error through the SDK adapter.",
+      "error_behavior": "Unknown handles produce “Invalid secret masker handle”; unauthorized or invalid secret references return the Rust capability-resolution error through the SDK adapter.",
       "host_contract_ids": [],
       "rust_capability": "security.masker.info",
       "side_effects": "Info reads masker configuration without mutation."
@@ -45325,7 +45316,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown handles produce \u201cInvalid secret masker handle\u201d; unauthorized or invalid secret references return the Rust capability-resolution error through the SDK adapter.",
+      "error_behavior": "Unknown handles produce “Invalid secret masker handle”; unauthorized or invalid secret references return the Rust capability-resolution error through the SDK adapter.",
       "host_contract_ids": [],
       "rust_capability": "security.masker.info",
       "side_effects": "Info reads masker configuration without mutation."
@@ -45405,7 +45396,7 @@
       "contract_ids": [
         "agent.structured-output"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the Go SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the Go SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -45939,7 +45930,7 @@
       "contract_ids": [
         "agent.artifact-barrier"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the Go SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the Go SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -45983,7 +45974,7 @@
       "error_behavior": "Invalid AGENTS.md handles return the shared Rust binding error. File read failures are converted to an empty base; append_pitfall file-write failures are best-effort and swallowed.",
       "host_contract_ids": [],
       "rust_capability": "agents_md.load",
-      "side_effects": "Reads the configured file and composes it with this handle\u2019s in-memory notes and pitfall state."
+      "side_effects": "Reads the configured file and composes it with this handle’s in-memory notes and pitfall state."
     },
     "c793547885fad973eb6183f73a31dae5709c06714f1a3c08e9e397b55a49fcbd": {
       "classification": "portable",
@@ -46081,7 +46072,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown policy handles produce \u201cInvalid data policy handle\u201d; SDK bindings surface Rust errors through language-specific exceptions.",
+      "error_behavior": "Unknown policy handles produce “Invalid data policy handle”; SDK bindings surface Rust errors through language-specific exceptions.",
       "host_contract_ids": [],
       "rust_capability": "data_policy.create",
       "side_effects": "Creates a Rust data-policy handle initialized from the supplied rules and masking options."
@@ -46302,7 +46293,7 @@
       "contract_ids": [
         "agent.observation-virtualization"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the Go SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the Go SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -46532,7 +46523,7 @@
       "contract_ids": [
         "agent.observation-virtualization"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the C# SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the C# SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -46692,7 +46683,7 @@
       "contract_ids": [
         "agent.tool-dispatch"
       ],
-      "error_behavior": "Rust agent execution errors are returned through the shared error envelope; host policy callback failures follow the wrapper\u2019s fail-closed behavior.",
+      "error_behavior": "Rust agent execution errors are returned through the shared error envelope; host policy callback failures follow the wrapper’s fail-closed behavior.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Rust operation owns the observable state transition; C# maps its result through the documented wrapper."
@@ -46914,7 +46905,7 @@
       "contract_ids": [
         "agent.options.token-budget"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the C# SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the C# SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -48188,7 +48179,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown handles produce \u201cInvalid secret masker handle\u201d; unauthorized or invalid secret references return the Rust capability-resolution error through the SDK adapter.",
+      "error_behavior": "Unknown handles produce “Invalid secret masker handle”; unauthorized or invalid secret references return the Rust capability-resolution error through the SDK adapter.",
       "host_contract_ids": [],
       "rust_capability": "security.masker.resolve",
       "side_effects": "Resolves a registered secret reference subject to Rust capability checks; no policy or masker configuration is changed."
@@ -48480,7 +48471,7 @@
       "contract_ids": [
         "agent.model-provider"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the Go SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the Go SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -48730,7 +48721,7 @@
       "contract_ids": [
         "agent.source-register-resolution"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the C# SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the C# SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -48980,7 +48971,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown handles produce \u201cInvalid secret masker handle\u201d; unauthorized or invalid secret references return the Rust capability-resolution error through the SDK adapter.",
+      "error_behavior": "Unknown handles produce “Invalid secret masker handle”; unauthorized or invalid secret references return the Rust capability-resolution error through the SDK adapter.",
       "host_contract_ids": [],
       "rust_capability": "security.masker.info",
       "side_effects": "Info reads masker configuration without mutation."
@@ -49280,7 +49271,7 @@
       "contract_ids": [
         "agent.options.token-budget"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the Go SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the Go SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -49521,7 +49512,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown handles produce the Rust error \u201cInvalid permissions handle\u201d; SDK bindings surface the Rust error envelope using SDK-specific exception types.",
+      "error_behavior": "Unknown handles produce the Rust error “Invalid permissions handle”; SDK bindings surface the Rust error envelope using SDK-specific exception types.",
       "host_contract_ids": [],
       "rust_capability": "permissions.check",
       "side_effects": "check/explain only read the configured rules; construction creates a Rust permissions handle."
@@ -49725,7 +49716,7 @@
       "error_behavior": "Invalid AGENTS.md handles return the shared Rust binding error. File read failures are converted to an empty base; append_pitfall file-write failures are best-effort and swallowed.",
       "host_contract_ids": [],
       "rust_capability": "agents_md.append",
-      "side_effects": "Adds non-empty text to this handle\u2019s in-memory notes; it does not persist appended notes to the file."
+      "side_effects": "Adds non-empty text to this handle’s in-memory notes; it does not persist appended notes to the file."
     },
     "d8cdd9c729ec8a1d02afc32640938faf58a8e8d8c1791e85263d3ef431a9af06": {
       "classification": "portable",
@@ -49973,7 +49964,7 @@
       "contract_ids": [
         "agent.artifact-barrier"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the C# SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the C# SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -49983,7 +49974,7 @@
       "contract_ids": [
         "agent.model-provider"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the C# SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the C# SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -50084,7 +50075,7 @@
       "contract_ids": [
         "agent.source-register-resolution"
       ],
-      "error_behavior": "Rust uses the run-level worker ID to determine whether a tool call may read that worker\u2019s source/inherited registers; mismatched or missing call IDs resolve against empty registers.",
+      "error_behavior": "Rust uses the run-level worker ID to determine whether a tool call may read that worker’s source/inherited registers; mismatched or missing call IDs resolve against empty registers.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Controls the source-register view supplied for tool argument handle resolution; does not mutate the register itself."
@@ -50517,7 +50508,7 @@
       "contract_ids": [
         "agent.tool-dispatch"
       ],
-      "error_behavior": "Rust agent execution errors are returned through the shared error envelope; host policy callback failures follow the wrapper\u2019s fail-closed behavior.",
+      "error_behavior": "Rust agent execution errors are returned through the shared error envelope; host policy callback failures follow the wrapper’s fail-closed behavior.",
       "host_contract_ids": [
         "host.agent-approved-action-adapter"
       ],
@@ -50693,7 +50684,7 @@
       "error_behavior": "Invalid AGENTS.md handles return the shared Rust binding error. File read failures are converted to an empty base; append_pitfall file-write failures are best-effort and swallowed.",
       "host_contract_ids": [],
       "rust_capability": "agents_md.load",
-      "side_effects": "Reads the configured file and composes it with this handle\u2019s in-memory notes and pitfall state."
+      "side_effects": "Reads the configured file and composes it with this handle’s in-memory notes and pitfall state."
     },
     "dce39f1e62f46c30408b67e48e66bb80fe46b94e8841e3caa26c47019c60afa2": {
       "classification": "host-specific",
@@ -50871,7 +50862,7 @@
       "contract_ids": [
         "agent.preset.nano"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the Go SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the Go SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -50894,7 +50885,7 @@
         "host.skill-and-context-convenience-adapters"
       ],
       "reason": "Public method availability, idempotence guard, and post-close exception are wrapper lifecycle contracts. Rust owns handle removal, but no shared memory/AGENTS.md lifecycle contract covers these SDK-specific members.",
-      "side_effects": "Releases this wrapper\u2019s Rust handle at most once; does not own or close the shared IshClient."
+      "side_effects": "Releases this wrapper’s Rust handle at most once; does not own or close the shared IshClient."
     },
     "ddec2621fefa33740692dc8b4d6b585420bf18ef432c36af570a7b1eda1cc989": {
       "classification": "portable",
@@ -51133,7 +51124,7 @@
       "contract_ids": [
         "workflow.host-callback-approval-resume"
       ],
-      "error_behavior": "Rejects snapshots that are absent or not pending approval with the same Rust-derived error; omitted or empty feedback records \u201cApproval denied\u201d.",
+      "error_behavior": "Rejects snapshots that are absent or not pending approval with the same Rust-derived error; omitted or empty feedback records “Approval denied”.",
       "host_contract_ids": [],
       "rust_capability": "workflow.reject",
       "side_effects": "Atomically changes the pending workflow snapshot to rejected and stores nonempty feedback as the error; does not execute the callback."
@@ -51375,7 +51366,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the Go SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the Go SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -51455,7 +51446,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown handles produce \u201cInvalid secret masker handle\u201d; unauthorized or invalid secret references return the Rust capability-resolution error through the SDK adapter.",
+      "error_behavior": "Unknown handles produce “Invalid secret masker handle”; unauthorized or invalid secret references return the Rust capability-resolution error through the SDK adapter.",
       "host_contract_ids": [],
       "rust_capability": "security.masker.resolve",
       "side_effects": "Resolves a registered secret reference subject to Rust capability checks; no policy or masker configuration is changed."
@@ -51665,7 +51656,7 @@
       "contract_ids": [
         "agent.options.token-budget"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the C# SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the C# SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -52129,7 +52120,7 @@
       "contract_ids": [
         "agent.structured-output"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the C# SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the C# SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -52290,7 +52281,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown policy handles produce \u201cInvalid data policy handle\u201d; SDK bindings surface Rust errors through language-specific exceptions.",
+      "error_behavior": "Unknown policy handles produce “Invalid data policy handle”; SDK bindings surface Rust errors through language-specific exceptions.",
       "host_contract_ids": [],
       "rust_capability": "data_policy.create",
       "side_effects": "Creates a Rust data-policy handle initialized from the supplied rules and masking options."
@@ -52660,7 +52651,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown handles produce the Rust error \u201cInvalid permissions handle\u201d; SDK bindings surface the Rust error envelope using SDK-specific exception types.",
+      "error_behavior": "Unknown handles produce the Rust error “Invalid permissions handle”; SDK bindings surface the Rust error envelope using SDK-specific exception types.",
       "host_contract_ids": [],
       "rust_capability": "permissions.check",
       "side_effects": "check/explain only read the configured rules; construction creates a Rust permissions handle."
@@ -53267,7 +53258,7 @@
       "error_behavior": "Rejects entries without a valid timestamp/node id and non-finite/non-JSON values with ValueError; native LWW errors surface through PyO3.",
       "host_contract_ids": [],
       "rust_capability": "object-blob-tables-scratchpad",
-      "side_effects": "Merges entries into Rust LWW state using timestamp and node-id conflict ordering; legacy pairs use this instance\u2019s node id."
+      "side_effects": "Merges entries into Rust LWW state using timestamp and node-id conflict ordering; legacy pairs use this instance’s node id."
     },
     "e7a48f26d7fce71bc162576fd7656dfe779edcc7ba09b13982a76b5c13dbe9a6": {
       "classification": "host-specific",
@@ -53334,7 +53325,7 @@
       "contract_ids": [
         "agent.tool-dispatch"
       ],
-      "error_behavior": "Rust agent execution errors are returned through the shared error envelope; host policy callback failures follow the wrapper\u2019s fail-closed behavior.",
+      "error_behavior": "Rust agent execution errors are returned through the shared error envelope; host policy callback failures follow the wrapper’s fail-closed behavior.",
       "host_contract_ids": [
         "host.agent-approved-action-adapter"
       ],
@@ -53942,7 +53933,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown policy handles produce \u201cInvalid data policy handle\u201d; SDK bindings surface Rust errors through language-specific exceptions.",
+      "error_behavior": "Unknown policy handles produce “Invalid data policy handle”; SDK bindings surface Rust errors through language-specific exceptions.",
       "host_contract_ids": [],
       "rust_capability": "data_policy.create",
       "side_effects": "Creates a Rust data-policy handle initialized from the supplied rules and masking options."
@@ -55502,7 +55493,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the Go SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the Go SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -55953,7 +55944,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown handles produce the Rust error \u201cInvalid permissions handle\u201d; SDK bindings surface the Rust error envelope using SDK-specific exception types.",
+      "error_behavior": "Unknown handles produce the Rust error “Invalid permissions handle”; SDK bindings surface the Rust error envelope using SDK-specific exception types.",
       "host_contract_ids": [],
       "rust_capability": "permissions.check",
       "side_effects": "check/explain only read the configured rules; construction creates a Rust permissions handle."
@@ -56568,7 +56559,7 @@
       "contract_ids": [
         "agent.artifact-barrier"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the C# SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the C# SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -57001,7 +56992,7 @@
       "contract_ids": [
         "agent.observation-tombstoning"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the C# SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the C# SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -57151,7 +57142,7 @@
       "contract_ids": [
         "agent.source-register-resolution"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the C# SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the C# SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -57212,7 +57203,7 @@
       "contract_ids": [
         "agent.context-compaction"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the C# SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the C# SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -57838,7 +57829,7 @@
       "contract_ids": [
         "agent.tool-dispatch"
       ],
-      "error_behavior": "Rust agent execution errors are returned through the shared error envelope; host policy callback failures follow the wrapper\u2019s fail-closed behavior.",
+      "error_behavior": "Rust agent execution errors are returned through the shared error envelope; host policy callback failures follow the wrapper’s fail-closed behavior.",
       "host_contract_ids": [
         "host.agent-approved-action-adapter"
       ],
@@ -57850,7 +57841,7 @@
       "contract_ids": [
         "agent.source-register-resolution"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the Go SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the Go SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -57950,7 +57941,7 @@
       "contract_ids": [
         "security.permissions-and-data-policy"
       ],
-      "error_behavior": "Unknown policy handles produce \u201cInvalid data policy handle\u201d; SDK bindings surface Rust errors through language-specific exceptions.",
+      "error_behavior": "Unknown policy handles produce “Invalid data policy handle”; SDK bindings surface Rust errors through language-specific exceptions.",
       "host_contract_ids": [],
       "rust_capability": "data_policy.sanitize",
       "side_effects": "Returns a sanitized payload; does not mutate the registered policy."
@@ -58044,7 +58035,7 @@
       "error_behavior": "Invalid AGENTS.md handles return the shared Rust binding error. File read failures are converted to an empty base; append_pitfall file-write failures are best-effort and swallowed.",
       "host_contract_ids": [],
       "rust_capability": "agents_md.load",
-      "side_effects": "Reads the configured file and composes it with this handle\u2019s in-memory notes and pitfall state."
+      "side_effects": "Reads the configured file and composes it with this handle’s in-memory notes and pitfall state."
     },
     "fd6801c96707b91b02323559f4fe219f177cc9f4655d198d98ae5a285492c58d": {
       "classification": "portable",
@@ -58111,7 +58102,7 @@
       "contract_ids": [
         "agent.structured-output"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the Go SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the Go SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -58401,7 +58392,7 @@
       "contract_ids": [
         "agent.circuit-breaker"
       ],
-      "error_behavior": "Errors follow the Rust operation\u2019s established error envelope; the Go SDK exposes the returned error through its wrapper.",
+      "error_behavior": "Errors follow the Rust operation’s established error envelope; the Go SDK exposes the returned error through its wrapper.",
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Behavior is defined by the cited Rust operation and contract; exact state effect follows that operation."
@@ -58786,7 +58777,16 @@
       "host_contract_ids": [],
       "rust_capability": "context.has",
       "side_effects": "Reads the selected Rust-owned entry without mutation."
+    },
+    "d84637d7a4a6999568dbde90a510872504a347fb16590b40fa8fc22a47e4be94": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Invalid paths, launch failures, timeouts, and isolation/runtime failures surface through the SDK binding; detailed diagnostics and supported controls vary by OS/backend.",
+      "host_contract_ids": [
+        "host.kernel-isolation-adapters"
+      ],
+      "reason": "Executes or queries a local filesystem, process, kernel isolation backend, or WASI runtime; behavior depends on host and configured backend.",
+      "side_effects": "May access or modify files under the configured root, launch a process, or execute guest code and consume host resources."
     }
-  },
-  "schema_version": 1
+  }
 }

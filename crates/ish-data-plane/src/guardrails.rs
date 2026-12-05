@@ -3,6 +3,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::OnceLock;
+use url::Url;
 
 pub fn sanitize_data_plane(
     payload: &str,
@@ -76,22 +77,164 @@ pub fn check_network_domain(
     allowed_domains: &[String],
     default_allow: bool,
 ) -> bool {
+    let Some(host) = normalized_check_host(host_or_url) else {
+        return false;
+    };
     if allowed_domains.is_empty() {
         return default_allow;
     }
-    let stripped = host_or_url
-        .trim_start_matches("https://")
-        .trim_start_matches("http://");
-    let host_port = stripped.split('/').next().unwrap_or(stripped);
-    let host = host_port
-        .split(':')
-        .next()
-        .unwrap_or(host_port)
-        .to_lowercase();
-    allowed_domains.iter().any(|p| {
-        let pl = p.to_lowercase();
-        fnmatch_simple(&host, &pl) || (pl.starts_with("*.") && host == pl[2..])
+    allowed_domains.iter().any(|pattern| {
+        let Some(canonical_pattern) = normalized_domain_pattern(pattern) else {
+            return false;
+        };
+        fnmatch_simple(&host, &canonical_pattern)
+            || (canonical_pattern.starts_with("*.") && host == canonical_pattern[2..])
     })
+}
+
+fn normalized_domain_pattern(pattern: &str) -> Option<String> {
+    let input = pattern.trim();
+    if input.is_empty()
+        || input.contains(['/', '\\', '@', '#'])
+        || input.chars().any(char::is_control)
+    {
+        return None;
+    }
+    let pattern = input
+        .strip_suffix('.')
+        .unwrap_or(input)
+        .to_ascii_lowercase();
+    if pattern.is_empty() || pattern.ends_with('.') || pattern.contains("..") {
+        return None;
+    }
+    let has_wildcard = pattern.contains(['*', '?']);
+    if has_wildcard {
+        // Wildcard rules are hostname patterns, not URLs. Validate labels
+        // directly so literal text can never collide with placeholder tokens.
+        if pattern.starts_with('[')
+            || pattern.parse::<std::net::IpAddr>().is_ok()
+            || pattern.split('.').any(|label| {
+                label.is_empty()
+                    || label.starts_with('-')
+                    || label.ends_with('-')
+                    || !label.bytes().all(|byte| {
+                        byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'*' | b'?')
+                    })
+            })
+        {
+            return None;
+        }
+        return Some(pattern);
+    }
+
+    // URL parsing supplies canonical IP and IDNA handling for literal hosts.
+    let parsed = Url::parse(&format!("http://{pattern}")).ok()?;
+    if parsed.port().is_some() || parsed.path() != "/" || parsed.query().is_some() {
+        return None;
+    }
+    parsed.host_str().map(str::to_ascii_lowercase)
+}
+
+fn normalized_check_host(host_or_url: &str) -> Option<String> {
+    let input = host_or_url.trim();
+    if input.is_empty()
+        || input.starts_with("//")
+        || input.starts_with("\\\\")
+        || input.chars().any(char::is_control)
+    {
+        return None;
+    }
+    let parsed = if input.contains("://") {
+        Url::parse(input).ok()?
+    } else {
+        Url::parse(&format!("http://{input}")).ok()?
+    };
+    if !matches!(parsed.scheme(), "http" | "https")
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+    {
+        return None;
+    }
+    parsed
+        .host_str()
+        .map(|host| host.trim_end_matches('.').to_lowercase())
+        .filter(|host| !host.is_empty())
+}
+
+#[cfg(test)]
+mod network_domain_tests {
+    use super::check_network_domain;
+
+    fn allowed(pattern: &str, candidate: &str) -> bool {
+        check_network_domain(candidate, &[pattern.to_string()], false)
+    }
+
+    #[test]
+    fn parses_authorities_instead_of_splitting_url_text() {
+        assert!(allowed(
+            "api.example.com",
+            "https://api.example.com:8443/v1"
+        ));
+        assert!(allowed("*.example.com", "https://api.example.com/v1"));
+        assert!(allowed("*.example.com", "https://example.com/v1"));
+        assert!(!allowed(
+            "api.example.com",
+            "https://api.example.com.evil.test/"
+        ));
+        assert!(!allowed(
+            "api.example.com",
+            "https://api.example.com@evil.test/"
+        ));
+        // The old colon-splitting parser treated the userinfo prefix as the
+        // hostname and allowed this URL even though its actual host is evil.test.
+        assert!(!allowed(
+            "api.example.com",
+            "https://api.example.com:443@evil.test/"
+        ));
+        assert!(!allowed("api.example.com", "ftp://api.example.com/file"));
+        assert!(!allowed("api.example.com", "https://api.example.com:bad/"));
+    }
+
+    #[test]
+    fn handles_ip_literals_ports_and_rejects_ambiguous_authorities() {
+        assert!(allowed("127.0.0.1", "http://127.0.0.1:8080/health"));
+        assert!(allowed("[::1]", "http://[::1]:8080/health"));
+        assert!(!allowed("127.0.0.1", "http://127.0.0.10/"));
+        assert!(!allowed("api.example.com", "//api.example.com/path"));
+        assert!(!allowed("*.example.com", "https://notexample.com/"));
+        assert!(!allowed("*.example.com", "https://example.com.evil.test/"));
+        assert!(allowed("*.example.com", "https://a.b.example.com/"));
+    }
+
+    #[test]
+    fn wildcard_patterns_do_not_collide_with_literal_pattern_text() {
+        assert!(allowed(
+            "*.ishwildcardtoken.com",
+            "https://api.ishwildcardtoken.com"
+        ));
+        assert!(allowed(
+            "*.ishquestiontoken.com",
+            "https://api.ishquestiontoken.com"
+        ));
+        assert!(allowed(
+            "ishwildcardtoken.com",
+            "https://ishwildcardtoken.com"
+        ));
+        assert!(allowed(
+            "ishquestiontoken.com",
+            "https://ishquestiontoken.com"
+        ));
+        assert!(!allowed("api?.example.com", "https://api.example.com.evil"));
+        assert!(!allowed("bad..example.com", "https://bad.example.com"));
+        assert!(!allowed("api.example.com/path", "https://api.example.com"));
+    }
+
+    #[test]
+    fn empty_allowlist_retains_explicit_default_policy() {
+        assert!(!check_network_domain("not a URL", &[], true));
+        assert!(check_network_domain("https://example.com", &[], true));
+        assert!(!check_network_domain("https://example.com", &[], false));
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

@@ -580,6 +580,7 @@ impl LocalSandbox {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
+        configure_child_environment(&mut process);
         configure_process_limits(process.as_std_mut(), limits)?;
         let child = process
             .spawn()
@@ -957,6 +958,30 @@ impl LocalSandbox {
     }
 }
 
+/// Do not pass the parent application's credentials or other ambient
+/// environment to child processes. Preserve ordinary process-discovery,
+/// locale, and temporary-directory settings; a caller may then add explicit
+/// child-specific environment values.
+pub(crate) fn configure_child_environment(process: &mut tokio::process::Command) {
+    process.env_clear();
+    for key in [
+        "PATH",
+        "PATHEXT",
+        "SystemRoot",
+        "WINDIR",
+        "TEMP",
+        "TMP",
+        "TMPDIR",
+        "LANG",
+        "LC_ALL",
+        "TERM",
+    ] {
+        if let Some(value) = std::env::var_os(key) {
+            process.env(key, value);
+        }
+    }
+}
+
 #[cfg(unix)]
 fn shell_command(command: &str) -> tokio::process::Command {
     use std::os::unix::process::CommandExt;
@@ -1156,6 +1181,33 @@ mod profile_tests {
         let root = std::env::temp_dir().join(format!("ish-process-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&root).unwrap();
         root
+    }
+
+    #[tokio::test]
+    async fn shell_process_does_not_inherit_application_credentials() {
+        #[cfg(unix)]
+        let command = "test -z \"${ISH_HARNESS_AUDIT_CANARY+x}\"";
+        #[cfg(windows)]
+        let command = "if defined ISH_HARNESS_AUDIT_CANARY exit /b 1";
+        let mut process = shell_command(command);
+        process.env("ISH_HARNESS_AUDIT_CANARY", "harmless-canary-value");
+        configure_child_environment(&mut process);
+        let output = process.output().await.unwrap();
+        assert!(output.status.success());
+        assert!(output.stdout.is_empty());
+    }
+
+    #[tokio::test]
+    async fn explicit_child_environment_survives_parent_environment_clearing() {
+        #[cfg(unix)]
+        let command = "test \"$ISH_CHILD_CONFIG\" = explicit-value";
+        #[cfg(windows)]
+        let command = "if not \"%ISH_CHILD_CONFIG%\"==\"explicit-value\" exit /b 1";
+        let mut process = shell_command(command);
+        configure_child_environment(&mut process);
+        process.env("ISH_CHILD_CONFIG", "explicit-value");
+        let output = process.output().await.unwrap();
+        assert!(output.status.success());
     }
 
     #[test]
