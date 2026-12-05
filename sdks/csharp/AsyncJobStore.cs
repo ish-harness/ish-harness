@@ -9,6 +9,8 @@ public sealed class AsyncJobStore : IDisposable
     private readonly string _handle;
     private bool _disposed;
 
+    internal string Handle => _handle;
+
     public AsyncJobStore(IshClient client, string? databasePath = null)
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
@@ -50,6 +52,17 @@ public sealed class AsyncJobStore : IDisposable
             else payload["result"] = result;
         }
         return _client.Call("async_jobs.callback_result", payload);
+    }
+
+    internal JsonElement ToolAction(string toolName, JsonElement arguments, IReadOnlyList<string> subagents)
+    {
+        return _client.Call("async_jobs.tool_action", new
+        {
+            handle = _handle,
+            tool_name = toolName,
+            arguments,
+            subagents,
+        });
     }
     public JsonElement Reconcile(string jobId, string outcome, string detail) =>
         Job("async_jobs.reconcile", new { job_id = jobId, outcome, detail });

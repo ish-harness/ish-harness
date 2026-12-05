@@ -438,6 +438,26 @@ def main() -> int:
             if cap in operations and cap in current_direct_operations:
                 actual_operations = sorted(current_direct_operations)
                 detail = {**detail, "kind": "direct_operation_call"}
+            elif cap in operations:
+                # Keep one-hop and short named wrapper chains as explicit
+                # evidence instead of marking them unresolved just because
+                # the operation literal lives in a focused helper. The
+                # checker independently walks and verifies this exact chain
+                # against current source before accepting the record.
+                for method in method_bodies:
+                    body_excerpt = method.get("body_excerpt") or ""
+                    source_path = method.get("source") or ""
+                    if checker.trace_go_ts_operation(
+                        sdk,
+                        body_excerpt,
+                        item.get("type"),
+                        source_path,
+                        item.get("name") or "<callable>",
+                        cap,
+                    ):
+                        actual_operations = [cap]
+                        detail = {**detail, "kind": "named_delegate"}
+                        break
             row["call_evidence"] = {
                 "kind": "go_ts_source_audit",
                 "evidence": {

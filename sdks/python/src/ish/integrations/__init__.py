@@ -49,6 +49,7 @@ from .protocols import (
     A2AMessage,
     A2ARouter,
     AGUIEvent,
+    AGUIStream,
 )
 
 __all__ = [
@@ -97,4 +98,5 @@ __all__ = [
     "A2AMessage",
     "A2ARouter",
     "AGUIEvent",
+    "AGUIStream",
 ]

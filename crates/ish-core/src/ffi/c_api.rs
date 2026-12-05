@@ -4,7 +4,7 @@ use async_trait::async_trait;
 /// Standard C-ABI entry point for P/Invoke (C#), JNA/JNI/Panama (Java), Koffi/FFI (TypeScript/Node), cgo (Go).
 #[no_mangle]
 pub extern "C" fn ish_ffi_abi_version() -> u32 {
-    0x0001_0063
+    0x0001_0064
 }
 
 struct CStorageConnector {

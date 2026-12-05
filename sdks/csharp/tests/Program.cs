@@ -44,6 +44,27 @@ var library = Environment.GetEnvironmentVariable("ISH_NATIVE_LIBRARY")
             : OperatingSystem.IsMacOS() ? "libish_core.dylib"
             : "libish_core.so"));
 using var client = new IshClient(library);
+
+const string documentIndexSource = "service:\n  name: ledger\n  retries: 4\n";
+var documentIndex = new DocumentIndex(client, documentIndexSource);
+using (documentIndex)
+{
+    Check(documentIndex.Inspect().Contains("format=yaml"), "Rust did not detect the document's YAML format.");
+    Check(documentIndex.Search("ledger").Contains("ledger"), "Rust document search did not find the fixture.");
+    Check(documentIndex.Compare(new[] { ("name", "ledger") }).Contains("name:"), "Rust did not compare the labeled query.");
+    Check(documentIndex.Read(path: "service.name") == "path=service.name\n\"ledger\"", "Rust did not resolve the document path.");
+    Check(documentIndex.Read(full: true) == documentIndexSource, "Rust did not return the full source verbatim.");
+    Check(documentIndex.Stats().GetProperty("search_calls").GetInt64() == 2, "Rust did not retain document search counters.");
+}
+try
+{
+    _ = documentIndex.Stats();
+    throw new InvalidOperationException("Rust accepted a closed document index handle.");
+}
+catch (IshException error)
+{
+    Check(error.Message.Contains("Invalid document index handle", StringComparison.Ordinal), error.Message);
+}
 try
 {
     _ = client.Call("");
@@ -731,6 +752,26 @@ using var hostSubagentArguments = JsonDocument.Parse("{\"subagent_name\":\"host_
 var hostSubagentResult = await hostSubagentTool.Execute!(hostSubagentArguments.RootElement, CancellationToken.None);
 Check(hostSubagentCalls == 1 && Equals(hostSubagentResult, "host-child-result"),
     "The host-subagent callback did not survive request preparation with ContextStore.");
+
+using (var fleet = new AsyncDelegationFleet(client))
+{
+    var callbackPrompt = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+    fleet.RegisterSubagent("fleet_worker", (_, prompt) =>
+    {
+        callbackPrompt.TrySetResult(prompt);
+        return ValueTask.FromResult("fleet callback result");
+    });
+    var fleetTools = fleet.GetTools();
+    Check(fleetTools.Count == 6 && fleetTools.All(tool => tool.Parameters.HasValue),
+        "AsyncDelegationFleet did not use the six Rust-provided tool descriptors.");
+    var launchTool = fleetTools.Single(tool => tool.Name == "launch_subagent");
+    using var fleetArguments = JsonDocument.Parse("{\"subagent_name\":\"fleet_worker\",\"prompt\":\"inspect the workspace\"}");
+    var fleetResponse = await launchTool.Execute!(fleetArguments.RootElement, CancellationToken.None);
+    Check((fleetResponse as string)?.Contains("launched in background", StringComparison.Ordinal) == true,
+        "AsyncDelegationFleet did not return Rust's launch response.");
+    Check(await callbackPrompt.Task.WaitAsync(TimeSpan.FromSeconds(2)) == "inspect the workspace",
+        "AsyncDelegationFleet did not schedule the host callback with Rust's prompt.");
+}
 
 var explicitRequest = new AgentRunRequest { PassByReference = true, Context = explicitContext };
 var explicitPrepared = client.PrepareAgentRequest(explicitRequest);

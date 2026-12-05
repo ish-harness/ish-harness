@@ -2457,6 +2457,8 @@ func NewOTelInterceptor(client *IshClient, options OTelInterceptorOptions, genai
 	return &OTelInterceptor{client: client, handle: asString(created["handle"])}, nil
 }
 
+func (o *OTelInterceptor) Handle() string { return o.handle }
+
 func (o *OTelInterceptor) ExportedSpans() ([]map[string]any, error) {
 	result, err := o.client.Invoke("otel.exporter.spans", map[string]any{"handle": o.handle})
 	if err != nil {

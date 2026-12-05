@@ -1210,6 +1210,33 @@
           "context_offload_rejects_negative_max_bytes": true,
           "context_offload_rejects_negative_preview_chars": true,
           "context_offload_invalid_output_error": "output must be a string",
+          "async_delegation": {
+            "tool_names": ["launch_subagent", "check_subagent", "update_subagent", "cancel_subagent", "list_subagents", "reconcile_subagent"],
+            "unknown_subagent_text": "Error: Unknown subagent 'missing'. Available: worker",
+            "launch_action": "launch",
+            "launch_status": "running",
+            "callback_updated": true,
+            "completed_status": "completed",
+            "completed_text_contains_result": true
+          },
+          "document_index": {
+            "format": "markdown",
+            "inspect_has_section": true,
+            "search_has_deployment": true,
+            "compare_has_labels": true,
+            "read_has_title": true,
+            "inspect_calls": 1,
+            "search_calls": 3,
+            "read_calls": 1
+          },
+          "agui_stream": {
+            "status": "event",
+            "event_type": "token",
+            "data": {"text": "hello"},
+            "sse": "event: token\ndata: {\"event_type\": \"token\", \"data\": {\"text\":\"hello\"}, \"timestamp\": 123.0}\n\n",
+            "closed_status": "closed",
+            "closed_emit_rejected": true
+          },
           "centralized_ops": {
             "skill_activation": {
               "name": "release",

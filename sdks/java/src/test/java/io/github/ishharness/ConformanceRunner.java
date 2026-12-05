@@ -1873,6 +1873,80 @@ public final class ConformanceRunner {
           helperResults.put("context_offload_rejects_negative_max_bytes", rejectsNegativeOffloadMaxBytes);
           helperResults.put("context_offload_rejects_negative_preview_chars", rejectsNegativePreviewChars);
           helperResults.put("context_offload_invalid_output_error", invalidOutputError);
+          if (testCase.path("id").asText().equals("portable_rust_helper_apis")) {
+            String fleetHandle = ish.invoke("async_jobs.create", JSON.createObjectNode()).path("handle").asText();
+            try {
+              var fleetTools = ish.invoke("async_job.tool_definitions", JSON.createObjectNode()).path("tools");
+              ObjectNode unknownRequest = JSON.createObjectNode().put("handle", fleetHandle).put("tool_name", "launch_subagent");
+              unknownRequest.set("arguments", JSON.createObjectNode().put("subagent_name", "missing").put("prompt", "work"));
+              unknownRequest.set("subagents", JSON.valueToTree(List.of("worker")));
+              var unknown = ish.invoke("async_jobs.tool_action", unknownRequest);
+              ObjectNode launchRequest = JSON.createObjectNode().put("handle", fleetHandle).put("tool_name", "launch_subagent");
+              launchRequest.set("arguments", JSON.createObjectNode().put("subagent_name", "worker").put("prompt", "work"));
+              launchRequest.set("subagents", JSON.valueToTree(List.of("worker")));
+              var launched = ish.invoke("async_jobs.tool_action", launchRequest);
+              String jobId = launched.path("job").path("job_id").asText();
+              var callbackResult = ish.invoke("async_jobs.callback_result", JSON.createObjectNode()
+                  .put("handle", fleetHandle).put("job_id", jobId).put("result", "fixture result"));
+              ObjectNode checkRequest = JSON.createObjectNode().put("handle", fleetHandle).put("tool_name", "check_subagent");
+              checkRequest.set("arguments", JSON.createObjectNode().put("job_id", jobId));
+              checkRequest.set("subagents", JSON.valueToTree(List.of("worker")));
+              var checked = ish.invoke("async_jobs.tool_action", checkRequest);
+              ObjectNode asyncDelegation = JSON.createObjectNode();
+              asyncDelegation.set("tool_names", JSON.valueToTree(fleetTools.findValuesAsText("name")));
+              asyncDelegation.put("unknown_subagent_text", unknown.path("text").asText());
+              asyncDelegation.put("launch_action", launched.path("action").asText());
+              asyncDelegation.put("launch_status", launched.path("job").path("status").asText());
+              asyncDelegation.put("callback_updated", callbackResult.path("updated").asBoolean());
+              asyncDelegation.put("completed_status", callbackResult.path("status").asText());
+              asyncDelegation.put("completed_text_contains_result", checked.path("text").asText().contains("fixture result"));
+              helperResults.set("async_delegation", asyncDelegation);
+              String source = "# Release Guide\n\nAlpha describes deployment.\n\nBeta describes rollback.\n";
+              String indexHandle = ish.invoke("document_index.create", JSON.createObjectNode().put("source", source).put("format_hint", "markdown")).path("handle").asText();
+              String inspected = ish.invoke("document_index.inspect", JSON.createObjectNode().put("handle", indexHandle)).path("output").asText();
+              String searched = ish.invoke("document_index.search", JSON.createObjectNode().put("handle", indexHandle).put("query", "deployment")).path("output").asText();
+              ObjectNode compareRequest = JSON.createObjectNode().put("handle", indexHandle);
+              compareRequest.set("queries", JSON.valueToTree(List.of(Map.of("label", "deploy", "query", "deployment"), Map.of("label", "rollback", "query", "rollback"))));
+              String compared = ish.invoke("document_index.compare", compareRequest).path("output").asText();
+              String read = ish.invoke("document_index.read", JSON.createObjectNode().put("handle", indexHandle).put("start_line", 1).put("end_line", 2)).path("output").asText();
+              var indexStats = ish.invoke("document_index.stats", JSON.createObjectNode().put("handle", indexHandle));
+              ObjectNode indexResult = JSON.createObjectNode();
+              indexResult.set("format", indexStats.path("format").deepCopy());
+              indexResult.put("inspect_has_section", inspected.contains("Release Guide"));
+              indexResult.put("search_has_deployment", searched.contains("deployment"));
+              indexResult.put("compare_has_labels", compared.contains("deploy:") && compared.contains("rollback:"));
+              indexResult.put("read_has_title", read.contains("Release Guide"));
+              indexResult.set("inspect_calls", indexStats.path("inspect_calls").deepCopy());
+              indexResult.set("search_calls", indexStats.path("search_calls").deepCopy());
+              indexResult.set("read_calls", indexStats.path("read_calls").deepCopy());
+              helperResults.set("document_index", indexResult);
+              ish.invoke("handle.close", JSON.createObjectNode().put("handle", indexHandle));
+              String streamHandle = ish.invoke("agui.stream.create", JSON.createObjectNode()).path("handle").asText();
+              ObjectNode emitRequest = JSON.createObjectNode().put("handle", streamHandle).put("event_type", "token").put("timestamp", 123.0);
+              emitRequest.set("data", JSON.createObjectNode().put("text", "hello"));
+              ish.invoke("agui.stream.emit", emitRequest);
+              var streamEvent = ish.invoke("agui.stream.receive", JSON.createObjectNode().put("handle", streamHandle));
+              ish.invoke("agui.stream.close", JSON.createObjectNode().put("handle", streamHandle));
+              var closedEvent = ish.invoke("agui.stream.receive", JSON.createObjectNode().put("handle", streamHandle));
+              boolean closedEmitRejected = false;
+              try {
+                ObjectNode rejectedEmit = JSON.createObjectNode().put("handle", streamHandle).put("event_type", "done").put("timestamp", 123.0);
+                rejectedEmit.set("data", JSON.createObjectNode());
+                ish.invoke("agui.stream.emit", rejectedEmit);
+              } catch (RuntimeException expected) { closedEmitRejected = true; }
+              ObjectNode aguiResult = JSON.createObjectNode();
+              aguiResult.set("status", streamEvent.path("status").deepCopy());
+              aguiResult.set("event_type", streamEvent.path("event").path("event_type").deepCopy());
+              aguiResult.set("data", streamEvent.path("event").path("data").deepCopy());
+              aguiResult.set("sse", streamEvent.path("sse").deepCopy());
+              aguiResult.set("closed_status", closedEvent.path("status").deepCopy());
+              aguiResult.put("closed_emit_rejected", closedEmitRejected);
+              helperResults.set("agui_stream", aguiResult);
+              ish.invoke("handle.close", JSON.createObjectNode().put("handle", streamHandle));
+            } finally {
+              ish.invoke("handle.close", JSON.createObjectNode().put("handle", fleetHandle));
+            }
+          }
           if ((testCase.path("id").asText().equals("workflow_spec_validation") || testCase.path("id").asText().equals("workflow_fanout_conditional_loop_and_replay"))) {
             try (var graphStore = PersistenceStore.fromConnector(ish, new ConformanceStorageConnector(), "Memory", 1024L, "Reject")) {
               JsonNode branches = JSON.readTree("[{\"when\":{\"all\":[{\"op\":\"lt\",\"path\":\"score\",\"value\":0.8},{\"op\":\"gte\",\"path\":\"score\",\"value\":0}]},\"to\":\"draft\"}]");

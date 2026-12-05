@@ -15,6 +15,19 @@ public final class AsyncJobStore implements AutoCloseable {
   private final String handle;
   private boolean closed;
 
+  String handle() {
+    return handle;
+  }
+
+  JsonNode toolAction(String toolName, JsonNode arguments, List<String> subagents) {
+    Map<String, Object> payload = new LinkedHashMap<>();
+    payload.put("handle", handle);
+    payload.put("tool_name", toolName);
+    payload.put("arguments", arguments);
+    payload.put("subagents", subagents);
+    return client.invoke("async_jobs.tool_action", JSON.valueToTree(payload));
+  }
+
   public AsyncJobStore(IshClient client) {
     this(client, null);
   }

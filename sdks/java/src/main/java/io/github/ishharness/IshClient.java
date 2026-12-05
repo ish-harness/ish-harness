@@ -2087,6 +2087,14 @@ public final class IshClient implements AutoCloseable {
     }
   }
 
+  public record LifecycleObserver(
+      String kind, String handle, List<String> events,
+      @com.fasterxml.jackson.annotation.JsonProperty("entity_types") List<String> entityTypes) {
+    public LifecycleObserver(String kind, String handle) {
+      this(kind, handle, null, null);
+    }
+  }
+
   public static final class AgentRequest implements AutoCloseable {
     private final ObjectNode payload = JSON.createObjectNode();
     private final Map<String, ToolInvoker> hostTools = new ConcurrentHashMap<>();
@@ -2559,6 +2567,11 @@ public final class IshClient implements AutoCloseable {
 
     public AgentRequest dataPlanePolicy(JsonNode policy) {
       return putObject("data_plane_policy", policy);
+    }
+
+    public AgentRequest lifecycleObservers(List<LifecycleObserver> observers) {
+      payload.set("lifecycle_observers", JSON.valueToTree(observers));
+      return this;
     }
 
     public AgentRequest dataPolicyHandle(String handle) {

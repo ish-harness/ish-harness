@@ -1,7 +1,11 @@
 import json
+import asyncio
+import inspect
 from dataclasses import dataclass
-from typing import Any, Literal, Optional
+from typing import Any, Callable, Literal, Optional
 from ish import _ish_core
+from ish.abi import abi_invoke
+from .base import Tool
 from .types import _BaseTypeMixin
 
 
@@ -130,3 +134,106 @@ class AsyncJobStore:
             return
         self._closed = True
         self._native = None
+
+
+class AsyncDelegationFleet:
+    """Schedule host subagent callbacks around Rust-owned durable job actions."""
+
+    def __init__(
+        self,
+        subagents: Optional[dict[str, Callable[[str], Any]]] = None,
+        persistence_path: Optional[str] = None,
+    ):
+        payload = {} if persistence_path is None else {"db_path": persistence_path}
+        self._handle = abi_invoke("async_jobs.create", payload)["handle"]
+        self._subagents: dict[str, Callable[[str], Any]] = {}
+        self._tasks: dict[str, asyncio.Task[None]] = {}
+        self._closed = False
+        for name, callback in (subagents or {}).items():
+            self.register_subagent(name, callback)
+
+    def register_subagent(self, name: str, callback: Callable[[str], Any]) -> None:
+        abi_invoke("async_job.format", {"action": "validate_name", "subagent_name": name})
+        if not callable(callback):
+            raise TypeError("subagent callback must be callable")
+        self._subagents[name] = callback
+
+    def get_tools(self) -> list[Tool]:
+        definitions = abi_invoke("async_job.tool_definitions", {})["tools"]
+        return [
+            Tool(
+                func=lambda _name=definition["name"], **arguments: self._tool_action(_name, arguments),
+                name=definition["name"],
+                description=definition.get("description"),
+                parameters_schema=definition.get("parameters"),
+            )
+            for definition in definitions
+        ]
+
+    async def _run_callback(self, job: dict[str, Any], callback: Callable[[str], Any]) -> None:
+        job_id = job["job_id"]
+        try:
+            result = callback(job["prompt"])
+            if inspect.isawaitable(result):
+                result = await result
+            if hasattr(result, "content"):
+                result = result.content
+            if not isinstance(result, str):
+                raise TypeError("subagent callback must return str")
+            abi_invoke(
+                "async_jobs.callback_result",
+                {"handle": self._handle, "job_id": job_id, "result": result},
+            )
+        except asyncio.CancelledError:
+            abi_invoke(
+                "async_jobs.callback_result",
+                {"handle": self._handle, "job_id": job_id, "cancelled": True},
+            )
+        except Exception as error:
+            abi_invoke(
+                "async_jobs.callback_result",
+                {"handle": self._handle, "job_id": job_id, "error": str(error)},
+            )
+        finally:
+            self._tasks.pop(job_id, None)
+
+    def _tool_action(self, tool_name: str, arguments: dict[str, Any]) -> str:
+        result = abi_invoke(
+            "async_jobs.tool_action",
+            {
+                "handle": self._handle,
+                "tool_name": tool_name,
+                "arguments": arguments,
+                "subagents": list(self._subagents),
+            },
+        )
+        if result["action"] == "launch":
+            job = result["job"]
+            callback = self._subagents[job["subagent_name"]]
+            task = asyncio.create_task(self._run_callback(job, callback))
+            self._tasks[job["job_id"]] = task
+        elif result["action"] == "cancel" and result.get("cancel_callback"):
+            task = self._tasks.get(arguments.get("job_id", ""))
+            if task is not None:
+                task.cancel()
+        return result["text"]
+
+    async def close(self) -> None:
+        if self._closed:
+            return
+        for job_id, task in list(self._tasks.items()):
+            abi_invoke(
+                "async_jobs.cancel",
+                {"handle": self._handle, "job_id": job_id},
+            )
+            task.cancel()
+        if self._tasks:
+            await asyncio.gather(*list(self._tasks.values()), return_exceptions=True)
+        abi_invoke("handle.close", {"handle": self._handle})
+        self._closed = True
+
+    async def __aenter__(self) -> "AsyncDelegationFleet":
+        return self
+
+    async def __aexit__(self, *_: Any) -> None:
+        await self.close()

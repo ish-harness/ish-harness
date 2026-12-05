@@ -346,7 +346,7 @@ def _resolve_declaration_body(sdk: str, item: dict, checker) -> tuple[str, str] 
 
 
 FFI_MARKERS = {
-    "python": re.compile(r"(?:_ish_core\.|ish_invoke_json_py|\b(?:_invoke|_invoke_core|_context_operation|_sandbox_operation|_rust_operation)\s*\(|\.(?:invoke|run|stream)\s*\(|\._(?:native|logger|metrics|otel|core|rust)[A-Za-z0-9_]*\.[A-Za-z_]\w*\s*\(|\._(?:native_otel|rust_otel)\s*\()"),
+    "python": re.compile(r"(?:_ish_core\.|ish_invoke_json_py|\b(?:abi_invoke|_agui_operation|_invoke|_invoke_core|_context_operation|_sandbox_operation|_rust_operation)\s*\(|\.(?:invoke|run|stream)\s*\(|\._(?:native|logger|metrics|otel|core|rust)[A-Za-z0-9_]*\.[A-Za-z_]\w*\s*\(|\._(?:native_otel|rust_otel)\s*\()"),
     "typescript": re.compile(r"(?:invokeRustOperation|\.(?:invoke|call)(?:\s*<[^>]+>)?\s*\(|\.runAgent\w*\s*\(|loadNativeAgentAddon\(\)\.[A-Za-z_$][\w$]*\s*\()"),
     "go": re.compile(r"(?:\.Invoke\s*\(|\.InvokeRaw\s*\(|ish_ffi_call|\binvoke\s*\(|\.RunAgent\s*\(|\.bridge\.\w+\s*\(|\.Run\s*\()"),
     "csharp": re.compile(r"(?:\.Call\s*\(|\.Invoke\s*\(|ish_ffi_call|NativeMethods\.|\.RunAgent\s*\(|\.RunTransactionalSideEffectAsync\s*\(|\._protocol\.ServerDispatch\w*\s*\()"),
@@ -359,6 +359,40 @@ def reaches_native(sdk: str, item: dict, checker, body: str) -> bool:
         return True
     if sdk == "python" and is_native_pyo3_export(item):
         return True
+    # A deliberately thin Python facade can specialize a Rust-backed base
+    # method via ``super()`` (for example, ProgressiveContext fixes the
+    # Blackboard-only option while Context.get_tools obtains descriptors
+    # from context.agent_tools). Follow that concrete inherited implementation
+    # rather than treating the override as a local helper or a Rust path by
+    # name alone.
+    if sdk == "python" and re.search(r"\bsuper\s*\(\s*\)\s*\.\w+\s*\(", body):
+        owner = (item.get("type") or "").split(".")[-1]
+        for source in checker.source_files(ROOT / "sdks/python"):
+            try:
+                tree = ast.parse(source.read_text(errors="ignore"))
+            except SyntaxError:
+                continue
+            child = next((node for node in ast.walk(tree)
+                          if isinstance(node, ast.ClassDef) and node.name == owner), None)
+            if child is None:
+                continue
+            method_name = item.get("name", "")
+            base_names = [base.id for base in child.bases if isinstance(base, ast.Name)]
+            class_index = python_class_index()
+            for base_name in base_names:
+                for base in class_index.get(base_name, []):
+                    for member in base.body:
+                        if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)) and member.name == method_name:
+                            inherited = ast.unparse(member)
+                            if FFI_MARKERS["python"].search(inherited):
+                                return True
+                            refs = set(re.findall(r"\b([A-Za-z_]\w*)\s*\(", inherited))
+                            for helper in refs:
+                                candidate = checker.python_callable_body(
+                                    source.read_text(errors="ignore"), f"{base_name}.{helper}"
+                                )
+                                if candidate and FFI_MARKERS["python"].search(candidate):
+                                    return True
     # Follow one same-file helper edge. Only count a helper if its body itself
     # reaches a native bridge; arbitrary local processing is not a bridge.
     name_pattern = re.compile(r"\b([A-Za-z_$][\w$]*)\s*\(")
@@ -975,15 +1009,48 @@ def is_pure_getter(item: dict, body: tuple[str, str] | None) -> bool:
         # source-resolution failures look like harmless property accessors.
         return False
     source = body[1].strip()
-    if item.get("sdk") == "python" and source.startswith(("def ", "async def ")):
+    python_source = re.sub(r"^(?:@[A-Za-z_][\w.]*(?:\([^\n]*\))?\s*\n)+", "", source)
+    if item.get("sdk") == "python" and python_source.startswith(("def ", "async def ")):
         try:
-            parsed = ast.parse(source)
+            parsed = ast.parse(python_source)
             fn = next(n for n in parsed.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)))
             if len(fn.body) == 1 and isinstance(fn.body[0], ast.Return):
                 value = fn.body[0].value
+                if (
+                    item.get("kind") == "property"
+                    and isinstance(value, ast.Attribute)
+                    and isinstance(value.value, ast.Name)
+                    and value.value.id == "self"
+                    and value.attr.startswith("_")
+                ):
+                    return True
                 if isinstance(value, ast.Attribute) and isinstance(value.value, ast.Attribute):
                     if isinstance(value.value.value, ast.Name) and value.value.value.id == "self" and value.value.attr.startswith("_"):
                         return True
+            # Opaque native handle properties may guard access with the
+            # wrapper's closed-state check. This is resource-lifecycle glue;
+            # the returned value itself comes directly from the Rust handle.
+            if item.get("kind") == "property" and item.get("name", "").lower().endswith("handle") and len(fn.body) == 2:
+                first, second = fn.body
+                guarded = (
+                    isinstance(first, ast.Expr)
+                    and isinstance(first.value, ast.Call)
+                    and isinstance(first.value.func, ast.Attribute)
+                    and isinstance(first.value.func.value, ast.Name)
+                    and first.value.func.value.id == "self"
+                    and first.value.func.attr == "_ensure_open"
+                )
+                returned_native_handle = (
+                    isinstance(second, ast.Return)
+                    and isinstance(second.value, ast.Attribute)
+                    and second.value.attr == "handle"
+                    and isinstance(second.value.value, ast.Attribute)
+                    and isinstance(second.value.value.value, ast.Name)
+                    and second.value.value.value.id == "self"
+                    and second.value.value.attr.startswith("_")
+                )
+                if guarded and returned_native_handle:
+                    return True
         except (SyntaxError, StopIteration):
             pass
     if item.get("sdk") == "csharp" and item.get("kind") == "property":

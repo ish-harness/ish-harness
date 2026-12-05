@@ -227,6 +227,36 @@ class AGUIEvent(_BaseTypeMixin):
     )["sse"]
 
 
+class AGUIStream:
+    """Shared Rust AG-UI stream with FIFO delivery."""
+
+    def __init__(self) -> None:
+        self._handle = _agui_operation("agui.stream.create")["handle"]
+
+    def emit(
+        self, event_type: str, data: Any, timestamp: float | None = None
+    ) -> float:
+        return _agui_operation(
+            "agui.stream.emit",
+            handle=self._handle,
+            event_type=event_type,
+            data=data,
+            timestamp=timestamp,
+        )["timestamp"]
+
+    def receive(self) -> dict[str, Any]:
+        """Read the next queued event, or return its empty or closed status."""
+        return _agui_operation("agui.stream.receive", handle=self._handle)
+
+    def close(self) -> None:
+        """Finish the stream. Queued events remain available to receive."""
+        _agui_operation("agui.stream.close", handle=self._handle)
+
+    def dispose(self) -> None:
+        """Release the stream handle and discard any unread events."""
+        _agui_operation("handle.close", handle=self._handle)
+
+
 __all__ = [
     "MCPClient",
     "MCPToolDefinition",
@@ -242,4 +272,5 @@ __all__ = [
     "A2AMessage",
     "A2ARouter",
     "AGUIEvent",
+    "AGUIStream",
 ]

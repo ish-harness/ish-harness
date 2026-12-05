@@ -31,6 +31,7 @@ from .base import (
 from .runner import Runner
 from .workflows import DurableWorkflow, StepPrimitive, Step, Condition, condition, step
 from .interceptors import (
+    LifecycleObserver,
     Metrics,
     MetricsInterceptor,
     OTelInterceptor,
@@ -48,13 +49,14 @@ from .permissions import (
     PolicyDecision,
     SecretMasker,
 )
-from .async_delegation import AsyncJob, AsyncJobStore
+from .async_delegation import AsyncDelegationFleet, AsyncJob, AsyncJobStore
 from .agent import Agent, RemoteAgent
 
 __all__ = [
     "RemoteAgent",
     "EntityType",
     "LifecycleContext",
+    "LifecycleObserver",
     "AgentResult",
     "ChatMessage",
     "ToolCall",
@@ -96,5 +98,6 @@ __all__ = [
     "Plan",
     "AsyncJob",
     "AsyncJobStore",
+    "AsyncDelegationFleet",
     "Agent",
 ]

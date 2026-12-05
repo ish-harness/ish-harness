@@ -20,7 +20,7 @@ async-iterable events.
 The Rust operation client can access shared features already implemented in
 the ABI, including context, skills, workflow steps, persistence, evaluation,
 MCP protocol operations, and sandbox operations. Typed composition helpers are available through the SDK facade. The Rust ABI schema catalog
-currently describes 208 of the 361 declared operations. All declared
+currently describes 219 of the 372 declared operations. All declared
 operations remain callable with `invoke()`; `validate()` reports whether a
 schema is available for the selected operation. Host model adapters and
 transport integrations remain language-specific bridges; shared execution and

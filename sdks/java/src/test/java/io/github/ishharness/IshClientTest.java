@@ -40,6 +40,66 @@ import org.junit.jupiter.api.Test;
 
 class IshClientTest {
   @Test
+  void asyncDelegationFleetUsesRustToolsAndSchedulesHostCallback() throws Exception {
+    String library = System.getenv("ISH_NATIVE_LIBRARY");
+    Assumptions.assumeTrue(library != null && Files.isRegularFile(Path.of(library)));
+    var mapper = new ObjectMapper();
+    var prompt = new AtomicReference<String>();
+    var callbackFinished = new CountDownLatch(1);
+    try (var ish = new IshClient(Path.of(library));
+        var fleet = new AsyncDelegationFleet(ish);
+        var request = new IshClient.AgentRequest("fixture", "Delegate then answer.", "Inspect this")) {
+      fleet.registerSubagent(
+          "fleet_worker",
+          value -> {
+            prompt.set(value);
+            callbackFinished.countDown();
+            return CompletableFuture.completedFuture("worker complete");
+          });
+      fleet.addTools(request);
+      AtomicInteger modelCalls = new AtomicInteger();
+      request.modelProvider(
+          modelRequest -> {
+            if (modelCalls.incrementAndGet() == 1) {
+              return Map.of(
+                  "content", "",
+                  "tool_calls",
+                  List.of(
+                      Map.of(
+                          "id", "fleet-call",
+                          "name", "launch_subagent",
+                          "arguments",
+                          Map.of("subagent_name", "fleet_worker", "prompt", "inspect the workspace"))),
+                  "prompt_tokens", 1,
+                  "completion_tokens", 1,
+                  "total_tokens", 2,
+                  "latency_ms", 0.1,
+                  "provider", "fixture",
+                  "model", "fixture");
+            }
+            return Map.of(
+                "content", "delegation accepted",
+                "tool_calls", List.of(),
+                "prompt_tokens", 1,
+                "completion_tokens", 1,
+                "total_tokens", 2,
+                "latency_ms", 0.1,
+                "provider", "fixture",
+                "model", "fixture");
+          });
+      JsonNode result = ish.runAgent(request);
+      assertEquals("delegation accepted", result.path("content").asText());
+      assertTrue(callbackFinished.await(2, TimeUnit.SECONDS));
+      assertEquals("inspect the workspace", prompt.get());
+      assertEquals(6, fleetToolsFromRust(ish, mapper).size());
+    }
+  }
+
+  private static List<JsonNode> fleetToolsFromRust(IshClient client, ObjectMapper mapper) {
+    return client.invoke("async_job.tool_definitions", mapper.createObjectNode()).path("tools").findValues("name");
+  }
+
+  @Test
   void memoryStoreUsesRustHandleErrorAfterClose() {
     String library = System.getenv("ISH_NATIVE_LIBRARY");
     Assumptions.assumeTrue(library != null && Files.isRegularFile(Path.of(library)));

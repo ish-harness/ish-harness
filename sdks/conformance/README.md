@@ -64,7 +64,7 @@ the Rust schema has a typed entry point in each SDK, accounting for deliberate
 idiomatic aliases such as Python `instructions` for `system_prompt` and Java
 `maxTokens` for `max_total_tokens`. This is a declaration-surface check; the
 mock-model matrix provides behavioral evidence for the contracts and host-adapter
-families linked below. The regenerated SDK inventory contains 5,677 declarations,
+families linked below. The regenerated SDK inventory contains 5,847 declarations,
 with zero unmapped. The Rust inventory enumerates 2,330 declarations across 13
 crates, all mapped to portable contracts or explicitly Rust-specific APIs. The declared suite contains 150 cases and
 900 SDK-case pairs across `rust`, `python`, `typescript`, `csharp`, `java`, and
@@ -95,15 +95,16 @@ mapped and verified. The suite defines 67 portable contracts. The strict
 matrix, completed ABI validation sweep, `portable_contract_inventory_complete`,
 `host_adapter_contracts_complete`, zero host-specific declarations without a
 linked behavioral contract, and zero unknown host contracts. A passing full
-strict run must complete all 942 case-and-SDK pairs with zero execution errors
+strict run must complete all 900 case-and-SDK pairs with zero execution errors
 and `sdk_behavioral_identity_complete: true`; both SDK and Rust declaration
 inventories must have zero unmapped items.
 
-The strict gate also runs a generated ABI validation sweep over all 361
+The strict gate also runs a generated ABI validation sweep over all 372
 operations in the C ABI manifest, covering empty, null, array, string,
 and unknown-field payloads plus wrong-type values for every typed top-level
-request property in the 208 published request schemas. The latest full report
-contains 2,574 validation probes per SDK. All six SDKs must return
+request property in the 219 published request schemas. The 2026-12-04 historical full report
+recorded 2,574 validation probes per SDK; the probe total depends on the ABI
+manifest and schema catalog, so use the generated report for the current total. All six SDKs must return
 the same normalized validation outcomes; missing schema entries, omitted
 probes, or accepting a payload explicitly expected to be invalid fail the gate.
 This exercises every operation name through the generic `abi.validate` route
@@ -155,11 +156,11 @@ the generic Rust operation entry point as `abi_invoke`, matching the other SDK
 clients. A shared helper case checks matching success data and the same error
 for an unknown operation across all six entrypoints.
 
-The SDK-specific asynchronous delegation fleet helpers were removed during the
-ownership cleanup. The underlying Rust async-job operations remain available
-through the shared runtime API; the former fleet-level conformance case was
-retired because it tested wrapper-owned scheduling rather than a shared Rust
-contract.
+`AsyncDelegationFleet` is available across the SDKs as a thin host-scheduler
+adapter over Rust-owned tool schemas, job actions, state transitions, and result
+formatting. The host adapter invokes the registered subagent callback and
+schedules it using the host runtime; Rust plans the action and owns the durable
+job state.
 
 The portable byte-oriented `ObjectTable` is Rust-backed in all six SDKs. Its
 shared surface includes binary store/read, UTF-8 lookup, reference checks,
@@ -168,8 +169,8 @@ deletion, count, and clear operations. Python exposes it as
 Reading a missing reference returns `None` in Python and `null` in the other
 bindings; invalid UTF-8 still returns no text from the UTF-8 lookup.
 
-The shared Rust ABI operation inventory contains 361 operations. The Rust
-schema catalog currently publishes schemas for 208; the remaining operations
+The shared Rust ABI operation inventory contains 372 operations. The Rust
+schema catalog currently publishes schemas for 219; the remaining operations
 are still available through generic invocation, while `abi.validate` reports
 whether a schema exists for the selected operation.
 

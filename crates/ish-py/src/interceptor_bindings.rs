@@ -51,9 +51,16 @@ impl PyCycleDetector {
 }
 
 #[pyclass(name = "NativeMetrics")]
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub struct PyMetrics {
     inner: CoreMetricsAccumulator,
+    handle: Option<String>,
+}
+
+impl Drop for PyMetrics {
+    fn drop(&mut self) {
+        self.release_handle();
+    }
 }
 
 #[pymethods]
@@ -61,6 +68,19 @@ impl PyMetrics {
     #[new]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    #[getter]
+    pub fn handle(&mut self) -> &str {
+        self.handle.get_or_insert_with(|| {
+            ish_core::ffi::global_registry().register_metrics(self.inner.clone())
+        })
+    }
+
+    pub fn release_handle(&mut self) {
+        if let Some(handle) = self.handle.take() {
+            ish_core::ffi::global_registry().metrics.remove(&handle);
+        }
     }
 
     #[pyo3(signature = (entity_type, duration_ms=None))]

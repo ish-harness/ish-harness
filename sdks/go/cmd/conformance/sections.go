@@ -546,6 +546,73 @@ func runConformanceSections(
 			return out, err
 		}
 		portableResults := asMap(ph)
+		if testCase["id"] == "portable_rust_helper_apis" {
+			fleet, err := invoke(client, "async_jobs.create", map[string]any{})
+			if err != nil { return out, err }
+			fleetHandle := asString(fleet["handle"])
+			defer invoke(client, "handle.close", map[string]any{"handle": fleetHandle})
+			definitions, err := invoke(client, "async_job.tool_definitions", map[string]any{})
+			if err != nil { return out, err }
+			unknown, err := invoke(client, "async_jobs.tool_action", map[string]any{
+				"handle": fleetHandle, "tool_name": "launch_subagent",
+				"arguments": map[string]any{"subagent_name": "missing", "prompt": "work"}, "subagents": []any{"worker"},
+			})
+			if err != nil { return out, err }
+			launched, err := invoke(client, "async_jobs.tool_action", map[string]any{
+				"handle": fleetHandle, "tool_name": "launch_subagent",
+				"arguments": map[string]any{"subagent_name": "worker", "prompt": "work"}, "subagents": []any{"worker"},
+			})
+			if err != nil { return out, err }
+			job := asMap(launched["job"])
+			jobID := asString(job["job_id"])
+			callbackResult, err := invoke(client, "async_jobs.callback_result", map[string]any{
+				"handle": fleetHandle, "job_id": jobID, "result": "fixture result",
+			})
+			if err != nil { return out, err }
+			checked, err := invoke(client, "async_jobs.tool_action", map[string]any{
+				"handle": fleetHandle, "tool_name": "check_subagent",
+				"arguments": map[string]any{"job_id": jobID}, "subagents": []any{"worker"},
+			})
+			if err != nil { return out, err }
+			toolNames := make([]string, 0)
+			for _, raw := range asSlice(definitions["tools"]) { toolNames = append(toolNames, asString(asMap(raw)["name"])) }
+			portableResults["async_delegation"] = map[string]any{
+				"tool_names": toolNames, "unknown_subagent_text": unknown["text"],
+				"launch_action": launched["action"], "launch_status": job["status"],
+				"callback_updated": callbackResult["updated"], "completed_status": callbackResult["status"],
+				"completed_text_contains_result": strings.Contains(asString(checked["text"]), "fixture result"),
+			}
+			source := "# Release Guide\n\nAlpha describes deployment.\n\nBeta describes rollback.\n"
+			indexResult, err := invoke(client, "document_index.create", map[string]any{"source": source, "format_hint": "markdown"})
+			if err != nil { return out, err }
+			indexHandle := asString(indexResult["handle"])
+			inspected, err := invoke(client, "document_index.inspect", map[string]any{"handle": indexHandle}); if err != nil { return out, err }
+			searched, err := invoke(client, "document_index.search", map[string]any{"handle": indexHandle, "query": "deployment"}); if err != nil { return out, err }
+			compared, err := invoke(client, "document_index.compare", map[string]any{"handle": indexHandle, "queries": []any{map[string]any{"label":"deploy","query":"deployment"},map[string]any{"label":"rollback","query":"rollback"}}}); if err != nil { return out, err }
+			read, err := invoke(client, "document_index.read", map[string]any{"handle": indexHandle,"start_line":1,"end_line":2}); if err != nil { return out, err }
+			stats, err := invoke(client, "document_index.stats", map[string]any{"handle": indexHandle}); if err != nil { return out, err }
+			portableResults["document_index"] = map[string]any{
+				"format":stats["format"],"inspect_has_section":strings.Contains(asString(inspected["output"]),"Release Guide"),
+				"search_has_deployment":strings.Contains(asString(searched["output"]),"deployment"),
+				"compare_has_labels":strings.Contains(asString(compared["output"]),"deploy:") && strings.Contains(asString(compared["output"]),"rollback:"),
+				"read_has_title":strings.Contains(asString(read["output"]),"Release Guide"),
+				"inspect_calls":stats["inspect_calls"],"search_calls":stats["search_calls"],"read_calls":stats["read_calls"],
+			}
+			if _, err := invoke(client, "handle.close", map[string]any{"handle": indexHandle}); err != nil { return out, err }
+			stream, err := invoke(client, "agui.stream.create", map[string]any{}); if err != nil { return out, err }
+			streamHandle := asString(stream["handle"])
+			if _, err := invoke(client, "agui.stream.emit", map[string]any{"handle":streamHandle,"event_type":"token","data":map[string]any{"text":"hello"},"timestamp":123.0}); err != nil { return out, err }
+			streamEvent, err := invoke(client, "agui.stream.receive", map[string]any{"handle":streamHandle}); if err != nil { return out, err }
+			if _, err := invoke(client, "agui.stream.close", map[string]any{"handle":streamHandle}); err != nil { return out, err }
+			closedEvent, err := invoke(client, "agui.stream.receive", map[string]any{"handle":streamHandle}); if err != nil { return out, err }
+			_, closedEmitErr := invoke(client, "agui.stream.emit", map[string]any{"handle":streamHandle,"event_type":"done","data":map[string]any{},"timestamp":123.0})
+			portableResults["agui_stream"] = map[string]any{
+				"status":asMap(streamEvent)["status"],"event_type":asMap(asMap(streamEvent)["event"])["event_type"],
+				"data":asMap(asMap(streamEvent)["event"])["data"],"sse":asMap(streamEvent)["sse"],
+				"closed_status":asMap(closedEvent)["status"],"closed_emit_rejected":closedEmitErr!=nil,
+			}
+			if _, err := invoke(client, "handle.close", map[string]any{"handle":streamHandle}); err != nil { return out, err }
+		}
 		if testCase["id"] == "workflow_spec_validation" || testCase["id"] == "workflow_fanout_conditional_loop_and_replay" {
 			execution, err := runWorkflowExecutionSection(client)
 			if err != nil {

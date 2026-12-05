@@ -2,14 +2,28 @@ import json
 
 
 from dataclasses import dataclass
-from typing import Any, Literal, Optional
+from typing import Any, Literal, NotRequired, Optional, TypedDict
 from ish import _ish_core
 from .types import _BaseTypeMixin
+
+class LifecycleObserver(TypedDict):
+    kind: Literal["metrics", "otel_exporter"]
+    handle: str
+    events: NotRequired[list[Literal[
+        "before_model", "after_model", "model_error", "model_chunk",
+        "before_tool", "after_tool", "tool_error",
+    ]]]
+    entity_types: NotRequired[list[Literal["agent", "model", "tool", "subagent", "workflow"]]]
+
 
 class MetricsInterceptor:
     __init__ = lambda self: (setattr(self, "_native", _ish_core.NativeMetrics()), None)[
         -1
     ]
+    @property
+    def handle(self) -> str:
+        return self._native.handle
+
     def on_lifecycle(self, request: dict[str, Any]) -> None:
         self._native.on_lifecycle_json(
             json.dumps(request, separators=(",", ":"), allow_nan=False)
@@ -27,6 +41,11 @@ class Metrics:
         self._native = _ish_core.NativeMetrics()
         self._closed = False
 
+    @property
+    def handle(self) -> str:
+        self._ensure_open()
+        return self._native.handle
+
     def record_call(self, entity_type: str, duration_ms: Optional[float] = None) -> None:
         self._ensure_open()
         self._native.record_call(entity_type, duration_ms)
@@ -40,6 +59,7 @@ class Metrics:
         return json.loads(self._native.snapshot_json())
 
     def close(self) -> None:
+        self._native.release_handle()
         self._closed = True
 
     def _ensure_open(self) -> None:
@@ -94,6 +114,10 @@ class OTelInterceptor:
         self._exporter_handle = resolved["handle"]
         self.endpoint = resolved["endpoint"]
         self.headers = resolved["headers"]
+    @property
+    def handle(self) -> str:
+        return self._exporter_handle
+
     exported_spans = property(lambda self: self._rust_otel(
         "otel.exporter.spans", {"handle": self._exporter_handle}
     )["spans"])

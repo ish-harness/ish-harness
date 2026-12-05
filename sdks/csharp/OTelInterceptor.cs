@@ -35,6 +35,8 @@ public class OTelInterceptor : IDisposable
         _handle = created.GetProperty("handle").GetString()!;
     }
 
+    public string Handle => _handle;
+
     public IReadOnlyList<JsonElement> ExportedSpans => _client.Call("otel.exporter.spans", new { handle = _handle })
         .GetProperty("spans").EnumerateArray().Select(span => span.Clone()).ToArray();
 

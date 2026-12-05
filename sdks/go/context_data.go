@@ -361,11 +361,19 @@ func (s *ContextStore) ReadFile(filename string) (string, error) {
 
 // AgentTools returns Rust-generated context/blackboard tools for an agent run.
 func (s *ContextStore) AgentTools(agentName string, defaultKey string) ([]AgentTool, error) {
-	return s.agentTools(agentName, defaultKey)
+	return s.agentTools(agentName, defaultKey, false)
 }
 
-func (s *ContextStore) agentTools(agentName string, defaultKey string) ([]AgentTool, error) {
+// BlackboardTools returns the Rust-generated progressive Blackboard descriptor.
+func (s *ContextStore) BlackboardTools(agentName string, defaultKey string) ([]AgentTool, error) {
+	return s.agentTools(agentName, defaultKey, true)
+}
+
+func (s *ContextStore) agentTools(agentName string, defaultKey string, blackboardOnly bool) ([]AgentTool, error) {
 	payload := map[string]any{"handle": s.handle}
+	if blackboardOnly {
+		payload["blackboard_only"] = true
+	}
 	if agentName != "" {
 		payload["agent_name"] = agentName
 	}

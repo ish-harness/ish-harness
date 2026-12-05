@@ -1389,6 +1389,7 @@ public sealed record AgentRunRequest : IDisposable
     public string? DataPolicyHandle { get; init; }
     public string? SecretMaskerHandle { get; init; }
     public JsonElement? DataPlanePolicy { get; init; }
+    public IReadOnlyList<LifecycleObserver>? LifecycleObservers { get; init; }
     /// <summary>Optional shared Rust model/tool lifecycle callback.</summary>
     [JsonIgnore]
     public LifecycleHook? Lifecycle { get; init; }
@@ -1401,6 +1402,10 @@ public sealed record AgentRunRequest : IDisposable
     [JsonExtensionData]
     public IDictionary<string, JsonElement>? AdditionalProperties { get; init; }
 }
+
+/// <summary>One ordered Rust-owned observability sink.</summary>
+public sealed record LifecycleObserver(string Kind, string Handle,
+    IReadOnlyList<string>? Events = null, IReadOnlyList<string>? EntityTypes = null);
 
 /// <summary>A portable child agent executed by the Rust runner.</summary>
 public sealed record AgentSubagent

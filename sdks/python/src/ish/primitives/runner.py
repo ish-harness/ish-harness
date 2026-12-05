@@ -508,6 +508,7 @@ class Runner:
         self.context_offload = kwargs.get("context_offload")
         self.sanitize_literal_arguments = kwargs.get("sanitize_literal_arguments")
         self.native_lifecycle = kwargs.get("native_lifecycle")
+        self.lifecycle_observers = kwargs.get("lifecycle_observers")
         self.context_store = context_store
         (
             self.artifact_barrier,
@@ -887,6 +888,7 @@ class Runner:
             id(self.secret_masker) if self.secret_masker else None,
             id(self.data_plane_policy) if self.data_plane_policy else None,
             id(self.native_lifecycle) if self.native_lifecycle else None,
+            json.dumps(self.lifecycle_observers, sort_keys=True, separators=(",", ":")),
             id(self.context_store) if self.context_store is not None else None,
             json.dumps(self.guardrails, sort_keys=True, separators=(",", ":")),
             json.dumps(self.native_subagents, sort_keys=True, separators=(",", ":")),
@@ -1008,6 +1010,7 @@ class Runner:
                 else {}
             ),
             "subagents": self.native_subagents,
+            "lifecycle_observers": self.lifecycle_observers,
             **({"max_depth": self.max_depth} if self.max_depth is not None else {}),
             **(
                 {"pass_by_reference": self.pass_by_reference}

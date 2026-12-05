@@ -11,8 +11,8 @@
   "behavioral_authority": "Rust runtime and C ABI; SDKs are adapters",
   "scope_rule": "Portable contract rows must pass the same differential fixture in all six SDKs (Rust, Python, TypeScript, C#, Java, and Go). Host extensions and transport boundaries are documented separately and are not silently treated as portable parity.",
   "abi_inventory": {
-    "abi_version": "1.99",
-    "operation_count": 361,
+    "abi_version": "1.100",
+    "operation_count": 372,
     "operation_manifest": [
       "a2a.clear",
       "a2a.create",
@@ -37,6 +37,10 @@
       "agents_md.load",
       "agui.event.sse",
       "agui.event.validate",
+      "agui.stream.close",
+      "agui.stream.create",
+      "agui.stream.emit",
+      "agui.stream.receive",
       "approval.resume.begin",
       "approval.resume.finish",
       "approval.resume.history",
@@ -62,6 +66,7 @@
       "async_jobs.reconcile",
       "async_jobs.release",
       "async_jobs.renew",
+      "async_jobs.tool_action",
       "async_jobs.update",
       "async_jobs.update_claimed",
       "bm25.add",
@@ -134,6 +139,12 @@
       "data_policy.normalize_callback_result",
       "data_policy.payload_length",
       "data_policy.sanitize",
+      "document_index.compare",
+      "document_index.create",
+      "document_index.inspect",
+      "document_index.read",
+      "document_index.search",
+      "document_index.stats",
       "env.fingerprint",
       "env.verify",
       "eval.aggregate",
@@ -376,9 +387,30 @@
       "workflow.step_decision",
       "workflow.step_key"
     ],
-    "schema_count": 208
+    "schema_count": 219
   },
   "feature_inventory": [
+    {
+      "id": "async-delegation-rust-action-policy",
+      "source": "Rust async job store and ABI tool-action dispatcher; SDKs schedule only registered host callbacks.",
+      "differential_status": "covered",
+      "contract_ids": [
+        "portable.rust-helper-operations"
+      ],
+      "scope": "portable",
+      "cases": [
+        "portable_rust_helper_apis"
+      ],
+      "source_files": [
+        "crates/ish-core/src/ffi/async_jobs.rs",
+        "crates/ish-data-plane/src/protocols/async_jobs.rs",
+        "sdks/python/src/ish/primitives/async_delegation.py",
+        "sdks/typescript/src/index.ts",
+        "sdks/go/async_delegation_fleet.go",
+        "sdks/csharp/AsyncDelegationFleet.cs",
+        "sdks/java/src/main/java/io/github/ishharness/AsyncDelegationFleet.java"
+      ]
+    },
     {
       "id": "abi.generic-operation-invocation",
       "source": "Rust C ABI dispatcher and thin SDK entrypoints",
@@ -475,9 +507,12 @@
       "scope": "portable",
       "source_files": [
         "crates/ish-context/src/document.rs",
-        "crates/ish-engine/src/native_agent_tools.rs"
+        "crates/ish-engine/src/native_agent_tools.rs",
+        "crates/ish-core/src/ffi/context_memory.rs"
       ],
-      "cases": []
+      "cases": [
+        "portable_rust_helper_apis"
+      ]
     },
     {
       "id": "context-output-offload",
@@ -1046,11 +1081,14 @@
         "protocols.a2a-limit-validation"
       ],
       "scope": "portable",
-      "cases": [],
+      "cases": [
+        "portable_rust_helper_apis"
+      ],
       "source_files": [
         "crates/ish-caps/src/mcp/mod.rs",
         "crates/ish-data-plane/src/protocols.rs",
-        "crates/ish-core/src/ffi/mcp.rs"
+        "crates/ish-core/src/ffi/mcp.rs",
+        "crates/ish-core/src/ffi/agui.rs"
       ]
     },
     {
@@ -2042,7 +2080,14 @@
         "omitted default and partial overloads match explicit Rust defaults for search, read, compare, grep, replace, patch, and section",
         "negative unsigned limits return field-specific Rust error text across SDKs"
       ],
-      "operations": []
+      "operations": [
+        "document_index.create",
+        "document_index.inspect",
+        "document_index.search",
+        "document_index.compare",
+        "document_index.read",
+        "document_index.stats"
+      ]
     },
     {
       "id": "context.multimodal-value-roundtrip",
@@ -2340,6 +2385,9 @@
         "helper operations do not depend on coding-agent CLI modules or SDK-specific defaults"
       ],
       "operations": [
+        "async_job.tool_definitions",
+        "async_jobs.callback_result",
+        "async_jobs.tool_action",
         "approval.snapshot.prepare",
         "eval.case",
         "events.agent_tools",
@@ -2410,7 +2458,12 @@
         "A2A callback result and Rust-retained message count",
         "AG-UI event type and data delivery through the host stream adapter"
       ],
-      "operations": []
+      "operations": [
+        "agui.stream.create",
+        "agui.stream.emit",
+        "agui.stream.receive",
+        "agui.stream.close"
+      ]
     },
     {
       "id": "sandbox.safe-expression",
@@ -2638,15 +2691,15 @@
     ],
     "required_for_surface_complete": true,
     "note": "This inventory covers SDK-owned Python, TypeScript, C#, Java, and Go declarations. Inherited declarations owned by non-SDK language runtimes or dependencies are excluded; Rust declarations are inventoried separately under rust_public_api_inventory. Do not interpret this field alone as complete six-language surface parity.",
-    "public_type_count": 548,
-    "public_member_count": 4814,
-    "top_level_declaration_count": 305,
-    "api_item_count": 5667,
+    "public_type_count": 571,
+    "public_member_count": 4960,
+    "top_level_declaration_count": 316,
+    "api_item_count": 5847,
     "unmapped_api_item_count": 0,
     "mapping_file": "public-api-map.json",
     "unclassified_item_count": 0,
-    "parameterized_api_item_count": 4607,
-    "parameter_count": 7759,
+    "parameterized_api_item_count": 4751,
+    "parameter_count": 7912,
     "structured_parameter_inventory_complete": true,
     "required_unmapped_count": 0
   },
@@ -2656,12 +2709,12 @@
     "mapping_file": "rust-public-api-map.json",
     "required_for_surface_complete": true,
     "package_count": 13,
-    "public_item_count": 2330,
-    "mapped_item_count": 2330,
+    "public_item_count": 2333,
+    "mapped_item_count": 2333,
     "unmapped_item_count": 0,
     "note": "Rust is the behavioral authority, but its own exported workspace surface must also be mapped to portable capability contracts or explicitly Rust-specific APIs before claiming complete cross-language surface parity.",
-    "surface_fingerprint": "1b1f14e21079168a895cdbc54b0725e2c317992bb5994cf9e068a744a5442a2f"
+    "surface_fingerprint": "ad3119ac41fc701d3dc41cd3e317de3ea154e5e76d712649ef580901f28e832b"
   },
-  "abi_version": "1.99",
+  "abi_version": "1.100",
   "case_inventory": []
 }

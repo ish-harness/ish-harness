@@ -17,6 +17,10 @@ public final class Metrics implements AutoCloseable {
     this.handle = client.invoke("metrics.create", JSON.createObjectNode()).path("handle").asText();
   }
 
+  public String handle() {
+    return handle;
+  }
+
   public void recordCall(String entityType, Double durationMs) {
     Map<String, Object> payload = new java.util.LinkedHashMap<>();
     payload.put("handle", handle);

@@ -2,12 +2,12 @@
 
 This directory contains the user-facing language SDKs for the Isolated State Harness (`ish`):
 
-The C ABI is synchronized at version 1.99 with 361 operation names and 208
+The C ABI is synchronized at version 1.100 with 372 operation names and 219
 published request schemas. The Rust workspace provides shared execution and
 state operations. SDKs expose typed APIs plus callback, runtime, and
 native transport adapters. The declared six-SDK conformance catalog contains
 150 cases (900 case-and-SDK pairs); see [`conformance/README.md`](conformance/README.md)
-for its coverage and platform-specific limits. The inventories contain 5,677
+for its coverage and platform-specific limits. The inventories contain 5,847
 SDK declarations with zero unmapped items. The Rust inventory maps all 2,330
 declarations across 13 crates to portable contracts or explicitly Rust-specific
 API records. CI reports are attached to workflow runs.

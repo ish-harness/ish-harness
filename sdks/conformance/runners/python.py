@@ -1696,6 +1696,80 @@ async def main():
                 "context_offload_invalid_output_error": invalid_output_error,
                 "centralized_ops": centralized_ops,
             }
+            if CASE["id"] == "portable_rust_helper_apis":
+                fleet_handle = abi_invoke("async_jobs.create", {})["handle"]
+                fleet_tools = abi_invoke("async_job.tool_definitions", {})["tools"]
+                unknown = abi_invoke("async_jobs.tool_action", {
+                    "handle": fleet_handle, "tool_name": "launch_subagent",
+                    "arguments": {"subagent_name": "missing", "prompt": "work"},
+                    "subagents": ["worker"],
+                })
+                launched = abi_invoke("async_jobs.tool_action", {
+                    "handle": fleet_handle, "tool_name": "launch_subagent",
+                    "arguments": {"subagent_name": "worker", "prompt": "work"},
+                    "subagents": ["worker"],
+                })
+                job_id = launched["job"]["job_id"]
+                callback_result = abi_invoke("async_jobs.callback_result", {
+                    "handle": fleet_handle, "job_id": job_id, "result": "fixture result",
+                })
+                checked = abi_invoke("async_jobs.tool_action", {
+                    "handle": fleet_handle, "tool_name": "check_subagent",
+                    "arguments": {"job_id": job_id},
+                    "subagents": ["worker"],
+                })
+                portable_helper_results["async_delegation"] = {
+                    "tool_names": [tool["name"] for tool in fleet_tools],
+                    "unknown_subagent_text": unknown["text"],
+                    "launch_action": launched["action"],
+                    "launch_status": launched["job"]["status"],
+                    "callback_updated": callback_result["updated"],
+                    "completed_status": callback_result["status"],
+                    "completed_text_contains_result": "fixture result" in checked["text"],
+                }
+                abi_invoke("handle.close", {"handle": fleet_handle})
+                source = "# Release Guide\n\nAlpha describes deployment.\n\nBeta describes rollback.\n"
+                index_handle = abi_invoke("document_index.create", {"source": source, "format_hint": "markdown"})["handle"]
+                index_args = {"handle": index_handle}
+                inspected = abi_invoke("document_index.inspect", index_args)["output"]
+                searched = abi_invoke("document_index.search", {**index_args, "query": "deployment"})["output"]
+                compared = abi_invoke("document_index.compare", {
+                    **index_args, "queries": [{"label": "deploy", "query": "deployment"}, {"label": "rollback", "query": "rollback"}],
+                })["output"]
+                read = abi_invoke("document_index.read", {**index_args, "start_line": 1, "end_line": 2})["output"]
+                index_stats = abi_invoke("document_index.stats", index_args)
+                portable_helper_results["document_index"] = {
+                    "format": index_stats["format"],
+                    "inspect_has_section": "Release Guide" in inspected,
+                    "search_has_deployment": "deployment" in searched,
+                    "compare_has_labels": "deploy:" in compared and "rollback:" in compared,
+                    "read_has_title": "Release Guide" in read,
+                    "inspect_calls": index_stats["inspect_calls"],
+                    "search_calls": index_stats["search_calls"],
+                    "read_calls": index_stats["read_calls"],
+                }
+                abi_invoke("handle.close", {"handle": index_handle})
+                stream_handle = abi_invoke("agui.stream.create", {})["handle"]
+                abi_invoke("agui.stream.emit", {
+                    "handle": stream_handle, "event_type": "token", "data": {"text": "hello"}, "timestamp": 123.0,
+                })
+                stream_event = abi_invoke("agui.stream.receive", {"handle": stream_handle})
+                abi_invoke("agui.stream.close", {"handle": stream_handle})
+                closed_event = abi_invoke("agui.stream.receive", {"handle": stream_handle})
+                try:
+                    abi_invoke("agui.stream.emit", {"handle": stream_handle, "event_type": "done", "data": {}, "timestamp": 123.0})
+                    closed_emit_rejected = False
+                except Exception:
+                    closed_emit_rejected = True
+                portable_helper_results["agui_stream"] = {
+                    "status": stream_event["status"],
+                    "event_type": stream_event["event"]["event_type"],
+                    "data": stream_event["event"]["data"],
+                    "sse": stream_event["sse"],
+                    "closed_status": closed_event["status"],
+                    "closed_emit_rejected": closed_emit_rejected,
+                }
+                abi_invoke("handle.close", {"handle": stream_handle})
             if CASE["id"] in {"workflow_spec_validation", "workflow_fanout_conditional_loop_and_replay"}:
                 graph_logger = ConnectorPersistence(_ConformanceStorageConnector(), wal_mode="Memory")
                 graph = (

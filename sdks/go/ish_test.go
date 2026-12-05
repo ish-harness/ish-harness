@@ -777,3 +777,49 @@ func TestAsyncJobCallbackResultUsesRustTerminalTransitions(t *testing.T) {
 		t.Fatalf("unexpected cancellation callback result: job=%v err=%v", job, err)
 	}
 }
+
+func TestAsyncDelegationFleetUsesRustToolsAndSchedulesHostCallback(t *testing.T) {
+	client := testClient(t)
+	fleet, err := NewAsyncDelegationFleet(client, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fleet.Close()
+	called := make(chan string, 1)
+	if err := fleet.RegisterSubagent("worker", func(_ context.Context, prompt string) (string, error) {
+		called <- prompt
+		return "finished", nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	tools, err := fleet.GetTools()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tools) != 6 || tools[0].Parameters == nil {
+		t.Fatalf("expected six Rust-defined tools with schemas, got %#v", tools)
+	}
+	var launch AgentTool
+	for _, tool := range tools {
+		if tool.Name == "launch_subagent" {
+			launch = tool
+		}
+	}
+	if launch.Execute == nil {
+		t.Fatal("Rust launch descriptor has no host adapter")
+	}
+	result, err := launch.Execute(context.Background(), map[string]any{
+		"subagent_name": "worker", "prompt": "inspect this",
+	})
+	if err != nil || !strings.Contains(asString(result), "launched in background") {
+		t.Fatalf("launch did not use Rust result: result=%v err=%v", result, err)
+	}
+	select {
+	case prompt := <-called:
+		if prompt != "inspect this" {
+			t.Fatalf("callback prompt = %q", prompt)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("host callback was not scheduled")
+	}
+}

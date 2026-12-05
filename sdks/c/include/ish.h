@@ -33,7 +33,7 @@ void ish_ffi_free(char *response);
  * These operations detect JSON, YAML, code, Markdown, and text; paths and line
  * ranges in results refer to the original stored value. Large reads are
  * bounded unless full=true is explicitly requested. */
-/* Returns ABI version 1.99 as 0x00010063. */
+/* Returns ABI version 1.100 as 0x00010064. */
 uint32_t ish_ffi_abi_version(void);
 typedef void (*ish_stream_callback)(const char *event_json, void *user_data);
 /* Host tool callback receives an invocation JSON object containing `name` and

@@ -99,3 +99,38 @@ def test_sync_callback_without_running_loop_uses_asyncio_run():
         return "done"
 
     assert _run_python_awaitable(callback()) == "done"
+
+
+async def test_agent_composes_rust_observers_after_host_callback():
+    from ish import Metrics
+
+    metrics = Metrics()
+    ignored = Metrics()
+    exporter = OTelInterceptor(export_to_memory=True)
+
+    async def host_callback(request):
+        if request["event"] == "after_model":
+            return {**request["context"], "duration_ms": 42.0}
+        return None
+
+    try:
+        agent = Agent(
+            model=MockModel([ModelResponse(content="done", tool_calls=[])]),
+            native_lifecycle=host_callback,
+            lifecycle_observers=[
+                {"kind": "metrics", "handle": metrics.handle, "events": ["after_model"]},
+                {"kind": "metrics", "handle": ignored.handle, "entity_types": ["tool"]},
+                {"kind": "otel_exporter", "handle": exporter.handle, "entity_types": ["model"]},
+            ],
+        )
+        result = await agent.run("say done")
+        assert result.content == "done"
+        assert metrics.snapshot() == {
+            "calls": {"model": 1}, "errors": 0, "total_duration_ms": 42.0,
+        }
+        assert ignored.snapshot()["calls"] == {}
+        assert len(exporter.exported_spans) == 1
+    finally:
+        exporter.close()
+        ignored.close()
+        metrics.close()

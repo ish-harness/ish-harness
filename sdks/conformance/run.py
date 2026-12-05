@@ -1702,6 +1702,19 @@ def main():
                 })
             properties = operation_schema.get("properties", {})
             for name, property_schema in sorted(properties.items()):
+                # Draft 2020-12 permits boolean schemas for properties. `true`
+                # accepts every value, so there is no invalid type probe to
+                # generate for it; `false` rejects every value.
+                if isinstance(property_schema, bool):
+                    if property_schema:
+                        continue
+                    probes.append({
+                        "operation": operation,
+                        "probe_id": f"property-type:{name}",
+                        "payload": {name: None},
+                        "must_reject": True,
+                    })
+                    continue
                 accepted_types = property_schema.get("type")
                 if isinstance(accepted_types, str):
                     accepted_types = [accepted_types]

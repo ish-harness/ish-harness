@@ -31,8 +31,8 @@ target/release/ish_abi_smoke target/release/libish_core.so
 
 ## ABI contract
 
-Include `include/ish.h`. `ish_ffi_abi_version()` returns `0x00010063` for ABI
-1.99. The high 16 bits are the ABI major and the low 16 bits are the minor;
+Include `include/ish.h`. `ish_ffi_abi_version()` returns `0x00010064` for ABI
+1.100. The high 16 bits are the ABI major and the low 16 bits are the minor;
 wrappers should reject an incompatible major. New operations and optional JSON
 fields may be added within an ABI major. Call `ish_ffi_call(operation,
 payload_json)` with NUL-terminated UTF-8 strings. A null payload pointer means
@@ -113,7 +113,7 @@ The [machine-readable operation inventory](abi/operations.json) records the
 current ABI version and accepted operation names. The
 [operation schema catalog](../../crates/ish-core/schemas/operation-schemas.json)
 is embedded in `ish-core` and retrievable through `abi.schema`; it currently
-covers 208 of 361 operations, including approval-resume inspection and planning, evaluation
+covers 219 of 372 operations, including approval-resume inspection and planning, evaluation
 aggregation and quality gates, checkpoint/recovery operations, async-job and
 mailbox leases, W3C trace-context propagation and parent-linked spans, prompt
 assembly, structural document retrieval (`context.document.inspect`,
@@ -301,22 +301,23 @@ an explicit delegation chain; language SDKs retain only async scope lifecycle.
 
 ## Complete operation name reference
 
-This list contains all 361 operation names currently accepted by the Rust C ABI dispatcher.
+This list contains all 372 operation names currently accepted by the Rust C ABI dispatcher.
 - **a2a:** `a2a.clear`, `a2a.create`, `a2a.endpoint.register`, `a2a.endpoint.unregister`, `a2a.history`, `a2a.message.append`, `a2a.message.create`, `a2a.message.route`
 - **abi:** `abi.schema`, `abi.validate`
 - **acp:** `acp.complete_turn`, `acp.create`, `acp.handle_rpc`, `acp.session_status`
 - **agent:** `agent.request.plan`, `agent.resume.plan`, `agent.run`
 - **agents_md:** `agents_md.append`, `agents_md.append_pitfall`, `agents_md.create`, `agents_md.load`
-- **agui:** `agui.event.sse`, `agui.event.validate`
+- **agui:** `agui.event.sse`, `agui.event.validate`, `agui.stream.close`, `agui.stream.create`, `agui.stream.emit`, `agui.stream.receive`
 - **approval:** `approval.resume.begin`, `approval.resume.finish`, `approval.resume.history`, `approval.resume.inspect`, `approval.resume.persist_reapproval`, `approval.resume.save_progress`, `approval.resume.settle`, `approval.snapshot.prepare`
 - **async_job:** `async_job.format`, `async_job.tool_definitions`
-- **async_jobs:** `async_jobs.callback_result`, `async_jobs.cancel`, `async_jobs.cancel_claimed`, `async_jobs.claim`, `async_jobs.complete`, `async_jobs.complete_claimed`, `async_jobs.create`, `async_jobs.fail`, `async_jobs.fail_claimed`, `async_jobs.get`, `async_jobs.launch`, `async_jobs.list`, `async_jobs.reconcile`, `async_jobs.release`, `async_jobs.renew`, `async_jobs.update`, `async_jobs.update_claimed`
+- **async_jobs:** `async_jobs.callback_result`, `async_jobs.cancel`, `async_jobs.cancel_claimed`, `async_jobs.claim`, `async_jobs.complete`, `async_jobs.complete_claimed`, `async_jobs.create`, `async_jobs.fail`, `async_jobs.fail_claimed`, `async_jobs.get`, `async_jobs.launch`, `async_jobs.list`, `async_jobs.reconcile`, `async_jobs.release`, `async_jobs.renew`, `async_jobs.tool_action`, `async_jobs.update`, `async_jobs.update_claimed`
 - **bm25:** `bm25.add`, `bm25.create`, `bm25.num_docs`, `bm25.search`, `bm25.tokenize`
 - **context:** `context.agent_tools`, `context.append`, `context.blackboard.action`, `context.check_storage_path`, `context.clear`, `context.compact_messages`, `context.create`, `context.delete`, `context.document.compare`, `context.document.inspect`, `context.document.read`, `context.document.search`, `context.document.stats`, `context.file.read`, `context.file.write`, `context.format_host_entries`, `context.get`, `context.grep`, `context.has`, `context.list`, `context.list_formatted`, `context.offload_output`, `context.patch`, `context.project`, `context.prompt`, `context.prompt_projection`, `context.read_bytes`, `context.read_formatted`, `context.read_lines`, `context.replace_lines`, `context.search_formatted`, `context.section`, `context.sections`, `context.set`, `context.storage.create`, `context.tool_action`
 - **crypto:** `crypto.info`, `crypto.sha256`
 - **cycle_detector:** `cycle_detector.before_tool`, `cycle_detector.create`, `cycle_detector.history`, `cycle_detector.record`, `cycle_detector.record_event`
 - **data:** `data.blob.cache_stats`, `data.blob.clear`, `data.blob.contains`, `data.blob.create`, `data.blob.delete`, `data.blob.get`, `data.blob.metadata`, `data.blob.path`, `data.blob.store`, `data.object.clear`, `data.object.contains`, `data.object.create`, `data.object.delete`, `data.object.get`, `data.object.get_str`, `data.object.len`, `data.object.store`
 - **data_policy:** `data_policy.check`, `data_policy.create`, `data_policy.normalize_callback_result`, `data_policy.payload_length`, `data_policy.sanitize`
+- **document_index:** `document_index.compare`, `document_index.create`, `document_index.inspect`, `document_index.read`, `document_index.search`, `document_index.stats`
 - **env:** `env.fingerprint`, `env.verify`
 - **eval:** `eval.aggregate`, `eval.aggregate_by_tag`, `eval.assert`, `eval.case`, `eval.case_id`, `eval.diff`, `eval.format_scoreboard`, `eval.normalize_concurrency`, `eval.parse_jsonl`, `eval.quality_gate`, `eval.replay_artifact`, `eval.run.claim`, `eval.run.finish`, `eval.run.get`, `eval.run.list`, `eval.run.prepare`, `eval.run.record_case`, `eval.run.release`, `eval.run.save`, `eval.run.save_claimed`, `eval.suite`, `eval.validate_cases`
 - **events:** `events.agent_tools`, `events.callback.failure`, `events.callback.plan`, `events.callback.register`, `events.callback.unregister`, `events.clear_failures`, `events.clear_history`, `events.create`, `events.durable_mailbox.ack`, `events.durable_mailbox.claim`, `events.durable_mailbox.close`, `events.durable_mailbox.open`, `events.durable_mailbox.pop`, `events.durable_mailbox.send`, `events.durable_mailbox.stats`, `events.failures`, `events.history`, `events.inbox`, `events.mailbox.create`, `events.mailbox.delivery_gaps`, `events.mailbox.pop`, `events.mailbox.send`, `events.mailbox.stats`, `events.mailbox.telemetry_tags`, `events.matches_topic`, `events.poll`, `events.publish`, `events.publish_batch`, `events.record_failure`, `events.subscribe`, `events.tool_action`, `events.unsubscribe`
@@ -329,8 +330,7 @@ This list contains all 361 operation names currently accepted by the Rust C ABI 
 - **model:** `model.cacheable_text`, `model.cascade.normalize`, `model.decide`, `model.provider.normalize`, `model.supports_temperature`
 - **otel:** `otel.build_span`, `otel.export_payload`, `otel.exporter.create`, `otel.exporter.on_lifecycle`, `otel.exporter.spans`, `otel.lifecycle_span`, `otel.project`, `otel.resolve_exporter`
 - **permissions:** `permissions.check`, `permissions.check_file_tool`, `permissions.check_tool_call`, `permissions.create`, `permissions.explain_file_tool`, `permissions.remove`
-- **persistence:** `persistence.await_durable_ack`, `persistence.create`, `persistence.flush`, `persistence.intent.claim_irreversible`, `persistence.intent.get`, `persistence.intent.get_by_key`, `persistence.intent.save`, `persistence.intent.update`, `persistence.plan_run_spans`, `persistence.ring_buffer_stats
-persistence.telemetry`, `persistence.session.get_messages`, `persistence.session.save_message`, `persistence.side_effect.finish`, `persistence.side_effect.prepare`, `persistence.side_effect.resolve_status`, `persistence.snapshot.claim_resume`, `persistence.snapshot.finish_resume`, `persistence.snapshot.get`, `persistence.snapshot.get_resume_claim`, `persistence.snapshot.reconcile_resume`, `persistence.snapshot.save`, `persistence.snapshot.save_claimed`, `persistence.span.list`, `persistence.span.log`, `persistence.step.get`, `persistence.step.save`, `persistence.trace.finish`, `persistence.trace.list`, `persistence.trace.start`, `persistence.workflow.list`, `persistence.workflow.steps`
+- **persistence:** `persistence.await_durable_ack`, `persistence.create`, `persistence.flush`, `persistence.intent.claim_irreversible`, `persistence.intent.get`, `persistence.intent.get_by_key`, `persistence.intent.save`, `persistence.intent.update`, `persistence.plan_run_spans`, `persistence.ring_buffer_stats`, `persistence.session.get_messages`, `persistence.session.save_message`, `persistence.side_effect.finish`, `persistence.side_effect.prepare`, `persistence.side_effect.resolve_status`, `persistence.snapshot.claim_resume`, `persistence.snapshot.finish_resume`, `persistence.snapshot.get`, `persistence.snapshot.get_resume_claim`, `persistence.snapshot.reconcile_resume`, `persistence.snapshot.save`, `persistence.snapshot.save_claimed`, `persistence.span.list`, `persistence.span.log`, `persistence.step.get`, `persistence.step.save`, `persistence.telemetry`, `persistence.trace.finish`, `persistence.trace.list`, `persistence.trace.start`, `persistence.workflow.list`, `persistence.workflow.steps`
 - **plan:** `plan.create`, `plan.markdown`, `plan.steps`, `plan.update`
 - **prompt:** `prompt.assemble`
 - **remote_agent:** `remote_agent.run`
@@ -347,4 +347,4 @@ persistence.telemetry`, `persistence.session.get_messages`, `persistence.session
 - **tool:** `tool.accepts_secret_path`
 - **trace:** `trace.context.child`, `trace.context.format`, `trace.context.parse`
 - **web:** `web.fetch_page`, `web.tools`
-- **workflow:** `workflow.approve`, `workflow.callback_step.finish`, `workflow.callback_step.prepare`, `workflow.reconcile_claim`, `workflow.reject`, `workflow.retry_policy`, `workflow.run_step`, `workflow.step_decision`, `workflow.step_key`, `workflow.graph.validate`, `workflow.positions.create`, `workflow.positions.next`
+- **workflow:** `workflow.approve`, `workflow.callback_step.finish`, `workflow.callback_step.prepare`, `workflow.graph.validate`, `workflow.positions.create`, `workflow.positions.next`, `workflow.reconcile_claim`, `workflow.reject`, `workflow.retry_policy`, `workflow.run_step`, `workflow.step_decision`, `workflow.step_key`

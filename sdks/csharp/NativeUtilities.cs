@@ -167,6 +167,8 @@ public sealed class Metrics : IDisposable
     private readonly IshClient _client;
     private readonly string _handle;
     private bool _disposed;
+    public string Handle => _handle;
+
     public Metrics(IshClient client)
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
@@ -186,6 +188,8 @@ public sealed class Metrics : IDisposable
 public sealed class MetricsInterceptor : IDisposable
 {
     private readonly Metrics _metrics;
+
+    public string Handle => _metrics.Handle;
 
     public MetricsInterceptor(IshClient client) => _metrics = new Metrics(client);
 

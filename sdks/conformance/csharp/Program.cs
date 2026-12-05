@@ -1360,6 +1360,63 @@ if (kind == "portable_rust_helpers")
         context_offload_invalid_output_error = invalidOutputError,
         centralized_ops = centralizedOps,
     };
+    if (testCase["id"]?.GetValue<string>() == "portable_rust_helper_apis")
+    {
+        var fleetHandle = client.Call("async_jobs.create", new { }).GetProperty("handle").GetString()!;
+        try
+        {
+            var fleetTools = client.Call("async_job.tool_definitions", new { }).GetProperty("tools").EnumerateArray().Select(tool => tool.GetProperty("name").GetString()).ToArray();
+            var unknown = client.Call("async_jobs.tool_action", new { handle = fleetHandle, tool_name = "launch_subagent", arguments = new { subagent_name = "missing", prompt = "work" }, subagents = new[] { "worker" } });
+            var launched = client.Call("async_jobs.tool_action", new { handle = fleetHandle, tool_name = "launch_subagent", arguments = new { subagent_name = "worker", prompt = "work" }, subagents = new[] { "worker" } });
+            var jobId = launched.GetProperty("job").GetProperty("job_id").GetString()!;
+            var callbackResult = client.Call("async_jobs.callback_result", new { handle = fleetHandle, job_id = jobId, result = "fixture result" });
+            var checkedJob = client.Call("async_jobs.tool_action", new { handle = fleetHandle, tool_name = "check_subagent", arguments = new { job_id = jobId }, subagents = new[] { "worker" } });
+            var helperData = JsonNode.Parse(JsonSerializer.Serialize(portableHelperResults))!.AsObject();
+            helperData["async_delegation"] = JsonNode.Parse(JsonSerializer.Serialize(new
+            {
+                tool_names = fleetTools,
+                unknown_subagent_text = unknown.GetProperty("text").GetString(),
+                launch_action = launched.GetProperty("action").GetString(),
+                launch_status = launched.GetProperty("job").GetProperty("status").GetString(),
+                callback_updated = callbackResult.GetProperty("updated").GetBoolean(),
+                completed_status = callbackResult.GetProperty("status").GetString(),
+                completed_text_contains_result = checkedJob.GetProperty("text").GetString()!.Contains("fixture result", StringComparison.Ordinal),
+            }));
+            var source = "# Release Guide\n\nAlpha describes deployment.\n\nBeta describes rollback.\n";
+            var indexHandle = client.Call("document_index.create", new { source, format_hint = "markdown" }).GetProperty("handle").GetString()!;
+            var inspected = client.Call("document_index.inspect", new { handle = indexHandle }).GetProperty("output").GetString()!;
+            var searched = client.Call("document_index.search", new { handle = indexHandle, query = "deployment" }).GetProperty("output").GetString()!;
+            var compared = client.Call("document_index.compare", new { handle = indexHandle, queries = new[] { new { label = "deploy", query = "deployment" }, new { label = "rollback", query = "rollback" } } }).GetProperty("output").GetString()!;
+            var read = client.Call("document_index.read", new { handle = indexHandle, start_line = 1, end_line = 2 }).GetProperty("output").GetString()!;
+            var indexStats = client.Call("document_index.stats", new { handle = indexHandle });
+            helperData["document_index"] = JsonNode.Parse(JsonSerializer.Serialize(new
+            {
+                format = indexStats.GetProperty("format").GetString(), inspect_has_section = inspected.Contains("Release Guide", StringComparison.Ordinal),
+                search_has_deployment = searched.Contains("deployment", StringComparison.Ordinal),
+                compare_has_labels = compared.Contains("deploy:", StringComparison.Ordinal) && compared.Contains("rollback:", StringComparison.Ordinal),
+                read_has_title = read.Contains("Release Guide", StringComparison.Ordinal), inspect_calls = indexStats.GetProperty("inspect_calls").GetInt64(),
+                search_calls = indexStats.GetProperty("search_calls").GetInt64(), read_calls = indexStats.GetProperty("read_calls").GetInt64(),
+            }));
+            client.Call("handle.close", new { handle = indexHandle });
+            var streamHandle = client.Call("agui.stream.create", new { }).GetProperty("handle").GetString()!;
+            client.Call("agui.stream.emit", new { handle = streamHandle, event_type = "token", data = new { text = "hello" }, timestamp = 123.0 });
+            var streamEvent = client.Call("agui.stream.receive", new { handle = streamHandle });
+            client.Call("agui.stream.close", new { handle = streamHandle });
+            var closedEvent = client.Call("agui.stream.receive", new { handle = streamHandle });
+            var closedEmitRejected = false;
+            try { client.Call("agui.stream.emit", new { handle = streamHandle, event_type = "done", data = new { }, timestamp = 123.0 }); }
+            catch (IshException) { closedEmitRejected = true; }
+            helperData["agui_stream"] = JsonNode.Parse(JsonSerializer.Serialize(new
+            {
+                status = streamEvent.GetProperty("status").GetString(), event_type = streamEvent.GetProperty("event").GetProperty("event_type").GetString(),
+                data = JsonNode.Parse(streamEvent.GetProperty("event").GetProperty("data").GetRawText()), sse = streamEvent.GetProperty("sse").GetString(),
+                closed_status = closedEvent.GetProperty("status").GetString(), closed_emit_rejected = closedEmitRejected,
+            }));
+            client.Call("handle.close", new { handle = streamHandle });
+            portableHelperResults = helperData;
+        }
+        finally { client.Call("handle.close", new { handle = fleetHandle }); }
+    }
     if (testCase["id"]?.GetValue<string>() is "workflow_spec_validation" or "workflow_fanout_conditional_loop_and_replay")
     {
         using var graphStore = PersistenceStore.FromConnector(client, new ConformanceStorageConnector(), "Memory", 1024, "Reject");

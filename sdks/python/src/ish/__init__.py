@@ -9,6 +9,7 @@ from .primitives import (
     ApprovalRequired,
     AsyncJob,
     AsyncJobStore,
+    AsyncDelegationFleet,
     BasePrimitive,
     BudgetExceededError,
     ChatMessage,
@@ -20,6 +21,7 @@ from .primitives import (
     EntityType,
     GuardrailViolationError,
     LifecycleContext,
+    LifecycleObserver,
     Metrics,
     MetricsInterceptor,
     ModelResponse,
@@ -81,6 +83,7 @@ from .integrations import (
     ACPMessage,
     ACPServer,
     AGUIEvent,
+    AGUIStream,
     AnthropicModel,
     EnvironmentDriftError,
     GeminiModel,
@@ -184,7 +187,7 @@ NativeAcpSessionManager, NativePlan = (
 
 
 
-from .context.document import ProgressiveContext
+from .context.document import DocumentIndex, ProgressiveContext
 from .crypto import crypto_info, sha256
 from .abi import abi_invoke, abi_schema, abi_validate
 from .integrations import RunnerCheckpointStore

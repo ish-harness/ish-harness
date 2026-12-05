@@ -3122,6 +3122,17 @@
             "body_sha256": "b5fbd6d3280f81b7fcc665dff7de92616c4720d704467a64978193ba461026a4",
             "classification": "rust_call_path"
           }
+        },
+        {
+          "id": "613376beec38847658dab69f2b5e8aa8b23b72a5f2db388521a8b998c6eebbc1",
+          "sdk": "typescript",
+          "public_path": "ish.AGUIStreamRead",
+          "audit": {
+            "sdk": "typescript",
+            "public_path": "ish.AGUIStreamRead",
+            "kind": "TypeAliasDeclaration",
+            "exclusion": "non_callable_surface_member"
+          }
         }
       ]
     },
@@ -3665,6 +3676,17 @@
           }
         },
         {
+          "id": "af9ff8368a555d6a415381d1755ef5f323e990ea574d652b36acd7912d6446f5",
+          "sdk": "csharp",
+          "public_path": "Ish.Harness.AgentRunRequest.LifecycleObservers",
+          "audit": {
+            "sdk": "csharp",
+            "public_path": "Ish.Harness.AgentRunRequest.LifecycleObservers",
+            "kind": "property",
+            "exclusion": "dto"
+          }
+        },
+        {
           "id": "87c6112683c41d6e4cca685cb69787b822083396c68cd20e0215764aa2ce9504",
           "sdk": "csharp",
           "public_path": "Ish.Harness.AsyncLifecycleHook",
@@ -3810,12 +3832,177 @@
           }
         },
         {
+          "id": "8825e7ebbf591868b1704c7b7de486528d34e01e67227e8b9e56e365d24c3b4e",
+          "sdk": "csharp",
+          "public_path": "Ish.Harness.LifecycleObserver",
+          "audit": {
+            "sdk": "csharp",
+            "public_path": "Ish.Harness.LifecycleObserver",
+            "kind": "type",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "bc490767b430b8c6c45e95644a75e9b1201a872fa0351f3c09e68810a4898a36",
+          "sdk": "csharp",
+          "public_path": "Ish.Harness.LifecycleObserver.<Clone>$",
+          "audit": {
+            "sdk": "csharp",
+            "public_path": "Ish.Harness.LifecycleObserver.<Clone>$",
+            "kind": "method",
+            "exclusion": "dto"
+          }
+        },
+        {
+          "id": "6eece44cb85829047af8b934a36869606faa10c958d0f788c19c81314c35d030",
+          "sdk": "csharp",
+          "public_path": "Ish.Harness.LifecycleObserver.Deconstruct",
+          "audit": {
+            "sdk": "csharp",
+            "public_path": "Ish.Harness.LifecycleObserver.Deconstruct",
+            "kind": "method",
+            "exclusion": "dto"
+          }
+        },
+        {
+          "id": "cbba19ac520ef7c9d8bd3abdc5679fb1341ed86d4694d3cc05e1268ad1ee1c63",
+          "sdk": "csharp",
+          "public_path": "Ish.Harness.LifecycleObserver.EntityTypes",
+          "audit": {
+            "sdk": "csharp",
+            "public_path": "Ish.Harness.LifecycleObserver.EntityTypes",
+            "kind": "property",
+            "exclusion": "dto"
+          }
+        },
+        {
+          "id": "0debee4ba755345f9b0a7cc24de2f1783b33c7be845f9b22a31654bc608c9e0c",
+          "sdk": "csharp",
+          "public_path": "Ish.Harness.LifecycleObserver.Equals",
+          "audit": {
+            "sdk": "csharp",
+            "public_path": "Ish.Harness.LifecycleObserver.Equals",
+            "kind": "method",
+            "exclusion": "dto"
+          }
+        },
+        {
+          "id": "7bf7253a39820f659e15ac775cf188420ffe7c29564f828af37b0f81d33308fa",
+          "sdk": "csharp",
+          "public_path": "Ish.Harness.LifecycleObserver.Equals",
+          "audit": {
+            "sdk": "csharp",
+            "public_path": "Ish.Harness.LifecycleObserver.Equals",
+            "kind": "method",
+            "exclusion": "dto"
+          }
+        },
+        {
+          "id": "000a1559fbbb2d4e72791ee15542897dea90f1170057e529321d96d02938ff0f",
+          "sdk": "csharp",
+          "public_path": "Ish.Harness.LifecycleObserver.Events",
+          "audit": {
+            "sdk": "csharp",
+            "public_path": "Ish.Harness.LifecycleObserver.Events",
+            "kind": "property",
+            "exclusion": "dto"
+          }
+        },
+        {
+          "id": "29c8dac34122e1636f900482dcc674bad2df04b054fd894d5559f6634807c285",
+          "sdk": "csharp",
+          "public_path": "Ish.Harness.LifecycleObserver.GetHashCode",
+          "audit": {
+            "sdk": "csharp",
+            "public_path": "Ish.Harness.LifecycleObserver.GetHashCode",
+            "kind": "method",
+            "exclusion": "dto"
+          }
+        },
+        {
+          "id": "1e6aab7e1311f0fcdc47bd6bfb0e50670db5f2c85608391bac682e5a4b5e9637",
+          "sdk": "csharp",
+          "public_path": "Ish.Harness.LifecycleObserver.Handle",
+          "audit": {
+            "sdk": "csharp",
+            "public_path": "Ish.Harness.LifecycleObserver.Handle",
+            "kind": "property",
+            "exclusion": "dto"
+          }
+        },
+        {
+          "id": "1cd3b3f77426c7e107b9ab1ba16973638f103ec72ac7b25c32d50f7a16afad66",
+          "sdk": "csharp",
+          "public_path": "Ish.Harness.LifecycleObserver.Kind",
+          "audit": {
+            "sdk": "csharp",
+            "public_path": "Ish.Harness.LifecycleObserver.Kind",
+            "kind": "property",
+            "exclusion": "dto"
+          }
+        },
+        {
+          "id": "ca25353510d048c48ca7711d9ebadb4108f43578471722713864415e80f80ff5",
+          "sdk": "csharp",
+          "public_path": "Ish.Harness.LifecycleObserver.LifecycleObserver",
+          "audit": {
+            "sdk": "csharp",
+            "public_path": "Ish.Harness.LifecycleObserver.LifecycleObserver",
+            "kind": "constructor",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "b5f8c572d896d79ab37ed710212e60082974741f71a361230e4847c63dd439dc",
+          "sdk": "csharp",
+          "public_path": "Ish.Harness.LifecycleObserver.ToString",
+          "audit": {
+            "sdk": "csharp",
+            "public_path": "Ish.Harness.LifecycleObserver.ToString",
+            "kind": "method",
+            "exclusion": "dto"
+          }
+        },
+        {
+          "id": "4d8e33e87e5cff75b1b15fc00d4c728f6ac246ec9534d700c281ac82145e53cb",
+          "sdk": "csharp",
+          "public_path": "Ish.Harness.LifecycleObserver.op_Equality",
+          "audit": {
+            "sdk": "csharp",
+            "public_path": "Ish.Harness.LifecycleObserver.op_Equality",
+            "kind": "method",
+            "exclusion": "dto"
+          }
+        },
+        {
+          "id": "246b6eca92809e9d5ea5e63e0a74f5231bc0c40f9407b92d8f33fbefeccc06dd",
+          "sdk": "csharp",
+          "public_path": "Ish.Harness.LifecycleObserver.op_Inequality",
+          "audit": {
+            "sdk": "csharp",
+            "public_path": "Ish.Harness.LifecycleObserver.op_Inequality",
+            "kind": "method",
+            "exclusion": "dto"
+          }
+        },
+        {
           "id": "5d47190dab35fcc1b412e6c01a7165ab59d1298a50680dd2fc5829c5afb231b2",
           "sdk": "go",
           "public_path": "ish.AgentRunRequest.Lifecycle",
           "audit": {
             "sdk": "go",
             "public_path": "ish.AgentRunRequest.Lifecycle",
+            "kind": "field",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "16a479dc6f37b97e388164a49a4d29bd48f372bde051fa974206d19457c2493e",
+          "sdk": "go",
+          "public_path": "ish.AgentRunRequest.LifecycleObservers",
+          "audit": {
+            "sdk": "go",
+            "public_path": "ish.AgentRunRequest.LifecycleObservers",
             "kind": "field",
             "exclusion": "non_callable_surface_member"
           }
@@ -3856,6 +4043,61 @@
           }
         },
         {
+          "id": "75affc4c78a5be0d7dc98ccdbe3722f33a7e67da4039aee224674aefbaa5b516",
+          "sdk": "go",
+          "public_path": "ish.LifecycleObserver",
+          "audit": {
+            "sdk": "go",
+            "public_path": "ish.LifecycleObserver",
+            "kind": "type",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "198ec896a18e333f365969be3b077f0b4619ae025baa6db6583dc65f42a85ee8",
+          "sdk": "go",
+          "public_path": "ish.LifecycleObserver.EntityTypes",
+          "audit": {
+            "sdk": "go",
+            "public_path": "ish.LifecycleObserver.EntityTypes",
+            "kind": "field",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "9ea21283983f3dffc2a405b45903afcb225b7830098b2bbe03ad9056a50f71bc",
+          "sdk": "go",
+          "public_path": "ish.LifecycleObserver.Events",
+          "audit": {
+            "sdk": "go",
+            "public_path": "ish.LifecycleObserver.Events",
+            "kind": "field",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "c2a9fbbda4a6319d870d0e727f79877bedcadedf0e9b4193b91519a6472fab76",
+          "sdk": "go",
+          "public_path": "ish.LifecycleObserver.Handle",
+          "audit": {
+            "sdk": "go",
+            "public_path": "ish.LifecycleObserver.Handle",
+            "kind": "field",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "636f006bd71d319f621b9cb0f708143fd68c8bf2ecef326c96fef9a1b0f31922",
+          "sdk": "go",
+          "public_path": "ish.LifecycleObserver.Kind",
+          "audit": {
+            "sdk": "go",
+            "public_path": "ish.LifecycleObserver.Kind",
+            "kind": "field",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
           "id": "ae97edcb4285b8c37919ebcf670a0ef088926ea0bea3017bcd179e0d27a50fbf",
           "sdk": "go",
           "public_path": "ish.NewClient",
@@ -3878,12 +4120,144 @@
           }
         },
         {
+          "id": "190cfa8d22e20962f7e7edcbb9e2e4f7fa4d25558812b4eee4ca00b8cb777ad0",
+          "sdk": "java",
+          "public_path": "io.github.ishharness.IshClient.AgentRequest.lifecycleObservers",
+          "audit": {
+            "sdk": "java",
+            "public_path": "io.github.ishharness.IshClient.AgentRequest.lifecycleObservers",
+            "kind": "method",
+            "exclusion": "dto"
+          }
+        },
+        {
+          "id": "c89a1c90c64a6fbf16e339adacbd858fbea15b2cc2f62cfc28596dfb0f18b7d6",
+          "sdk": "java",
+          "public_path": "io.github.ishharness.IshClient.LifecycleObserver",
+          "audit": {
+            "sdk": "java",
+            "public_path": "io.github.ishharness.IshClient.LifecycleObserver",
+            "kind": "type",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "2a7b1384c8180e196426480d9aad9a882f850495c2626a1e62561992c85fe4cc",
+          "sdk": "java",
+          "public_path": "io.github.ishharness.IshClient.LifecycleObserver.LifecycleObserver",
+          "audit": {
+            "sdk": "java",
+            "public_path": "io.github.ishharness.IshClient.LifecycleObserver.LifecycleObserver",
+            "kind": "constructor",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "bf2b03849bba44ea61424974827f8f9011bae1828885246552dc83703a5e460a",
+          "sdk": "java",
+          "public_path": "io.github.ishharness.IshClient.LifecycleObserver.LifecycleObserver",
+          "audit": {
+            "sdk": "java",
+            "public_path": "io.github.ishharness.IshClient.LifecycleObserver.LifecycleObserver",
+            "kind": "constructor",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "07f4fd70d0f91c535a07bd0521c53d41c7e64de83bf6b7f7f5592d58a9a710f0",
+          "sdk": "java",
+          "public_path": "io.github.ishharness.IshClient.LifecycleObserver.entityTypes",
+          "audit": {
+            "sdk": "java",
+            "public_path": "io.github.ishharness.IshClient.LifecycleObserver.entityTypes",
+            "kind": "method",
+            "exclusion": "dto"
+          }
+        },
+        {
+          "id": "e6746c5fbf791be3c162c3c0fdd60d980dc86bc540aa1409b0781b0ad82c381f",
+          "sdk": "java",
+          "public_path": "io.github.ishharness.IshClient.LifecycleObserver.equals",
+          "audit": {
+            "sdk": "java",
+            "public_path": "io.github.ishharness.IshClient.LifecycleObserver.equals",
+            "kind": "method",
+            "exclusion": "dto"
+          }
+        },
+        {
+          "id": "3187204813f7b39249bebab0794493c3437b118726ef6f386055b847f8f18348",
+          "sdk": "java",
+          "public_path": "io.github.ishharness.IshClient.LifecycleObserver.events",
+          "audit": {
+            "sdk": "java",
+            "public_path": "io.github.ishharness.IshClient.LifecycleObserver.events",
+            "kind": "method",
+            "exclusion": "dto"
+          }
+        },
+        {
+          "id": "a35ed6fbdbbb438419c0955d1d6f1181882f8fd2278f55edc7fb171c2641a8ba",
+          "sdk": "java",
+          "public_path": "io.github.ishharness.IshClient.LifecycleObserver.handle",
+          "audit": {
+            "sdk": "java",
+            "public_path": "io.github.ishharness.IshClient.LifecycleObserver.handle",
+            "kind": "method",
+            "exclusion": "dto"
+          }
+        },
+        {
+          "id": "fd69107edfc488c5d9b9dc9147c828026aca7ee549842aaa1242ae8d15c90527",
+          "sdk": "java",
+          "public_path": "io.github.ishharness.IshClient.LifecycleObserver.hashCode",
+          "audit": {
+            "sdk": "java",
+            "public_path": "io.github.ishharness.IshClient.LifecycleObserver.hashCode",
+            "kind": "method",
+            "exclusion": "dto"
+          }
+        },
+        {
+          "id": "6d5dac6e7814dd7a9f5a8e0e5f0ec1da50cf7fd57e54f414fe4ad01486adf28a",
+          "sdk": "java",
+          "public_path": "io.github.ishharness.IshClient.LifecycleObserver.kind",
+          "audit": {
+            "sdk": "java",
+            "public_path": "io.github.ishharness.IshClient.LifecycleObserver.kind",
+            "kind": "method",
+            "exclusion": "dto"
+          }
+        },
+        {
+          "id": "f6b3449c98a83f84ae5032c5a446fd2d04385bd6c15428a41a83e1f648c22da8",
+          "sdk": "java",
+          "public_path": "io.github.ishharness.IshClient.LifecycleObserver.toString",
+          "audit": {
+            "sdk": "java",
+            "public_path": "io.github.ishharness.IshClient.LifecycleObserver.toString",
+            "kind": "method",
+            "exclusion": "dto"
+          }
+        },
+        {
           "id": "9acf794c890f9317a47d0be0355881edf68da1f574b0bc38926d55a1aa3e709c",
           "sdk": "python",
           "public_path": "ish.LifecycleContext",
           "audit": {
             "sdk": "python",
             "public_path": "ish.LifecycleContext",
+            "kind": "type-export",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "a5ec5b360807953a82a175c685ff364910080ea506f80c0d9453bce438f38b83",
+          "sdk": "python",
+          "public_path": "ish.LifecycleObserver",
+          "audit": {
+            "sdk": "python",
+            "public_path": "ish.LifecycleObserver",
             "kind": "type-export",
             "exclusion": "non_callable_surface_member"
           }
@@ -3899,6 +4273,72 @@
             "source_path": "sdks/python/src/ish/primitives/agent.py",
             "body_sha256": "214c5015b16f58e30807b75306197d57c932ed364f7f7fdeda36697966ae1995",
             "classification": "rust_call_path"
+          }
+        },
+        {
+          "id": "67fdd34f55a165d04356afc2778d30044a5df8df8d660f9d397b8e7f812f1d4f",
+          "sdk": "python",
+          "public_path": "ish.primitives.interceptors.LifecycleObserver",
+          "audit": {
+            "sdk": "python",
+            "public_path": "ish.primitives.interceptors.LifecycleObserver",
+            "kind": "type",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "9b875b224ad9154ccd718867acd146bb017f80056e5c939493c7247b6ebf459a",
+          "sdk": "python",
+          "public_path": "ish.primitives.interceptors.LifecycleObserver.__init__",
+          "audit": {
+            "sdk": "python",
+            "public_path": "ish.primitives.interceptors.LifecycleObserver.__init__",
+            "kind": "constructor",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "76b2aced3cf4dd4bef16a63ae41471f1219378f7b58214c6ff1714fca977c348",
+          "sdk": "python",
+          "public_path": "ish.primitives.interceptors.LifecycleObserver.entity_types",
+          "audit": {
+            "sdk": "python",
+            "public_path": "ish.primitives.interceptors.LifecycleObserver.entity_types",
+            "kind": "field",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "6b212bed458516afd5bc7235ebbf557e45bb97a2644e8d15aee5c80eff0fc1d4",
+          "sdk": "python",
+          "public_path": "ish.primitives.interceptors.LifecycleObserver.events",
+          "audit": {
+            "sdk": "python",
+            "public_path": "ish.primitives.interceptors.LifecycleObserver.events",
+            "kind": "field",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "1c51c2826760d8976d91dd558766f9dab5a405c645688e06d9a2dda69b9dd568",
+          "sdk": "python",
+          "public_path": "ish.primitives.interceptors.LifecycleObserver.handle",
+          "audit": {
+            "sdk": "python",
+            "public_path": "ish.primitives.interceptors.LifecycleObserver.handle",
+            "kind": "field",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "a0fc62af9883f9b48271189a4beb72cd08750d2e5d2db0128048490451b4377b",
+          "sdk": "python",
+          "public_path": "ish.primitives.interceptors.LifecycleObserver.kind",
+          "audit": {
+            "sdk": "python",
+            "public_path": "ish.primitives.interceptors.LifecycleObserver.kind",
+            "kind": "field",
+            "exclusion": "non_callable_surface_member"
           }
         },
         {
@@ -4328,6 +4768,17 @@
           }
         },
         {
+          "id": "ea7ba0a30ddecf4e76e6505a0821b5eb498db696643f95dcccd7092af9dab111",
+          "sdk": "typescript",
+          "public_path": "ish.LifecycleObserver",
+          "audit": {
+            "sdk": "typescript",
+            "public_path": "ish.LifecycleObserver",
+            "kind": "TypeAliasDeclaration",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
           "id": "8f1a413d2e1e56ac41203b9212ca9f196b7e2ab572bb62ff0f09b5568021dbaa",
           "sdk": "typescript",
           "public_path": "ish.LifecycleRequest",
@@ -4445,6 +4896,17 @@
           }
         },
         {
+          "id": "466ddfb74accf799397834ec05e558c9d829c434dea7471323d8762a7d0aaf2e",
+          "sdk": "csharp",
+          "public_path": "Ish.Harness.Metrics.Handle",
+          "audit": {
+            "sdk": "csharp",
+            "public_path": "Ish.Harness.Metrics.Handle",
+            "kind": "property",
+            "exclusion": "dto"
+          }
+        },
+        {
           "id": "11281065bdd55babae76a7038ecef22e05c25b918afa1a290cab128320aa8717",
           "sdk": "csharp",
           "public_path": "Ish.Harness.MetricsInterceptor",
@@ -4464,6 +4926,17 @@
             "public_path": "Ish.Harness.MetricsInterceptor.Dispose",
             "kind": "method",
             "exclusion": "disposal"
+          }
+        },
+        {
+          "id": "60c8667ceb88bc01bdd9879ef775f9d9503a9503897255f875b001044e420dc1",
+          "sdk": "csharp",
+          "public_path": "Ish.Harness.MetricsInterceptor.Handle",
+          "audit": {
+            "sdk": "csharp",
+            "public_path": "Ish.Harness.MetricsInterceptor.Handle",
+            "kind": "property",
+            "exclusion": "dto"
           }
         },
         {
@@ -4724,6 +5197,19 @@
           }
         },
         {
+          "id": "f65f1755afc4f2a215fdfc257e4d3aeb9b0bc08944773320a6d731958e0ef8a0",
+          "sdk": "csharp",
+          "public_path": "Ish.Harness.OTelInterceptor.Handle",
+          "audit": {
+            "sdk": "csharp",
+            "public_path": "Ish.Harness.OTelInterceptor.Handle",
+            "kind": "property",
+            "source_path": "sdks/csharp/OTelInterceptor.cs",
+            "body_sha256": "1d8a155ee2a4ba00853178375274fb750a73f7dce144880eb5084bf5482c918f",
+            "classification": "native_or_value_accessor"
+          }
+        },
+        {
           "id": "297babe8ba84c95ff4cda6822c49aa591ba76b973f3a7b8a180029feaf057466",
           "sdk": "csharp",
           "public_path": "Ish.Harness.OTelInterceptorOptions.Disabled",
@@ -4882,6 +5368,19 @@
           }
         },
         {
+          "id": "3e4d6d198b1361948219b225ee76c8efb26d384f00283a91d8168817d98bd9d2",
+          "sdk": "go",
+          "public_path": "ish.OTelInterceptor.Handle",
+          "audit": {
+            "sdk": "go",
+            "public_path": "ish.OTelInterceptor.Handle",
+            "kind": "method",
+            "source_path": "sdks/go/security_protocols.go",
+            "body_sha256": "5f7db50d414c8e50d60ef2cf7321dfc5275fd5c22d6b755b0a8632d279db384d",
+            "classification": "native_or_value_accessor"
+          }
+        },
+        {
           "id": "2bcffefcf5b84fc8bb8d82bc432b692677e4c317a3196e27a5e31273cc6d74ef",
           "sdk": "go",
           "public_path": "ish.OTelInterceptorOptions.Disabled",
@@ -5020,6 +5519,19 @@
           }
         },
         {
+          "id": "2d7c98a9ec2813e2bc7d9568d78b99483d2e7f43ea9ced5a840621d9effedf47",
+          "sdk": "java",
+          "public_path": "io.github.ishharness.Metrics.handle",
+          "audit": {
+            "sdk": "java",
+            "public_path": "io.github.ishharness.Metrics.handle",
+            "kind": "method",
+            "source_path": "sdks/java/src/main/java/io/github/ishharness/Metrics.java",
+            "body_sha256": "5c841aa34a1fc369996954bf74916b5e4a3b111aec4e5c288151be78a964e2c6",
+            "classification": "native_or_value_accessor"
+          }
+        },
+        {
           "id": "acd9db1ef37bc32d814990b5847774fa70cce500ae99c6f8213ee352d0d3e803",
           "sdk": "java",
           "public_path": "io.github.ishharness.MetricsInterceptor",
@@ -5050,6 +5562,19 @@
             "public_path": "io.github.ishharness.MetricsInterceptor.close",
             "kind": "method",
             "exclusion": "disposal"
+          }
+        },
+        {
+          "id": "8107dfe09476f113454dbe66350ae14c4be068c07b8ca18af7de2906151022ed",
+          "sdk": "java",
+          "public_path": "io.github.ishharness.MetricsInterceptor.handle",
+          "audit": {
+            "sdk": "java",
+            "public_path": "io.github.ishharness.MetricsInterceptor.handle",
+            "kind": "method",
+            "source_path": "sdks/java/src/main/java/io/github/ishharness/MetricsInterceptor.java",
+            "body_sha256": "75b77ed2421a82b97b2803fb3cfe5d6eaebf82ffb0b8cafa31cbddbeacf4cbce",
+            "classification": "native_or_value_accessor"
           }
         },
         {
@@ -5089,6 +5614,19 @@
             "source_path": "sdks/java/src/main/java/io/github/ishharness/NativeUtilities.java",
             "body_sha256": "7a0807b1a13dd8208533dd823629afce327c2b4efd3cfffae9fb64298cc620da",
             "classification": "rust_call_path"
+          }
+        },
+        {
+          "id": "87c059caab6b3c2936709c7e10fc62248d91679b35878604e088c5e3c82a2722",
+          "sdk": "java",
+          "public_path": "io.github.ishharness.OTelInterceptor.handle",
+          "audit": {
+            "sdk": "java",
+            "public_path": "io.github.ishharness.OTelInterceptor.handle",
+            "kind": "method",
+            "source_path": "sdks/java/src/main/java/io/github/ishharness/OTelInterceptor.java",
+            "body_sha256": "5c841aa34a1fc369996954bf74916b5e4a3b111aec4e5c288151be78a964e2c6",
+            "classification": "native_or_value_accessor"
           }
         },
         {
@@ -5257,6 +5795,19 @@
           }
         },
         {
+          "id": "d45d48afaf52d6343c257255926d0c472f2eba8ee89ff7c3eafc945c20770840",
+          "sdk": "python",
+          "public_path": "ish.primitives.interceptors.Metrics.handle",
+          "audit": {
+            "sdk": "python",
+            "public_path": "ish.primitives.interceptors.Metrics.handle",
+            "kind": "property",
+            "source_path": "sdks/python/src/ish/primitives/interceptors.py",
+            "body_sha256": "f49a9bc17cfa2a80bdd0f86ef0802eea075430cf8638c8e23d13214395493cc0",
+            "classification": "native_or_value_accessor"
+          }
+        },
+        {
           "id": "722f71b7e84f41f4e45a7535029d4c3f1b7c3bc8bb7ee1e126a468527f897fdf",
           "sdk": "python",
           "public_path": "ish.primitives.interceptors.MetricsInterceptor.call_counts",
@@ -5283,6 +5834,19 @@
           }
         },
         {
+          "id": "48c62a7f66cdd03787334e553d91dcfa56e70a30bade8e9e28cba7e2ab11d1b8",
+          "sdk": "python",
+          "public_path": "ish.primitives.interceptors.MetricsInterceptor.handle",
+          "audit": {
+            "sdk": "python",
+            "public_path": "ish.primitives.interceptors.MetricsInterceptor.handle",
+            "kind": "property",
+            "source_path": "sdks/python/src/ish/primitives/interceptors.py",
+            "body_sha256": "8d888eb76a89e2ff202845fd4871a83c48e31ec89d333c2ef6d0dbe5595c0cf0",
+            "classification": "native_or_value_accessor"
+          }
+        },
+        {
           "id": "a156e621ad195452b4c457de4f4eb9f10c55fe822ad72189c232db19f39c3243",
           "sdk": "python",
           "public_path": "ish.primitives.interceptors.MetricsInterceptor.metrics",
@@ -5306,6 +5870,32 @@
             "source_path": "sdks/python/src/ish/primitives/interceptors.py",
             "body_sha256": "4d46bd0652396deb80ccfc56583bcbf39c352bf0eb298d640083560e60f14e60",
             "classification": "host_adapter:native_accessor"
+          }
+        },
+        {
+          "id": "067e7e1bd2a97d4b007691af494da9b095332456e8c0d57638515640364dc9e6",
+          "sdk": "python",
+          "public_path": "ish.primitives.interceptors.OTelGenAIInterceptor.handle",
+          "audit": {
+            "sdk": "python",
+            "public_path": "ish.primitives.interceptors.OTelGenAIInterceptor.handle",
+            "kind": "property",
+            "source_path": "sdks/python/src/ish/primitives/interceptors.py",
+            "body_sha256": "cf3a23e1da123e30773f94b98f32fa8fed7f608544d176adf6a8d068055c6b33",
+            "classification": "native_or_value_accessor"
+          }
+        },
+        {
+          "id": "ba499ad60f91f4bdd94b6e8895a7fdb69bb5c65fff144341ce354521a8cbad75",
+          "sdk": "python",
+          "public_path": "ish.primitives.interceptors.OTelInterceptor.handle",
+          "audit": {
+            "sdk": "python",
+            "public_path": "ish.primitives.interceptors.OTelInterceptor.handle",
+            "kind": "property",
+            "source_path": "sdks/python/src/ish/primitives/interceptors.py",
+            "body_sha256": "6d8310c64bc649f22388c19f81b552456a28bee3392b4f75ebec5d7f9d052799",
+            "classification": "native_or_value_accessor"
           }
         },
         {
@@ -5397,6 +5987,17 @@
           }
         },
         {
+          "id": "4df99a9a8b69d34fb167a4e93f47de7b87b51e7369fe23f7c1316f43ccde2379",
+          "sdk": "typescript",
+          "public_path": "ish.Metrics.handle",
+          "audit": {
+            "sdk": "typescript",
+            "public_path": "ish.Metrics.handle",
+            "kind": "PropertyDeclaration",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
           "id": "0567f8182bb69cccb1f41dadfb2a64f86ba95ddd1139a35e90e6c8da67116797",
           "sdk": "typescript",
           "public_path": "ish.MetricsInterceptor.<call-signature>",
@@ -5416,6 +6017,17 @@
             "public_path": "ish.MetricsInterceptor.close",
             "kind": "MethodDeclaration",
             "exclusion": "disposal"
+          }
+        },
+        {
+          "id": "17020157def367d533286c5c278ab2750575e680cdb80d876475036f3857480b",
+          "sdk": "typescript",
+          "public_path": "ish.MetricsInterceptor.handle",
+          "audit": {
+            "sdk": "typescript",
+            "public_path": "ish.MetricsInterceptor.handle",
+            "kind": "GetAccessor",
+            "exclusion": "dto"
           }
         },
         {
@@ -5442,6 +6054,19 @@
             "source_path": "sdks/typescript/src/index.ts",
             "body_sha256": "4a224ee50d917a87e8170b4aef147c3fd7c1ba992a55c6d724949fec205a6fb2",
             "classification": "rust_call_path"
+          }
+        },
+        {
+          "id": "bc3bb38242453da1ee006ca6f7f8ff2183aa9902e4fba04256a1b928fae19632",
+          "sdk": "typescript",
+          "public_path": "ish.OTelInterceptor.handle",
+          "audit": {
+            "sdk": "typescript",
+            "public_path": "ish.OTelInterceptor.handle",
+            "kind": "GetAccessor",
+            "source_path": "sdks/typescript/src/index.ts",
+            "body_sha256": "66f655e7d930cf4c64cf804692e2b4f6120d9157a330975b06d057f7a56823fd",
+            "classification": "native_or_value_accessor"
           }
         }
       ]
@@ -10113,6 +10738,30 @@
           }
         },
         {
+          "id": "caddb16557ca4b260240a4722508ba9bf827c82e286bcb450dd3171df980c4b5",
+          "sdk": "csharp",
+          "public_path": "Ish.Harness.AsyncDelegationFleet.Dispose",
+          "audit": {
+            "sdk": "csharp",
+            "public_path": "Ish.Harness.AsyncDelegationFleet.Dispose",
+            "kind": "method",
+            "exclusion": "disposal"
+          }
+        },
+        {
+          "id": "7b27bf38f7f8706b9dbf032f7bbb2a88c00fb503ddb6945decc0f62523a353e8",
+          "sdk": "csharp",
+          "public_path": "Ish.Harness.AsyncDelegationFleet.RegisterSubagent",
+          "audit": {
+            "sdk": "csharp",
+            "public_path": "Ish.Harness.AsyncDelegationFleet.RegisterSubagent",
+            "kind": "method",
+            "source_path": "sdks/csharp/AsyncDelegationFleet.cs",
+            "body_sha256": "db164e0c6e4d7511664522f5010617765ae8066b040ada92f4b624cc0b855166",
+            "classification": "rust_call_path"
+          }
+        },
+        {
           "id": "7c46447be421351db6bc8230b5198d9929ab6fae51de36f1c652d5bac94684ef",
           "sdk": "csharp",
           "public_path": "Ish.Harness.SubagentSupport",
@@ -10179,6 +10828,41 @@
           }
         },
         {
+          "id": "8c847fbbfcd950328b3c481dfb80a4d18c46d5e54a8e51d1f0e4e3d1a213facb",
+          "sdk": "go",
+          "public_path": "ish.AsyncDelegationFleet.Close",
+          "audit": {
+            "sdk": "go",
+            "public_path": "ish.AsyncDelegationFleet.Close",
+            "kind": "method",
+            "exclusion": "disposal"
+          }
+        },
+        {
+          "id": "34a2f169d9abdad31b7aab62ddced3b4e8dfff61a05958d4a8cb9ab698d86f13",
+          "sdk": "go",
+          "public_path": "ish.AsyncDelegationFleet.RegisterSubagent",
+          "audit": {
+            "sdk": "go",
+            "public_path": "ish.AsyncDelegationFleet.RegisterSubagent",
+            "kind": "method",
+            "source_path": "sdks/go/async_delegation_fleet.go",
+            "body_sha256": "20ea6e10afb5a4e16b0f94882b0dfe8c9f0db9a1903921e8987687fb1170dbc0",
+            "classification": "rust_call_path"
+          }
+        },
+        {
+          "id": "8d91fbfae34a5d5026ba7e46b4b86cac0096560e07492185f81161866728dec3",
+          "sdk": "go",
+          "public_path": "ish.AsyncSubagentHandler",
+          "audit": {
+            "sdk": "go",
+            "public_path": "ish.AsyncSubagentHandler",
+            "kind": "type",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
           "id": "9edeeebfd7c3efcb3d4b5a211d9ac7db5e4afa1b65d57d97c44cd296c68ba574",
           "sdk": "go",
           "public_path": "ish.SubagentSupport",
@@ -10187,6 +10871,52 @@
             "public_path": "ish.SubagentSupport",
             "kind": "type",
             "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "bb38df43d2f03744cb7b148b963ef39d52d348cb392f58d5cace1d8fba5d5ffc",
+          "sdk": "java",
+          "public_path": "io.github.ishharness.AsyncDelegationFleet.SubagentHandler",
+          "audit": {
+            "sdk": "java",
+            "public_path": "io.github.ishharness.AsyncDelegationFleet.SubagentHandler",
+            "kind": "type",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "393344f8836e6e64bb8d9620749f2523ad0245729b7b9f9e8417879dcb50d319",
+          "sdk": "java",
+          "public_path": "io.github.ishharness.AsyncDelegationFleet.SubagentHandler.run",
+          "audit": {
+            "sdk": "java",
+            "public_path": "io.github.ishharness.AsyncDelegationFleet.SubagentHandler.run",
+            "kind": "method",
+            "classification": "abstract_interface"
+          }
+        },
+        {
+          "id": "8f09f66c9cb4d016e9c4f745681646e321d2daf0bd4bdd10012a191ef55ae18f",
+          "sdk": "java",
+          "public_path": "io.github.ishharness.AsyncDelegationFleet.close",
+          "audit": {
+            "sdk": "java",
+            "public_path": "io.github.ishharness.AsyncDelegationFleet.close",
+            "kind": "method",
+            "exclusion": "disposal"
+          }
+        },
+        {
+          "id": "4325501fd3b330784962b490b5ebde5307fc6c832a0b948129e3b56df9f2724e",
+          "sdk": "java",
+          "public_path": "io.github.ishharness.AsyncDelegationFleet.registerSubagent",
+          "audit": {
+            "sdk": "java",
+            "public_path": "io.github.ishharness.AsyncDelegationFleet.registerSubagent",
+            "kind": "method",
+            "source_path": "sdks/java/src/main/java/io/github/ishharness/AsyncDelegationFleet.java",
+            "body_sha256": "c690f45ab9737f89842aa3f60cd956ecaac8a1f396469021dc9b825fd59f4232",
+            "classification": "rust_call_path"
           }
         },
         {
@@ -10315,6 +11045,30 @@
           }
         },
         {
+          "id": "e4976498f353ab7e70cbae6907e212a868b5c954f22d9b9d241b7d05438ea959",
+          "sdk": "python",
+          "public_path": "ish.primitives.async_delegation.AsyncDelegationFleet.close",
+          "audit": {
+            "sdk": "python",
+            "public_path": "ish.primitives.async_delegation.AsyncDelegationFleet.close",
+            "kind": "method",
+            "exclusion": "disposal"
+          }
+        },
+        {
+          "id": "5ea59907bfacbe8efd4b9536a032807a0387d1239f343753a1a2ae50f7d37982",
+          "sdk": "python",
+          "public_path": "ish.primitives.async_delegation.AsyncDelegationFleet.register_subagent",
+          "audit": {
+            "sdk": "python",
+            "public_path": "ish.primitives.async_delegation.AsyncDelegationFleet.register_subagent",
+            "kind": "method",
+            "source_path": "sdks/python/src/ish/primitives/async_delegation.py",
+            "body_sha256": "b86ac1769ee95ea6fc3c9fb6327c82e7630dfa89f092465209c8d1c4e6cad9d3",
+            "classification": "rust_call_path"
+          }
+        },
+        {
           "id": "4b8170c394c44adc7dcf16f7476ab4d0a55dfa011bfbb94fd1bc13a97184ff43",
           "sdk": "python",
           "public_path": "ish.primitives.base.Subagent",
@@ -10370,6 +11124,41 @@
             "sdk": "python",
             "public_path": "ish.skills.Skill.__init__",
             "kind": "constructor",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "125e341bebb07c8b6578e4b71fdf1183ad50eb2be0cbedeef6c8d95e0d957c20",
+          "sdk": "typescript",
+          "public_path": "ish.AsyncDelegationFleet.close",
+          "audit": {
+            "sdk": "typescript",
+            "public_path": "ish.AsyncDelegationFleet.close",
+            "kind": "MethodDeclaration",
+            "exclusion": "disposal"
+          }
+        },
+        {
+          "id": "53ef008fd94b1eccb16a907c44e240e6a1c81527fd330ca5f9207d024664ef95",
+          "sdk": "typescript",
+          "public_path": "ish.AsyncDelegationFleet.registerSubagent",
+          "audit": {
+            "sdk": "typescript",
+            "public_path": "ish.AsyncDelegationFleet.registerSubagent",
+            "kind": "MethodDeclaration",
+            "source_path": "sdks/typescript/src/index.ts",
+            "body_sha256": "d745960916349489d4e75ac81d2245d28c7e137b38b1b2f96f9faad1c94a0632",
+            "classification": "rust_call_path"
+          }
+        },
+        {
+          "id": "917f031eebc33bd09283b2e9f3d4417dcd38b4661b51bc1fda3457ffca1ec9c8",
+          "sdk": "typescript",
+          "public_path": "ish.AsyncSubagentHandler",
+          "audit": {
+            "sdk": "typescript",
+            "public_path": "ish.AsyncSubagentHandler",
+            "kind": "TypeAliasDeclaration",
             "exclusion": "non_callable_surface_member"
           }
         },
@@ -16769,224 +17558,9 @@
   ],
   "dto_symbols": [
     {
-      "sdk": "go",
-      "public_path": "ish.VerifyEnvironmentIntegrity",
-      "reason": "Converts the Rust environment verification result into the Go SDK result DTO; integrity calculation is Rust-owned."
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.skills.SkillCatalog.get",
-      "reason": "Converts the Rust skill record into the Python Skill DTO."
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.skills.SkillCatalog.list_skills",
-      "reason": "Converts Rust skill records into Python Skill DTOs."
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.condition",
-      "reason": "Builds a declarative value/configuration descriptor that Rust validates and executes; it does not evaluate predicates or run workflow transitions."
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.primitives.workflows.condition",
-      "reason": "Builds a declarative value/configuration descriptor that Rust validates and executes; it does not evaluate predicates or run workflow transitions."
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.primitives.workflows.DurableWorkflow.add_step",
-      "reason": "Builds a declarative value/configuration descriptor that Rust validates and executes; it does not evaluate predicates or run workflow transitions."
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.primitives.workflows.DurableWorkflow.add_node",
-      "reason": "Builds a declarative value/configuration descriptor that Rust validates and executes; it does not evaluate predicates or run workflow transitions."
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.primitives.workflows.DurableWorkflow.add_join_step",
-      "reason": "Builds a declarative value/configuration descriptor that Rust validates and executes; it does not evaluate predicates or run workflow transitions."
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.primitives.workflows.DurableWorkflow.add_join_node",
-      "reason": "Builds a declarative value/configuration descriptor that Rust validates and executes; it does not evaluate predicates or run workflow transitions."
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.primitives.workflows.DurableWorkflow.add_map_step",
-      "reason": "Builds a declarative value/configuration descriptor that Rust validates and executes; it does not evaluate predicates or run workflow transitions."
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.primitives.workflows.DurableWorkflow.add_map_node",
-      "reason": "Builds a declarative value/configuration descriptor that Rust validates and executes; it does not evaluate predicates or run workflow transitions."
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.primitives.workflows.DurableWorkflow.add_edge",
-      "reason": "Builds a declarative value/configuration descriptor that Rust validates and executes; it does not evaluate predicates or run workflow transitions."
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.primitives.workflows.DurableWorkflow.add_parallel",
-      "reason": "Builds a declarative value/configuration descriptor that Rust validates and executes; it does not evaluate predicates or run workflow transitions."
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.primitives.workflows.DurableWorkflow.add_parallel_edges",
-      "reason": "Builds a declarative value/configuration descriptor that Rust validates and executes; it does not evaluate predicates or run workflow transitions."
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.primitives.workflows.DurableWorkflow.add_conditional",
-      "reason": "Builds a declarative value/configuration descriptor that Rust validates and executes; it does not evaluate predicates or run workflow transitions."
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.primitives.workflows.DurableWorkflow.add_conditional_edges",
-      "reason": "Builds a declarative value/configuration descriptor that Rust validates and executes; it does not evaluate predicates or run workflow transitions."
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.primitives.workflows.DurableWorkflow.set_reducer",
-      "reason": "Builds a declarative value/configuration descriptor that Rust validates and executes; it does not evaluate predicates or run workflow transitions."
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.primitives.workflows.DurableWorkflow.max_steps",
-      "reason": "Builds a declarative value/configuration descriptor that Rust validates and executes; it does not evaluate predicates or run workflow transitions."
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.primitives.workflows.DurableWorkflow.with_max_steps",
-      "reason": "Builds a declarative value/configuration descriptor that Rust validates and executes; it does not evaluate predicates or run workflow transitions."
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.primitives.workflows.DurableWorkflow.compensate_on_failure",
-      "reason": "Builds a declarative value/configuration descriptor that Rust validates and executes; it does not evaluate predicates or run workflow transitions."
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.skills.SkillCatalog.bind_tool",
-      "reason": "Builds a declarative value/configuration descriptor that Rust validates and executes; it does not evaluate predicates or run workflow transitions."
-    },
-    {
-      "sdk": "typescript",
-      "public_path": "ish.ModelCascade.toModelOptions",
-      "reason": "Builds a serializable configuration DTO; provider normalization and skill activation policy remain in Rust."
-    },
-    {
-      "sdk": "typescript",
-      "public_path": "ish.SkillCatalog.bindTool",
-      "reason": "Builds a serializable configuration DTO; provider normalization and skill activation policy remain in Rust."
-    },
-    {
-      "sdk": "go",
-      "public_path": "ish.BoolPtr",
-      "reason": "Builds serializable optional values or workflow predicate/configuration DTOs; Rust evaluates predicates and owns workflow execution."
-    },
-    {
-      "sdk": "go",
-      "public_path": "ish.Float64Ptr",
-      "reason": "Builds serializable optional values or workflow predicate/configuration DTOs; Rust evaluates predicates and owns workflow execution."
-    },
-    {
-      "sdk": "go",
-      "public_path": "ish.Int64Ptr",
-      "reason": "Builds serializable optional values or workflow predicate/configuration DTOs; Rust evaluates predicates and owns workflow execution."
-    },
-    {
-      "sdk": "go",
-      "public_path": "ish.IntPtr",
-      "reason": "Builds serializable optional values or workflow predicate/configuration DTOs; Rust evaluates predicates and owns workflow execution."
-    },
-    {
-      "sdk": "go",
-      "public_path": "ish.StringPtr",
-      "reason": "Builds serializable optional values or workflow predicate/configuration DTOs; Rust evaluates predicates and owns workflow execution."
-    },
-    {
-      "sdk": "go",
-      "public_path": "ish.ConditionAll",
-      "reason": "Builds serializable optional values or workflow predicate/configuration DTOs; Rust evaluates predicates and owns workflow execution."
-    },
-    {
-      "sdk": "go",
-      "public_path": "ish.ConditionAny",
-      "reason": "Builds serializable optional values or workflow predicate/configuration DTOs; Rust evaluates predicates and owns workflow execution."
-    },
-    {
-      "sdk": "go",
-      "public_path": "ish.ConditionContains",
-      "reason": "Builds serializable optional values or workflow predicate/configuration DTOs; Rust evaluates predicates and owns workflow execution."
-    },
-    {
-      "sdk": "go",
-      "public_path": "ish.ConditionEq",
-      "reason": "Builds serializable optional values or workflow predicate/configuration DTOs; Rust evaluates predicates and owns workflow execution."
-    },
-    {
-      "sdk": "go",
-      "public_path": "ish.ConditionExists",
-      "reason": "Builds serializable optional values or workflow predicate/configuration DTOs; Rust evaluates predicates and owns workflow execution."
-    },
-    {
-      "sdk": "go",
-      "public_path": "ish.ConditionGt",
-      "reason": "Builds serializable optional values or workflow predicate/configuration DTOs; Rust evaluates predicates and owns workflow execution."
-    },
-    {
-      "sdk": "go",
-      "public_path": "ish.ConditionGte",
-      "reason": "Builds serializable optional values or workflow predicate/configuration DTOs; Rust evaluates predicates and owns workflow execution."
-    },
-    {
-      "sdk": "go",
-      "public_path": "ish.ConditionIn",
-      "reason": "Builds serializable optional values or workflow predicate/configuration DTOs; Rust evaluates predicates and owns workflow execution."
-    },
-    {
-      "sdk": "go",
-      "public_path": "ish.ConditionIsEmpty",
-      "reason": "Builds serializable optional values or workflow predicate/configuration DTOs; Rust evaluates predicates and owns workflow execution."
-    },
-    {
-      "sdk": "go",
-      "public_path": "ish.ConditionLt",
-      "reason": "Builds serializable optional values or workflow predicate/configuration DTOs; Rust evaluates predicates and owns workflow execution."
-    },
-    {
-      "sdk": "go",
-      "public_path": "ish.ConditionLte",
-      "reason": "Builds serializable optional values or workflow predicate/configuration DTOs; Rust evaluates predicates and owns workflow execution."
-    },
-    {
-      "sdk": "go",
-      "public_path": "ish.ConditionNe",
-      "reason": "Builds serializable optional values or workflow predicate/configuration DTOs; Rust evaluates predicates and owns workflow execution."
-    },
-    {
-      "sdk": "go",
-      "public_path": "ish.ConditionNot",
-      "reason": "Builds serializable optional values or workflow predicate/configuration DTOs; Rust evaluates predicates and owns workflow execution."
-    },
-    {
-      "sdk": "go",
-      "public_path": "ish.ConditionNotIn",
-      "reason": "Builds serializable optional values or workflow predicate/configuration DTOs; Rust evaluates predicates and owns workflow execution."
-    },
-    {
-      "sdk": "go",
-      "public_path": "ish.ConditionStartsWith",
-      "reason": "Builds serializable optional values or workflow predicate/configuration DTOs; Rust evaluates predicates and owns workflow execution."
-    },
-    {
-      "sdk": "go",
-      "public_path": "ish.ModelCascade.ToAgentModel",
-      "reason": "Builds serializable optional values or workflow predicate/configuration DTOs; Rust evaluates predicates and owns workflow execution."
+      "sdk": "csharp",
+      "public_path": "Ish.Harness.AgentRunRequest.LifecycleObservers",
+      "reason": "Serialized lifecycle observer configuration carried in the agent request; callback execution and observer dispatch are delegated to Rust, while the delegate itself remains host glue."
     },
     {
       "sdk": "csharp",
@@ -17074,6 +17648,196 @@
       "reason": "Builds a serializable workflow specification DTO; Rust validates and executes the graph."
     },
     {
+      "sdk": "csharp",
+      "public_path": "Ish.Harness.LifecycleObserver.<Clone>$",
+      "reason": "Compiler-generated record clone method for the lifecycle callback value object; it copies only DTO fields and contains no event or lifecycle behavior."
+    },
+    {
+      "sdk": "csharp",
+      "public_path": "Ish.Harness.LifecycleObserver.Deconstruct",
+      "reason": "Generated value-object or callback-configuration DTO member; it only constructs or exposes callback descriptors and Rust owns lifecycle event selection, filtering, and dispatch."
+    },
+    {
+      "sdk": "csharp",
+      "public_path": "Ish.Harness.LifecycleObserver.EntityTypes",
+      "reason": "Value-object/callback configuration only; the host serializes observer references while Rust owns lifecycle event selection, filtering, and dispatch."
+    },
+    {
+      "sdk": "csharp",
+      "public_path": "Ish.Harness.LifecycleObserver.Equals",
+      "reason": "Generated value-object or callback-configuration DTO member; it only constructs or exposes callback descriptors and Rust owns lifecycle event selection, filtering, and dispatch."
+    },
+    {
+      "sdk": "csharp",
+      "public_path": "Ish.Harness.LifecycleObserver.Equals",
+      "reason": "Generated value-object or callback-configuration DTO member; it only constructs or exposes callback descriptors and Rust owns lifecycle event selection, filtering, and dispatch."
+    },
+    {
+      "sdk": "csharp",
+      "public_path": "Ish.Harness.LifecycleObserver.Events",
+      "reason": "Value-object/callback configuration only; the host serializes observer references while Rust owns lifecycle event selection, filtering, and dispatch."
+    },
+    {
+      "sdk": "csharp",
+      "public_path": "Ish.Harness.LifecycleObserver.GetHashCode",
+      "reason": "Generated value-object or callback-configuration DTO member; it only constructs or exposes callback descriptors and Rust owns lifecycle event selection, filtering, and dispatch."
+    },
+    {
+      "sdk": "csharp",
+      "public_path": "Ish.Harness.LifecycleObserver.Handle",
+      "reason": "Value-object/callback configuration only; the host serializes observer references while Rust owns lifecycle event selection, filtering, and dispatch."
+    },
+    {
+      "sdk": "csharp",
+      "public_path": "Ish.Harness.LifecycleObserver.Kind",
+      "reason": "Value-object/callback configuration only; the host serializes observer references while Rust owns lifecycle event selection, filtering, and dispatch."
+    },
+    {
+      "sdk": "csharp",
+      "public_path": "Ish.Harness.LifecycleObserver.ToString",
+      "reason": "Generated value-object or callback-configuration DTO member; it only constructs or exposes callback descriptors and Rust owns lifecycle event selection, filtering, and dispatch."
+    },
+    {
+      "sdk": "csharp",
+      "public_path": "Ish.Harness.LifecycleObserver.op_Equality",
+      "reason": "Value-object/callback configuration only; the host serializes observer references while Rust owns lifecycle event selection, filtering, and dispatch."
+    },
+    {
+      "sdk": "csharp",
+      "public_path": "Ish.Harness.LifecycleObserver.op_Inequality",
+      "reason": "Value-object/callback configuration only; the host serializes observer references while Rust owns lifecycle event selection, filtering, and dispatch."
+    },
+    {
+      "sdk": "csharp",
+      "public_path": "Ish.Harness.Metrics.Handle",
+      "reason": "Exposes the opaque handle created and owned by Rust; contains no metrics state or policy."
+    },
+    {
+      "sdk": "csharp",
+      "public_path": "Ish.Harness.Metrics.Handle",
+      "reason": "Exposes the opaque Rust-owned metrics/exporter handle through a host-language accessor; contains no metrics state, filtering, or export policy."
+    },
+    {
+      "sdk": "csharp",
+      "public_path": "Ish.Harness.MetricsInterceptor.Handle",
+      "reason": "Forwards the opaque Rust metrics handle from the wrapped Metrics object; contains no metrics state or policy."
+    },
+    {
+      "sdk": "csharp",
+      "public_path": "Ish.Harness.MetricsInterceptor.Handle",
+      "reason": "Exposes the opaque Rust-owned metrics/exporter handle through a host-language accessor; contains no metrics state, filtering, or export policy."
+    },
+    {
+      "sdk": "go",
+      "public_path": "ish.BoolPtr",
+      "reason": "Builds serializable optional values or workflow predicate/configuration DTOs; Rust evaluates predicates and owns workflow execution."
+    },
+    {
+      "sdk": "go",
+      "public_path": "ish.ConditionAll",
+      "reason": "Builds serializable optional values or workflow predicate/configuration DTOs; Rust evaluates predicates and owns workflow execution."
+    },
+    {
+      "sdk": "go",
+      "public_path": "ish.ConditionAny",
+      "reason": "Builds serializable optional values or workflow predicate/configuration DTOs; Rust evaluates predicates and owns workflow execution."
+    },
+    {
+      "sdk": "go",
+      "public_path": "ish.ConditionContains",
+      "reason": "Builds serializable optional values or workflow predicate/configuration DTOs; Rust evaluates predicates and owns workflow execution."
+    },
+    {
+      "sdk": "go",
+      "public_path": "ish.ConditionEq",
+      "reason": "Builds serializable optional values or workflow predicate/configuration DTOs; Rust evaluates predicates and owns workflow execution."
+    },
+    {
+      "sdk": "go",
+      "public_path": "ish.ConditionExists",
+      "reason": "Builds serializable optional values or workflow predicate/configuration DTOs; Rust evaluates predicates and owns workflow execution."
+    },
+    {
+      "sdk": "go",
+      "public_path": "ish.ConditionGt",
+      "reason": "Builds serializable optional values or workflow predicate/configuration DTOs; Rust evaluates predicates and owns workflow execution."
+    },
+    {
+      "sdk": "go",
+      "public_path": "ish.ConditionGte",
+      "reason": "Builds serializable optional values or workflow predicate/configuration DTOs; Rust evaluates predicates and owns workflow execution."
+    },
+    {
+      "sdk": "go",
+      "public_path": "ish.ConditionIn",
+      "reason": "Builds serializable optional values or workflow predicate/configuration DTOs; Rust evaluates predicates and owns workflow execution."
+    },
+    {
+      "sdk": "go",
+      "public_path": "ish.ConditionIsEmpty",
+      "reason": "Builds serializable optional values or workflow predicate/configuration DTOs; Rust evaluates predicates and owns workflow execution."
+    },
+    {
+      "sdk": "go",
+      "public_path": "ish.ConditionLt",
+      "reason": "Builds serializable optional values or workflow predicate/configuration DTOs; Rust evaluates predicates and owns workflow execution."
+    },
+    {
+      "sdk": "go",
+      "public_path": "ish.ConditionLte",
+      "reason": "Builds serializable optional values or workflow predicate/configuration DTOs; Rust evaluates predicates and owns workflow execution."
+    },
+    {
+      "sdk": "go",
+      "public_path": "ish.ConditionNe",
+      "reason": "Builds serializable optional values or workflow predicate/configuration DTOs; Rust evaluates predicates and owns workflow execution."
+    },
+    {
+      "sdk": "go",
+      "public_path": "ish.ConditionNot",
+      "reason": "Builds serializable optional values or workflow predicate/configuration DTOs; Rust evaluates predicates and owns workflow execution."
+    },
+    {
+      "sdk": "go",
+      "public_path": "ish.ConditionNotIn",
+      "reason": "Builds serializable optional values or workflow predicate/configuration DTOs; Rust evaluates predicates and owns workflow execution."
+    },
+    {
+      "sdk": "go",
+      "public_path": "ish.ConditionStartsWith",
+      "reason": "Builds serializable optional values or workflow predicate/configuration DTOs; Rust evaluates predicates and owns workflow execution."
+    },
+    {
+      "sdk": "go",
+      "public_path": "ish.Float64Ptr",
+      "reason": "Builds serializable optional values or workflow predicate/configuration DTOs; Rust evaluates predicates and owns workflow execution."
+    },
+    {
+      "sdk": "go",
+      "public_path": "ish.Int64Ptr",
+      "reason": "Builds serializable optional values or workflow predicate/configuration DTOs; Rust evaluates predicates and owns workflow execution."
+    },
+    {
+      "sdk": "go",
+      "public_path": "ish.IntPtr",
+      "reason": "Builds serializable optional values or workflow predicate/configuration DTOs; Rust evaluates predicates and owns workflow execution."
+    },
+    {
+      "sdk": "go",
+      "public_path": "ish.ModelCascade.ToAgentModel",
+      "reason": "Builds serializable optional values or workflow predicate/configuration DTOs; Rust evaluates predicates and owns workflow execution."
+    },
+    {
+      "sdk": "go",
+      "public_path": "ish.StringPtr",
+      "reason": "Builds serializable optional values or workflow predicate/configuration DTOs; Rust evaluates predicates and owns workflow execution."
+    },
+    {
+      "sdk": "go",
+      "public_path": "ish.VerifyEnvironmentIntegrity",
+      "reason": "Converts the Rust environment verification result into the Go SDK result DTO; integrity calculation is Rust-owned."
+    },
+    {
       "sdk": "java",
       "public_path": "io.github.ishharness.DurableWorkflow.addConditional",
       "reason": "Builds a serializable workflow specification DTO; Rust validates and executes the graph."
@@ -17147,6 +17911,171 @@
       "sdk": "java",
       "public_path": "io.github.ishharness.DurableWorkflow.setReducer",
       "reason": "Builds a serializable workflow specification DTO; Rust validates and executes the graph."
+    },
+    {
+      "sdk": "java",
+      "public_path": "io.github.ishharness.IshClient.AgentRequest.lifecycleObservers",
+      "reason": "Adds lifecycle observer callback descriptors to the request DTO; Rust owns observer selection, filtering, and dispatch."
+    },
+    {
+      "sdk": "java",
+      "public_path": "io.github.ishharness.IshClient.AgentRequest.lifecycleObservers",
+      "reason": "Generated value-object or callback-configuration DTO member; it only constructs or exposes callback descriptors and Rust owns lifecycle event selection, filtering, and dispatch."
+    },
+    {
+      "sdk": "java",
+      "public_path": "io.github.ishharness.IshClient.LifecycleObserver.entityTypes",
+      "reason": "Value-object/callback configuration only; the host serializes observer references while Rust owns lifecycle event selection, filtering, and dispatch."
+    },
+    {
+      "sdk": "java",
+      "public_path": "io.github.ishharness.IshClient.LifecycleObserver.equals",
+      "reason": "Generated value-object or callback-configuration DTO member; it only constructs or exposes callback descriptors and Rust owns lifecycle event selection, filtering, and dispatch."
+    },
+    {
+      "sdk": "java",
+      "public_path": "io.github.ishharness.IshClient.LifecycleObserver.events",
+      "reason": "Value-object/callback configuration only; the host serializes observer references while Rust owns lifecycle event selection, filtering, and dispatch."
+    },
+    {
+      "sdk": "java",
+      "public_path": "io.github.ishharness.IshClient.LifecycleObserver.handle",
+      "reason": "Value-object/callback configuration only; the host serializes observer references while Rust owns lifecycle event selection, filtering, and dispatch."
+    },
+    {
+      "sdk": "java",
+      "public_path": "io.github.ishharness.IshClient.LifecycleObserver.hashCode",
+      "reason": "Generated value-object or callback-configuration DTO member; it only constructs or exposes callback descriptors and Rust owns lifecycle event selection, filtering, and dispatch."
+    },
+    {
+      "sdk": "java",
+      "public_path": "io.github.ishharness.IshClient.LifecycleObserver.kind",
+      "reason": "Value-object/callback configuration only; the host serializes observer references while Rust owns lifecycle event selection, filtering, and dispatch."
+    },
+    {
+      "sdk": "java",
+      "public_path": "io.github.ishharness.IshClient.LifecycleObserver.toString",
+      "reason": "Generated value-object or callback-configuration DTO member; it only constructs or exposes callback descriptors and Rust owns lifecycle event selection, filtering, and dispatch."
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.condition",
+      "reason": "Builds a declarative value/configuration descriptor that Rust validates and executes; it does not evaluate predicates or run workflow transitions."
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.primitives.workflows.DurableWorkflow.add_conditional",
+      "reason": "Builds a declarative value/configuration descriptor that Rust validates and executes; it does not evaluate predicates or run workflow transitions."
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.primitives.workflows.DurableWorkflow.add_conditional_edges",
+      "reason": "Builds a declarative value/configuration descriptor that Rust validates and executes; it does not evaluate predicates or run workflow transitions."
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.primitives.workflows.DurableWorkflow.add_edge",
+      "reason": "Builds a declarative value/configuration descriptor that Rust validates and executes; it does not evaluate predicates or run workflow transitions."
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.primitives.workflows.DurableWorkflow.add_join_node",
+      "reason": "Builds a declarative value/configuration descriptor that Rust validates and executes; it does not evaluate predicates or run workflow transitions."
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.primitives.workflows.DurableWorkflow.add_join_step",
+      "reason": "Builds a declarative value/configuration descriptor that Rust validates and executes; it does not evaluate predicates or run workflow transitions."
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.primitives.workflows.DurableWorkflow.add_map_node",
+      "reason": "Builds a declarative value/configuration descriptor that Rust validates and executes; it does not evaluate predicates or run workflow transitions."
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.primitives.workflows.DurableWorkflow.add_map_step",
+      "reason": "Builds a declarative value/configuration descriptor that Rust validates and executes; it does not evaluate predicates or run workflow transitions."
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.primitives.workflows.DurableWorkflow.add_node",
+      "reason": "Builds a declarative value/configuration descriptor that Rust validates and executes; it does not evaluate predicates or run workflow transitions."
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.primitives.workflows.DurableWorkflow.add_parallel",
+      "reason": "Builds a declarative value/configuration descriptor that Rust validates and executes; it does not evaluate predicates or run workflow transitions."
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.primitives.workflows.DurableWorkflow.add_parallel_edges",
+      "reason": "Builds a declarative value/configuration descriptor that Rust validates and executes; it does not evaluate predicates or run workflow transitions."
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.primitives.workflows.DurableWorkflow.add_step",
+      "reason": "Builds a declarative value/configuration descriptor that Rust validates and executes; it does not evaluate predicates or run workflow transitions."
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.primitives.workflows.DurableWorkflow.compensate_on_failure",
+      "reason": "Builds a declarative value/configuration descriptor that Rust validates and executes; it does not evaluate predicates or run workflow transitions."
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.primitives.workflows.DurableWorkflow.max_steps",
+      "reason": "Builds a declarative value/configuration descriptor that Rust validates and executes; it does not evaluate predicates or run workflow transitions."
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.primitives.workflows.DurableWorkflow.set_reducer",
+      "reason": "Builds a declarative value/configuration descriptor that Rust validates and executes; it does not evaluate predicates or run workflow transitions."
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.primitives.workflows.DurableWorkflow.with_max_steps",
+      "reason": "Builds a declarative value/configuration descriptor that Rust validates and executes; it does not evaluate predicates or run workflow transitions."
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.primitives.workflows.condition",
+      "reason": "Builds a declarative value/configuration descriptor that Rust validates and executes; it does not evaluate predicates or run workflow transitions."
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.skills.SkillCatalog.bind_tool",
+      "reason": "Builds a declarative value/configuration descriptor that Rust validates and executes; it does not evaluate predicates or run workflow transitions."
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.skills.SkillCatalog.get",
+      "reason": "Converts the Rust skill record into the Python Skill DTO."
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.skills.SkillCatalog.list_skills",
+      "reason": "Converts Rust skill records into Python Skill DTOs."
+    },
+    {
+      "sdk": "typescript",
+      "public_path": "ish.MetricsInterceptor.handle",
+      "reason": "Exposes the opaque Rust metrics handle through its wrapper; contains no metrics state or policy."
+    },
+    {
+      "sdk": "typescript",
+      "public_path": "ish.MetricsInterceptor.handle",
+      "reason": "Exposes the opaque Rust-owned metrics/exporter handle through a host-language accessor; contains no metrics state, filtering, or export policy."
+    },
+    {
+      "sdk": "typescript",
+      "public_path": "ish.ModelCascade.toModelOptions",
+      "reason": "Builds a serializable configuration DTO; provider normalization and skill activation policy remain in Rust."
+    },
+    {
+      "sdk": "typescript",
+      "public_path": "ish.SkillCatalog.bindTool",
+      "reason": "Builds a serializable configuration DTO; provider normalization and skill activation policy remain in Rust."
     }
   ],
   "mutable_state": [

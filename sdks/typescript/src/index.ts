@@ -444,6 +444,7 @@ export interface AgentOptions {
   trace_id?: string;
   trace_context?: JsonObject;
   session_id?: string;
+  lifecycle_observers?: LifecycleObserver[];
   /** Shared Rust lifecycle hook. Awaitable for lifecycle events; model_chunk is a non-blocking notification. Return a replacement context to apply mutations. */
   lifecycle?: (
     request: LifecycleRequest,
@@ -500,6 +501,13 @@ export interface LifecycleRequest {
   context: LifecycleContext;
   chunk?: string | null;
 }
+
+export type LifecycleObserver = {
+  kind: "metrics" | "otel_exporter";
+  handle: string;
+  events?: LifecycleRequest["event"][];
+  entity_types?: LifecycleContext["entity_type"][];
+};
 
 export interface LifecycleContext {
   trace_id: string;
@@ -2186,6 +2194,77 @@ function contextRequestPlanMetadata(context: ContextStore): JsonObject {
   return contextStoreAgentMetadata.get(context)?.() ?? {};
 }
 
+/** Exposes the Rust-generated progressive Blackboard tool for a context. */
+export class ProgressiveContext {
+  constructor(
+    readonly context: ContextStore,
+    readonly defaultKey?: string,
+  ) {}
+
+  getTools(agentName?: string): ToolDefinition[] {
+    return this.context.agentTools(agentName, this.defaultKey, { blackboardOnly: true });
+  }
+}
+
+/** A standalone Rust index for an immutable document source. */
+export class DocumentIndex {
+  private readonly handle: string;
+
+  constructor(
+    private readonly client: IshClient,
+    source: string,
+    formatHint?: string,
+  ) {
+    this.handle = client.invoke<{ handle: string }>("document_index.create", {
+      source,
+      ...(formatHint === undefined ? {} : { format_hint: formatHint }),
+    }).handle;
+  }
+
+  inspect(): string {
+    return this.client.invoke<{ output: string }>("document_index.inspect", {
+      handle: this.handle,
+    }).output;
+  }
+
+  search(query: string, limit?: number): string {
+    return this.client.invoke<{ output: string }>("document_index.search", {
+      handle: this.handle,
+      query,
+      ...(limit === undefined ? {} : { limit }),
+    }).output;
+  }
+
+  compare(queries: Array<{ label: string; query: string }>, limitEach?: number): string {
+    return this.client.invoke<{ output: string }>("document_index.compare", {
+      handle: this.handle,
+      queries,
+      ...(limitEach === undefined ? {} : { limit_each: limitEach }),
+    }).output;
+  }
+
+  read(options: {
+    start_line?: number;
+    end_line?: number;
+    path?: string;
+    full?: boolean;
+  } = {}): string {
+    return this.client.invoke<{ output: string }>("document_index.read", {
+      handle: this.handle,
+      ...options,
+    }).output;
+  }
+
+  stats(): JsonObject {
+    return this.client.invoke<JsonObject>("document_index.stats", { handle: this.handle });
+  }
+
+  close(): void {
+    this.client.invoke("handle.close", { handle: this.handle });
+  }
+
+}
+
 /** Shared Rust message compaction used by Python's ContextCompactor. */
 export class ContextCompactor {
   static compact<T extends JsonObject>(
@@ -2411,7 +2490,7 @@ export class CycleDetector {
 
 /** Rust metrics accumulator used by Python's MetricsInterceptor. */
 export class Metrics {
-  private readonly handle: string;
+  readonly handle: string;
   private closed = false;
   constructor(private readonly client: IshClient) {
     this.handle = client.invoke<{ handle: string }>("metrics.create").handle;
@@ -2445,6 +2524,10 @@ export class MetricsInterceptor {
 
   constructor(client: IshClient) {
     this.accumulator = new Metrics(client);
+  }
+
+  get handle(): string {
+    return this.accumulator.handle;
   }
 
   onLifecycle(request: LifecycleRequest): void {
@@ -3050,6 +3133,152 @@ export class AsyncJobStore {
     }).job;
   }
 
+}
+
+export type AsyncSubagentHandler = (
+  prompt: string,
+  signal?: AbortSignal,
+) => string | Promise<string>;
+
+interface AsyncFleetTask {
+  controller: AbortController;
+  completion: Promise<void>;
+}
+
+/**
+ * Thin host scheduler for Rust-owned asynchronous delegation jobs.
+ * Rust supplies the tool schemas, validates/routs actions, owns durable job
+ * transitions, and formats user-facing results. This class only binds named
+ * host callbacks and schedules/cancels them in Node's async runtime.
+ */
+export class AsyncDelegationFleet {
+  private readonly handle: string;
+  private readonly subagents = new Map<string, AsyncSubagentHandler>();
+  private readonly tasks = new Map<string, AsyncFleetTask>();
+  private closed = false;
+
+  constructor(
+    private readonly client: IshClient,
+    handlers: Readonly<Record<string, AsyncSubagentHandler>> = {},
+    databasePath?: string,
+  ) {
+    this.handle = client.invoke<{ handle: string }>("async_jobs.create", {
+      ...(databasePath === undefined ? {} : { db_path: databasePath }),
+    }).handle;
+    for (const [name, handler] of Object.entries(handlers)) {
+      this.registerSubagent(name, handler);
+    }
+  }
+
+  registerSubagent(name: string, handler: AsyncSubagentHandler): void {
+    this.client.invoke("async_job.format", {
+      action: "validate_name",
+      subagent_name: name,
+    });
+    this.subagents.set(name, handler);
+  }
+
+  tools(): ToolDefinition[] {
+    const result = this.client.invoke<{ tools: ToolDefinition[] }>(
+      "async_job.tool_definitions",
+      {},
+    );
+    return result.tools.map((tool) => ({
+      ...tool,
+      execute: (arguments_) => this.executeTool(tool.name, arguments_),
+    }));
+  }
+
+  getTools(): ToolDefinition[] {
+    return this.tools();
+  }
+
+  get(jobId: string): JsonObject | undefined {
+    return this.client.invoke<{ job?: JsonObject | null }>("async_jobs.get", {
+      handle: this.handle,
+      job_id: jobId,
+    }).job ?? undefined;
+  }
+
+  list(): JsonObject[] {
+    return this.client.invoke<{ jobs: JsonObject[] }>("async_jobs.list", {
+      handle: this.handle,
+    }).jobs;
+  }
+
+  private executeTool(name: string, arguments_: JsonValue): Promise<string> | string {
+    const action = this.client.invoke<{
+      action: "launch" | "cancel" | "respond";
+      text: string;
+      job?: JsonObject | null;
+      cancel_callback?: boolean;
+    }>("async_jobs.tool_action", {
+      handle: this.handle,
+      tool_name: name,
+      arguments: arguments_ as JsonObject,
+      subagents: [...this.subagents.keys()],
+    });
+    if (action.action === "launch") this.schedule(action.job as JsonObject);
+    if (action.cancel_callback) this.abort(action.job?.job_id as string);
+    return action.text;
+  }
+
+  private schedule(job: JsonObject): void {
+    const jobId = job.job_id as string;
+    const handler = this.subagents.get(job.subagent_name as string)!;
+    const controller = new AbortController();
+    const completion = Promise.resolve()
+      .then(() => handler(job.prompt as string, controller.signal))
+      .then((result) => this.recordResult(jobId, result, undefined, controller.signal.aborted))
+      .catch((error: unknown) =>
+        this.recordResult(
+          jobId,
+          "",
+          error instanceof Error ? error.message : String(error),
+          controller.signal.aborted,
+        ),
+      )
+      .finally(() => this.tasks.delete(jobId));
+    this.tasks.set(jobId, { controller, completion });
+  }
+
+  private recordResult(
+    jobId: string,
+    result: string,
+    error: string | undefined,
+    cancelled: boolean,
+  ): void {
+    this.client.invoke("async_jobs.callback_result", {
+      handle: this.handle,
+      job_id: jobId,
+      result,
+      ...(error === undefined ? {} : { error }),
+      cancelled,
+    });
+  }
+
+  private abort(jobId: string): void {
+    this.tasks.get(jobId)?.controller.abort();
+  }
+
+  async close(): Promise<void> {
+    if (this.closed) return;
+    for (const [jobId, task] of this.tasks) {
+      const action = this.client.invoke<{ cancel_callback?: boolean }>(
+        "async_jobs.tool_action",
+        {
+          handle: this.handle,
+          tool_name: "cancel_subagent",
+          arguments: { job_id: jobId },
+          subagents: [...this.subagents.keys()],
+        },
+      );
+      if (action.cancel_callback) task.controller.abort();
+    }
+    await Promise.allSettled([...this.tasks.values()].map((task) => task.completion));
+    this.client.invoke("handle.close", { handle: this.handle });
+    this.closed = true;
+  }
 }
 
 export interface DurableStepOptions {
@@ -5866,6 +6095,49 @@ export class AGUIEvent {
   }
 }
 
+export type AGUIStreamRead =
+  | {
+      status: "event";
+      event: { event_type: AGUIEventType; data: JsonValue; timestamp: number };
+      sse: string;
+    }
+  | { status: "empty" | "closed" };
+
+/** Shared Rust AG-UI stream with FIFO delivery. */
+export class AGUIStream {
+  private readonly handle: string;
+
+  constructor(private readonly client: IshClient) {
+    this.handle = client.invoke<{ handle: string }>("agui.stream.create", {}).handle;
+  }
+
+  emit(eventType: AGUIEventType, data: JsonValue, timestamp?: number): number {
+    return this.client.invoke<{ timestamp: number }>("agui.stream.emit", {
+      handle: this.handle,
+      event_type: eventType,
+      data,
+      ...(timestamp === undefined ? {} : { timestamp }),
+    }).timestamp;
+  }
+
+  /** Read the next queued event without blocking the JavaScript event loop. */
+  receive(): AGUIStreamRead {
+    return this.client.invoke<AGUIStreamRead>("agui.stream.receive", {
+      handle: this.handle,
+    });
+  }
+
+  /** Finish the stream. Queued events remain available to receive. */
+  close(): void {
+    this.client.invoke("agui.stream.close", { handle: this.handle });
+  }
+
+  /** Release the stream handle and discard any unread events. */
+  dispose(): void {
+    this.client.invoke("handle.close", { handle: this.handle });
+  }
+}
+
 export function createClient(options?: NativeOptions): IshClient {
   return new IshClient(options);
 }
@@ -6026,6 +6298,7 @@ export interface OTelInterceptorOptions {
 /** Lifecycle adapter that builds privacy-projected OTLP spans in Rust and exports over HTTP. */
 export class OTelInterceptor {
   private readonly exporterHandle: string;
+  get handle(): string { return this.exporterHandle; }
   readonly endpoint: string;
   readonly headers: Record<string, string>;
 

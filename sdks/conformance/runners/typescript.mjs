@@ -703,6 +703,70 @@ if (testCase.kind === "portable_rust_helpers") {
       context_offload_invalid_output_error: invalidOutputError,
       centralized_ops: centralizedOps,
     };
+    if (testCase.id === "portable_rust_helper_apis") {
+      const fleetHandle = helperClient.invoke("async_jobs.create", {}).handle;
+      const fleetTools = helperClient.invoke("async_job.tool_definitions", {}).tools;
+      const unknown = helperClient.invoke("async_jobs.tool_action", {
+        handle: fleetHandle, tool_name: "launch_subagent",
+        arguments: { subagent_name: "missing", prompt: "work" }, subagents: ["worker"],
+      });
+      const launched = helperClient.invoke("async_jobs.tool_action", {
+        handle: fleetHandle, tool_name: "launch_subagent",
+        arguments: { subagent_name: "worker", prompt: "work" }, subagents: ["worker"],
+      });
+      const callbackResult = helperClient.invoke("async_jobs.callback_result", {
+        handle: fleetHandle, job_id: launched.job.job_id, result: "fixture result",
+      });
+      const checked = helperClient.invoke("async_jobs.tool_action", {
+        handle: fleetHandle, tool_name: "check_subagent",
+        arguments: { job_id: launched.job.job_id }, subagents: ["worker"],
+      });
+      portableHelperResults.async_delegation = {
+        tool_names: fleetTools.map((tool) => tool.name),
+        unknown_subagent_text: unknown.text,
+        launch_action: launched.action,
+        launch_status: launched.job.status,
+        callback_updated: callbackResult.updated,
+        completed_status: callbackResult.status,
+        completed_text_contains_result: checked.text.includes("fixture result"),
+      };
+      helperClient.invoke("handle.close", { handle: fleetHandle });
+      const source = "# Release Guide\n\nAlpha describes deployment.\n\nBeta describes rollback.\n";
+      const indexHandle = helperClient.invoke("document_index.create", { source, format_hint: "markdown" }).handle;
+      const indexArgs = { handle: indexHandle };
+      const inspected = helperClient.invoke("document_index.inspect", indexArgs).output;
+      const searched = helperClient.invoke("document_index.search", { ...indexArgs, query: "deployment" }).output;
+      const compared = helperClient.invoke("document_index.compare", { ...indexArgs, queries: [
+        { label: "deploy", query: "deployment" }, { label: "rollback", query: "rollback" },
+      ] }).output;
+      const read = helperClient.invoke("document_index.read", { ...indexArgs, start_line: 1, end_line: 2 }).output;
+      const indexStats = helperClient.invoke("document_index.stats", indexArgs);
+      portableHelperResults.document_index = {
+        format: indexStats.format,
+        inspect_has_section: inspected.includes("Release Guide"),
+        search_has_deployment: searched.includes("deployment"),
+        compare_has_labels: compared.includes("deploy:") && compared.includes("rollback:"),
+        read_has_title: read.includes("Release Guide"),
+        inspect_calls: indexStats.inspect_calls,
+        search_calls: indexStats.search_calls,
+        read_calls: indexStats.read_calls,
+      };
+      helperClient.invoke("handle.close", { handle: indexHandle });
+      const streamHandle = helperClient.invoke("agui.stream.create", {}).handle;
+      helperClient.invoke("agui.stream.emit", { handle: streamHandle, event_type: "token", data: { text: "hello" }, timestamp: 123 });
+      const streamEvent = helperClient.invoke("agui.stream.receive", { handle: streamHandle });
+      helperClient.invoke("agui.stream.close", { handle: streamHandle });
+      const closedEvent = helperClient.invoke("agui.stream.receive", { handle: streamHandle });
+      let closedEmitRejected = false;
+      try { helperClient.invoke("agui.stream.emit", { handle: streamHandle, event_type: "done", data: {}, timestamp: 123 }); }
+      catch { closedEmitRejected = true; }
+      portableHelperResults.agui_stream = {
+        status: streamEvent.status, event_type: streamEvent.event.event_type,
+        data: streamEvent.event.data, sse: streamEvent.sse,
+        closed_status: closedEvent.status, closed_emit_rejected: closedEmitRejected,
+      };
+      helperClient.invoke("handle.close", { handle: streamHandle });
+    }
     if (["workflow_spec_validation", "workflow_fanout_conditional_loop_and_replay"].includes(testCase.id)) {
       const connectorRows = new Map();
       const graphConnector = {

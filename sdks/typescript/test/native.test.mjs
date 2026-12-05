@@ -25,6 +25,7 @@ import {
   AgentsMdMemory,
   ApprovalRequiredError,
   ApprovalResumeSupport,
+  AsyncDelegationFleet,
   AsyncJobStore,
   BM25Index,
   BlobTable,
@@ -4805,6 +4806,55 @@ test("AsyncJobStore exposes the Rust durable delegation state machine", () => {
     assert.equal(jobs.get(created.job_id).status, "completed");
   } finally {
     jobs.close();
+    ish.close();
+  }
+});
+
+test("AsyncDelegationFleet uses Rust tool definitions and job transitions", async () => {
+  const ish = new IshClient();
+  const fleet = new AsyncDelegationFleet(ish, {
+    reviewer: async (prompt) => `Reviewed: ${prompt}`,
+  });
+  try {
+    const tools = fleet.tools();
+    assert.deepEqual(
+      tools.map((tool) => tool.name),
+      [
+        "launch_subagent",
+        "check_subagent",
+        "update_subagent",
+        "cancel_subagent",
+        "list_subagents",
+        "reconcile_subagent",
+      ],
+    );
+    assert.ok(tools.every((tool) => tool.parameters?.type === "object"));
+
+    const launch = tools.find((tool) => tool.name === "launch_subagent");
+    const launchedText = await launch.execute({
+      subagent_name: "reviewer",
+      prompt: "Inspect the change",
+    });
+    assert.match(launchedText, /launched in background/);
+
+    await new Promise((resolve) => setImmediate(resolve));
+    const jobs = fleet.list();
+    assert.equal(jobs.length, 1);
+    assert.equal(jobs[0].status, "completed");
+    assert.equal(jobs[0].result, "Reviewed: Inspect the change");
+
+    const check = tools.find((tool) => tool.name === "check_subagent");
+    const checkText = await check.execute({ job_id: jobs[0].job_id });
+    assert.match(checkText, /COMPLETED/);
+    assert.match(checkText, /Reviewed: Inspect the change/);
+
+    const missing = await launch.execute({
+      subagent_name: "missing",
+      prompt: "No callback exists",
+    });
+    assert.match(missing, /Unknown subagent 'missing'/);
+  } finally {
+    await fleet.close();
     ish.close();
   }
 });

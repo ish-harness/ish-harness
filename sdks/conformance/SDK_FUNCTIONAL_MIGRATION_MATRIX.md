@@ -4,7 +4,7 @@ This matrix answers whether an application can move between Python, TypeScript,
 Go, C#, and Java without losing a **shared portable ISH capability**. It compares
 behavior, not method names or syntax.
 
-## Pairwise result
+## Historical pairwise result (2026-12-04)
 
 Each off-diagonal cell means: the source and target SDK produced the same
 canonical result for the portable behavior exercised by the strict conformance
@@ -20,7 +20,7 @@ code alone.
 | **C#** | Same tested portable behavior | Same tested portable behavior | Same tested portable behavior | — | Same tested portable behavior |
 | **Java** | Same tested portable behavior | Same tested portable behavior | Same tested portable behavior | Same tested portable behavior | — |
 
-The evidence for this checkpoint is `/tmp/ish-conformance-sdk-removal-final.json`:
+The evidence for this historical checkpoint is `/tmp/ish-conformance-sdk-removal-final.json`; its operation and declaration totals reflect that run, not the current inventories:
 
 - 150 shared cases ran through Rust and all five SDKs (900/900 SDK-case checks).
 - Zero case errors; `sdk_behavioral_identity_complete` is `true`.

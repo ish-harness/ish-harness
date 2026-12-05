@@ -44,6 +44,7 @@ pub(super) fn dispatch(
             | "async_jobs.fail_claimed"
             | "async_jobs.cancel_claimed"
             | "async_jobs.update_claimed"
+            | "async_jobs.tool_action"
     ) {
         return None;
     }
@@ -68,7 +69,8 @@ pub(super) fn dispatch(
                     .get("completed_at")
                     .and_then(Value::as_f64)
                     .unwrap_or(now);
-                ((end - job.get("started_at").and_then(Value::as_f64).unwrap_or(now)) * 10.0)
+                ((end - job.get("started_at").and_then(Value::as_f64).unwrap_or(now)).max(0.0)
+                    * 10.0)
                     .round()
                     / 10.0
             };
@@ -95,7 +97,8 @@ pub(super) fn dispatch(
                         "completed" => format!("Job '{id}' COMPLETED in {e:.1}s.\nResult:\n{}", job.get("result").and_then(Value::as_str).unwrap_or("")),
                         "failed" => format!("Job '{id}' FAILED with error: {}", job.get("error").and_then(Value::as_str).unwrap_or("")),
                         "interrupted" => format!("Job '{id}' was INTERRUPTED before its result was recorded. Verify external effects, then use reconcile_subagent to record the outcome. Details: {}", job.get("error").and_then(Value::as_str).unwrap_or("")),
-                        _ => format!("Job '{id}' is CANCELLED."),
+                        "cancelled" => format!("Job '{id}' is CANCELLED."),
+                        other => format!("Job '{id}' has unknown status '{other}'."),
                     }
                 }
                 "describe_all" => {
@@ -136,6 +139,15 @@ pub(super) fn dispatch(
                 ),
                 "cancelled" => format!(
                     "Successfully cancelled job '{}'.",
+                    args.get("job_id").and_then(Value::as_str).unwrap_or("")
+                ),
+                "updated" => format!(
+                    "Successfully sent update to job '{}'.",
+                    args.get("job_id").and_then(Value::as_str).unwrap_or("")
+                ),
+                "reconciled" => format!(
+                    "Recorded verified outcome '{}' for job '{}'.",
+                    args.get("outcome").and_then(Value::as_str).unwrap_or(""),
                     args.get("job_id").and_then(Value::as_str).unwrap_or("")
                 ),
                 "already_finished" => format!(
@@ -368,6 +380,126 @@ pub(super) fn dispatch(
                 args.get("message").and_then(Value::as_str).unwrap_or(""),
             )?}))
         }
+        "async_jobs.tool_action" => {
+            let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
+            let jobs = reg
+                .async_jobs
+                .get(handle)
+                .ok_or("Invalid async job store handle")?;
+            let tool_name = args.get("tool_name").and_then(Value::as_str).unwrap_or("");
+            let arguments = args
+                .get("arguments")
+                .filter(|value| value.is_object())
+                .cloned()
+                .unwrap_or_else(|| json!({}));
+            let format_text = |action: &str, mut payload: Value| -> Result<String, String> {
+                payload["action"] = json!(action);
+                let result = dispatch("async_job.format", &payload, reg)
+                    .ok_or_else(|| "async_job.format operation is unavailable".to_string())??;
+                result
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+                    .ok_or_else(|| "async_job.format returned no text".to_string())
+            };
+            let job_id = arguments
+                .get("job_id")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            match tool_name {
+                "launch_subagent" => {
+                    let name = arguments
+                        .get("subagent_name")
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    let available = args
+                        .get("subagents")
+                        .and_then(Value::as_array)
+                        .cloned()
+                        .unwrap_or_default();
+                    if !available
+                        .iter()
+                        .any(|candidate| candidate.as_str() == Some(name))
+                    {
+                        let text = format_text(
+                            "unknown_subagent",
+                            json!({"subagent_name":name,"available":available}),
+                        )?;
+                        return Ok(json!({"action":"respond","text":text}));
+                    }
+                    let prompt = arguments
+                        .get("prompt")
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    let job = jobs.create(name, prompt)?;
+                    let id = job.get("job_id").and_then(Value::as_str).unwrap_or("");
+                    let text = format_text("launch", json!({"subagent_name":name,"job_id":id}))?;
+                    Ok(json!({"action":"launch","job":job,"text":text}))
+                }
+                "check_subagent" => {
+                    let job = jobs.get(job_id)?;
+                    let text = format_text("describe", json!({"job_id":job_id,"job":job}))?;
+                    Ok(json!({"action":"respond","text":text}))
+                }
+                "update_subagent" => {
+                    jobs.update_prompt(
+                        job_id,
+                        arguments
+                            .get("message")
+                            .and_then(Value::as_str)
+                            .unwrap_or(""),
+                    )?;
+                    let text = format_text("updated", json!({"job_id":job_id}))?;
+                    Ok(json!({"action":"respond","text":text}))
+                }
+                "cancel_subagent" => {
+                    let before = jobs.get(job_id)?;
+                    let Some(existing) = before.as_ref() else {
+                        let text =
+                            format_text("describe", json!({"job_id":job_id,"job":Value::Null}))?;
+                        return Ok(json!({"action":"respond","text":text,"cancel_callback":false}));
+                    };
+                    let running = existing.get("status").and_then(Value::as_str) == Some("running");
+                    let job = jobs.cancel(job_id)?;
+                    let status = job
+                        .get("status")
+                        .and_then(Value::as_str)
+                        .unwrap_or("unknown");
+                    let action = if running {
+                        "cancelled"
+                    } else {
+                        "already_finished"
+                    };
+                    let text = format_text(action, json!({"job_id":job_id,"status":status}))?;
+                    Ok(
+                        json!({"action":if running {"cancel"} else {"respond"},"cancel_callback":running,"text":text,"job":job}),
+                    )
+                }
+                "list_subagents" => {
+                    let jobs = jobs.list()?;
+                    let text = format_text("describe_all", json!({"jobs":jobs}))?;
+                    Ok(json!({"action":"respond","text":text}))
+                }
+                "reconcile_subagent" => {
+                    let outcome = arguments
+                        .get("outcome")
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    jobs.reconcile(
+                        job_id,
+                        outcome,
+                        arguments
+                            .get("detail")
+                            .and_then(Value::as_str)
+                            .unwrap_or(""),
+                    )?;
+                    let text =
+                        format_text("reconciled", json!({"job_id":job_id,"outcome":outcome}))?;
+                    Ok(json!({"action":"respond","text":text}))
+                }
+                _ => Err(format!("Unknown async delegation tool '{tool_name}'")),
+            }
+        }
         _ => unreachable!("operation name was checked above"),
     })())
 }
@@ -534,5 +666,67 @@ mod tests {
             late_result["job"]["result"],
             "Job was cancelled by supervisor."
         );
+    }
+
+    #[test]
+    fn tool_action_owns_fleet_routing_formatting_and_job_transitions() {
+        let registry = UniversalHandleRegistry::default();
+        let handle = call("async_jobs.create", json!({}), &registry)["handle"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let launched = call(
+            "async_jobs.tool_action",
+            json!({
+                "handle":handle,
+                "tool_name":"launch_subagent",
+                "subagents":["worker"],
+                "arguments":{"subagent_name":"worker","prompt":"do work"}
+            }),
+            &registry,
+        );
+        assert_eq!(launched["action"], "launch");
+        assert!(launched["text"]
+            .as_str()
+            .unwrap()
+            .contains("launched in background"));
+        let job_id = launched["job"]["job_id"].as_str().unwrap().to_owned();
+
+        let unknown = call(
+            "async_jobs.tool_action",
+            json!({
+                "handle":handle,
+                "tool_name":"launch_subagent",
+                "subagents":["worker"],
+                "arguments":{"subagent_name":"missing","prompt":"do work"}
+            }),
+            &registry,
+        );
+        assert_eq!(unknown["action"], "respond");
+        assert!(unknown["text"]
+            .as_str()
+            .unwrap()
+            .contains("Unknown subagent 'missing'"));
+
+        let completed = call(
+            "async_jobs.callback_result",
+            json!({"handle":handle,"job_id":job_id,"result":"done"}),
+            &registry,
+        );
+        assert_eq!(completed["status"], "completed");
+        let described = call(
+            "async_jobs.tool_action",
+            json!({"handle":handle,"tool_name":"check_subagent","arguments":{"job_id":job_id}}),
+            &registry,
+        );
+        assert!(described["text"].as_str().unwrap().contains("COMPLETED"));
+        assert!(described["text"].as_str().unwrap().contains("done"));
+
+        let listed = call(
+            "async_jobs.tool_action",
+            json!({"handle":handle,"tool_name":"list_subagents","arguments":{}}),
+            &registry,
+        );
+        assert!(listed["text"].as_str().unwrap().contains(&job_id));
     }
 }

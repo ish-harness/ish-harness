@@ -21,6 +21,7 @@ from .types import (
 )
 from .base import BasePrimitive, EntityType, Subagent, SubagentDefinition, Tool, Workflow, tool
 from .runner import Runner, _current_worker_id
+from .interceptors import LifecycleObserver
 from .permissions import (
     DataPlanePolicy,
 )
@@ -118,6 +119,7 @@ class Agent:
         skip_rust_deref: Optional[bool] = None,
         initial_source_data: Optional[dict[str, Any]] = None,
         inherited_source_data: Optional[dict[str, Any]] = None,
+        lifecycle_observers: Optional[list[LifecycleObserver]] = None,
     ):
         _ish_core.validate_agent_config_options_py(json.dumps({
             "context_window_tokens": context_window_tokens,
@@ -132,6 +134,7 @@ class Agent:
         if native_lifecycle is not None and not callable(native_lifecycle):
             raise TypeError("native_lifecycle must be callable or None")
         self.native_lifecycle = native_lifecycle
+        self.lifecycle_observers = lifecycle_observers
         (
             self.name,
             self.instructions,
@@ -314,6 +317,7 @@ class Agent:
             max_unfolded_calls=self.max_unfolded_calls,
             sanitize_literal_arguments=self.sanitize_literal_arguments,
             native_lifecycle=self.native_lifecycle,
+            lifecycle_observers=self.lifecycle_observers,
             resolve_source_data_in_rust=resolve_source_data_in_rust,
             skip_rust_deref=skip_rust_deref,
             return_direct=self.return_direct,

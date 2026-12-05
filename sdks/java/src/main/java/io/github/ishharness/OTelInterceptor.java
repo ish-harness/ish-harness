@@ -59,6 +59,10 @@ public class OTelInterceptor implements AutoCloseable {
     this.handle = client.invoke("otel.exporter.create", JSON.valueToTree(request)).path("handle").asText();
   }
 
+  public String handle() {
+    return handle;
+  }
+
   public JsonNode onLifecycle(JsonNode request) {
     client.invoke("otel.exporter.on_lifecycle", JSON.valueToTree(Map.of("handle", handle, "request", request)));
     return null;
