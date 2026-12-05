@@ -21,14 +21,12 @@ public final class Plan implements AutoCloseable {
   }
 
   public String update(List<? extends JsonNode> steps) {
-    ensureOpen();
     return invoke("plan.update", Map.of("handle", handle, "steps", steps))
         .path("markdown")
         .asText();
   }
 
   public List<PlanStep> steps() {
-    ensureOpen();
     List<PlanStep> steps = new java.util.ArrayList<>();
     invoke("plan.steps", Map.of("handle", handle))
         .path("steps")
@@ -44,13 +42,11 @@ public final class Plan implements AutoCloseable {
   }
 
   public String toMarkdown() {
-    ensureOpen();
     return invoke("plan.markdown", Map.of("handle", handle)).path("markdown").asText();
   }
 
   /** Returns the Rust-defined update-plan tool descriptor for an AgentRequest. */
   public List<JsonNode> agentTools() {
-    ensureOpen();
     List<JsonNode> tools = new java.util.ArrayList<>();
     invoke("plan.markdown", Map.of("handle", handle))
         .path("tools")
@@ -69,7 +65,5 @@ public final class Plan implements AutoCloseable {
     return client.invoke(operation, JSON.valueToTree(values));
   }
 
-  private void ensureOpen() {
-    if (closed) throw new IllegalStateException("Plan is closed");
-  }
+
 }

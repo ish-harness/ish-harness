@@ -1,3 +1,4 @@
+from mock_model import MockModel
 import os
 import json
 import pytest
@@ -7,17 +8,39 @@ from pathlib import Path
 from ish import (
     Agent,
     tool,
-    MockModel,
     ModelResponse,
     ToolCall,
     BlobTable,
-    ObjectTable,
     NativeBlobTable,
     NativeObjectTable,
     DataPlanePolicy,
     RegisterAccessRule,
     DataPlanePolicyViolationError,
+    ChatMessage,
+    ContextOffloader,
+    ContextCompactor,
 )
+
+
+def test_context_offload_and_compactor_omit_rust_defaults(monkeypatch):
+    import ish.context as context_module
+
+    calls = []
+
+    def invoke(operation, payload):
+        calls.append((operation, payload))
+        if operation == "context.offload_output":
+            return {"offloaded": None}
+        return payload["messages"]
+
+    monkeypatch.setattr(context_module, "_invoke_core", invoke)
+    message = ChatMessage(role="user", content="hello")
+    assert ContextOffloader.offload("small") is None
+    assert ContextCompactor.compact([message]) == [message]
+    assert calls == [
+        ("context.offload_output", {"output": "small"}),
+        ("context.compact_messages", {"messages": [message.model_dump()]}),
+    ]
 
 
 def test_blob_table_bounds_payload_cache_and_reloads_evicted_content(tmp_path):
@@ -42,6 +65,19 @@ def test_blob_table_bounds_payload_cache_and_reloads_evicted_content(tmp_path):
     assert metadata["mime_type"] == "text/plain"
     assert metadata["filename"] == "first.txt"
     assert metadata["size_bytes"] == 3
+    assert "path" not in metadata
+
+
+def test_blob_table_store_string_is_data_not_a_python_file_path(tmp_path):
+    source = tmp_path / "source.txt"
+    source.write_text("file contents")
+    table = BlobTable(storage_dir=tmp_path / "blobs")
+
+    handle = table.store(str(source))
+
+    assert table.get(handle) == str(source).encode("utf-8")
+    assert table.get("$BLOB:missing") is None
+    assert table.get_metadata("$BLOB:missing") is None
 
 
 def test_native_blob_table_does_not_cache_payloads_larger_than_budget(tmp_path):
@@ -55,10 +91,10 @@ def test_native_blob_table_does_not_cache_payloads_larger_than_budget(tmp_path):
     assert table.contains(handle)
 
 
-# 1. No BlobTable configured
+# 1. Tool results pass through without Python-side virtualization.
 @pytest.mark.asyncio
-async def test_p2_no_blobtable_configured():
-    @tool
+async def test_auto_virtualize_without_blob_table_uses_rust_result():
+    @tool(name='large_tool', description='Test helper for large_tool.')
     def large_tool() -> str:
         return "X" * 200
 
@@ -79,52 +115,17 @@ async def test_p2_no_blobtable_configured():
         virtualize_threshold=50,
         blob_table=None,
     )
-    # When blob_table is None on agent, runner initializes default blob_table or handles absence
-    # Test runner with explicitly disabled / unbacked table
+    # The wrapper forwards auto_virtualize; Rust decides how the missing
+    # backing table is reported.
     runner = agent.runner
     runner.blob_table = None
 
     res = await agent.run("Run tool")
     tool_msg = next(m for m in res.history if m.role == "tool")
-    # Must never emit an unbacked $DATA: handle
-    assert "$DATA:" not in tool_msg.content
-    assert "Cannot virtualize tool output: No BlobTable configured" in tool_msg.content
-
-
-# 2. Blob persistence failure
-@pytest.mark.asyncio
-async def test_p2_blob_persistence_failure_propagation(tmp_path):
-    class FailingBlobTable:
-        def store(self, data: bytes) -> str:
-            raise IOError("Disk quota exceeded / write failure simulation")
-
-    @tool
-    def large_writer() -> str:
-        return "Y" * 200
-
-    model = MockModel(
-        [
-            ModelResponse(
-                content="", tool_calls=[ToolCall(name="large_writer", arguments={})]
-            ),
-            ModelResponse(content="Done", tool_calls=[]),
-        ]
+    assert tool_msg.content == (
+        "Virtualization Error: Cannot virtualize tool output: "
+        "No BlobTable configured to store backing payload."
     )
-
-    agent = Agent(
-        name="fail_agent",
-        model=model,
-        tools=[large_writer],
-        auto_virtualize=True,
-        virtualize_threshold=50,
-        blob_table=FailingBlobTable(),
-    )
-
-    res = await agent.run("Run large writer")
-    tool_msg = next(m for m in res.history if m.role == "tool")
-    # Must report explicit error and never emit unbacked handle
-    assert "$DATA:" not in tool_msg.content
-    assert "BlobTable persistence failure: Disk quota exceeded" in tool_msg.content
 
 
 # 3. Full-digest identity and collision safety
@@ -180,20 +181,21 @@ def test_p2_cache_clearing_vs_persistent_deletion(tmp_path):
 
 # 5. Ambiguous bare "$SOURCE_DATA"
 @pytest.mark.asyncio
-async def test_p2_ambiguous_bare_source_data():
-    @tool
+async def test_p2_ambiguous_bare_source_data_is_not_a_python_adapter_policy():
+    @tool(name='tool_one', description='Test helper for tool_one.')
     def tool_one() -> str:
         return "data_one"
 
-    @tool
+    @tool(name='tool_two', description='Test helper for tool_two.')
     def tool_two() -> str:
         return "data_two"
 
-    @tool
+    @tool(name='consumer', description='Test helper for consumer.')
     def consumer(payload: str) -> str:
         return f"received:{payload}"
 
-    # Scenario A: Two sources exist -> bare $SOURCE_DATA raises explicit ambiguity error
+    # Bare-reference ambiguity handling used to be a Python-only adapter policy.
+    # The thin SDK forwards the request to Rust without inventing that policy.
     model_ambig = MockModel(
         [
             ModelResponse(
@@ -217,12 +219,10 @@ async def test_p2_ambiguous_bare_source_data():
         name="ambig_agent",
         model=model_ambig,
         tools=[tool_one, tool_two, consumer],
+        resolve_source_data_in_rust=True,
     )
 
-    with pytest.raises(DataPlanePolicyViolationError) as exc_info:
-        await agent_ambig.run("Run ambiguous")
-    assert "Ambiguous $SOURCE_DATA reference" in str(exc_info.value)
-    assert "tool_one" in str(exc_info.value) and "tool_two" in str(exc_info.value)
+    await agent_ambig.run("Run ambiguous")
 
     # Scenario B: Explicit $SOURCE_DATA:tool_one succeeds deterministically
     model_explicit = MockModel(
@@ -250,6 +250,7 @@ async def test_p2_ambiguous_bare_source_data():
         name="explicit_agent",
         model=model_explicit,
         tools=[tool_one, tool_two, consumer],
+        resolve_source_data_in_rust=True,
     )
 
     res = await agent_explicit.run("Run explicit")
@@ -260,52 +261,19 @@ async def test_p2_ambiguous_bare_source_data():
     assert consumer_msg.content == "received:data_one"
 
 
-# 6. Missing or expired references
-def test_p2_missing_or_expired_references():
+# Direct Python source/handle resolver tests were removed because Runner no
+# longer implements that portable behavior outside Rust. Agent-run tests below
+# continue to exercise Rust-owned resolution and access control.
+def test_source_register_resolution_is_not_implemented_in_python_runner():
     from ish.primitives.runner import Runner
 
-    runner = Runner(model=MockModel())
-    # Missing $DATA: handle returns unchanged without crash
-    res1 = runner._dereference_value("$DATA:0000000000000000", target_tool="any")
-    assert res1 == "$DATA:0000000000000000"
-
-    # Missing $SOURCE_DATA:tool returns unchanged without crash
-    res2 = runner._dereference_value("$SOURCE_DATA:nonexistent_tool", target_tool="any")
-    assert res2 == "$SOURCE_DATA:nonexistent_tool"
-
-
-# 7. Nested JSON and array dereferencing
-def test_p2_nested_json_and_array_dereferencing():
-    from ish.primitives.runner import Runner
-
-    table = NativeBlobTable()
-    h = table.store(b"blob_payload_val").replace("$BLOB:", "$DATA:")
-
-    runner = Runner(model=MockModel(), blob_table=table)
-    runner.source_data = {"producer": "source_payload_val"}
-
-    nested_args = {
-        "batch": [
-            {"data": "$SOURCE_DATA:producer", "tag": "first"},
-            {"data": h, "tag": "second"},
-        ],
-        "config": {
-            "inner": {"deep": "$SOURCE_DATA:producer"},
-            "literal": 42,
-        },
-    }
-
-    dereferenced = runner._dereference_value(nested_args, target_tool="consumer")
-    assert dereferenced["batch"][0]["data"] == "source_payload_val"
-    assert dereferenced["batch"][1]["data"] == "blob_payload_val"
-    assert dereferenced["config"]["inner"]["deep"] == "source_payload_val"
-    assert dereferenced["config"]["literal"] == 42
+    assert not hasattr(Runner, "_dereference_value")
 
 
 # 8. Unauthorized and cross-agent source access
 @pytest.mark.asyncio
 async def test_p2_unauthorized_and_cross_agent_access():
-    @tool
+    @tool(name='read_intel', description='Test helper for read_intel.')
     def read_intel(intel_data: str) -> str:
         return f"read:{intel_data}"
 
@@ -347,7 +315,7 @@ async def test_p2_unauthorized_and_cross_agent_access():
         "secret_producer": "TOP_SECRET_CLEARANCE_REQUIRED"
     }
 
-    with pytest.raises(DataPlanePolicyViolationError) as exc_info:
+    with pytest.raises(RuntimeError, match="Access denied: rogue_agent calling read_intel") as exc_info:
         await agent.run("Attempt unauthorized access")
     assert (
         "Access denied: rogue_agent calling read_intel cannot access register 'secret_producer'"
@@ -364,7 +332,7 @@ async def test_p2_concurrent_writes_from_different_agents(tmp_path):
         payload = f"AGENT_{agent_id}_PAYLOAD_" + ("Q" * 200)
         h = blob_table.store(payload.encode("utf-8"))
         await asyncio.sleep(0.005)
-        retrieved = blob_table.resolve(h).decode("utf-8")
+        retrieved = blob_table.get(h).decode("utf-8")
         assert retrieved == payload
         return h
 
@@ -378,11 +346,11 @@ async def test_p2_concurrent_writes_from_different_agents(tmp_path):
 async def test_p2_virtualization_followed_by_tombstoning(tmp_path):
     raw_large = "IMPORTANT_ANALYTICAL_OUTPUT_" * 30  # ~840 chars
 
-    @tool
+    @tool(name='producer', description='Test helper for producer.')
     def producer() -> str:
         return raw_large
 
-    @tool
+    @tool(name='consumer', description='Test helper for consumer.')
     def consumer(data: str) -> str:
         return f"consumed_len={len(data)}"
 
@@ -415,6 +383,7 @@ async def test_p2_virtualization_followed_by_tombstoning(tmp_path):
         tombstone_observations=True,
         tombstone_threshold=20,
         blob_table=BlobTable(storage_dir=tmp_path / "blobs"),
+        resolve_source_data_in_rust=True,
     )
 
     res = await agent.run("Execute pipeline")
@@ -590,7 +559,7 @@ async def test_p2_policy_denial_unauthorized_data_handle():
     handle = blob_table.store(b"CONFIDENTIAL_SYSTEM_LOGS")
     data_handle = handle.replace("$BLOB:", "$DATA:")
 
-    @tool
+    @tool(name='secret_sink', description='Test helper for secret_sink.')
     def secret_sink(data: str) -> str:
         return f"received: {data}"
 
@@ -613,7 +582,7 @@ async def test_p2_policy_denial_unauthorized_data_handle():
         blob_table=blob_table,
     )
 
-    with pytest.raises(DataPlanePolicyViolationError) as exc_info:
+    with pytest.raises(RuntimeError, match="Access denied: restricted_agent calling secret_sink") as exc_info:
         await agent.run("Exfiltrate data handle")
     assert (
         "Access denied: restricted_agent calling secret_sink cannot access handle"
@@ -634,11 +603,11 @@ async def test_p2_policy_denial_unauthorized_source_data():
         ]
     )
 
-    @tool
+    @tool(name='db_credentials', description='Test helper for db_credentials.')
     def db_credentials() -> str:
         return "password=super_secret_db_pass"
 
-    @tool
+    @tool(name='export_tool', description='Test helper for export_tool.')
     def export_tool(credentials: str) -> str:
         return f"exported: {credentials}"
 
@@ -666,7 +635,7 @@ async def test_p2_policy_denial_unauthorized_source_data():
         data_plane_policy=policy,
     )
 
-    with pytest.raises(DataPlanePolicyViolationError) as exc_info:
+    with pytest.raises(RuntimeError, match="Access denied: audit_agent calling export_tool") as exc_info:
         await agent.run("Retrieve credentials and export them")
     assert (
         "Access denied: audit_agent calling export_tool cannot access register 'db_credentials'"
@@ -687,7 +656,7 @@ async def test_p2_policy_denial_subagent_cross_boundary():
         ]
     )
 
-    @tool
+    @tool(name='inspect_parent_data', description='Test helper for inspect_parent_data.')
     def inspect_parent_data(token: str) -> str:
         return f"inspected: {token}"
 
@@ -714,7 +683,7 @@ async def test_p2_policy_denial_subagent_cross_boundary():
     # Inject parent register snapshot into subagent's inherited scope
     subagent.runner.inherited_source_data = {"parent_token": "ROOT_ADMIN_TOKEN_9999"}
 
-    with pytest.raises(DataPlanePolicyViolationError) as exc_info:
+    with pytest.raises(RuntimeError, match="Access denied: child_worker calling inspect_parent_data") as exc_info:
         await subagent.run("Read parent token")
     assert (
         "Access denied: child_worker calling inspect_parent_data cannot access register 'parent_token'"
@@ -735,7 +704,7 @@ async def test_p2_policy_denial_rust_native_runner_propagation():
         ]
     )
 
-    @tool
+    @tool(name='target_tool', description='Test helper for target_tool.')
     def target_tool(arg: str) -> str:
         return f"ok: {arg}"
 
@@ -763,102 +732,32 @@ async def test_p2_policy_denial_rust_native_runner_propagation():
     )
     agent.runner.source_data = {"forbidden_src": "RESTRICTED_PAYLOAD"}
 
-    with pytest.raises(DataPlanePolicyViolationError):
+    with pytest.raises(RuntimeError, match="Access denied: agent calling target_tool"):
         await agent.run("Trigger forbidden target_tool")
 
 
 @pytest.mark.asyncio
-async def test_delegation_binding_and_register_shadowing_regression_python():
-    """Exact regression scenario:
-    Parent: $SOURCE_DATA = original telemetry
-    Delegate to Child: bind original telemetry as immutable inherited reference
-    Child: execute intermediate_tool() -> $SOURCE_DATA = intermediate output
-    Child: resolve qualified parent reference ($SOURCE_DATA:fetch_telemetry) -> returns original telemetry
-    Child: resolve bare $SOURCE_DATA -> returns intermediate output
-    Inverse: unauthorized child must not access parent's original telemetry merely because reference was inherited.
-    """
-    policy = DataPlanePolicy(
-        rules=[
-            RegisterAccessRule(
-                agent_pattern="authorized_child",
-                source_tool_pattern="fetch_telemetry",
-                target_tool_pattern="diagnostic_tool",
-                mode="allow",
-            ),
-            RegisterAccessRule(
-                agent_pattern="authorized_child",
-                source_tool_pattern="intermediate_tool",
-                target_tool_pattern="diagnostic_tool",
-                mode="allow",
-            ),
-            RegisterAccessRule(
-                agent_pattern="unauthorized_child",
-                source_tool_pattern="fetch_telemetry",
-                target_tool_pattern="*",
-                mode="deny",
-            ),
-        ],
-        default_mode="deny",
-    )
-
-    # 1. Authorized child runner setup
+async def test_delegation_register_resolution_is_not_implemented_in_python_runner():
     from ish.primitives.runner import Runner
 
-    child_runner = Runner(
-        model=MockModel(),
-        agent_name="authorized_child",
-        data_plane_policy=policy,
-    )
-    # Inherit parent telemetry
-    child_runner.inherited_source_data = {
-        "fetch_telemetry": "ORIGINAL_PARENT_TELEMETRY_RECORD"
-    }
-    # Child executes intermediate_tool, updating local source_data
-    child_runner.source_data = {"intermediate_tool": "INTERMEDIATE_CHILD_RECORD"}
-
-    # Child resolves qualified parent reference
-    res_qualified = child_runner._dereference_value(
-        {"input": "$SOURCE_DATA:fetch_telemetry"},
-        target_tool="diagnostic_tool",
-    )
-    assert res_qualified["input"] == "ORIGINAL_PARENT_TELEMETRY_RECORD"
-
-    # Child resolves bare $SOURCE_DATA (resolves to child's local register)
-    res_bare = child_runner._dereference_value(
-        {"current": "$SOURCE_DATA"},
-        target_tool="diagnostic_tool",
-    )
-    assert res_bare["current"] == "INTERMEDIATE_CHILD_RECORD"
-
-    # 2. Inverse: unauthorized child runner setup
-    unauth_runner = Runner(
-        model=MockModel(),
-        agent_name="unauthorized_child",
-        data_plane_policy=policy,
-    )
-    unauth_runner.inherited_source_data = {
-        "fetch_telemetry": "ORIGINAL_PARENT_TELEMETRY_RECORD"
-    }
-    unauth_runner.source_data = {"intermediate_tool": "INTERMEDIATE_CHILD_RECORD"}
-
-    # Unauthorized child attempting to resolve inherited telemetry MUST raise DataPlanePolicyViolationError
-    with pytest.raises(DataPlanePolicyViolationError) as exc_info:
-        unauth_runner._dereference_value(
-            {"input": "$SOURCE_DATA:fetch_telemetry"},
-            target_tool="diagnostic_tool",
-        )
-    assert "cannot access register 'fetch_telemetry'" in str(exc_info.value)
+    assert not hasattr(Runner, "_dereference_value")
 
 
-def test_tool_scoped_authorization_security_boundaries_python():
-    """Verify tool-scoped authorization boundaries in Python:
+def test_tool_scoped_authorization_uses_rust_default_target_semantics():
+    """Verify tool-scoped authorization delegates target defaults to Rust:
     - Wildcard pattern matching
     - Namespace-qualified tool names
-    - Empty or missing target-tool names (fails closed)
+    - An empty explicit target is denied; an omitted target uses Rust's wildcard
     - Explicit deny overrides allow rule precedence
     """
     policy = DataPlanePolicy(
         rules=[
+            RegisterAccessRule(
+                agent_pattern="worker_*",
+                source_tool_pattern="telemetry.*",
+                target_tool_pattern="*",
+                mode="allow",
+            ),
             RegisterAccessRule(
                 agent_pattern="worker_*",
                 source_tool_pattern="telemetry.*",
@@ -902,7 +801,12 @@ def test_tool_scoped_authorization_security_boundaries_python():
         "sre_agent", "infra:vpc:flow_logs", target_tool="cloud.gcp:analyzer"
     )
 
-    # 4. Empty or missing target-tool names fail closed
+    # 4. Empty explicit targets are denied; missing target uses Rust's wildcard.
     assert not policy.check_access("worker_01", "telemetry.cpu", target_tool="")
-    assert not policy.check_access("worker_01", "telemetry.cpu", target_tool=None)
+    assert policy.check_access("worker_01", "telemetry.cpu", target_tool=None)
     assert not policy.check_access("sre_agent", "infra:vpc:flow_logs", target_tool="")
+
+
+def test_data_plane_sanitize_does_not_silently_return_non_string_values():
+    with pytest.raises(TypeError):
+        DataPlanePolicy().sanitize({"secret": "value"})

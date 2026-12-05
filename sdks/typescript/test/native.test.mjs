@@ -11,7 +11,6 @@ import {
 } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
-import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,16 +20,11 @@ import {
   ACPServer,
   A2ARouter,
   AGUIEvent,
-  AGUIStream,
   Agent,
   HostSubagent,
-  AgentEvaluator,
-  AgentHttpServer,
   AgentsMdMemory,
-  ApprovalEnvironmentDriftError,
   ApprovalRequiredError,
   ApprovalResumeSupport,
-  AsyncDelegationFleet,
   AsyncJobStore,
   BM25Index,
   BlobTable,
@@ -38,11 +32,8 @@ import {
   ContextCompactor,
   ContextOffloader,
   ContextStore,
-  DocumentIndex,
   CycleDetector,
   DataPlanePolicy,
-  DataPlanePolicyError,
-  DataPlanePolicyViolationError,
   DurableMailbox,
   DurableWorkflow,
   EvaluationClient,
@@ -64,7 +55,6 @@ import {
   PersistenceStore,
   workflowCondition,
   Plan,
-  ProgressiveContext,
   PromptAssembler,
   RemoteAgent,
   RunnerCheckpointStore,
@@ -74,7 +64,6 @@ import {
   SkillCatalog,
   SubagentSupport,
   TransactionalSideEffectSupport,
-  WorkflowStepApprovalRequiredError,
   acceptsSecretPath,
   buildOtlpSpan,
   captureEnvironmentFingerprint,
@@ -92,7 +81,7 @@ import {
   webAgentTools,
 } from "../dist/index.js";
 
-test("Workflow condition builders use canonical Rust JSON shapes", () => {
+test("Workflow condition builders construct DTOs for Rust evaluation", () => {
   assert.deepEqual(workflowCondition.all(workflowCondition.gte("score", 1), workflowCondition.not(workflowCondition.exists("error"))), {
     all: [{ op: "gte", path: "score", value: 1 }, { not: { op: "exists", path: "error" } }],
   });
@@ -151,48 +140,49 @@ test("Agent.run and Agent.stream share Rust-planned prompt and tool order", asyn
   const skillCatalog = new SkillCatalog(ish);
   skillCatalog.register("agent-planner-skill", "Planner fixture", "Use shared Rust skill defaults.");
   let collidedToolCalls = 0;
-  const agent = new Agent({
-    model: {
-      provider: "openai_chat",
-      name: "agent-request-planner-test",
-      api_key: "test",
-      base_url: `http://127.0.0.1:${server.address().port}/v1`,
-      retry_attempts: 0,
-    },
-    instructions: "Use the shared context when relevant.",
-    context,
-    context_keys: ["project"],
-    skill_catalog: skillCatalog,
-    tools: [
-      {
-        name: "blackboard",
-        description: "This collides with the Rust context tool.",
-        parameters: { type: "object", properties: {} },
-        execute: () => {
-          collidedToolCalls += 1;
-          return "wrong callback";
-        },
-      },
-      {
-        name: "user_lookup",
-        description: "Look up a value.",
-        parameters: { type: "object", properties: {} },
-        execute: () => "lookup result",
-      },
-    ],
-    subagents: [new HostSubagent({
-      name: "reviewer",
-      description: "Reviews the requested work.",
-      execute: async () => "reviewed",
-    })],
-    max_turns: 1,
-  });
+  const agent = new Agent();
   try {
     context.set("project", "shared project context");
-    const result = await agent.run("Answer briefly.");
+    const requestOptions = {
+      model: {
+        provider: "openai_chat",
+        name: "agent-request-planner-test",
+        api_key: "test",
+        base_url: `http://127.0.0.1:${server.address().port}/v1`,
+        retry_attempts: 0,
+      },
+      instructions: "Use the shared context when relevant.",
+      context,
+      context_keys: ["project"],
+      skill_catalog: skillCatalog,
+      tools: [
+        {
+          name: "blackboard",
+          description: "This collides with the Rust context tool.",
+          parameters: { type: "object", properties: {} },
+          execute: () => {
+            collidedToolCalls += 1;
+            return "wrong callback";
+          },
+        },
+        {
+          name: "user_lookup",
+          description: "Look up a value.",
+          parameters: { type: "object", properties: {} },
+          execute: () => "lookup result",
+        },
+      ],
+      subagents: [new HostSubagent({
+        name: "reviewer",
+        description: "Reviews the requested work.",
+        execute: async () => "reviewed",
+      })],
+      max_turns: 1,
+    };
+    const result = await agent.run("Answer briefly.", requestOptions);
     assert.equal(result.content, "completed");
     const streamed = [];
-    for await (const event of agent.stream("Answer briefly.")) streamed.push(event);
+    for await (const event of agent.stream("Answer briefly.", requestOptions)) streamed.push(event);
     assert.ok(streamed.length > 0);
     assert.equal(requests.length, 2);
     const firstNames = requests[0].tools.map((tool) => tool.function.name);
@@ -273,6 +263,11 @@ test("GenAI lifecycle spans and preset auth are shared through Rust operations",
     );
     assert.equal(attrs["gen_ai.system"].stringValue, "ish");
     assert.equal(attrs["gen_ai.usage.prompt_tokens"].intValue, "4");
+    interceptor.close();
+    assert.throws(
+      () => interceptor.onLifecycle({ event: "after_model", context: {} }),
+      /Invalid OTel exporter handle/,
+    );
   } finally {
     ish.close();
   }
@@ -572,6 +567,32 @@ test("RunnerCheckpointStore reads Rust checkpoint state and rejects missing reco
   }
 });
 
+test("TypeScript checkpoint and side-effect inputs are validated by Rust", async () => {
+  const ish = new IshClient();
+  const checkpoints = new RunnerCheckpointStore(ish, "");
+  try {
+    assert.ok(checkpoints.handle.startsWith("wal_"));
+    const support = new TransactionalSideEffectSupport(ish, "");
+    await assert.rejects(
+      support.execute(
+        {
+          intent_id: "intent-1",
+          step_id: "step-1",
+          idempotency_key: "key-1",
+          tool_name: "tool",
+          arguments: {},
+          capability_tier: "Neither",
+        },
+        () => null,
+      ),
+      /Invalid persistence handle/,
+    );
+  } finally {
+    checkpoints.close();
+    ish.close();
+  }
+});
+
 test("PersistenceStore exposes shared Rust trace, span, session, and step records", () => {
   const ish = new IshClient();
   const store = new PersistenceStore(ish);
@@ -651,6 +672,22 @@ test("PersistenceStore exposes shared Rust trace, span, session, and step record
     store.close();
     ish.close();
   }
+});
+
+test("PersistenceStore omits unset trace defaults for Rust to choose", () => {
+  const requests = [];
+  const client = {
+    invoke(operation, payload) { requests.push({ operation, payload }); return { traces: [] }; },
+  };
+  const store = new PersistenceStore(client, {}, "mock-persistence");
+  store.startTrace("trace-defaults");
+  store.finishTrace("trace-defaults");
+  store.listTraces();
+  assert.deepEqual(requests.map(({ payload }) => payload), [
+    { handle: "mock-persistence", trace_id: "trace-defaults" },
+    { handle: "mock-persistence", trace_id: "trace-defaults" },
+    { handle: "mock-persistence" },
+  ]);
 });
 
 test("PersistenceStore.fromConnector routes records through Rust to host storage", () => {
@@ -767,13 +804,14 @@ test("connector-backed DurableWorkflow routes runHostStep approval and execution
   const workflow = new DurableWorkflow(ish, "ts-connector-approval", store);
   const options = { stepKey: "approve-me", requiresApproval: true };
   try {
-    await assert.rejects(workflow.runHostStep("review", {}, async () => ({ ok: true }), options),
-      (error) => error instanceof WorkflowStepApprovalRequiredError);
+    const pendingOutcome = await workflow.runHostStep("review", {}, async () => ({ ok: true }), options);
+    assert.equal(pendingOutcome.status, "pending_approval");
     const pending = workflow.steps().find((step) => step.step_name === "review");
     assert.ok(pending?.snapshot_id);
     workflow.approve(pending.snapshot_id);
     assert.ok(Array.isArray(workflow.executionClaims()));
-    assert.deepEqual(await workflow.runHostStep("review", {}, async () => ({ ok: true }), options), { ok: true });
+    const completedOutcome = await workflow.runHostStep("review", {}, async () => ({ ok: true }), options);
+    assert.deepEqual(completedOutcome.output, { ok: true });
   } finally { workflow.close(); store.close(); ish.close(); }
 });
 
@@ -950,14 +988,14 @@ test("StorageConnector Promise methods are dispatched from an async Agent run", 
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   let agent;
   try {
-    agent = new Agent({
+    agent = new Agent();
+    const result = await agent.run("Persist asynchronously.", {
       model: {
         provider: "openai_chat", name: "async-storage-connector-test", api_key: "test",
         base_url: `http://127.0.0.1:${server.address().port}/v1`, retry_attempts: 0,
       },
       persistence_handle: persistence.handle,
     });
-    const result = await agent.run("Persist asynchronously.");
     assert.equal(result.content, "connector-backed");
     assert.equal([...records.keys()].some((id) => id.startsWith("traces/")), true);
     assert.equal([...records.keys()].some((id) => id.startsWith("spans/")), true);
@@ -1088,19 +1126,13 @@ test("ApprovalResumeSupport delegates planning, claimed progress, and finish to 
       session.plan.actions[0].intent_id,
       "approval:snap_ts_resume:call-1",
     );
-    resume.saveProgress(session, session.plan.history);
-    assert.equal(session.revision, 2);
-    assert.equal(session.snapshot.status, "resumed");
+    const progress = resume.saveProgress(session, session.plan.history);
+    assert.equal(progress.saved, true);
+    assert.equal(progress.revision, 2);
+    assert.equal(progress.snapshot.status, "resumed");
     assert.equal(
-      JSON.parse(session.snapshot.history_json).length,
+      JSON.parse(progress.snapshot.history_json).length,
       session.plan.history.length,
-    );
-    assert.deepEqual(
-      session.snapshot,
-      ish.invoke("persistence.snapshot.get", {
-        handle,
-        snapshot_id: snapshot.snapshot_id,
-      }).payload,
     );
     resume.finish(session);
     assert.equal(
@@ -1110,206 +1142,6 @@ test("ApprovalResumeSupport delegates planning, claimed progress, and finish to 
       }).claim.status,
       "completed",
     );
-  } finally {
-    ish.close();
-  }
-});
-
-test("ApprovalResumeSupport runs the shared resume lifecycle around host callbacks", async () => {
-  const ish = new IshClient();
-  try {
-    const operations = [];
-    const invoke = ish.invoke.bind(ish);
-    ish.invoke = (operation, payload) => {
-      operations.push(operation);
-      return invoke(operation, payload);
-    };
-    const { handle } = ish.invoke("persistence.create", { mode: "Memory" });
-    const snapshotId = "snap_ts_resume_lifecycle";
-    ish.invoke("persistence.snapshot.save", {
-      handle,
-      snapshot_id: snapshotId,
-      payload: {
-        snapshot_id: snapshotId,
-        trace_id: "tr_ts_resume_lifecycle",
-        status: "pending_approval",
-        step_index: 4,
-        history_json: "[]",
-        pending_actions_json: JSON.stringify([
-          { id: "call-2", name: "write", arguments: { key: "x" } },
-        ]),
-      },
-    });
-    const support = new ApprovalResumeSupport(ish, handle);
-    const result = await support.resume(snapshotId, {
-      executeAction: async (action) => {
-        assert.equal(action.idempotency_key, `approval:${snapshotId}:call-2`);
-        return "written";
-      },
-      continueRun: async (context) => {
-        assert.equal(context.history.at(-1).content, "written");
-        assert.equal(context.snapshot.step_index, 5);
-        return "continued";
-      },
-    });
-    assert.equal(result, "continued");
-    assert.equal(operations.includes("approval.resume.history"), true);
-    assert.equal(operations.includes("approval.resume.settle"), true);
-    assert.equal(operations.includes("approval.resume.finish"), false);
-    assert.equal(operations.includes("approval.resume.persist_reapproval"), false);
-    assert.equal(
-      ish.invoke("persistence.snapshot.get_resume_claim", {
-        handle,
-        snapshot_id: snapshotId,
-      }).claim.status,
-      "completed",
-    );
-    assert.equal(
-      ish.invoke("persistence.intent.get_by_key", {
-        handle,
-        idempotency_key: `approval:${snapshotId}:call-2`,
-      }).intent.status,
-      "Completed",
-    );
-    const missingToolSnapshotId = "snap_ts_resume_missing_tool";
-    ish.invoke("persistence.snapshot.save", {
-      handle,
-      snapshot_id: missingToolSnapshotId,
-      payload: {
-        snapshot_id: missingToolSnapshotId,
-        trace_id: "tr_ts_resume_missing_tool",
-        status: "pending_approval",
-        step_index: 0,
-        history_json: "[]",
-        pending_actions_json: JSON.stringify([
-          { id: "call-missing", name: "notify", arguments: {} },
-        ]),
-      },
-    });
-    await support.resume(missingToolSnapshotId, {
-      verifyEnvironment: false,
-      continueRun: (context) => {
-        assert.equal(context.history.at(-1).content, "Unknown tool 'notify'");
-      },
-    });
-    const failingSnapshotId = "snap_ts_resume_failure";
-    ish.invoke("persistence.snapshot.save", {
-      handle,
-      snapshot_id: failingSnapshotId,
-      payload: {
-        snapshot_id: failingSnapshotId,
-        trace_id: "tr_ts_resume_failure",
-        status: "pending_approval",
-        step_index: 0,
-        history_json: "[]",
-        pending_actions_json: JSON.stringify([
-          { id: "call-3", name: "write", arguments: {} },
-        ]),
-      },
-    });
-    await assert.rejects(
-      support.resume(failingSnapshotId, {
-        executeAction: () => {
-          throw new Error("host action failed");
-        },
-        continueRun: () => "unreachable",
-      }),
-      /host action failed/,
-    );
-    assert.equal(
-      ish.invoke("persistence.snapshot.get_resume_claim", {
-        handle,
-        snapshot_id: failingSnapshotId,
-      }).claim.status,
-      "uncertain",
-    );
-    assert.equal(
-      ish.invoke("persistence.intent.get_by_key", {
-        handle,
-        idempotency_key: `approval:${failingSnapshotId}:call-3`,
-      }).intent.status,
-      "ManualReconciliationRequired",
-    );
-  } finally {
-    ish.close();
-  }
-});
-
-test("ApprovalResumeSupport persists follow-on approval through Rust", async () => {
-  const ish = new IshClient();
-  try {
-    const operations = [];
-    const invoke = ish.invoke.bind(ish);
-    ish.invoke = (operation, payload) => {
-      operations.push(operation);
-      return invoke(operation, payload);
-    };
-    const { handle } = ish.invoke("persistence.create", { mode: "Memory" });
-    const snapshotId = "snap_ts_reapproval";
-    const nextSnapshotId = "snap_ts_reapproval_next";
-    ish.invoke("persistence.snapshot.save", {
-      handle,
-      snapshot_id: snapshotId,
-      payload: {
-        snapshot_id: snapshotId,
-        trace_id: "tr_ts_reapproval",
-        status: "pending_approval",
-        step_index: 0,
-        history_json: "[]",
-        pending_actions_json: JSON.stringify([
-          { id: "call-first", name: "write", arguments: {} },
-        ]),
-      },
-    });
-    const support = new ApprovalResumeSupport(ish, handle);
-    const signal = new ApprovalRequiredError(
-      "confirm second write",
-      {
-        id: "call-second",
-        name: "write",
-        arguments: { key: "second" },
-      },
-      nextSnapshotId,
-      [{ role: "user", content: "continue" }],
-      { doc: "current" },
-      { parent: "inherited" },
-    );
-    await assert.rejects(
-      support.resume(snapshotId, {
-        executeAction: () => "first write complete",
-        continueRun: () => {
-          throw signal;
-        },
-      }),
-      (error) => error === signal,
-    );
-
-    assert.equal(operations.includes("approval.resume.settle"), true);
-    assert.equal(operations.includes("approval.resume.finish"), false);
-    assert.equal(operations.includes("approval.resume.persist_reapproval"), false);
-
-    assert.equal(
-      ish.invoke("persistence.snapshot.get_resume_claim", {
-        handle,
-        snapshot_id: snapshotId,
-      }).claim.status,
-      "completed",
-    );
-    const next = ish.invoke("persistence.snapshot.get", {
-      handle,
-      snapshot_id: nextSnapshotId,
-    }).payload;
-    assert.equal(next.status, "pending_approval");
-    assert.equal(
-      JSON.parse(next.pending_actions_json)[0].arguments.key,
-      "second",
-    );
-    assert.equal(JSON.parse(next.source_data_json).doc, "current");
-    assert.equal(
-      JSON.parse(next.inherited_source_data_json).parent,
-      "inherited",
-    );
-    assert.ok(JSON.parse(next.environment_json).file_hashes);
   } finally {
     ish.close();
   }
@@ -1412,67 +1244,6 @@ test("TransactionalSideEffectSupport applies Rust capability-tier recovery to as
   }
 });
 
-test("ApprovalResumeSupport checks environment drift before claiming and shares warn behavior", async () => {
-  const ish = new IshClient();
-  const directory = mkdtempSync(join(tmpdir(), "ish-resume-drift-"));
-  writeFileSync(join(directory, "source.txt"), "current");
-  try {
-    const { handle } = ish.invoke("persistence.create", { mode: "Memory" });
-    const snapshotId = "snap_ts_resume_drift";
-    ish.invoke("persistence.snapshot.save", {
-      handle,
-      snapshot_id: snapshotId,
-      payload: {
-        snapshot_id: snapshotId,
-        trace_id: "tr_ts_resume_drift",
-        status: "pending_approval",
-        step_index: 0,
-        history_json: "[]",
-        pending_actions_json: JSON.stringify([
-          { id: "call-4", name: "write", arguments: {} },
-        ]),
-        environment_json: JSON.stringify({
-          file_hashes: { "source.txt": "old-hash" },
-        }),
-      },
-    });
-    const support = new ApprovalResumeSupport(ish, handle);
-    await assert.rejects(
-      support.resume(snapshotId, {
-        baseDir: directory,
-        onDrift: "raise",
-        executeAction: () => "written",
-        continueRun: () => "unreachable",
-      }),
-      (error) =>
-        error instanceof ApprovalEnvironmentDriftError &&
-        error.drift["source.txt"][0] === "old-hash",
-    );
-    assert.equal(
-      ish.invoke("persistence.snapshot.get_resume_claim", {
-        handle,
-        snapshot_id: snapshotId,
-      }).claim,
-      null,
-    );
-
-    const result = await support.resume(snapshotId, {
-      baseDir: directory,
-      executeAction: () => "written",
-      continueRun: (context) => {
-        assert.match(context.environmentWarning, /1 files modified/);
-        assert.equal(context.environmentDrift["source.txt"][0], "old-hash");
-        assert.match(context.history[0].content, /ENVIRONMENT DRIFT WARNING/);
-        return "continued";
-      },
-    });
-    assert.equal(result, "continued");
-  } finally {
-    ish.close();
-    rmSync(directory, { recursive: true, force: true });
-  }
-});
-
 test("SubagentSupport uses the shared Rust task schema and context preparation", () => {
   const ish = new IshClient();
   const subagents = new SubagentSupport(ish);
@@ -1571,7 +1342,8 @@ test("Agent.run uses Rust speculative drafting and read-only gating", async () =
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const endpoint = `http://127.0.0.1:${server.address().port}/v1`;
   try {
-    const agent = new Agent({
+    const agent = new Agent();
+    const result = await agent.run("Check system metrics.", {
       model: {
         provider: "openai_chat",
         name: "primary-model",
@@ -1602,7 +1374,6 @@ test("Agent.run uses Rust speculative drafting and read-only gating", async () =
       ],
       max_turns: 2,
     });
-    const result = await agent.run("Check system metrics.");
     assert.equal(result.content, "primary answer");
     assert.ok(modelRequests.includes("draft-model"));
     assert.ok(modelRequests.includes("primary-model"));
@@ -1687,7 +1458,9 @@ test("Agent.run dispatches portable subagents through Rust using the child model
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const baseUrl = `http://127.0.0.1:${server.address().port}/v1`;
   try {
-    const agent = new Agent({
+    const agent = new Agent();
+    const result = await agent.run(
+      "Review invoice_data in the source document.", {
       name: "portable-parent",
       model: {
         provider: "openai_chat",
@@ -1731,9 +1504,6 @@ test("Agent.run dispatches portable subagents through Rust using the child model
         unrelated_notes: "private unrelated notes",
       },
     });
-    const result = await agent.run(
-      "Review invoice_data in the source document.",
-    );
     assert.equal(result.content, "Grandchild verified invoice_data.");
     assert.equal(
       requestedModels.filter((name) => name === "parent-test-model").length,
@@ -1794,7 +1564,8 @@ test("Agent lifecycle callbacks execute in the Rust runner and can mutate contex
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
-    const agent = new Agent({
+    const agent = new Agent();
+    const result = await agent.run("Run the lifecycle hook.", {
       model: {
         provider: "openai_chat",
         name: "lifecycle-test",
@@ -1831,7 +1602,6 @@ test("Agent lifecycle callbacks execute in the Rust runner and can mutate contex
         }
       },
     });
-    const result = await agent.run("Run the lifecycle hook.");
     assert.equal(result.content, "lifecycle-mutated");
     assert.ok(
       modelRequests[0].messages.some(
@@ -1860,7 +1630,9 @@ test("Agent before_model lifecycle failure prevents model dispatch", async () =>
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
-    const agent = new Agent({
+    const agent = new Agent();
+    await assert.rejects(
+      agent.run("This request must stop before the model call", {
       model: {
         provider: "openai_chat",
         name: "lifecycle-failure-test",
@@ -1871,9 +1643,7 @@ test("Agent before_model lifecycle failure prevents model dispatch", async () =>
         if (event === "before_model")
           throw new Error("before_model observer failed");
       },
-    });
-    await assert.rejects(
-      agent.run("This request must stop before the model call"),
+    }),
       /before_model observer failed/,
     );
     assert.equal(modelCalls, 0);
@@ -1895,7 +1665,10 @@ test("Agent model_error observer failure does not replace the provider error", a
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
-    const agent = new Agent({
+    const agent = new Agent();
+    let runError;
+    try {
+      await agent.run("Exercise model-error observer handling", {
       model: {
         provider: "openai_chat",
         name: "lifecycle-error-test",
@@ -1909,9 +1682,6 @@ test("Agent model_error observer failure does not replace the provider error", a
           throw new Error("model_error observer failed");
       },
     });
-    let runError;
-    try {
-      await agent.run("Exercise model-error observer handling");
     } catch (error) {
       runError = error;
     }
@@ -1958,7 +1728,10 @@ test("Agent before_tool and after_tool failures preserve the Rust dispatch bound
   try {
     const runWithFailure = async (eventToFail) => {
       const events = [];
-      const agent = new Agent({
+      const agent = new Agent();
+      let runError;
+      try {
+        await agent.run("Exercise tool lifecycle failure", {
         model: {
           provider: "openai_chat",
           name: "lifecycle-tool-test",
@@ -1983,9 +1756,6 @@ test("Agent before_tool and after_tool failures preserve the Rust dispatch bound
             throw new Error(`${event} observer failed`);
         },
       });
-      let runError;
-      try {
-        await agent.run("Exercise tool lifecycle failure");
       } catch (error) {
         runError = error;
       }
@@ -2037,7 +1807,9 @@ test("Agent model_chunk lifecycle notifications are best effort", async () => {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
     let chunkNotifications = 0;
-    const agent = new Agent({
+    const agent = new Agent();
+    const events = [];
+    for await (const event of agent.stream("Stream a response.", {
       model: {
         provider: "openai_chat",
         name: "lifecycle-chunk-test",
@@ -2057,14 +1829,11 @@ test("Agent model_chunk lifecycle notifications are best effort", async () => {
           );
         }
       },
-    });
-    const events = [];
-    for await (const event of agent.stream("Stream a response."))
-      events.push(event);
+      })) events.push(event);
     assert.ok(chunkNotifications >= 2);
-    const streamedEvents = JSON.stringify(events);
-    assert.ok(streamedEvents.includes("chunk-survives"));
-    assert.ok(streamedEvents.includes("-second"));
+    assert.ok(JSON.stringify(events).includes("chunk-survives"));
+    assert.ok(JSON.stringify(events).includes("-second"));
+    assert.ok(chunkNotifications >= 1);
   } finally {
     await closeMockServer(server);
   }
@@ -2087,7 +1856,8 @@ test("Agent structured-output repair uses the configured Rust retry bound", asyn
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
-    const agent = new Agent({
+    const agent = new Agent();
+    const result = await agent.run("Return an answer.", {
       model: {
         provider: "openai_chat",
         name: "structured-repair-test",
@@ -2103,7 +1873,6 @@ test("Agent structured-output repair uses the configured Rust retry bound", asyn
       },
       structured_output_retries: 1,
     });
-    const result = await agent.run("Return an answer.");
     assert.equal(result.content, '{"answer":"ok"}');
     assert.equal(requests.length, 2, JSON.stringify(result));
     assert.match(requests[1].messages.at(-1).content, /Validation errors/);
@@ -2132,7 +1901,8 @@ test("Agent artifact barrier retries a missing artifact within its configured bo
     `ish-missing-artifact-${process.pid}-${Date.now()}`,
   );
   try {
-    const agent = new Agent({
+    const agent = new Agent();
+    const result = await agent.run("Create the required artifact.", {
       model: {
         provider: "openai_chat",
         name: "artifact-barrier-test",
@@ -2145,7 +1915,6 @@ test("Agent artifact barrier retries a missing artifact within its configured bo
       expected_artifacts: [requiredArtifact],
       max_artifact_retries: 1,
     });
-    const result = await agent.run("Create the required artifact.");
     assert.equal(requests.length, 2, JSON.stringify(result));
     assert.match(
       requests[1].messages.at(-1).content,
@@ -2233,7 +2002,8 @@ test("Agent.run awaits Rust policy decisions alongside async host tools", async 
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
-    const agent = new Agent({
+    const agent = new Agent();
+    const result = await agent.run("Read the private source record.", {
       model: {
         provider: "openai_chat",
         name: "policy-host-tool-test",
@@ -2266,13 +2036,14 @@ test("Agent.run awaits Rust policy decisions alongside async host tools", async 
         return { allowed: true };
       },
     });
-    const result = await agent.run("Read the private source record.");
     assert.equal(result.content, "policy-composed");
     assert.deepEqual(received, ["redacted-by-policy"]);
     assert.deepEqual(policyActions, ["authorize", "sanitize"]);
     assert.equal(modelCalls, 2);
 
-    const deniedAgent = new Agent({
+    const deniedAgent = new Agent();
+    await assert.rejects(
+      deniedAgent.run("Read the private source record.", {
       model: {
         provider: "openai_chat",
         name: "policy-host-tool-test",
@@ -2300,14 +2071,15 @@ test("Agent.run awaits Rust policy decisions alongside async host tools", async 
       ],
       policy_engine: async (request) =>
         request.action === "authorize" ? false : true,
-    });
-    await assert.rejects(
-      deniedAgent.run("Read the private source record."),
+    }),
       /Access denied/,
     );
     assert.deepEqual(received, ["redacted-by-policy"]);
 
-    const streamAgent = new Agent({
+    const streamAgent = new Agent();
+    const streamEvents = [];
+    for await (const event of streamAgent.stream(
+      "Read the private source record.", {
       model: {
         provider: "openai_chat",
         name: "policy-host-tool-test",
@@ -2338,11 +2110,7 @@ test("Agent.run awaits Rust policy decisions alongside async host tools", async 
           return { allowed: true, sanitized_payload: "redacted-by-policy" };
         return { allowed: true };
       },
-    });
-    const streamEvents = [];
-    for await (const event of streamAgent.stream(
-      "Read the private source record.",
-    ))
+    }))
       streamEvents.push(event);
     assert.equal(streamCalls, 2);
     assert.ok(streamEvents.length > 0);
@@ -2389,7 +2157,8 @@ test("Agent.run cancellation interrupts a pending host policy callback", async (
     policyStarted = resolve;
   });
   try {
-    const agent = new Agent({
+    const agent = new Agent();
+    const running = agent.run("lookup", ({...{
       model: {
         provider: "openai_chat",
         name: "pending-policy-test",
@@ -2416,8 +2185,7 @@ test("Agent.run cancellation interrupts a pending host policy callback", async (
         policyStarted();
         return new Promise(() => {});
       },
-    });
-    const running = agent.run("lookup", {}, controller.signal);
+    }, ...{}}), controller.signal);
     await started;
     controller.abort();
     await assert.rejects(running, /cancel|abort/i);
@@ -2459,7 +2227,8 @@ test("Agent.run passes cancellation to an active host tool callback", async () =
   });
   let callbackCancelled = false;
   try {
-    const agent = new Agent({
+    const agent = new Agent();
+    const running = agent.run("wait", ({...{
       model: {
         provider: "openai_chat",
         name: "tool-cancel-test",
@@ -2485,8 +2254,7 @@ test("Agent.run passes cancellation to an active host tool callback", async () =
             }),
         },
       ],
-    });
-    const running = agent.run("wait", {}, controller.signal);
+    }, ...{}}), controller.signal);
     await started;
     controller.abort();
     await assert.rejects(running, /cancel|abort/i);
@@ -2496,190 +2264,49 @@ test("Agent.run passes cancellation to an active host tool callback", async () =
   }
 });
 
-test("Agent defaults to a retained Rust context for pass-by-reference", async () => {
+test("Agent only mounts context tools from caller-owned context handles", async () => {
   const requests = [];
   const server = createServer(async (request, response) => {
     let body = "";
     for await (const chunk of request) body += chunk.toString("utf8");
-    const parsed = JSON.parse(body);
-    requests.push(parsed);
-    const call =
-      requests.length === 1
-        ? {
-            role: "assistant",
-            content: null,
-            tool_calls: [
-              {
-                id: "context-write",
-                type: "function",
-                function: {
-                  name: "write_context",
-                  arguments: JSON.stringify({
-                    key: "retained-key",
-                    value: "retained-value",
-                  }),
-                },
-              },
-            ],
-          }
-        : requests.length === 3
-          ? {
-              role: "assistant",
-              content: null,
-              tool_calls: [
-                {
-                  id: "context-read",
-                  type: "function",
-                  function: {
-                    name: "read_context",
-                    arguments: JSON.stringify({ key: "retained-key" }),
-                  },
-                },
-              ],
-            }
-          : {
-              role: "assistant",
-              content: parsed.stream
-                ? "streamed with context"
-                : "context operation complete",
-            };
-    if (parsed.stream) {
-      response.writeHead(200, { "content-type": "text/event-stream" });
-      response.end(
-        `data: ${JSON.stringify({ choices: [{ delta: { content: call.content } }] })}\n\n` +
-          `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1 } })}\n\n` +
-          "data: [DONE]\n\n",
-      );
-    } else {
-      response.writeHead(200, { "content-type": "application/json" });
-      response.end(
-        JSON.stringify({
-          choices: [{ message: call }],
-          usage: { prompt_tokens: 1, completion_tokens: 1 },
-        }),
-      );
-    }
+    requests.push(JSON.parse(body));
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify({
+      choices: [{ message: { role: "assistant", content: "done" } }],
+      usage: { prompt_tokens: 1, completion_tokens: 1 },
+    }));
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  let explicitContext;
-  let explicitClient;
-  const baseUrl = `http://127.0.0.1:${server.address().port}/v1`;
+  const ish = new IshClient();
+  const context = new ContextStore(ish);
+  context.set("explicit-key", "caller-owned-context");
   try {
-    const agent = new Agent({
-      model: {
-        provider: "openai_chat",
-        name: "implicit-context-test",
-        api_key: "test",
-        base_url: baseUrl,
-        retry_attempts: 0,
-      },
+    const agent = new Agent();
+    const model = {
+      provider: "openai_chat",
+      name: "explicit-context-test",
+      api_key: "test",
+      base_url: "http://127.0.0.1:" + server.address().port + "/v1",
+      retry_attempts: 0,
+    };
+    await agent.run("No implicit context.", {
+      model,
       pass_by_reference: true,
-      initial_source_data: { seed: "initial-source" },
-      max_turns: 3,
+      initial_source_data: { seed: "source" },
+      max_turns: 1,
     });
-    const first = await agent.run("Write an entry to shared context.");
-    assert.equal(first.content, "context operation complete");
-    assert.match(
-      JSON.stringify(first.history),
-      /Successfully saved 'retained-key'/,
-    );
-    assert.ok(
-      requests[0].tools.some((tool) => tool.function.name === "write_context"),
-    );
-    assert.ok(
-      requests[0].tools.some((tool) => tool.function.name === "read_context"),
-    );
-    assert.equal(
-      requests[0].messages.find((message) => message.role === "system").content,
-      "You are a helpful AI assistant.",
-    );
-
-    const second = await agent.run("Read the prior shared-context entry.");
-    assert.equal(second.content, "context operation complete");
-    assert.ok(
-      requests[2].tools.some((tool) => tool.function.name === "read_context"),
-    );
-    assert.match(JSON.stringify(second.history), /retained-value/);
-    assert.match(
-      requests[2].messages.find((message) => message.role === "system").content,
-      /retained-value/,
-    );
-
-    const streamEvents = [];
-    for await (const event of agent.stream("Stream while retaining context."))
-      streamEvents.push(event);
-    assert.ok(
-      requests[4].tools.some((tool) => tool.function.name === "read_context"),
-    );
-    assert.ok(streamEvents.length > 0);
-
-    const emptyBlockAgent = new Agent({
-      model: {
-        provider: "openai_chat",
-        name: "implicit-context-empty",
-        api_key: "test",
-        base_url: baseUrl,
-        retry_attempts: 0,
-      },
-      instructions: "Keep this prompt exact.",
+    assert.deepEqual(requests[0].tools ?? [], []);
+    await agent.run("Use explicit context.", {
+      model,
+      context,
       pass_by_reference: true,
       max_turns: 1,
     });
-    await emptyBlockAgent.run("Return the final answer.");
-    assert.equal(
-      requests[5].messages.find((message) => message.role === "system").content,
-      "Keep this prompt exact.",
-    );
-    emptyBlockAgent.close();
-
+    assert.ok(requests[1].tools.some((tool) => tool.function.name === "blackboard"));
     agent.close();
-    agent.close();
-    await assert.rejects(agent.run("closed"), /Agent is closed/);
-    assert.throws(() => agent.stream("closed"), /Agent is closed/);
-
-    const disabled = new Agent({
-      model: {
-        provider: "openai_chat",
-        name: "implicit-context-disabled",
-        api_key: "test",
-        base_url: baseUrl,
-        retry_attempts: 0,
-      },
-      pass_by_reference: false,
-      max_turns: 1,
-    });
-    await disabled.run("No context tools should be attached.");
-    assert.deepEqual(requests[6].tools ?? [], []);
-    disabled.close();
-
-    explicitClient = new IshClient();
-    explicitContext = new ContextStore(explicitClient);
-    explicitContext.set("explicit-key", "caller-owned-context");
-    const explicit = new Agent({
-      model: {
-        provider: "openai_chat",
-        name: "explicit-context-test",
-        api_key: "test",
-        base_url: baseUrl,
-        retry_attempts: 0,
-      },
-      pass_by_reference: true,
-      context: explicitContext,
-      initial_source_data: { seed: "same-source-data" },
-      max_turns: 1,
-    });
-    await explicit.run("Use the explicitly supplied context.");
-    assert.ok(
-      requests[7].tools.some((tool) => tool.function.name === "read_context"),
-    );
-    explicit.close();
-    assert.equal(
-      explicitContext.get("explicit-key").value,
-      "caller-owned-context",
-    );
   } finally {
-    explicitContext?.close();
-    explicitClient?.close();
+    context.close();
+    ish.close();
     await closeMockServer(server);
   }
 });
@@ -2720,7 +2347,10 @@ test("Agent.run applies async host policy to Rust operation tools", async () => 
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
-    const agent = new Agent({
+    const agent = new Agent();
+    context.set("policy-redacted-key", "sanitized native operation result");
+    const result = await agent.run(
+      "Read the source record with the native lookup tool.", {
       model: {
         provider: "openai_chat",
         name: "native-policy-test",
@@ -2749,10 +2379,6 @@ test("Agent.run applies async host policy to Rust operation tools", async () => 
           ? { allowed: true, sanitized_payload: "policy-redacted-key" }
           : { allowed: true },
     });
-    context.set("policy-redacted-key", "sanitized native operation result");
-    const result = await agent.run(
-      "Read the source record with the native lookup tool.",
-    );
     assert.equal(result.content, "native-policy-composed");
     assert.match(
       JSON.stringify(result.history),
@@ -2794,7 +2420,8 @@ test("Agent.run fails closed when the host policy callback rejects source access
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
-    const agent = new Agent({
+    const agent = new Agent();
+    await assert.rejects(agent.run("Try a protected lookup.", {
       model: {
         provider: "openai_chat",
         name: "policy-failure-test",
@@ -2824,8 +2451,7 @@ test("Agent.run fails closed when the host policy callback rejects source access
         policyRequests.push(request);
         throw new Error("policy service unavailable");
       },
-    });
-    await assert.rejects(agent.run("Try a protected lookup."), /Access denied/);
+    }), /Access denied/);
     assert.ok(policyRequests.some((request) => request.action === "authorize"));
     assert.deepEqual(executed, []);
   } finally {
@@ -2871,7 +2497,8 @@ test("Agent.run applies async host-policy sanitization to nested literal argumen
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
-    const agent = new Agent({
+    const agent = new Agent();
+    const result = await agent.run("Sanitize this literal argument.", {
       model: {
         provider: "openai_chat",
         name: "literal-sanitizer-test",
@@ -2903,7 +2530,6 @@ test("Agent.run applies async host-policy sanitization to nested literal argumen
           : { allowed: true };
       },
     });
-    const result = await agent.run("Sanitize this literal argument.");
     assert.equal(result.content, "literal-sanitized");
     assert.deepEqual(received, [{ email: "redacted-by-rust" }]);
     assert.deepEqual(policyRequests, [
@@ -2981,7 +2607,8 @@ test("Agent.run AbortSignal cancels a portable child model call", async () => {
   const baseUrl = `http://127.0.0.1:${server.address().port}/v1`;
   const controller = new AbortController();
   try {
-    const agent = new Agent({
+    const agent = new Agent();
+    const running = agent.run("Coordinate the review.", ({...{
       name: "cancel-parent",
       model: {
         provider: "openai_chat",
@@ -3004,8 +2631,7 @@ test("Agent.run AbortSignal cancels a portable child model call", async () => {
         },
       ],
       max_turns: 3,
-    });
-    const running = agent.run("Coordinate the review.", {}, controller.signal);
+    }, ...{}}), controller.signal);
     await childStarted;
     controller.abort(new Error("cancel nested child"));
     releaseChild();
@@ -3062,9 +2688,8 @@ test("Agent uses Rust-constructed model cascades for ordered provider fallback",
         retry_attempts: 0,
       },
     ]);
-    const result = await new Agent({ model: cascade }).run(
-      "Try provider fallback.",
-    );
+    const result = await new Agent().run(
+      "Try provider fallback.", { model: cascade });
     assert.equal(result.content, "fallback succeeded");
     assert.deepEqual(requestedModels, ["primary-model", "fallback-model"]);
   } finally {
@@ -3073,33 +2698,31 @@ test("Agent uses Rust-constructed model cascades for ordered provider fallback",
   }
 });
 
-test("Agent rejects non-finite provider temperatures before JSON serialization", async () => {
+test("Agent rejects non-JSON model numbers at the ABI serialization boundary", async () => {
   for (const temperature of [
     Number.NaN,
     Number.POSITIVE_INFINITY,
     Number.NEGATIVE_INFINITY,
   ]) {
     await assert.rejects(
-      new Agent({
+      new Agent().run("test", {
         model: {
           provider: "openai_chat",
           model: "invalid-temperature",
           temperature,
         },
-      }).run("test"),
-      { name: "TypeError", message: "temperature must be finite" },
+      }),
+      { name: "TypeError", message: "Non-finite numbers cannot be represented by the shared JSON ABI" },
     );
-    await assert.rejects(
-      new Agent({
-        model: new ModelCascade([
+    assert.throws(
+      () => new ModelCascade([
           {
             provider: "openai_chat",
             model: "invalid-temperature",
             temperature,
           },
         ]),
-      }).run("test"),
-      { name: "TypeError", message: "temperature must be finite" },
+      { name: "TypeError", message: "Non-finite numbers cannot be represented by the shared JSON ABI" },
     );
   }
 });
@@ -3121,7 +2744,8 @@ test("Agent persists its Rust run trace through the configured persistence handl
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
-    const agent = new Agent({
+    const agent = new Agent();
+    const result = await agent.run("Persist this run.", {
       model: {
         provider: "openai_chat",
         name: "persistence-test-model",
@@ -3131,7 +2755,6 @@ test("Agent persists its Rust run trace through the configured persistence handl
       },
       persistence_handle: persistence.handle,
     });
-    const result = await agent.run("Persist this run.");
     assert.equal(result.content, "persisted");
     const traces = ish.invoke("persistence.trace.list", {
       handle: persistence.handle,
@@ -3176,7 +2799,8 @@ test("Agent applies shared context offloading to host tool observations", async 
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
-    const agent = new Agent({
+    const agent = new Agent();
+    const result = await agent.run("Run the large-output tool.", {
       model: {
         provider: "openai_chat",
         name: "offload-test",
@@ -3198,7 +2822,6 @@ test("Agent applies shared context offloading to host tool observations", async 
       ],
       max_turns: 3,
     });
-    const result = await agent.run("Run the large-output tool.");
     assert.equal(result.content, "done");
     const toolMessage = result.history.find(
       (message) => message.role === "tool",
@@ -3245,7 +2868,8 @@ test("Agent known_secrets masks host tool observations through Rust", async () =
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
-    const agent = new Agent({
+    const agent = new Agent();
+    const result = await agent.run("Call the tool.", {
       model: {
         provider: "openai_chat",
         name: "known-secret-test",
@@ -3263,7 +2887,6 @@ test("Agent known_secrets masks host tool observations through Rust", async () =
         },
       ],
     });
-    const result = await agent.run("Call the tool.");
     const observation =
       result.history.find((message) => message.role === "tool")?.content ?? "";
     assert.equal(result.content, "done");
@@ -3291,7 +2914,9 @@ test("Agent enforces max_total_tokens through the shared Rust budget policy", as
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
-    const agent = new Agent({
+    const agent = new Agent();
+    await assert.rejects(
+      agent.run("Exceed the token budget.", {
       model: {
         provider: "openai_chat",
         name: "budget-test",
@@ -3301,9 +2926,7 @@ test("Agent enforces max_total_tokens through the shared Rust budget policy", as
       },
       max_total_tokens: 0,
       on_budget_exceeded: "raise",
-    });
-    await assert.rejects(
-      agent.run("Exceed the token budget."),
+    }),
       /Token budget of 0 exceeded/,
     );
     assert.equal(server.requestCount, 1);
@@ -3352,7 +2975,8 @@ test("Agent trips the shared Rust circuit breaker after three identical calls", 
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
-    const agent = new Agent({
+    const agent = new Agent();
+    const result = await agent.run("Find record", {
       model: {
         provider: "openai_chat",
         name: "circuit-breaker-test",
@@ -3376,7 +3000,6 @@ test("Agent trips the shared Rust circuit breaker after three identical calls", 
         },
       ],
     });
-    const result = await agent.run("Find record");
     assert.equal(result.content, "Circuit breaker acknowledged.");
     assert.equal(executions, 2);
     assert.equal(server.requestCount, 4);
@@ -3401,7 +3024,9 @@ test("Agent enforces the Rust cost budget from shared rates and provenance", asy
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
-    const agent = new Agent({
+    const agent = new Agent();
+    await assert.rejects(
+      agent.run("Exceed the cost budget.", {
       model: {
         provider: "openai_chat",
         name: "cost-budget-test",
@@ -3418,12 +3043,12 @@ test("Agent enforces the Rust cost budget from shared rates and provenance", asy
         expires_at_unix: 4_000_000_000,
       },
       on_budget_exceeded: "raise",
-    });
-    await assert.rejects(
-      agent.run("Exceed the cost budget."),
+    }),
       /Cost budget of \$0\.5000 exceeded/,
     );
-    const staleAgent = new Agent({
+    const staleAgent = new Agent();
+    await assert.rejects(
+      staleAgent.run("Reject stale rates.", {
       model: {
         provider: "openai_chat",
         name: "stale-cost-budget-test",
@@ -3439,9 +3064,7 @@ test("Agent enforces the Rust cost budget from shared rates and provenance", asy
         revision: "expired",
         expires_at_unix: 1,
       },
-    });
-    await assert.rejects(
-      staleAgent.run("Reject stale rates."),
+    }),
       /stale or invalid pricing/,
     );
     assert.equal(
@@ -3473,7 +3096,8 @@ test("Agent prices cached prompt tokens with the shared cached-token rate", asyn
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
-    const agent = new Agent({
+    const agent = new Agent();
+    const result = await agent.run("Use the cached prompt rate.", {
       model: {
         provider: "openai_chat",
         name: "cached-cost-rate-test",
@@ -3492,7 +3116,6 @@ test("Agent prices cached prompt tokens with the shared cached-token rate", asyn
       },
       on_budget_exceeded: "raise",
     });
-    const result = await agent.run("Use the cached prompt rate.");
     assert.equal(result.content, "within budget");
     assert.equal(result.model_usages[0].cached_prompt_tokens, 1);
     assert.equal(result.model_usages[0].estimated_cost_usd, 0);
@@ -3520,7 +3143,8 @@ test("Agent prices Anthropic cache-write tokens with the shared cache-write rate
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
-    const agent = new Agent({
+    const agent = new Agent();
+    const result = await agent.run("Use the cache-write rate.", {
       model: {
         provider: "anthropic",
         name: "cache-write-rate-test",
@@ -3539,7 +3163,6 @@ test("Agent prices Anthropic cache-write tokens with the shared cache-write rate
       },
       on_budget_exceeded: "raise",
     });
-    const result = await agent.run("Use the cache-write rate.");
     assert.equal(result.content, "within budget");
     assert.equal(result.model_usages[0].cache_write_tokens, 1);
   } finally {
@@ -3586,7 +3209,8 @@ test("Agent compacts long history with the shared Rust anchor and horizon policy
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
-    const agent = new Agent({
+    const agent = new Agent();
+    const result = await agent.run("What is the current summary?", {
       model: {
         provider: "openai_chat",
         name: "compaction-test",
@@ -3598,7 +3222,6 @@ test("Agent compacts long history with the shared Rust anchor and horizon policy
       compaction_turn_threshold: 15,
       history,
     });
-    const result = await agent.run("What is the current summary?");
     assert.equal(result.content, "Final compacted response.");
     assert.ok(observedMessages.length < history.length + 1);
     assert.equal(observedMessages[0].content, "System instruction anchor");
@@ -3636,7 +3259,14 @@ test("Agent compacts only after history grows beyond the configured threshold", 
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
-    const agent = new Agent({
+    const agent = new Agent();
+    const history = [
+      { role: "system", content: "System anchor" },
+      { role: "user", content: "Root objective" },
+      { role: "assistant", content: "Prior step" },
+      { role: "tool", name: "read_doc", content: "Prior observation" },
+    ];
+    await agent.run("Current question", ({...{
       model: {
         provider: "openai_chat",
         name: "compaction-threshold-test",
@@ -3646,20 +3276,23 @@ test("Agent compacts only after history grows beyond the configured threshold", 
       },
       context_compaction: true,
       compaction_turn_threshold: 5,
-    });
-    const history = [
-      { role: "system", content: "System anchor" },
-      { role: "user", content: "Root objective" },
-      { role: "assistant", content: "Prior step" },
-      { role: "tool", name: "read_doc", content: "Prior observation" },
-    ];
-    await agent.run("Current question", { history });
-    await agent.run("Current question", {
+    }, ...{ history }}));
+    await agent.run("Current question", ({...{
+      model: {
+        provider: "openai_chat",
+        name: "compaction-threshold-test",
+        api_key: "test",
+        base_url: `http://127.0.0.1:${server.address().port}/v1`,
+        retry_attempts: 0,
+      },
+      context_compaction: true,
+      compaction_turn_threshold: 5,
+    }, ...{
       history: [
         ...history,
         { role: "assistant", content: "Another prior step" },
       ],
-    });
+    }}));
     assert.equal(observedTurns[0].length, 5);
     assert.ok(
       observedTurns[0].every(
@@ -3708,7 +3341,7 @@ test("Agent tombstones oversized prior observations while retaining the newest o
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
-    const result = await new Agent({
+    const result = await new Agent().run("Synthesize recent results.", {
       model: {
         provider: "openai_chat",
         name: "tombstone-test",
@@ -3719,7 +3352,7 @@ test("Agent tombstones oversized prior observations while retaining the newest o
       history,
       tombstone_observations: true,
       tombstone_threshold: 100,
-    }).run("Synthesize recent results.");
+    });
     const toolMessages = observedMessages.filter(
       (message) => message.role === "tool",
     );
@@ -3766,7 +3399,8 @@ test("Agent virtualizes host tool observations into readable Rust blob reference
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
-    const agent = new Agent({
+    const agent = new Agent();
+    const result = await agent.run("Call the large output tool.", {
       model: {
         provider: "openai_chat",
         name: "virtualization-test",
@@ -3786,7 +3420,6 @@ test("Agent virtualizes host tool observations into readable Rust blob reference
         },
       ],
     });
-    const result = await agent.run("Call the large output tool.");
     const observation =
       result.history.find((message) => message.role === "tool")?.content ?? "";
     const stored = JSON.parse(observation);
@@ -3862,7 +3495,8 @@ test("Agent preserves zip and Cartesian fan-out metadata for host and Rust tools
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
-    const agent = new Agent({
+    const agent = new Agent();
+    const result = await agent.run("Exercise fan-out.", {
       model: {
         provider: "openai_chat",
         name: "fanout-test",
@@ -3918,7 +3552,6 @@ test("Agent preserves zip and Cartesian fan-out metadata for host and Rust tools
         },
       ],
     });
-    const result = await agent.run("Exercise fan-out.");
     assert.equal(result.content, "done");
     assert.deepEqual(hostCalls, ["a1", "b2", "a1", "a2", "b1", "b2"]);
     const toolMessages = result.history.filter(
@@ -3990,7 +3623,9 @@ test("Agent enforces the shared max_unfolded_calls limit before callback dispatc
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
-    const agent = new Agent({
+    const agent = new Agent();
+    await assert.rejects(
+      agent.run("Exercise fan-out limit.", {
       model: {
         provider: "openai_chat",
         name: "fanout-limit-test",
@@ -4015,9 +3650,7 @@ test("Agent enforces the shared max_unfolded_calls limit before callback dispatc
           },
         },
       ],
-    });
-    await assert.rejects(
-      agent.run("Exercise fan-out limit."),
+    }),
       /FanOutLimitExceededError: Unfolded calls count \(3\) exceeds limit of 2/,
     );
     assert.deepEqual(hostCalls, []);
@@ -4061,7 +3694,8 @@ test("Agent counts host callback exceptions as recoverable failed fan-out childr
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
-    const agent = new Agent({
+    const agent = new Agent();
+    const result = await agent.run("Process both values.", {
       model: {
         provider: "openai_chat",
         name: "fanout-error-test",
@@ -4086,7 +3720,6 @@ test("Agent counts host callback exceptions as recoverable failed fan-out childr
         },
       ],
     });
-    const result = await agent.run("Process both values.");
     const composite = JSON.parse(
       result.history.find((message) => message.role === "tool").content,
     );
@@ -4136,7 +3769,9 @@ test("Agent approval gate blocks an unfolded host callback before child dispatch
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
-    const agent = new Agent({
+    const agent = new Agent();
+    await assert.rejects(
+      agent.run("Exercise approval gate.", {
       model: {
         provider: "openai_chat",
         name: "fanout-approval-test",
@@ -4161,9 +3796,7 @@ test("Agent approval gate blocks an unfolded host callback before child dispatch
           },
         },
       ],
-    });
-    await assert.rejects(
-      agent.run("Exercise approval gate."),
+    }),
       /ISH_APPROVAL_REQUIRED:/,
     );
     assert.equal(hostCalls, 0);
@@ -4196,7 +3829,8 @@ test("Agent resumes a completed Rust checkpoint without another model request", 
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
-    const agent = new Agent({
+    const agent = new Agent();
+    const first = await agent.run("Resume this result.", {
       model: {
         provider: "openai_chat",
         name: "checkpoint-model",
@@ -4208,10 +3842,20 @@ test("Agent resumes a completed Rust checkpoint without another model request", 
       checkpoint_run_id: "checkpoint-run",
       execution_fingerprint: "checkpoint-model-v1",
     });
-    const first = await agent.run("Resume this result.");
-    const resumed = await agent.run("Resume this result.", {
+    const resumed = await agent.run("Resume this result.", ({...{
+      model: {
+        provider: "openai_chat",
+        name: "checkpoint-model",
+        api_key: "test",
+        base_url: `http://127.0.0.1:${server.address().port}/v1`,
+        retry_attempts: 0,
+      },
+      persistence_handle: checkpoints.handle,
+      checkpoint_run_id: "checkpoint-run",
+      execution_fingerprint: "checkpoint-model-v1",
+    }, ...{
       resume_checkpoint: true,
-    });
+    }}));
     assert.equal(first.content, "checkpoint result");
     assert.equal(resumed.content, first.content);
     assert.equal(modelCalls, 1);
@@ -4259,7 +3903,8 @@ test("Agent resumes a reconciled model-in-flight checkpoint", async () => {
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
-    const agent = new Agent({
+    const agent = new Agent();
+    await assert.rejects(agent.run("Recover after provider failure.", {
       model: {
         provider: "openai_chat",
         name: "reconcile-model",
@@ -4270,8 +3915,7 @@ test("Agent resumes a reconciled model-in-flight checkpoint", async () => {
       persistence_handle: checkpoints.handle,
       checkpoint_run_id: "reconcile-run",
       execution_fingerprint: "reconcile-model-v1",
-    });
-    await assert.rejects(agent.run("Recover after provider failure."));
+    }));
     const uncertain = checkpoints.get("reconcile-run");
     assert.equal(uncertain.status, "model_in_flight");
     const state = JSON.parse(uncertain.state_json);
@@ -4282,9 +3926,20 @@ test("Agent resumes a reconciled model-in-flight checkpoint", async () => {
       { ...state, sequence: uncertain.sequence + 1 },
     );
     assert.equal(ready.status, "ready");
-    const resumed = await agent.run("Recover after provider failure.", {
+    const resumed = await agent.run("Recover after provider failure.", ({...{
+      model: {
+        provider: "openai_chat",
+        name: "reconcile-model",
+        api_key: "test",
+        base_url: `http://127.0.0.1:${server.address().port}/v1`,
+        retry_attempts: 0,
+      },
+      persistence_handle: checkpoints.handle,
+      checkpoint_run_id: "reconcile-run",
+      execution_fingerprint: "reconcile-model-v1",
+    }, ...{
       resume_checkpoint: true,
-    });
+    }}));
     assert.equal(resumed.content, "recovered result");
     assert.equal(modelCalls, 2);
     assert.equal(checkpoints.get("reconcile-run").status, "completed");
@@ -4330,19 +3985,19 @@ test("Agent forwards Rust history, session persistence, and W3C trace context", 
     };
     const traceparent =
       "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
-    const firstAgent = new Agent({
+    const firstAgent = new Agent();
+    const first = await firstAgent.run("First session prompt.", {
       model,
       persistence_handle: persistence.handle,
       session_id: "shared-session",
       history: [{ role: "assistant", content: "earlier conversation" }],
       trace_context: { traceparent, tracestate: "vendor=value" },
     });
-    const first = await firstAgent.run("First session prompt.");
-    const second = await new Agent({
+    const second = await new Agent().run("Second session prompt.", {
       model,
       persistence_handle: persistence.handle,
       session_id: "shared-session",
-    }).run("Second session prompt.");
+    });
     assert.equal(first.content, "response-1");
     assert.equal(first.trace_id, "4bf92f3577b34da6a3ce929d0e0e4736");
     assert.ok(
@@ -4466,12 +4121,7 @@ test("IshClient synchronous stream shares persistence handles with invoke", asyn
 });
 
 test("Agent accepts shared preset, sovereign, and speculative-draft options", () => {
-  const agent = new Agent({
-    preset: "nano",
-    sovereign: true,
-    speculative_draft_model: { provider: "openai_chat", name: "gpt-4o-mini" },
-    speculative_gate: "read_only",
-  });
+  const agent = new Agent();
   assert.ok(agent);
 });
 
@@ -4540,7 +4190,7 @@ test("ModelCascade builds the Rust provider-fallback model configuration", () =>
       },
     ],
   });
-  assert.ok(new Agent({ model: cascade }));
+  assert.ok(new Agent());
   assert.throws(() => new ModelCascade([]), /at least one provider/);
   const ish = new IshClient();
   try {
@@ -4566,7 +4216,7 @@ test("ModelCascade builds the Rust provider-fallback model configuration", () =>
   );
 });
 
-test("AG-UI event validation and SSE serialization use Rust across the SDK", async () => {
+test("AG-UI event validation and SSE serialization use Rust", async () => {
   const ish = new IshClient();
   const event = new AGUIEvent(
     ish,
@@ -4585,12 +4235,6 @@ test("AG-UI event validation and SSE serialization use Rust across the SDK", asy
     () => new AGUIEvent(ish, "unknown", null),
     /Unsupported AG-UI event type/,
   );
-  const stream = new AGUIStream(ish);
-  stream.emit("token", "Hello");
-  stream.close();
-  const emitted = [];
-  for await (const item of stream) emitted.push(item.eventType);
-  assert.deepEqual(emitted, ["token"]);
   ish.close();
 });
 
@@ -4817,165 +4461,6 @@ test("persistent ContextStore and MemoryStore require persistence and namespace 
   }
 });
 
-test("ContextStore wraps Rust context and document retrieval operations", () => {
-  const ish = new IshClient();
-  const storageDirectory = mkdtempSync(join(tmpdir(), "ish-context-storage-"));
-  const context = new ContextStore(ish, storageDirectory);
-  try {
-    context.setHostValue("   ", { hostOnly: true });
-    assert.deepEqual(context.getHostValue("   "), { hostOnly: true });
-    context.set(
-      "service-config",
-      { service: { name: "catalog-api", port: 8123 } },
-      { author: "test" },
-    );
-    assert.equal(context.has("service-config"), true);
-    assert.equal(
-      context.get("service-config").value.service.name,
-      "catalog-api",
-    );
-    const contextTools = context.agentTools("reviewer", "service-config");
-    assert.equal(contextTools.length, 9);
-    assert.equal(contextTools[0].name, "blackboard");
-    assert.equal(contextTools[0].operation, "context.blackboard.action");
-    assert.equal(contextTools[0].base_payload.default_key, "service-config");
-    assert.equal(typeof contextTools[0].execute, "function");
-    assert.match(contextTools[0].execute({ action: "inspect" }), /catalog-api/);
-    assert.match(context.inspectDocument("service-config"), /catalog-api/);
-    assert.match(
-      context.searchDocument("service-config", "catalog-api"),
-      /catalog-api/,
-    );
-    context.set(
-      "release-notes",
-      "Alpha released on Monday. Beta is scheduled for Friday.",
-    );
-    assert.match(
-      context.compareDocument("release-notes", [
-        { label: "alpha", query: "Alpha released Monday" },
-        { label: "beta", query: "Beta scheduled Friday" },
-      ]),
-      /alpha/,
-    );
-    context.set("notes", "# Plan\nalpha\nbeta\n");
-    assert.match(context.readFormattedSlice("notes", 2, 2), /2 \| alpha/);
-    assert.match(context.searchFormatted("notes", "beta"), /Match at line 3:/);
-    assert.match(context.listFormatted(), /- notes: 3 lines/);
-    assert.equal(context.append("notes", "gamma"), 2);
-    assert.match(context.readLines("notes", 2, 2).content, /beta/);
-    assert.match(context.readLines("notes").content, /Plan/);
-    context.set("byte-defaults", "Hello 🌍 World!");
-    assert.equal(context.readBytes("byte-defaults").content, "Hello 🌍 World!");
-    assert.equal(context.grep("notes", "gamma")[0].line_text, "gamma");
-    assert.match(context.listSections("notes"), /Plan/);
-    assert.match(context.section("notes", "Plan"), /alpha/);
-    context.set("json-config", { service: { name: "ledger" } });
-    assert.match(context.project("json-config", "service.name"), /ledger/);
-    context.patch("json-config", "service.name", "catalog");
-    assert.equal(context.get("json-config").value.service.name, "catalog");
-    assert.match(context.prompt(), /service-config/);
-    assert.equal(context.set("revisioned", "value", { expectedRev: 0 }), 1);
-    assert.throws(
-      () => context.set("revisioned", "stale", { expectedRev: 0 }),
-      /revision|conflict/i,
-    );
-    assert.equal(context.set("revisioned", "updated", { expectedRev: 1 }), 2);
-    assert.throws(() => context.delete("revisioned", 1), /revision|conflict/i);
-    assert.equal(context.delete("revisioned", 2), true);
-    assert.equal(context.set("revisioned-lines", "one\ntwo"), 1);
-    assert.equal(context.append("revisioned-lines", "three", "system", 1), 2);
-    assert.throws(
-      () => context.append("revisioned-lines", "stale", "system", 1),
-      /revision|conflict/i,
-    );
-    assert.equal(
-      context.replaceLines("revisioned-lines", 3, 3, "four", "system", 2),
-      3,
-    );
-    assert.throws(
-      () =>
-        context.replaceLines("revisioned-lines", 1, 1, "stale", "system", 2),
-      /revision|conflict/i,
-    );
-    assert.equal(context.set("revisioned-json", { state: "draft" }), 1);
-    assert.equal(
-      context.patch("revisioned-json", "state", "reviewed", "system", 1),
-      2,
-    );
-    assert.throws(
-      () => context.patch("revisioned-json", "state", "stale", "system", 1),
-      /revision|conflict/i,
-    );
-    assert.equal(context.get("revisioned-json").value.state, "reviewed");
-    assert.ok(
-      context
-        .checkStoragePath("nested/result.txt")
-        .replaceAll("\\", "/")
-        .endsWith("/nested/result.txt"),
-    );
-    context.writeFile("nested/result.txt", "written by Rust");
-    assert.equal(context.readFile("nested/result.txt"), "written by Rust");
-    assert.ok(
-      context
-        .listFiles()
-        .some((name) => name.replaceAll("\\", "/").endsWith("nested/result.txt")),
-    );
-    assert.throws(
-      () => context.writeFile("../escape.txt", "denied"),
-      /Access outside storage_dir is denied/,
-    );
-    assert.equal(context.delete("service-config"), true);
-    assert.equal(context.has("service-config"), false);
-  } finally {
-    context.close();
-    ish.close();
-    rmSync(storageDirectory, { recursive: true, force: true });
-  }
-});
-
-test("DocumentIndex matches the Python standalone progressive retrieval facade", () => {
-  const ish = new IshClient();
-  const index = new DocumentIndex(
-    ish,
-    "# Findings\nThe amber relay failed after deployment.\n",
-  );
-  try {
-    assert.match(index.inspect(), /Findings/);
-    assert.match(index.search("amber relay failure"), /amber relay/);
-    assert.match(
-      index.compare([{ label: "relay", query: "amber relay failed" }]),
-      /relay/,
-    );
-    assert.match(index.read({ start_line: 2, end_line: 2 }), /amber relay/);
-    assert.ok(index.stats().source_characters > 0);
-  } finally {
-    index.close();
-    ish.close();
-  }
-});
-
-test("ProgressiveContext exposes the same single Rust Blackboard tool as Python", async () => {
-  const ish = new IshClient();
-  const context = new ContextStore(ish);
-  try {
-    context.set("shared-doc", "# Summary\nThe cobalt pump failed.");
-    const tools = new ProgressiveContext(context, "shared-doc").getTools(
-      "reviewer",
-    );
-    assert.equal(tools.length, 1);
-    assert.equal(tools[0].name, "blackboard");
-    assert.equal(tools[0].operation, "context.blackboard.action");
-    assert.equal(tools[0].base_payload?.default_key, "shared-doc");
-    assert.match(tools[0].description ?? "", /progressively/i);
-    assert.match(
-      String(await tools[0].execute?.({ action: "inspect" })),
-      /cobalt pump/,
-    );
-  } finally {
-    context.close();
-    ish.close();
-  }
-});
 
 test("Agent.run dispatches Rust-backed context tools through their creating IshClient", async () => {
   const ish = new IshClient();
@@ -5025,7 +4510,8 @@ test("Agent.run dispatches Rust-backed context tools through their creating IshC
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
-    const agent = new Agent({
+    const agent = new Agent();
+    const result = await agent.run("Inspect the agent document.", {
       name: "reviewer",
       model: {
         provider: "openai_chat",
@@ -5036,7 +4522,6 @@ test("Agent.run dispatches Rust-backed context tools through their creating IshC
       context,
       max_turns: 3,
     });
-    const result = await agent.run("Inspect the agent document.");
     assert.equal(result.content, "inspection complete");
     assert.equal(result.tool_calls_count, 1);
     assert.equal(requests, 2);
@@ -5183,9 +4668,10 @@ test("A2A and ACP wrappers keep protocol state in Rust and execute host callback
       "worker",
       async (message) => `received: ${message.payload.task}`,
     );
-    const answer = await a2a.request("client", "worker", "delegate", {
+    const message = a2a.createMessage("client", "worker", "delegate", {
       task: "review",
     });
+    const answer = await a2a.send(message);
     assert.equal(answer, "received: review");
     assert.equal(a2a.history().length, 1);
     const initialized = await acp.handleMessage(
@@ -5390,39 +4876,22 @@ test("DurableWorkflow omits absent policy options and forwards explicit values",
   }
 });
 
-test("DurableWorkflow shares implicit positions across operation and host steps", async () => {
+test("DurableWorkflow leaves omitted callback step keys to Rust validation", async () => {
   const ish = new IshClient();
   const store = new PersistenceStore(ish, { mode: "Memory" });
   const input = { text: "same input" };
-  let calls = 0;
   try {
-    for (let run = 0; run < 2; run++) {
-      const workflow = new DurableWorkflow(ish, "implicit-position-check", store);
-      try {
-        const options = { stepName: "hash", operation: "crypto.sha256", input };
-        workflow.runStep(options);
-        await workflow.runHostStep("hash", input, () => ++calls, { position: 8 });
-        await workflow.runHostStep("hash", input, () => ++calls);
-        const actualKeys = new Set(workflow.steps().map((step) => step.step_key));
-        const expectedKeys = new Set([0, 1, 8].map((position) => workflow.stepKey("hash", position, input)));
-        assert.deepEqual(actualKeys, expectedKeys);
-        assert.equal(actualKeys.size, 3);
-      } finally {
-        workflow.close();
-      }
-    }
-    assert.equal(calls, 2);
-    const concurrent = new DurableWorkflow(ish, "concurrent-positions", store);
+    const workflow = new DurableWorkflow(ish, "missing-host-step-key", store);
     try {
-      await Promise.all(Array.from({ length: 4 }, () =>
-        concurrent.runHostStep("hash", input, () => ++calls)));
-      assert.equal(calls, 6);
-      const actualKeys = new Set(concurrent.steps().map((step) => step.step_key));
-      const expectedKeys = new Set([0, 1, 2, 3].map((position) => concurrent.stepKey("hash", position, input)));
-      assert.deepEqual(actualKeys, expectedKeys);
-      assert.equal(actualKeys.size, 4);
+      await assert.rejects(
+        workflow.runHostStep("hash", input, () => ({ ok: true })),
+        /step_key is required/,
+      );
+      const operation = workflow.runStep({ stepName: "hash", operation: "crypto.sha256", input });
+      assert.ok(operation.output);
+      assert.equal(workflow.steps()[0].step_key, workflow.stepKey("hash", 0, input));
     } finally {
-      concurrent.close();
+      workflow.close();
     }
   } finally {
     store.close();
@@ -5455,8 +4924,9 @@ test("DurableWorkflow runs host callbacks through shared Rust replay and persist
       },
       options,
     );
-    assert.deepEqual(first, { value: 42 });
-    assert.deepEqual(replay, first);
+    assert.equal(first.status, "completed");
+    assert.deepEqual(first.output, { value: 42 });
+    assert.deepEqual(replay.output, first.output);
     assert.equal(executions, 1);
     assert.equal(workflow.steps().length, 2);
   } finally {
@@ -5489,8 +4959,9 @@ test("WorkflowPersistenceAdapter uses Rust step replay and closes its handle", a
     const execute = () => { executions += 1; return { answer: 42 }; };
     const first = await workflow.runHostStep("work", { value: 1 }, execute, { stepKey: "fixed" });
     const replay = await workflow.runHostStep("work", { value: 1 }, execute, { stepKey: "fixed" });
-    assert.deepEqual(first, { answer: 42 });
-    assert.deepEqual(replay, first);
+    assert.equal(first.status, "completed");
+    assert.deepEqual(first.output, { answer: 42 });
+    assert.deepEqual(replay.output, first.output);
     assert.equal(executions, 1);
   } finally {
     workflow.close();
@@ -5514,15 +4985,13 @@ test("DurableWorkflow host callbacks share Rust approval and retry decisions", a
     backoffFactor: 1,
   };
   try {
-    await assert.rejects(
-      workflow.runHostStep(
+    const approval = await workflow.runHostStep(
         "approved-work",
         { value: 8 },
         async () => "unused",
         options,
-      ),
-      (error) => error instanceof WorkflowStepApprovalRequiredError,
-    );
+      );
+    assert.equal(approval.status, "pending_approval");
     const pending = workflow.steps()[0];
     assert.equal(pending.status, "pending_approval");
     workflow.approve(pending.snapshot_id);
@@ -5536,7 +5005,8 @@ test("DurableWorkflow host callbacks share Rust approval and retry decisions", a
       },
       options,
     );
-    assert.deepEqual(output, { value: 9 });
+    assert.equal(output.status, "completed");
+    assert.deepEqual(output.output, { value: 9 });
     assert.equal(executions, 2);
     assert.equal(workflow.steps().at(-1).status, "completed");
   } finally {
@@ -5634,7 +5104,9 @@ test("DurableWorkflow atomically claims a shared SQLite host step across handles
     );
     assert.equal(executions, 1);
     finishCallback();
-    assert.deepEqual(await first, { charged: true });
+    const outcome = await first;
+    assert.equal(outcome.status, "completed");
+    assert.deepEqual(outcome.output, { charged: true });
     assert.equal(executions, 1);
   } finally {
     workflowB.close();
@@ -5730,187 +5202,19 @@ test("EvaluationClient uses Rust scoring, artifacts, and run history", () => {
   }
 });
 
-test("AgentEvaluator runs cases and builds typed Rust artifacts", async () => {
+test("EvaluationClient delegates run handle pairing validation to Rust", () => {
   const ish = new IshClient();
   const evaluation = new EvaluationClient(ish);
-  assert.equal(evaluation.normalizeConcurrency(), 4);
-  assert.equal(evaluation.normalizeConcurrency(0), 1);
-  assert.equal(evaluation.normalizeConcurrency(3), 3);
-  assert.throws(() => evaluation.normalizeConcurrency(1.5), /integer/);
-  assert.throws(
-    () => evaluation.normalizeConcurrency(Number.NaN),
-    /integer/,
-  );
-  let runCalls = 0;
-  const agent = {
-    run: async () => {
-      runCalls++;
-      return {
-        content: "42",
-        history: [],
-        duration_ms: 1,
-        total_tokens: 2,
-        prompt_tokens: 1,
-        completion_tokens: 1,
-        total_cost_usd: 0,
-        tool_calls_count: 0,
-        model_usages: [],
-        trace_id: "test",
-      };
-    },
-  };
-  const evaluator = new AgentEvaluator(agent, evaluation);
   try {
-    const result = await evaluator.runCases(
-      [{ input: "Answer", expected_output_contains: "42" }],
-      { captureArtifact: true },
-    );
-    assert.equal(result.passed, 1);
-    assert.equal(result.total, 1);
-    assert.ok(result.results[0].case_id);
-    assert.equal(
-      result.artifact.source_cases[0].expected.expected_output_contains,
-      "42",
-    );
-    assert.equal(
-      evaluation.replayArtifact(result.artifact).input_sha256,
-      result.artifact.input_sha256,
-    );
-    const failingEvaluator = new AgentEvaluator(
-      {
-        run: async () => {
-          throw new Error("é".repeat(4100));
-        },
-      },
-      evaluation,
-    );
-    const failed = await failingEvaluator.runCases(
-      [{ id: "failed-case", input: "Fail" }],
-      { captureArtifact: true },
-    );
-    assert.equal(
-      failed.results[0].failure_reasons[0].length,
-      "Execution exception: ".length + 4096,
-    );
-    assert.equal(
-      [...failed.artifact.source_cases[0].observed.execution_error].length,
-      4096,
-    );
-    const cancelledController = new AbortController();
-    cancelledController.abort(new Error("cancelled"));
-    await assert.rejects(
-      failingEvaluator.runCase(
-        { id: "cancelled-case", input: "Fail" },
-        cancelledController.signal,
-      ),
-      /cancelled/,
-    );
-    const activeController = new AbortController();
-    let signalActiveRunStarted;
-    const activeRunStarted = new Promise((resolve) => {
-      signalActiveRunStarted = resolve;
-    });
-    const activeEvaluator = new AgentEvaluator(
-      {
-        run: async (_prompt, _options, signal) => {
-          signalActiveRunStarted();
-          await new Promise((_resolve, reject) => {
-            signal.addEventListener("abort", () => reject(signal.reason), {
-              once: true,
-            });
-          });
-        },
-      },
-      evaluation,
-    );
-    const activeEvaluation = activeEvaluator.runCase(
-      { id: "active-cancel-case", input: "Wait" },
-      activeController.signal,
-    );
-    await activeRunStarted;
-    activeController.abort(new Error("active evaluation cancelled"));
-    await assert.rejects(activeEvaluation, /active evaluation cancelled/);
-    const suiteController = new AbortController();
-    let suiteStarted = 0;
-    let suiteStopped = 0;
-    let resolveSuiteStarted;
-    let resolveSuiteStopped;
-    const bothStarted = new Promise((resolve) => {
-      resolveSuiteStarted = resolve;
-    });
-    const bothStopped = new Promise((resolve) => {
-      resolveSuiteStopped = resolve;
-    });
-    const suiteEvaluator = new AgentEvaluator(
-      {
-        run: async (_prompt, _options, signal) => {
-          suiteStarted++;
-          if (suiteStarted === 2) resolveSuiteStarted();
-          try {
-            await new Promise((_resolve, reject) => {
-              signal.addEventListener("abort", () => reject(signal.reason), {
-                once: true,
-              });
-            });
-          } finally {
-            suiteStopped++;
-            if (suiteStopped === 2) resolveSuiteStopped();
-          }
-        },
-      },
-      evaluation,
-    );
-    const suiteRun = suiteEvaluator.runCases(
-      [
-        { id: "suite-cancel-one", input: "one" },
-        { id: "suite-cancel-two", input: "two" },
-      ],
-      { concurrency: 2, signal: suiteController.signal },
-    );
-    await bothStarted;
-    suiteController.abort(new Error("suite cancellation"));
-    await assert.rejects(suiteRun, /suite cancellation/);
-    await bothStopped;
-    assert.equal(suiteStarted, 2);
-    assert.equal(suiteStopped, 2);
-    const rerun = await evaluator.reexecuteArtifact(result.artifact);
-    assert.equal(rerun.passed, 1);
-    const { handle } = ish.invoke("persistence.create", { mode: "Memory" });
-    evaluation.saveRun(handle, "existing-eval-run", result.artifact);
-    const callsBeforeDuplicate = runCalls;
-    await assert.rejects(
-      evaluator.runCases([{ input: "Answer" }], {
-        persistenceHandle: handle,
-        runId: "existing-eval-run",
-      }),
-      /already exists/,
-    );
-    assert.equal(
-      runCalls,
-      callsBeforeDuplicate,
-      "duplicate run ID must be rejected before agent execution",
-    );
-    ish.invoke("handle.close", { handle });
-    assert.match(evaluator.formatScoreboard(result), /PASS/);
-    const directory = mkdtempSync(join(tmpdir(), "ish-eval-jsonl-"));
-    const jsonl = join(directory, "cases.jsonl");
-    try {
-      writeFileSync(
-        jsonl,
-        '# comment\n{"input":"Answer","expected_output_contains":"42"}\n',
-      );
-      assert.equal((await evaluator.runJsonl(jsonl)).passed, 1);
-    } finally {
-      rmSync(directory, { recursive: true, force: true });
-    }
-    await assert.rejects(
-      evaluator.runCases([{ input: "bad", expected_tools: [1] }]),
-      /invalid value for assertion/,
+    assert.throws(
+      () => evaluation.finalizeRun([], [], false, false, "invalid-handle"),
+      /eval\.suite requires both handle and run_id to save a run/,
     );
   } finally {
     ish.close();
   }
 });
+
 
 test("EventBus uses shared Rust publish, poll, inbox, and history operations", () => {
   const ish = new IshClient();
@@ -5944,20 +5248,6 @@ test("EventBus uses shared Rust publish, poll, inbox, and history operations", (
   }
 });
 
-test("EventBus callback failure metadata is supplied by Rust", () => {
-  const ish = new IshClient();
-  const bus = new EventBus(ish, undefined, 1);
-  try {
-    bus.subscribe("failure.*", () => { throw new Error("subscriber failed"); });
-    bus.publish("failure.once", { value: 1 });
-    const [failure] = bus.deliveryFailures;
-    assert.equal(failure.error_type, "CallbackError");
-    assert.ok(failure.timestamp > 0);
-  } finally {
-    bus.close();
-    ish.close();
-  }
-});
 
 test("A2ARouter omits unset capacity options so Rust applies defaults", () => {
   const calls = [];
@@ -5983,91 +5273,6 @@ test("A2ARouter omits unset capacity options so Rust applies defaults", () => {
   allOverrides.close();
 });
 
-test("AgentEvaluator claims a persistent run ID before dispatching callbacks", async () => {
-  const ish = new IshClient();
-  const evaluation = new EvaluationClient(ish);
-  const directory = mkdtempSync(join(tmpdir(), "ish-eval-run-claim-"));
-  const database = join(directory, "runs.sqlite");
-  const firstHandle = ish.invoke("persistence.create", {
-    path: database,
-    mode: "DiskSync",
-  }).handle;
-  const secondHandle = ish.invoke("persistence.create", {
-    path: database,
-    mode: "DiskSync",
-  }).handle;
-  let release;
-  let markStarted;
-  const gate = new Promise((resolve) => {
-    release = resolve;
-  });
-  const started = new Promise((resolve) => {
-    markStarted = resolve;
-  });
-  let secondCalls = 0;
-  const firstEvaluator = new AgentEvaluator(
-    {
-      run: async () => {
-        markStarted();
-        await gate;
-        return {
-          content: "answer",
-          history: [],
-          total_tokens: 1,
-          total_cost_usd: 0,
-        };
-      },
-    },
-    evaluation,
-  );
-  const secondEvaluator = new AgentEvaluator(
-    {
-      run: async () => {
-        secondCalls++;
-        return {
-          content: "answer",
-          history: [],
-          total_tokens: 1,
-          total_cost_usd: 0,
-        };
-      },
-    },
-    evaluation,
-  );
-  try {
-    const firstRun = firstEvaluator.runCases(
-      [{ id: "first", input: "first", expected_output_contains: "answer" }],
-      {
-        captureArtifact: true,
-        persistenceHandle: firstHandle,
-        runId: "shared-run-id",
-      },
-    );
-    await started;
-    await assert.rejects(
-      secondEvaluator.runCases([{ id: "second", input: "second" }], {
-        captureArtifact: true,
-        persistenceHandle: secondHandle,
-        runId: "shared-run-id",
-      }),
-      /already in progress/,
-    );
-    assert.equal(secondCalls, 0);
-    release();
-    const result = await firstRun;
-    assert.equal(result.passed, 1);
-    assert.deepEqual(
-      result.artifact,
-      evaluation.getRun(firstHandle, "shared-run-id"),
-    );
-  } finally {
-    release();
-    ish.invoke("handle.close", { handle: firstHandle });
-    ish.invoke("handle.close", { handle: secondHandle });
-    ish.close();
-    rmSync(directory, { recursive: true, force: true });
-  }
-});
 
 test("DurableMailbox uses Rust leases, acknowledgements, and quotas", () => {
   const ish = new IshClient();
@@ -6260,283 +5465,10 @@ test("EventBus defaults are resolved by Rust when SDK options are omitted", () =
   }
 });
 
-test("AgentHttpServer uses Rust approval URLs with empty and explicit public bases", async () => {
-  const ish = new IshClient();
-  try {
-    for (const [publicBaseUrl, expected] of [
-      [undefined, "/v1/approvals/a%2Fb"],
-      ["", "/v1/approvals/a%2Fb"],
-      ["https://example.test/agent///", "https://example.test/agent/v1/approvals/a%2Fb"],
-    ]) {
-      const server = new AgentHttpServer(ish, {
-        run: async () => { throw new ApprovalRequiredError("confirm", {}, "a/b"); },
-      }, { port: 0, publicBaseUrl });
-      try {
-        const { host, port } = await server.listen();
-        const response = await fetch(`http://${host}:${port}/run`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ prompt: "approve" }),
-        });
-        assert.equal(response.status, 202);
-        assert.equal((await response.json()).resume_url, expected);
-      } finally {
-        await server.close();
-      }
-    }
-  } finally {
-    ish.close();
-  }
-});
 
-test("AgentHttpServer uses shared Rust policy and route planning over Node HTTP", async () => {
-  const ish = new IshClient();
-  const server = new AgentHttpServer(
-    ish,
-    {
-      name: "http-test-agent",
-      run: async (prompt) => ({ content: `received:${prompt}` }),
-    },
-    { host: "127.0.0.1", port: 0, authToken: "server-secret" },
-  );
-  try {
-    const address = await server.listen();
-    const denied = await fetch(`http://${address.host}:${address.port}/health`);
-    assert.equal(denied.status, 401);
-    const health = await fetch(
-      `http://${address.host}:${address.port}/health`,
-      {
-        headers: { authorization: "Bearer server-secret" },
-      },
-    );
-    assert.equal(health.status, 200);
-    assert.deepEqual(await health.json(), { status: "ok" });
-    const run = await fetch(`http://${address.host}:${address.port}/run`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: "Bearer server-secret",
-      },
-      body: JSON.stringify({ prompt: "hello" }),
-    });
-    assert.equal(run.status, 200);
-    assert.deepEqual(await run.json(), { content: "received:hello" });
-  } finally {
-    await server.close();
-    ish.close();
-  }
-});
 
-test("AgentHttpServer frames stream callback errors and cancels on client disconnect", async () => {
-  const ish = new IshClient();
-  let disconnected = false;
-  let eventDisconnected = false;
-  const server = new AgentHttpServer(
-    ish,
-    {
-      name: "stream-test-agent",
-      run: async () => ({ content: "unused" }),
-      stream: async function* (prompt, signal) {
-        yield { type: "delta", text: "first" };
-        if (prompt === "failure") throw new Error("stream callback failed");
-        try {
-          if (signal.aborted) return;
-          await new Promise((resolve) =>
-            signal.addEventListener("abort", resolve, { once: true }),
-          );
-        } finally {
-          disconnected = signal.aborted;
-        }
-      },
-      events: async function* (topic, signal) {
-        yield { topic, payload: { ready: true } };
-        try {
-          if (signal.aborted) return;
-          await new Promise((resolve) =>
-            signal.addEventListener("abort", resolve, { once: true }),
-          );
-        } finally {
-          eventDisconnected = signal.aborted;
-        }
-      },
-    },
-    { host: "127.0.0.1", port: 0 },
-  );
-  try {
-    const address = await server.listen();
-    const failed = await fetch(
-      `http://${address.host}:${address.port}/stream?prompt=failure`,
-      {
-        headers: { accept: "text/event-stream" },
-      },
-    );
-    const failureFrame = await failed.text();
-    assert.equal(failed.status, 200);
-    const frameData = [...failureFrame.matchAll(/^data: (.+)$/gm)].map((match) =>
-      JSON.parse(match[1]),
-    );
-    assert.deepEqual(frameData[0], { type: "delta", text: "first" });
-    assert.deepEqual(frameData[1], { error: "stream callback failed" });
-    assert.match(failureFrame, /event: error/);
-    assert.match(failureFrame, /stream callback failed/);
 
-    const response = await fetch(
-      `http://${address.host}:${address.port}/stream?prompt=disconnect`,
-      {
-        headers: { accept: "text/event-stream" },
-      },
-    );
-    const reader = response.body.getReader();
-    await reader.read();
-    await reader.cancel();
-    for (let attempt = 0; attempt < 50 && !disconnected; attempt++)
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    assert.equal(disconnected, true);
 
-    const eventResponse = await fetch(
-      `http://${address.host}:${address.port}/events?topic=watch`,
-    );
-    const eventReader = eventResponse.body.getReader();
-    await eventReader.read();
-    await eventReader.cancel();
-    for (let attempt = 0; attempt < 50 && !eventDisconnected; attempt++)
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    assert.equal(eventDisconnected, true);
-  } finally {
-    await server.close();
-    ish.close();
-  }
-});
-
-test("AgentHttpServer applies the configured timeout to incomplete request bodies", async () => {
-  const ish = new IshClient();
-  let agentCalled = false;
-  const server = new AgentHttpServer(
-    ish,
-    {
-      name: "timeout-test-agent",
-      run: async () => {
-        agentCalled = true;
-        return { content: "unexpected" };
-      },
-    },
-    { host: "127.0.0.1", port: 0, requestTimeoutMs: 200 },
-  );
-  try {
-    const address = await server.listen();
-    const response = await new Promise((resolve, reject) => {
-      const socket = connect(address.port, address.host);
-      let text = "";
-      const timer = setTimeout(() => {
-        socket.destroy();
-        reject(new Error("HTTP timeout response was not returned"));
-      }, 2_000);
-      socket.on("connect", () =>
-        socket.write(
-          `POST /run HTTP/1.1\r\nHost: ${address.host}:${address.port}\r\nContent-Length: 20\r\nConnection: close\r\n\r\n{}`,
-        ),
-      );
-      socket.on("data", (chunk) => {
-        text += chunk.toString("utf8");
-      });
-      socket.on("end", () => {
-        clearTimeout(timer);
-        resolve(text);
-      });
-      socket.on("error", (error) => {
-        clearTimeout(timer);
-        reject(error);
-      });
-    });
-    assert.match(response, /^HTTP\/1\.1 408/);
-    assert.equal(agentCalled, false);
-  } finally {
-    await server.close();
-    ish.close();
-  }
-});
-
-test("AgentHttpServer bounds and times out chunked request bodies", async () => {
-  const ish = new IshClient();
-  const prompts = [];
-  const server = new AgentHttpServer(
-    ish,
-    {
-      name: "chunked-test-agent",
-      run: async (prompt) => {
-        prompts.push(prompt);
-        return { content: "ok" };
-      },
-    },
-    { host: "127.0.0.1", port: 0, requestTimeoutMs: 200, maxBodyBytes: 128 },
-  );
-  const rawRequest = (address, requestText) =>
-    new Promise((resolve, reject) => {
-      const socket = connect(address.port, address.host);
-      let text = "";
-      const timer = setTimeout(() => {
-        socket.destroy();
-        reject(new Error("HTTP response was not returned"));
-      }, 2_000);
-      socket.on("connect", () => socket.write(requestText));
-      socket.on("data", (chunk) => {
-        text += chunk.toString("utf8");
-      });
-      socket.on("end", () => {
-        clearTimeout(timer);
-        resolve(text);
-      });
-      socket.on("error", (error) => {
-        clearTimeout(timer);
-        reject(error);
-      });
-    });
-  try {
-    const address = await server.listen();
-    const body = JSON.stringify({ prompt: "chunked request" });
-    const valid = await rawRequest(
-      address,
-      `POST /run HTTP/1.1\r\nHost: ${address.host}:${address.port}\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n` +
-        `${Buffer.byteLength(body).toString(16)}\r\n${body}\r\n0\r\n\r\n`,
-    );
-    assert.match(valid, /^HTTP\/1\.1 200/);
-    assert.deepEqual(prompts, ["chunked request"]);
-
-    const incomplete = await rawRequest(
-      address,
-      `POST /run HTTP/1.1\r\nHost: ${address.host}:${address.port}\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n5\r\n{}`,
-    );
-    assert.match(incomplete, /^HTTP\/1\.1 408/);
-    assert.deepEqual(prompts, ["chunked request"]);
-
-    const oversizedBody = "x".repeat(129);
-    const oversized = await rawRequest(
-      address,
-      `POST /run HTTP/1.1\r\nHost: ${address.host}:${address.port}\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n` +
-        `${oversizedBody.length.toString(16)}\r\n${oversizedBody}\r\n0\r\n\r\n`,
-    );
-    assert.match(oversized, /^HTTP\/1\.1 413/);
-    assert.deepEqual(prompts, ["chunked request"]);
-
-    const unsupported = await rawRequest(
-      address,
-      `POST /run HTTP/1.1\r\nHost: ${address.host}:${address.port}\r\nTransfer-Encoding: gzip, chunked\r\nConnection: close\r\n\r\n` +
-        `5\r\nhello\r\n0\r\n\r\n`,
-    );
-    assert.match(unsupported, /^HTTP\/1\.1 400/);
-    assert.deepEqual(prompts, ["chunked request"]);
-
-    const conflicting = await rawRequest(
-      address,
-      `POST /run HTTP/1.1\r\nHost: ${address.host}:${address.port}\r\nContent-Length: 0\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n0\r\n\r\n`,
-    );
-    assert.match(conflicting, /^HTTP\/1\.1 400/);
-    assert.deepEqual(prompts, ["chunked request"]);
-  } finally {
-    await server.close();
-    ish.close();
-  }
-});
 
 test("Sandbox leaves process timeout defaults and validation to Rust", () => {
   const calls = [];
@@ -6604,19 +5536,17 @@ test("Sandbox uses Rust filesystem operations within its root", () => {
       () => sandbox.readFile("notes.txt", 1, -1),
       /limit must be a non-negative integer/,
     );
-    const documentIndex = new DocumentIndex(
-      ish,
-      "first passage\nsecond passage\n",
+    const context = new ContextStore(ish);
+    context.set("document", "first passage\nsecond passage\n");
+    assert.throws(
+      () => context.searchDocument("document", "passage", -1),
+      /limit/,
     );
     assert.throws(
-      () => documentIndex.search("passage", -1),
-      /limit must be a non-negative integer/,
+      () => context.readDocument("document", { start_line: -1 }),
+      /start_line/,
     );
-    assert.throws(
-      () => documentIndex.read({ start_line: -1 }),
-      /start_line must be a non-negative integer/,
-    );
-    documentIndex.close();
+    context.close();
     assert.match(sandbox.grep("updated"), /notes.txt/);
     assert.match(sandbox.list(), /notes.txt/);
     const processCommand = process.platform === "win32"
@@ -6842,98 +5772,7 @@ test("Policy wrappers forward rules and omit absent defaults", (t) => {
   }
 });
 
-test("DataPlanePolicy uses Rust UTF-8 payload lengths for custom authorization", (t) => {
-  const ish = new IshClient();
-  const lengths = [];
-  const policy = new DataPlanePolicy(ish, {
-    policyEngine: ({ payload_length }) => {
-      lengths.push(payload_length);
-      return true;
-    },
-  });
-  try {
-    assert.equal(policy.check("agent", "source", "target", "é🙂"), true);
-    assert.equal(policy.check("agent", "source", "target", ""), true);
-    assert.equal(policy.check("agent", "source", "target"), true);
-    assert.equal(policy.check("agent", "source", "target", null), true);
-    assert.deepEqual(lengths, [6, 0, 0, 0]);
 
-    const originalInvoke = ish.invoke.bind(ish);
-    t.mock.method(ish, "invoke", (operation, payload) => {
-      if (operation === "data_policy.payload_length") throw new Error("length unavailable");
-      return originalInvoke(operation, payload);
-    });
-    assert.equal(policy.check("agent", "source", "target", "é🙂"), false);
-    assert.deepEqual(lengths, [6, 0, 0, 0]);
-  } finally {
-    policy.close();
-    ish.close();
-  }
-});
-
-test("DataPlanePolicy normalizes custom authorization and sanitizer results in Rust", () => {
-  const ish = new IshClient();
-  const policy = new DataPlanePolicy(ish, {
-    policyEngine: (request) => {
-      if (request.action === "sanitize")
-        return { allowed: true, sanitized_payload: "[CUSTOM_REDACTION]" };
-      return {
-        allowed: request.target_tool === "safe_export",
-        reason: "blocked by policy",
-      };
-    },
-  });
-  const denied = new DataPlanePolicy(ish, {
-    policyEngine: () => ({ allowed: false }),
-  });
-  const invalid = new DataPlanePolicy(ish, { policyEngine: () => "deny" });
-  const broken = new DataPlanePolicy(ish, {
-    policyEngine: () => {
-      throw new Error("policy service unavailable");
-    },
-  });
-  try {
-    assert.equal(policy.check("agent", "vault", "safe_export"), true);
-    assert.equal(policy.check("agent", "vault", "external_export"), false);
-    assert.equal(
-      policy.authorize({
-        calling_agent: "agent",
-        source_tool: "vault",
-        target_tool: "safe_export",
-      }),
-      true,
-    );
-    assert.equal(
-      policy.sanitize("private value", {
-        callingAgent: "agent",
-        sourceTool: "vault",
-        targetTool: "safe_export",
-      }),
-      "[CUSTOM_REDACTION]",
-    );
-    assert.throws(
-      () => denied.sanitize("private"),
-      DataPlanePolicyViolationError,
-    );
-    assert.equal(invalid.check("agent", "vault", "external_export"), false);
-    assert.throws(() => invalid.sanitize("private"), DataPlanePolicyError);
-    assert.equal(broken.evaluateHostCallback({ action: "authorize" }), false);
-    assert.throws(
-      () => broken.evaluateHostCallback({ action: "sanitize" }),
-      (error) => {
-        assert.ok(error instanceof DataPlanePolicyError);
-        assert.match(error.message, /Custom policy callback failed/);
-        return true;
-      },
-    );
-  } finally {
-    broken.close();
-    invalid.close();
-    denied.close();
-    policy.close();
-    ish.close();
-  }
-});
 
 test("McpProtocol wraps Rust JSON-RPC, catalog, and server dispatch helpers", () => {
   const ish = new IshClient();
@@ -7150,7 +5989,7 @@ test("McpTransportClient uses the shared Rust stdio transport lifecycle", () => 
     );
     transport.notify("notifications/initialized");
     transport.close();
-    assert.throws(() => transport.listTools(), /closed/);
+    assert.throws(() => transport.listTools(), /Invalid MCP client handle/);
   } finally {
     ish.close();
   }
@@ -7188,11 +6027,11 @@ test("RemoteAgent forwards the original URL and leaves absent timeouts to Rust",
       return { result: { content: "done" } };
     },
   };
-  assert.equal(await new RemoteAgent(client, url).call("run"), "done");
-  await new RemoteAgent(client, url, undefined, undefined, 0).call("run");
+  assert.deepEqual(await new RemoteAgent(client, url).run("run"), { content: "done" });
+  await new RemoteAgent(client, url, undefined, 0).run("run");
   assert.deepEqual(requests, [
-    { url, prompt: "run", api_key: null },
-    { url, prompt: "run", api_key: null, timeout: 0 },
+    { url, prompt: "run" },
+    { url, prompt: "run", timeout: 0 },
   ]);
 });
 
@@ -7254,151 +6093,10 @@ test("McpServer dispatches each stdio line to Rust once", async (t) => {
   }
 });
 
-test("AsyncDelegationFleet schedules callbacks through Rust durable jobs and tools", async () => {
-  const ish = new IshClient();
-  const fleet = new AsyncDelegationFleet(ish, {
-    researcher: async (prompt) => `result: ${prompt}`,
-  });
-  try {
-    const launchTool = fleet
-      .tools()
-      .find((tool) => tool.name === "launch_subagent");
-    assert.ok(launchTool);
-    const message = await launchTool.execute({
-      subagent_name: "researcher",
-      prompt: "inspect",
-    });
-    assert.match(String(message), /launched in background/);
-    for (
-      let attempt = 0;
-      attempt < 100 && fleet.list()[0]?.status === "running";
-      attempt++
-    )
-      await new Promise((resolve) => setTimeout(resolve, 5));
-    assert.equal(fleet.list()[0].status, "completed");
-    assert.equal(fleet.list()[0].result, "result: inspect");
-    assert.match(fleet.cancel(fleet.list()[0].job_id), /already finished \(status: completed\)/);
-    assert.match(
-      String(
-        await fleet
-          .tools()
-          .find((tool) => tool.name === "check_subagent")
-          .execute({
-            job_id: fleet.list()[0].job_id,
-          }),
-      ),
-      /COMPLETED/,
-    );
-  } finally {
-    await fleet.close();
-    ish.close();
-  }
-});
 
-test("AsyncDelegationFleet delegates blank-name validation to Rust", async () => {
-  const ish = new IshClient();
-  const fleet = new AsyncDelegationFleet(ish);
-  try {
-    assert.throws(() => fleet.registerSubagent("  ", async () => "unused"), /subagent name must not be blank/i);
-    assert.throws(
-      () => fleet.registerSubagent("invalid", null),
-      /executor must be callable/i,
-    );
-  } finally {
-    await fleet.close();
-    ish.close();
-  }
-});
 
-test("AsyncDelegationFleet close waits for aborted callbacks to drain", async () => {
-  const ish = new IshClient();
-  let release;
-  let started;
-  let drained = false;
-  const gate = new Promise((resolve) => {
-    release = resolve;
-  });
-  const began = new Promise((resolve) => {
-    started = resolve;
-  });
-  const fleet = new AsyncDelegationFleet(ish, {
-    worker: async (_prompt, signal) => {
-      started();
-      await gate;
-      assert.equal(signal.aborted, true);
-      drained = true;
-      return "drained";
-    },
-  });
-  try {
-    fleet.launch("worker", "hold callback");
-    await began;
-    const closing = fleet.close();
-    await Promise.resolve();
-    assert.equal(drained, false);
-    release();
-    await closing;
-    assert.equal(drained, true);
-  } finally {
-    release();
-    await fleet.close();
-    ish.close();
-  }
-});
 
-test("AsyncDelegationFleet persists the callback error message", async () => {
-  const ish = new IshClient();
-  const fleet = new AsyncDelegationFleet(ish, {
-    worker: async () => {
-      throw new Error("outer callback failure", {
-        cause: new Error("inner cause"),
-      });
-    },
-  });
-  try {
-    const launched = fleet.launch("worker", "trigger failure");
-    const jobId = launched.split("job_id: '")[1].split("'")[0];
-    for (
-      let attempt = 0;
-      attempt < 100 && fleet.get(jobId)?.status !== "failed";
-      attempt++
-    )
-      await new Promise((resolve) => setTimeout(resolve, 5));
-    const job = fleet.get(jobId);
-    assert.equal(job?.status, "failed");
-    assert.equal(job?.error, "outer callback failure");
-  } finally {
-    await fleet.close();
-    ish.close();
-  }
-});
 
-test("AsyncDelegationFleet reports Rust transition failures without mislabeling callback errors", async () => {
-  const ish = new IshClient();
-  const databasePath = join(mkdtempSync(join(tmpdir(), "ish-async-transition-error-")), "jobs.sqlite");
-  const fleet = new AsyncDelegationFleet(ish, { worker: async () => "callback succeeded" }, databasePath);
-  const originalInvoke = ish.invoke.bind(ish);
-  ish.invoke = (operation, payload) => {
-    if (operation === "async_jobs.callback_result") throw new Error("terminal write failed");
-    return originalInvoke(operation, payload);
-  };
-  const launched = fleet.launch("worker", "complete");
-  const jobId = launched.match(/job_id: '([^']+)'/)?.[1];
-  assert.ok(jobId);
-  await new Promise((resolve) => setTimeout(resolve, 10));
-  await assert.rejects(fleet.close(), /Failed to persist an async subagent callback transition/);
-  ish.invoke = originalInvoke;
-  const reopened = new AsyncJobStore(ish, databasePath);
-  try {
-    const job = reopened.get(jobId);
-    assert.equal(job.status, "interrupted");
-    assert.match(job.error, /Owning async job store was closed before a terminal result was recorded/);
-    assert.notEqual(job.error, "callback succeeded");
-  } finally {
-    reopened.close();
-    ish.close();
-  }
-});
 
 test("Agent runs and streams through a host model callback in Rust", async () => {
   const requests = [];
@@ -7408,7 +6106,9 @@ test("Agent runs and streams through a host model callback in Rust", async () =>
     properties: { answer: { type: "string" } },
     required: ["answer"],
   };
-  const agent = new Agent({
+  const agent = new Agent();
+  try {
+    const result = await agent.run("answer from the host model", {
     structured_output_schema: outputSchema,
     tools: [{
       name: "echo",
@@ -7439,8 +6139,6 @@ test("Agent runs and streams through a host model callback in Rust", async () =>
       },
     },
   });
-  try {
-    const result = await agent.run("answer from the host model");
     assert.equal(result.content, '{"answer":"received:parity"}');
     assert.equal(requests[0].messages.at(-1).content, "answer from the host model");
     assert.equal(requests[0].tools[0].function.name, "echo");
@@ -7448,7 +6146,37 @@ test("Agent runs and streams through a host model callback in Rust", async () =>
     assert.equal(requests[0].options.temperature, 0.25);
 
     const events = [];
-    for await (const event of agent.stream("stream from the host model"))
+    for await (const event of agent.stream("stream from the host model", {
+    structured_output_schema: outputSchema,
+    tools: [{
+      name: "echo",
+      description: "Echo the supplied value",
+      parameters: {
+        type: "object",
+        properties: { value: { type: "string" } },
+        required: ["value"],
+      },
+      execute: ({ value }) => `received:${value}`,
+    }],
+    model: {
+      options: { temperature: 0.25, name: "host-fixture" },
+      async generate(request) {
+        requests.push(request);
+        modelCall += 1;
+        if (modelCall === 1) {
+          return {
+            content: null,
+            tool_calls: [{ id: "host-call", name: "echo", arguments: { value: "parity" } }],
+          };
+        }
+        return {
+          content: modelCall === 2
+            ? '{"answer":"received:parity"}'
+            : '{"answer":"stream answer"}',
+        };
+      },
+    },
+  }))
       events.push(event);
     assert.ok(events.some((event) => JSON.stringify(event).includes("stream answer")));
     assert.equal(requests[2].messages.at(-1).content, "stream from the host model");

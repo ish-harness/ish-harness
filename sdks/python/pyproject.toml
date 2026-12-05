@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "ish-harness"
-version = "0.1.0"
+version = "0.1.1"
 description = "Isolated State Harness: A lightweight agent runtime with built-in SQLite persistence and zero graph overhead."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -36,6 +36,7 @@ dev = [
     "pytest>=7.4.0",
     "pytest-asyncio>=0.21.0",
     "pytest-mock>=3.11.0",
+    "tree-sitter-language-pack==1.29.0",
 ]
 [tool.maturin]
 manifest-path = "../../crates/ish-py/Cargo.toml"

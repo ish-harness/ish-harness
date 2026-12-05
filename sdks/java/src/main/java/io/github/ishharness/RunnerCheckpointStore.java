@@ -14,9 +14,7 @@ public final class RunnerCheckpointStore implements AutoCloseable {
 
   public RunnerCheckpointStore(IshClient client, String databasePath) {
     this.client = Objects.requireNonNull(client, "client");
-    if (databasePath == null || databasePath.isBlank())
-      throw new IllegalArgumentException("databasePath must not be blank");
-    ObjectNode request = JSON.createObjectNode().put("path", databasePath).put("mode", "DiskSync");
+    ObjectNode request = JSON.createObjectNode().put("path", databasePath);
     this.handle = client.invoke("persistence.create", request).path("handle").asText();
   }
 
@@ -25,7 +23,6 @@ public final class RunnerCheckpointStore implements AutoCloseable {
   }
 
   public JsonNode get(String runId) {
-    ensureOpen();
     JsonNode checkpoint =
         client
             .invoke(
@@ -36,7 +33,6 @@ public final class RunnerCheckpointStore implements AutoCloseable {
   }
 
   public JsonNode reconcile(String runId, long expectedRevision, long sequence, JsonNode state) {
-    ensureOpen();
     ObjectNode request =
         JSON.createObjectNode()
             .put("handle", handle)
@@ -48,7 +44,6 @@ public final class RunnerCheckpointStore implements AutoCloseable {
   }
 
   public void flush() {
-    ensureOpen();
     client.invoke("persistence.flush", JSON.createObjectNode().put("handle", handle));
   }
 
@@ -59,7 +54,5 @@ public final class RunnerCheckpointStore implements AutoCloseable {
     closed = true;
   }
 
-  private void ensureOpen() {
-    if (closed) throw new IllegalStateException("RunnerCheckpointStore is closed");
-  }
+
 }

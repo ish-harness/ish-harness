@@ -1,6 +1,7 @@
 package ish
 
 import (
+	"strings"
 	"sync"
 	"testing"
 )
@@ -84,7 +85,7 @@ func (s *testStorageConnector) Delete(collection, key string) (bool, error) {
 func TestConnectorPersistenceStoreRoundTrip(t *testing.T) {
 	client := testClient(t)
 	connector := newTestStorageConnector()
-	store, err := NewConnectorPersistenceStore(client, connector, "", 16, "")
+	store, err := NewConnectorPersistenceStore(client, connector, "Memory", 16, "Reject")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,6 +99,17 @@ func TestConnectorPersistenceStoreRoundTrip(t *testing.T) {
 	}
 	if err := store.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestConnectorPersistenceStoreForwardsExplicitInvalidOptionsToRust(t *testing.T) {
+	client := testClient(t)
+	connector := newTestStorageConnector()
+	if _, err := NewConnectorPersistenceStore(client, connector, "", 16, "Reject"); err == nil || !strings.Contains(err.Error(), "unsupported persistence mode ''") {
+		t.Fatalf("empty mode should be rejected by Rust, got %v", err)
+	}
+	if _, err := NewConnectorPersistenceStore(client, connector, "Memory", 16, ""); err == nil || !strings.Contains(err.Error(), "unsupported overflow policy ''") {
+		t.Fatalf("empty overflow policy should be rejected by Rust, got %v", err)
 	}
 }
 

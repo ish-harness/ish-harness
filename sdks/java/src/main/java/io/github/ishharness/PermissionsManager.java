@@ -34,7 +34,6 @@ public final class PermissionsManager implements AutoCloseable {
   }
 
   public JsonNode explain(String operation, String path) {
-    ensureOpen();
     return invoke(
         "permissions.check", Map.of("handle", handle, "operation", operation, "path", path));
   }
@@ -44,20 +43,18 @@ public final class PermissionsManager implements AutoCloseable {
   }
 
   public Boolean checkFileTool(String toolName, String path) {
-    ensureOpen();
     JsonNode allowed = invoke("permissions.check_file_tool", Map.of(
         "handle", handle, "tool_name", toolName, "path", path)).get("allowed");
     return allowed == null || allowed.isNull() ? null : allowed.asBoolean();
   }
 
   public JsonNode explainFileTool(String toolName, String path) {
-    ensureOpen();
     JsonNode decision = invoke("permissions.explain_file_tool", Map.of(
         "handle", handle, "tool_name", toolName, "path", path)).get("decision");
     return decision == null || decision.isNull() ? null : decision.deepCopy();
   }
   public JsonNode checkToolCall(String toolName, JsonNode inputPayload) {
-    ensureOpen(); ObjectNode request = JSON.createObjectNode().put("handle", handle).put("tool_name", toolName);
+    ObjectNode request = JSON.createObjectNode().put("handle", handle).put("tool_name", toolName);
     request.set("input_payload", inputPayload); return invoke("permissions.check_tool_call", request);
   }
 
@@ -72,7 +69,5 @@ public final class PermissionsManager implements AutoCloseable {
     return client.invoke(operation, JSON.valueToTree(payload));
   }
 
-  private void ensureOpen() {
-    if (closed) throw new IllegalStateException("PermissionsManager is closed");
-  }
+
 }

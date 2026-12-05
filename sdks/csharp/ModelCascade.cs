@@ -24,16 +24,9 @@ public sealed class ModelCascade
             ArgumentNullException.ThrowIfNull(provider);
             items.Add(JsonSerializer.SerializeToNode(provider, JsonOptions));
         }
-        try
-        {
-            using var client = new IshClient();
-            var normalized = client.Call("model.cascade.normalize", new { providers = items });
-            _providers = normalized.GetProperty("providers").Clone();
-        }
-        catch (IshException error)
-        {
-            throw new ArgumentException(error.Message, nameof(providers), error);
-        }
+        using var client = new IshClient();
+        var normalized = client.Call("model.cascade.normalize", new { providers = items });
+        _providers = normalized.GetProperty("providers").Clone();
     }
 
     public AgentModel ToAgentModel() => new() { Providers = _providers.Clone() };

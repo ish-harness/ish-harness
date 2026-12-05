@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Nodes;
 
 namespace Ish.Harness;
 
@@ -32,15 +31,13 @@ public sealed class HttpServerPolicy
             result.GetProperty("max_body_bytes").GetInt64());
     }
 
-    public HttpRequestValidation ValidateRequest(string authorization = "", string? authToken = null,
+    public HttpRequestValidation ValidateRequest(string? authorization = null, string? authToken = null,
         long? contentLength = null, long? maxBodyBytes = null,
         string? transferEncoding = null, bool? hasContentLength = null)
     {
-        var request = new Dictionary<string, object?>
-        {
-            ["authorization"] = authorization,
-            ["auth_token"] = authToken,
-        };
+        var request = new Dictionary<string, object?>();
+        if (authorization is not null) request["authorization"] = authorization;
+        if (authToken is not null) request["auth_token"] = authToken;
         if (contentLength.HasValue) request["content_length"] = contentLength.Value;
         if (maxBodyBytes.HasValue) request["max_body_bytes"] = maxBodyBytes.Value;
         if (transferEncoding is not null) request["transfer_encoding"] = transferEncoding;
@@ -52,33 +49,25 @@ public sealed class HttpServerPolicy
             result.TryGetProperty("error", out var error) ? error.GetString() : null);
     }
 
-    public HttpRoutePlan PlanRoute(string method, string target, string body = "", string accept = "")
+    public HttpRoutePlan PlanRoute(string method, string target, string? body = null, string? accept = null)
     {
-        var result = _client.Call("server.route", new { method, target, body, accept });
+        var request = new Dictionary<string, object?> { ["method"] = method, ["target"] = target };
+        if (body is not null) request["body"] = body;
+        if (accept is not null) request["accept"] = accept;
+        var result = _client.Call("server.route", request);
         return new HttpRoutePlan(
             result.GetProperty("action").GetString()!,
             result.TryGetProperty("prompt", out var prompt) ? prompt.GetString() : null,
             result.TryGetProperty("ndjson", out var ndjson) && ndjson.GetBoolean(),
             result.TryGetProperty("topic", out var topic) ? topic.GetString() : null,
             result.TryGetProperty("snapshot_id", out var snapshotId) ? snapshotId.GetString() : null,
-            result.TryGetProperty("approved", out var approved) && approved.GetBoolean(),
-            result.TryGetProperty("feedback", out var feedback) ? feedback : default,
+            result.TryGetProperty("approved", out var approved) ? approved.GetBoolean() : false,
+            result.TryGetProperty("feedback", out var feedback) ? feedback.Clone() : null,
             result.TryGetProperty("path", out var path) ? path.GetString() : null);
     }
 
-    internal JsonNode PlanStatusBody(int status, string error)
-    {
-        var plan = _client.Call("server.response_plan", new { status, data = new { error } });
-        return JsonNode.Parse(plan.GetProperty("body").GetString() ?? "{}") ?? new JsonObject();
-    }
-
-    internal JsonNode PlanHealthBody()
-    {
-        var plan = _client.Call("server.response_plan", new { outcome = "health" });
-        return JsonNode.Parse(plan.GetProperty("data").GetRawText()) ?? new JsonObject();
-    }
 }
 
 public sealed record HttpRequestValidation(bool Allowed, int Status, string? Error);
 public sealed record HttpRoutePlan(string Action, string? Prompt, bool Ndjson, string? Topic,
-    string? SnapshotId, bool Approved, JsonElement Feedback, string? Path);
+    string? SnapshotId, bool? Approved, JsonElement? Feedback, string? Path);

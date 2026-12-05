@@ -24,8 +24,6 @@ public final class ModelCascade {
       JsonNode normalized = client.invoke("model.cascade.normalize", request);
       this.providers.removeAll();
       normalized.path("providers").forEach(item -> this.providers.add(item.deepCopy()));
-    } catch (RuntimeException error) {
-      throw new IllegalArgumentException(error.getMessage(), error);
     }
   }
 

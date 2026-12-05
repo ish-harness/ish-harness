@@ -23,8 +23,12 @@ public final class Sandbox implements AutoCloseable {
       String stdout, String stderr, Integer exitCode, boolean timedOut, String isolationBackend) {}
 
   public Sandbox(IshClient client, String rootDir) {
+    this(client, Map.of("root_dir", rootDir));
+  }
+
+  private Sandbox(IshClient client, Map<String, ?> options) {
     this.client = Objects.requireNonNull(client, "client");
-    JsonNode created = invoke("sandbox.create", Map.of("root_dir", rootDir));
+    JsonNode created = invoke("sandbox.create", options);
     this.handle = created.path("handle").asText();
     this.kernelIsolationBackend =
         created.path("kernel_isolation_backend").isTextual()
@@ -33,7 +37,7 @@ public final class Sandbox implements AutoCloseable {
   }
 
   public Sandbox(IshClient client) {
-    this(client, ".");
+    this(client, Map.of());
   }
 
   public String handle() {
@@ -52,22 +56,22 @@ public final class Sandbox implements AutoCloseable {
 
   /** Evaluate a safe deterministic expression through the shared Rust evaluator. */
   public String evaluateExpression(String code) {
-    ensureOpen();
     return invoke("sandbox.eval_expression", Map.of("code", code)).path("output").asText();
   }
-  public JsonNode processOptions(JsonNode options) { ensureOpen(); return invoke("sandbox.process.options", options); }
-  public String formatProcessOutput(JsonNode options) { ensureOpen(); return invoke("sandbox.process.format", options).path("text").asText(); }
+  public JsonNode processOptions(JsonNode options) { return invoke("sandbox.process.options", options); }
+  public String formatProcessOutput(JsonNode options) { return invoke("sandbox.process.format", options).path("text").asText(); }
 
   public String readFile(String path) {
-    return readFile(path, 1, 2000);
+    return output("sandbox.read_file", Map.of("handle", handle, "path", path));
   }
 
   public String readFile(String path, int offset) {
-    return readFile(path, offset, 2000);
+    return output(
+        "sandbox.read_file", Map.of("handle", handle, "path", path, "offset", offset));
   }
 
   public String readFileWithLimit(String path, int limit) {
-    return readFile(path, 1, limit);
+    return output("sandbox.read_file", Map.of("handle", handle, "path", path, "limit", limit));
   }
 
   public String writeFile(String path, String content) {
@@ -85,7 +89,7 @@ public final class Sandbox implements AutoCloseable {
   }
 
   public String delete(String path) {
-    return delete(path, false);
+    return output("sandbox.delete", Map.of("handle", handle, "path", path));
   }
 
   public String list(String path) {
@@ -93,7 +97,7 @@ public final class Sandbox implements AutoCloseable {
   }
 
   public String list() {
-    return list(".");
+    return output("sandbox.ls", Map.of("handle", handle));
   }
 
   public String glob(String pattern, String path) {
@@ -101,15 +105,15 @@ public final class Sandbox implements AutoCloseable {
   }
 
   public String glob() {
-    return glob("*", ".");
+    return output("sandbox.glob", Map.of("handle", handle));
   }
 
   public String glob(String pattern) {
-    return glob(pattern, ".");
+    return output("sandbox.glob", Map.of("handle", handle, "pattern", pattern));
   }
 
   public String globInPath(String path) {
-    return glob("*", path);
+    return output("sandbox.glob", Map.of("handle", handle, "path", path));
   }
 
   public String grep(String query, String path, boolean caseSensitive) {
@@ -119,20 +123,20 @@ public final class Sandbox implements AutoCloseable {
   }
 
   public String grep(String query) {
-    return grep(query, ".", true);
+    return output("sandbox.grep", Map.of("handle", handle, "query", query));
   }
 
   public String grep(String query, String path) {
-    return grep(query, path, true);
+    return output("sandbox.grep", Map.of("handle", handle, "query", query, "path", path));
   }
 
   public String grep(String query, boolean caseSensitive) {
-    return grep(query, ".", caseSensitive);
+    return output(
+        "sandbox.grep", Map.of("handle", handle, "query", query, "case_sensitive", caseSensitive));
   }
 
   /** Returns Rust-generated filesystem tool descriptors bound to this sandbox. */
   public List<JsonNode> agentTools() {
-    ensureOpen();
     JsonNode descriptors = invoke("sandbox.tools", JSON.createObjectNode()).path("tools");
     java.util.ArrayList<JsonNode> tools = new java.util.ArrayList<>();
     for (JsonNode descriptor : descriptors) {
@@ -155,7 +159,6 @@ public final class Sandbox implements AutoCloseable {
 
   private ProcessExecution executeProcessWithTimeout(
       String command, Long timeoutMs, Long cpuTimeSeconds, Long memoryBytes) {
-    ensureOpen();
     java.util.LinkedHashMap<String, Object> request = new java.util.LinkedHashMap<>();
     request.put("handle", handle);
     request.put("command", command);
@@ -175,7 +178,7 @@ public final class Sandbox implements AutoCloseable {
 
   public ProcessExecution executeKernelProcess(
       String command, long timeoutMs, Long cpuTimeSeconds, Long memoryBytes, boolean network) {
-    return executeKernelProcess(command, timeoutMs, cpuTimeSeconds, memoryBytes, network, false);
+    return executeKernelProcessRequest(command, timeoutMs, cpuTimeSeconds, memoryBytes, network, null);
   }
 
   public ProcessExecution executeKernelProcess(
@@ -185,19 +188,26 @@ public final class Sandbox implements AutoCloseable {
       Long memoryBytes,
       boolean network,
       boolean processSandbox) {
-    ensureOpen();
+    return executeKernelProcessRequest(
+        command, timeoutMs, cpuTimeSeconds, memoryBytes, network, processSandbox);
+  }
+
+  private ProcessExecution executeKernelProcessRequest(
+      String command,
+      long timeoutMs,
+      Long cpuTimeSeconds,
+      Long memoryBytes,
+      Boolean network,
+      Boolean processSandbox) {
     java.util.LinkedHashMap<String, Object> request = new java.util.LinkedHashMap<>();
     request.put("handle", handle);
     request.put("command", command);
     request.put("timeout_ms", timeoutMs);
     request.put("kernel_isolation", true);
-    request.put("network", network);
-    if (processSandbox) request.put("process_sandbox", true);
-    if (cpuTimeSeconds != null && cpuTimeSeconds != 0)
-      request.put("cpu_time_seconds", cpuTimeSeconds);
-    if (memoryBytes != null && memoryBytes != 0) request.put("memory_bytes", memoryBytes);
-    request.put("disable_cpu_limit", Long.valueOf(0).equals(cpuTimeSeconds));
-    request.put("disable_memory_limit", Long.valueOf(0).equals(memoryBytes));
+    if (network != null) request.put("network", network);
+    if (processSandbox != null) request.put("process_sandbox", processSandbox);
+    if (cpuTimeSeconds != null) request.put("cpu_time_seconds", cpuTimeSeconds);
+    if (memoryBytes != null) request.put("memory_bytes", memoryBytes);
     JsonNode result = invoke("sandbox.process.execute", request);
     return new ProcessExecution(
         result.path("stdout").asText(),
@@ -216,17 +226,13 @@ public final class Sandbox implements AutoCloseable {
 
   private ProcessExecution executeProcessSandboxWithTimeout(
       String command, Long timeoutMs, Long cpuTimeSeconds, Long memoryBytes) {
-    ensureOpen();
     java.util.LinkedHashMap<String, Object> request = new java.util.LinkedHashMap<>();
     request.put("handle", handle);
     request.put("command", command);
     putTimeout(request, timeoutMs);
     request.put("process_sandbox", true);
-    if (cpuTimeSeconds != null && cpuTimeSeconds != 0)
-      request.put("cpu_time_seconds", cpuTimeSeconds);
-    if (memoryBytes != null && memoryBytes != 0) request.put("memory_bytes", memoryBytes);
-    request.put("disable_cpu_limit", Long.valueOf(0).equals(cpuTimeSeconds));
-    request.put("disable_memory_limit", Long.valueOf(0).equals(memoryBytes));
+    if (cpuTimeSeconds != null) request.put("cpu_time_seconds", cpuTimeSeconds);
+    if (memoryBytes != null) request.put("memory_bytes", memoryBytes);
     JsonNode result = invoke("sandbox.process.execute", request);
     return new ProcessExecution(
         result.path("stdout").asText(),
@@ -251,7 +257,6 @@ public final class Sandbox implements AutoCloseable {
   }
 
   public JsonNode assessProfile(JsonNode profile, JsonNode capabilities) {
-    ensureOpen();
     return invoke("sandbox.assess", Map.of("profile", profile, "capabilities", capabilities));
   }
 
@@ -262,14 +267,12 @@ public final class Sandbox implements AutoCloseable {
       Map<String, String> env,
       byte[] stdin,
       Long fuelLimit) {
-    ensureOpen();
     java.util.LinkedHashMap<String, Object> request = new java.util.LinkedHashMap<>();
     if (profile != null) request.put("profile", profile);
     request.put("module_b64", Base64.getEncoder().encodeToString(module));
-    request.put("args", args == null ? List.of() : args);
-    request.put("env", env == null ? Map.of() : env);
-    request.put(
-        "stdin_b64", Base64.getEncoder().encodeToString(stdin == null ? new byte[0] : stdin));
+    if (args != null) request.put("args", args);
+    if (env != null) request.put("env", env);
+    if (stdin != null) request.put("stdin_b64", Base64.getEncoder().encodeToString(stdin));
     if (fuelLimit != null) request.put("fuel_limit", fuelLimit);
     JsonNode result = invoke("sandbox.wasm.execute", request);
     return new WasiResult(
@@ -285,7 +288,6 @@ public final class Sandbox implements AutoCloseable {
   }
 
   private String output(String op, Map<String, ?> payload) {
-    ensureOpen();
     return invoke(op, payload).path("output").asText();
   }
 
@@ -300,7 +302,5 @@ public final class Sandbox implements AutoCloseable {
     closed = true;
   }
 
-  private void ensureOpen() {
-    if (closed) throw new IllegalStateException("Sandbox is closed");
-  }
+
 }

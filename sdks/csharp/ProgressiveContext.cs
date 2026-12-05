@@ -13,6 +13,6 @@ public sealed class ProgressiveContext
     }
 
     /// <summary>Return only the Rust-defined Blackboard tool, matching Python ProgressiveContext.GetTools.</summary>
-    public IReadOnlyList<AgentTool> GetTools(string agentName = "agent") =>
+    public IReadOnlyList<AgentTool> GetTools(string? agentName = null) =>
         _context.AgentToolsInternal(agentName, _defaultKey, blackboardOnly: true);
 }

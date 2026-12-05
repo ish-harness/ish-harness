@@ -1,4 +1,4 @@
-import inspect, json, types, typing
+import inspect, json
 from collections.abc import Callable
 from typing import Any, Optional
 from ish import _ish_core
@@ -39,122 +39,35 @@ def _provider_json_schema(schema: dict[str, Any]) -> dict[str, Any]:
     return envelope["data"]["schema"]
 
 
-def _python_type_to_json_schema(ann: Any) -> dict[str, Any]:
-    if ann in (str, inspect.Parameter.empty, Any):
-        return {"type": "string"}
-    if ann is int:
-        return {"type": "integer"}
-    if ann is float:
-        return {"type": "number"}
-    if ann is bool:
-        return {"type": "boolean"}
-    orig, args = (typing.get_origin(ann), typing.get_args(ann))
-    if orig is typing.Literal and args:
-        return {**_python_type_to_json_schema(type(args[0])), "enum": list(args)}
-    if orig in (typing.Union, getattr(types, "UnionType", None)):
-        non_null = [a for a in args if a is not type(None)]
-        variants = [_python_type_to_json_schema(a) for a in non_null] + (
-            [{"type": "null"}] if len(non_null) != len(args) else []
-        )
-        return variants[0] if len(variants) == 1 else {"anyOf": variants}
-    if orig in (list, typing.List, typing.Sequence):
-        return {
-            "type": "array",
-            "items": _python_type_to_json_schema(args[0])
-            if args
-            else {"type": "string"},
-        }
-    if orig in (dict, typing.Dict, typing.Mapping):
-        return {"type": "object"}
-    return {"type": "string"}
-
-
 class BasePrimitive:
-    __init__ = (
-        lambda self, func=None, name=None, description=None, entity_type=EntityType.TOOL, requires_approval=False: (
-            (
-                (
-                    setattr(self, "func", func),
-                    setattr(self, "entity_type", entity_type),
-                    setattr(self, "requires_approval", requires_approval),
-                ),
-                setattr(self, "name", name or (func.__name__ if func else "primitive")),
-                setattr(
-                    self,
-                    "description",
-                    description
-                    or (
-                        func.__doc__
-                        if func and func.__doc__
-                        else f"{entity_type.value}: {self.name}"
-                    ),
-                ),
-                setattr(self, "parameters_schema", self._build_schema()),
-                None,
-            )[-1]
+    def __init__(
+        self,
+        func=None,
+        name=None,
+        description=None,
+        entity_type=EntityType.TOOL,
+        requires_approval=False,
+        parameters_schema=None,
+    ):
+        self.func = func
+        self.entity_type = entity_type
+        self.requires_approval = requires_approval
+        self.name = name
+        self.description = description
+        self.parameters_schema = (
+            dict(parameters_schema) if parameters_schema is not None else None
         )
-    )
 
-    def _build_schema(self) -> dict[str, Any]:
-        if self.func is None:
-            return {"type": "object", "properties": {}}
-        try:
-            sig = inspect.signature(self.func)
-        except (ValueError, TypeError):
-            return {"type": "object", "properties": {}}
-        try:
-            hints = typing.get_type_hints(self.func)
-        except (NameError, TypeError, ValueError):
-            hints = {}
-        props, req = ({}, [])
-        for pn, p in sig.parameters.items():
-            if pn in ("self", "cls"):
-                continue
-            ps = _python_type_to_json_schema(
-                hints.get(
-                    pn,
-                    p.annotation
-                    if p.annotation is not inspect.Parameter.empty
-                    else Any,
-                )
-            )
-            any(
-                (
-                    s in pn.lower()
-                    for s in (
-                        "token",
-                        "secret",
-                        "key",
-                        "password",
-                        "auth",
-                        "credential",
-                    )
-                )
-            ) and ps.__setitem__("x-ish-secret-input", True)
-            req.append(
-                pn
-            ) if p.default is inspect.Parameter.empty else p.default is not None and ps.__setitem__(
-                "default", p.default
-            )
-            props[pn] = ps
-        return {
-            "type": "object",
-            "properties": props,
-            **({"required": req} if req else {}),
-        }
-
-    to_openai_tool = lambda self, minify=True: {
-        "type": "function",
-        "function": {
-            "name": self.name,
-            "description": self.description,
-            "parameters": _provider_json_schema(
+    def to_openai_tool(self, minify=True):
+        function = {"name": self.name, "description": self.description}
+        if self.parameters_schema is not None:
+            schema = (
                 minify_json_schema(self.parameters_schema)
                 if minify
                 else self.parameters_schema
-            ),
-        },
-    }
+            )
+            function["parameters"] = _provider_json_schema(schema)
+        return {"type": "function", "function": function}
 
     async def __call__(self, *args: Any, **kwargs: Any) -> Any:
         res = self.func(*args, **kwargs)
@@ -177,7 +90,7 @@ class Tool(BasePrimitive):
         output_schema: Optional[dict[str, Any]] = None,
         mutates: Optional[bool] = None,
         parallel_safe: Optional[bool] = None,
-        requires_skill: Optional[str] = None,
+        parameters_schema: Optional[dict[str, Any]] = None,
     ):
         metadata = _normalize_tool_execution_metadata(
             read_only, mutates, parallel_safe
@@ -191,6 +104,7 @@ class Tool(BasePrimitive):
             description=description,
             entity_type=EntityType.TOOL,
             requires_approval=requires_approval,
+            parameters_schema=parameters_schema,
         )
         (
             self.read_only,
@@ -207,31 +121,9 @@ class Tool(BasePrimitive):
             raw_handles,
             output_schema,
         )
-        self.secret_inputs = list(secret_inputs or getattr(func, "secret_inputs", []))
-        self.requires_skill = requires_skill
-        self.unfoldable = (
-            unfoldable
-            or getattr(func, "unfoldable", False)
-            or getattr(func, "x_ish_unfoldable", False)
-        )
-        self.unfold_strategy = (
-            unfold_strategy
-            or getattr(func, "unfold_strategy", None)
-            or getattr(func, "x_ish_unfold_strategy", None)
-        )
-        self.unfoldable and (
-            self.parameters_schema.__setitem__("x-ish-unfoldable", True),
-            self.unfold_strategy
-            and self.parameters_schema.__setitem__(
-                "x-ish-unfold-strategy", self.unfold_strategy
-            ),
-        )
-        if self.secret_inputs:
-            props = self.parameters_schema.get("properties", {})
-            for p in self.secret_inputs:
-                (np := p.lstrip("$.").strip()) in props and props[np].__setitem__(
-                    "x-ish-secret-input", True
-                )
+        self.secret_inputs = list(secret_inputs or [])
+        self.unfoldable = unfoldable
+        self.unfold_strategy = unfold_strategy
 
     accepts_secret_at_path = lambda self, path: _ish_core.accepts_secret_path_py(
         json.dumps(self.secret_inputs), json.dumps(self.parameters_schema), path
@@ -246,6 +138,7 @@ class Workflow(BasePrimitive):
         description: Optional[str] = None,
         requires_approval: bool = False,
         return_direct: bool = False,
+        parameters_schema: Optional[dict[str, Any]] = None,
     ):
         super().__init__(
             func,
@@ -253,6 +146,7 @@ class Workflow(BasePrimitive):
             description=description,
             entity_type=EntityType.WORKFLOW,
             requires_approval=requires_approval,
+            parameters_schema=parameters_schema,
         )
         self.return_direct = return_direct
 
@@ -266,31 +160,21 @@ class Subagent(BasePrimitive):
         description: Optional[str] = None,
         requires_approval: bool = False,
         return_direct: bool = False,
+        parameters_schema: Optional[dict[str, Any]] = None,
     ):
         self._parent_agent = None
         if agent_instance is not None:
             name = name or getattr(agent_instance, "name", "subagent")
-            description = (
-                description
-                or (
-                    getattr(agent_instance, "instructions", "Autonomous subagent")
-                    or "Autonomous subagent"
-                )
-                .strip()
-                .split("\n")[0]
-                .strip()
-            )
 
             async def run_subagent_task(
                 task: str, context: Optional[str] = None
             ) -> str:
-                prompt = f"{task}\n\n[Context Data]:\n{context}" if context else task
                 prompt = (
                     self._parent_agent._build_subagent_prompt(
-                        prompt, sub_agent=agent_instance
+                        task, sub_agent=agent_instance
                     )
                     if self._parent_agent is not None
-                    else prompt
+                    else task
                 )
                 return (await agent_instance.run(prompt)).content
 
@@ -301,11 +185,9 @@ class Subagent(BasePrimitive):
             description=description,
             entity_type=EntityType.SUBAGENT,
             requires_approval=requires_approval,
+            parameters_schema=parameters_schema,
         )
-        self.agent_instance, self.return_direct = (
-            agent_instance,
-            return_direct or bool(getattr(agent_instance, "return_direct", False)),
-        )
+        self.agent_instance, self.return_direct = agent_instance, return_direct
 
 
 class SubagentDefinition(BasePrimitive):
@@ -314,7 +196,7 @@ class SubagentDefinition(BasePrimitive):
     def __init__(
         self,
         name: str,
-        instructions: str = "",
+        instructions: Optional[str] = None,
         description: Optional[str] = None,
         tools: Optional[list[str]] = None,
         max_turns: Optional[int] = None,
@@ -327,7 +209,7 @@ class SubagentDefinition(BasePrimitive):
         super().__init__(
             None,
             name=name,
-            description=description or f"Subagent {name}",
+            description=description,
             entity_type=EntityType.SUBAGENT,
         )
         # BasePrimitive supplies convenient defaults for callable tools, but a
@@ -335,7 +217,7 @@ class SubagentDefinition(BasePrimitive):
         # validate. Preserve its raw name/value fields so the shared core, not
         # this Python DTO constructor, owns descriptor policy.
         self.name = name
-        self.description = description or f"Subagent {name}"
+        self.description = description
         self.instructions, self.tools = (
             instructions,
             list(tools) if tools is not None else None,
@@ -373,7 +255,7 @@ class SubagentDefinition(BasePrimitive):
 
 
 tool = (
-    lambda func=None, *, name=None, description=None, requires_approval=False, read_only=None, return_direct=False, raw_handles=False, secret_inputs=None, unfoldable=False, unfold_strategy=None, output_schema=None, mutates=None, parallel_safe=None: (
+    lambda func=None, *, name=None, description=None, requires_approval=False, read_only=None, return_direct=False, raw_handles=False, secret_inputs=None, unfoldable=False, unfold_strategy=None, output_schema=None, mutates=None, parallel_safe=None, parameters_schema=None: (
         (
             (
                 dec := (
@@ -391,6 +273,7 @@ tool = (
                         output_schema=output_schema,
                         mutates=mutates,
                         parallel_safe=parallel_safe,
+                        parameters_schema=parameters_schema,
                     )
                 )
             ),
@@ -399,7 +282,7 @@ tool = (
     )
 )
 workflow = (
-    lambda func=None, *, name=None, description=None, requires_approval=False, return_direct=False: (
+    lambda func=None, *, name=None, description=None, requires_approval=False, return_direct=False, parameters_schema=None: (
         (
             (
                 dec := (
@@ -409,6 +292,7 @@ workflow = (
                         description=description,
                         requires_approval=requires_approval,
                         return_direct=return_direct,
+                        parameters_schema=parameters_schema,
                     )
                 )
             ),
@@ -426,6 +310,7 @@ def subagent(
     description: Optional[str] = None,
     requires_approval: bool = False,
     return_direct: bool = False,
+    parameters_schema: Optional[dict[str, Any]] = None,
 ):
     if agent is not None:
         return Subagent(
@@ -434,6 +319,7 @@ def subagent(
             description=description,
             requires_approval=requires_approval,
             return_direct=return_direct,
+            parameters_schema=parameters_schema,
         )
     dec = lambda fn: Subagent(
         fn,
@@ -441,5 +327,6 @@ def subagent(
         description=description,
         requires_approval=requires_approval,
         return_direct=return_direct,
+        parameters_schema=parameters_schema,
     )
     return dec if func is None else dec(func)

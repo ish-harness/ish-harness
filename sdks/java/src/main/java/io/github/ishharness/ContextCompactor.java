@@ -34,6 +34,14 @@ public final class ContextCompactor {
   }
 
   public static List<JsonNode> compact(IshClient client, List<? extends JsonNode> messages) {
-    return compact(client, messages, 40, 2, 20);
+    Objects.requireNonNull(client, "client");
+    Objects.requireNonNull(messages, "messages");
+    Map<String, Object> payload = new LinkedHashMap<>();
+    payload.put("messages", messages);
+    List<JsonNode> result = new java.util.ArrayList<>();
+    client
+        .invoke("context.compact_messages", JSON.valueToTree(payload))
+        .forEach(item -> result.add(item.deepCopy()));
+    return List.copyOf(result);
   }
 }

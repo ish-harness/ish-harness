@@ -36,7 +36,7 @@ public sealed class EvaluationClient
     public EvaluationClient(IshClient client) => _client = client ?? throw new ArgumentNullException(nameof(client));
 
     public string CaseId(string input) => _client.Call("eval.case_id", new { input })
-        .GetProperty("id").GetString() ?? "";
+        .GetProperty("id").GetString()!;
 
     public int NormalizeConcurrency(int? concurrency = null)
     {
@@ -55,7 +55,7 @@ public sealed class EvaluationClient
         ?? throw new IshException("Rust returned no evaluation cases.");
 
     public string FormatScoreboard(JsonElement suite) =>
-        _client.Call("eval.format_scoreboard", new { suite }).GetProperty("scoreboard").GetString() ?? "";
+        _client.Call("eval.format_scoreboard", new { suite }).GetProperty("scoreboard").GetString()!;
 
     public JsonElement EvaluateCase(JsonElement request) => _client.Call("eval.case", request);
     public JsonElement EvaluateCase(EvalCase request) => _client.Call("eval.case", request);
@@ -64,111 +64,11 @@ public sealed class EvaluationClient
     public JsonElement BuildArtifact(IReadOnlyList<JsonElement> cases) => _client.Call("eval.suite", new { cases });
     public JsonElement BuildArtifact(IReadOnlyList<EvalArtifactCase> cases) => _client.Call("eval.suite", new { cases });
 
-    internal JsonElement FinalizeRun(IReadOnlyList<EvalCase> cases, IReadOnlyList<object> captures,
-        bool captureArtifact, bool captureInputs, string? handle, string? runId) =>
-        _client.Call("eval.suite", new { cases, captures, capture_artifact = captureArtifact,
-            capture_inputs = captureInputs, handle, run_id = runId });
-
-    internal JsonElement PrepareRun(IReadOnlyList<EvalCase> cases, int concurrency,
-        bool captureArtifact, bool captureInputs, string? handle, string? runId)
-    {
-        var request = new Dictionary<string, object?>
-        {
-            ["cases"] = cases,
-            ["concurrency"] = concurrency,
-            ["capture_artifact"] = captureArtifact,
-            ["capture_inputs"] = captureInputs,
-        };
-        if (handle is not null || runId is not null)
-        {
-            request["handle"] = handle;
-            request["run_id"] = runId;
-        }
-        return _client.Call("eval.run.prepare", request);
-    }
-
-    internal JsonElement PrepareScheduledRun(IReadOnlyList<EvalCase> cases, int concurrency,
-        bool captureArtifact, bool captureInputs, string? handle, string? runId)
-    {
-        var request = new Dictionary<string, object?>
-        {
-            ["cases"] = cases, ["concurrency"] = concurrency,
-            ["capture_artifact"] = captureArtifact, ["capture_inputs"] = captureInputs,
-            ["scheduler"] = true,
-        };
-        if (handle is not null || runId is not null)
-        {
-            request["handle"] = handle;
-            request["run_id"] = runId;
-        }
-        return _client.Call("eval.run.prepare", request);
-    }
-
-    internal string StartRunCaseTimer() =>
-        _client.Call("eval.run.record_case", new { start_timer = true })
-            .GetProperty("timer_handle").GetString()
-        ?? throw new IshException("Rust returned no evaluation timer handle.");
-
-    internal JsonElement RecordRunCase(EvalCase item, JsonElement? agentResult,
-        string? executionError, string timerHandle, string? runHandle = null,
-        string? assignmentId = null)
-    {
-        object result = executionError is null
-            ? agentResult ?? JsonSerializer.SerializeToElement<object?>(null)
-            : new { execution_error = executionError };
-        return _client.Call("eval.run.record_case", new
-        {
-            @case = item,
-            agent_result = result,
-            timer_handle = timerHandle,
-            run_handle = runHandle,
-            assignment_id = assignmentId,
-        });
-    }
-
-    internal JsonElement RecordRunCancelled(EvalCase item, string timerHandle,
-        string? runHandle = null, string? assignmentId = null) =>
-        _client.Call("eval.run.record_case", new
-        {
-            @case = item,
-            agent_result = new { cancelled = true },
-            timer_handle = timerHandle,
-            run_handle = runHandle,
-            assignment_id = assignmentId,
-        });
-
-    internal JsonElement FinishRun(string status, IReadOnlyList<EvalCase>? cases = null,
-        IReadOnlyList<JsonElement>? captures = null, bool captureArtifact = false,
-        bool captureInputs = true, string? handle = null, string? runId = null,
-        string? runHandle = null)
-    {
-        var request = new Dictionary<string, object?> { ["status"] = status };
-        if (runHandle is not null)
-        {
-            request["run_handle"] = runHandle;
-            return _client.Call("eval.run.finish", request);
-        }
-        if (status == "completed")
-        {
-            request["cases"] = cases ?? Array.Empty<EvalCase>();
-            request["captures"] = captures ?? Array.Empty<JsonElement>();
-            request["capture_artifact"] = captureArtifact;
-            request["capture_inputs"] = captureInputs;
-        }
-        if (handle is not null || runId is not null)
-        {
-            request["handle"] = handle;
-            request["run_id"] = runId;
-        }
-        return _client.Call("eval.run.finish", request);
-    }
     public JsonElement ReplayArtifact(JsonElement artifact)
     {
         return _client.Call("eval.replay_artifact", new { artifact }).GetProperty("artifact").Clone();
     }
 
-    internal JsonElement ReplayArtifactForExecution(JsonElement artifact) =>
-        _client.Call("eval.replay_artifact", new { artifact });
     public JsonElement AggregateByTag(JsonElement artifact) => _client.Call("eval.aggregate_by_tag", new { artifact });
     public JsonElement QualityGate(JsonElement artifact, JsonElement policy) =>
         _client.Call("eval.quality_gate", new { artifact, policy });
@@ -217,11 +117,15 @@ public sealed class EvaluationClient
         var encoded = _client.Call("eval.run.get", new { handle = persistenceHandle, run_id = runId })
             .GetProperty("artifact_json");
         if (encoded.ValueKind == JsonValueKind.Null) return null;
-        using var document = JsonDocument.Parse(encoded.GetString() ?? "null");
+        using var document = JsonDocument.Parse(encoded.GetString()!);
         return document.RootElement.Clone();
     }
 
-    public IReadOnlyList<JsonElement> ListRuns(string persistenceHandle, int limit = 100) =>
-        _client.Call("eval.run.list", new { handle = persistenceHandle, limit }).GetProperty("runs")
+    public IReadOnlyList<JsonElement> ListRuns(string persistenceHandle, int? limit = null)
+    {
+        var request = new Dictionary<string, object?> { ["handle"] = persistenceHandle };
+        if (limit.HasValue) request["limit"] = limit.Value;
+        return _client.Call("eval.run.list", request).GetProperty("runs")
             .EnumerateArray().Select(item => item.Clone()).ToArray();
+    }
 }

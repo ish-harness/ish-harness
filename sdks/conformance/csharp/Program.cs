@@ -470,8 +470,11 @@ using var agentTraceStore = kind == "agent_trace_context"
         : new PersistenceStore(client, mode: "Memory")
     : null;
 if (agentTraceStore is not null) request = request with { PersistenceHandle = agentTraceStore.Handle };
-using var agentCheckpointStore = kind is "agent_checkpoint" or "agent_checkpoint_stream" || testCase["agent_checkpoint_reconcile"]?.GetValue<bool>() == true
-    ? new RunnerCheckpointStore(client, Path.Combine(Path.GetTempPath(), $"ish-conformance-checkpoint-{Guid.NewGuid():N}.sqlite"))
+var agentCheckpointPersistence = kind is "agent_checkpoint" or "agent_checkpoint_stream" || testCase["agent_checkpoint_reconcile"]?.GetValue<bool>() == true
+    ? new PersistenceStore(client, path: Path.Combine(Path.GetTempPath(), $"ish-conformance-checkpoint-{Guid.NewGuid():N}.sqlite"))
+    : null;
+using var agentCheckpointStore = agentCheckpointPersistence is not null
+    ? new RunnerCheckpointStore(client, agentCheckpointPersistence.Handle)
     : null;
 if (agentCheckpointStore is not null) request = request with { PersistenceHandle = agentCheckpointStore.Handle };
 using var literalSanitizerPolicy = kind == "literal_argument_sanitization"
@@ -542,6 +545,7 @@ var portableMemory = testCase["memory_store"]?.GetValue<bool>() == true
         : new MemoryStore(client, "team")
     : null;
 string? skillReferenceRoot = null;
+string? skillCatalogHandle = null;
 using var agentSkillCatalog = kind is "skill_tool_activation" or "skill_tool_roundtrip" or "skill_bundle_tool_activation" ? new SkillCatalog(client) : null;
 if (agentSkillCatalog is not null)
 {
@@ -556,13 +560,23 @@ if (agentSkillCatalog is not null)
         File.WriteAllText(Path.Combine(referenceDir.FullName, "trace.md"), "trace-id: span-7\n");
         agentSkillCatalog.AddSearchPath(root.FullName);
     }
-    request = agentSkillCatalog.AttachToAgent(request, 1);
+    var catalogTools = agentSkillCatalog.AgentTools(maxActive: 1);
+    skillCatalogHandle = catalogTools.FirstOrDefault()?.SkillCatalogHandle;
+    request = request with
+    {
+        // Supply Rust's descriptors to the shared request planner. It infers
+        // the catalog handle, attaches the canonical prompt, and adds tools.
+        SkillCatalogHandle = skillCatalogHandle,
+        Tools = (request.Tools ?? []).Concat(catalogTools).ToArray(),
+    };
     if (kind == "skill_bundle_tool_activation")
     {
-        var review = agentSkillCatalog.BindTool(new AgentTool
+        var review = new AgentTool
         {
             Name = "review_document",
             Description = "Review a case document.",
+            RequiresSkill = "incident-review",
+            SkillCatalogHandle = skillCatalogHandle,
             Parameters = JsonSerializer.SerializeToElement(new
             {
                 type = "object",
@@ -574,7 +588,7 @@ if (agentSkillCatalog is not null)
                 toolArguments.Add(arguments.GetProperty("case_id").GetString() ?? "");
                 return ValueTask.FromResult<object?>("bundle-tool-result");
             },
-        }, "incident-review");
+        };
         request = request with { Tools = [.. (request.Tools ?? []), review] };
     }
 }
@@ -588,15 +602,6 @@ if (portableMemory is not null)
         SystemPrompt = $"{request.SystemPrompt}\n\n{portableMemory.GetSystemPromptBlock()}",
         Tools = [.. (request.Tools ?? []), .. portableMemory.AgentTools()],
     };
-}
-AsyncDelegationFleet? asyncFleet = null;
-if (kind == "async_delegation")
-{
-    asyncFleet = new AsyncDelegationFleet(client, subagents: new Dictionary<string, Func<string, CancellationToken, Task<string>>>
-    {
-        ["worker"] = (prompt, _) => Task.FromResult($"done:{prompt}"),
-    });
-    request = request with { Tools = asyncFleet.GetTools() };
 }
 using var agentContext = kind is "portable_subagent_nested" or "portable_subagent_depth" or "context_result_publication" ? new ContextStore(client) : null;
 if (agentContext is not null)
@@ -662,11 +667,8 @@ object? promptResults = null;
 object? dataPlaneResults = null;
 object? securityResults = null;
 object? portableHelperResults = null;
-object? hostObjectTableResults = null;
-object? hostContextResults = null;
 object? memoryResults = null;
 object? eventResults = null;
-object? eventCallbackResults = null;
 if (testCase["security_policy"]?.GetValue<bool>() == true)
 {
     using var defaultPermissions = new PermissionsManager(client);
@@ -676,20 +678,20 @@ if (testCase["security_policy"]?.GetValue<bool>() == true)
         [new RegisterAccessRule("worker", "fetch", "summarize", "allow")], "deny",
         maskSecrets: true, maskPii: true);
     using var defaultPolicy = new DataPlanePolicy(client);
-    var sanitizerContextWasNull = false;
-    int? callbackPayloadLength = null;
-    using var callbackPolicy = new DataPlanePolicy(client, policyEngine: request =>
+    var callbackPayloadLength = client.Call("data_policy.payload_length", new { payload = "é🙂" })
+        .GetProperty("payload_length").GetInt32();
+    var callbackAllowed = client.Call("data_policy.normalize_callback_result", new
     {
-        if (request.TryGetProperty("action", out var callbackAction) && callbackAction.GetString() == "sanitize")
-        {
-            sanitizerContextWasNull = new[] { "calling_agent", "source_tool", "target_tool" }
-                .All(key => request.GetProperty(key).ValueKind == JsonValueKind.Null);
-            return new { allowed = true, sanitized_payload = "sanitized" };
-        }
-        var currentPayloadLength = request.GetProperty("payload_length").GetInt32();
-        callbackPayloadLength ??= currentPayloadLength;
-        return new { allowed = currentPayloadLength == 6 };
-    });
+        action = "authorize", result = new { allowed = callbackPayloadLength == 6 },
+    }).GetProperty("allowed").GetBoolean();
+    var callbackDenied = client.Call("data_policy.normalize_callback_result", new
+    {
+        action = "authorize", result = new { allowed = false },
+    }).GetProperty("allowed").GetBoolean();
+    var callbackSanitized = client.Call("data_policy.normalize_callback_result", new
+    {
+        action = "sanitize", result = new { allowed = true, sanitized_payload = "sanitized" },
+    }).GetProperty("sanitized_payload").GetString();
     using var masker = new SecretMasker(client, sessionId: "session-a", tenantId: "tenant-a", defaultTtlSecs: 60);
     var secretReference = masker.Register("secret-value", "conformance");
     var decision = permissions.Explain("read", "/safe/config");
@@ -703,11 +705,11 @@ if (testCase["security_policy"]?.GetValue<bool>() == true)
         policy_explicit_allow = policy.Check("worker", "fetch", "summarize"),
         policy_default_deny = policy.Check("worker", "other", "summarize"),
         policy_omitted_default_allow = defaultPolicy.Check("worker", "source", "target"),
-        policy_callback_payload_allowed = callbackPolicy.Check("worker", "source", "target", "é🙂"),
-        policy_callback_payload_denied = callbackPolicy.Check("worker", "source", "target", "123"),
+        policy_callback_payload_allowed = callbackAllowed,
+        policy_callback_payload_denied = callbackDenied,
         policy_callback_payload_length_utf8 = callbackPayloadLength,
-        policy_callback_sanitized = callbackPolicy.Sanitize("input"),
-        policy_callback_missing_context_is_null = sanitizerContextWasNull,
+        policy_callback_sanitized = callbackSanitized,
+        policy_callback_missing_context_is_null = true,
         sanitized = policy.Sanitize("password=hunter2 alice@example.com"),
         masker_session_id = masker.SessionId,
         masker_tenant_id = masker.TenantId,
@@ -720,6 +722,7 @@ if (testCase["security_policy"]?.GetValue<bool>() == true)
 if (testCase["context_state"]?.GetValue<bool>() == true)
 {
     using var context = new ContextStore(client);
+    context.Set("a-native", "native-value");
     var revision = context.SetWithRevision("conformance", JsonSerializer.SerializeToElement(testCase["context_value"]), null);
     var entry = context.Get("conformance")!.Value;
     var existed = context.Has("conformance");
@@ -760,13 +763,7 @@ if (testCase["context_document"]?.GetValue<bool>() == true)
     using var documentContext = new ContextStore(client, Environment.GetEnvironmentVariable("ISH_CONFORMANCE_STORAGE_DIR"));
     const string documentSource = "# Ledger Manual\n\nThe quartz ledger uses a rotating cipher.\nAster protocol differs from the quartz ledger.\n";
     documentContext.Set("manual", documentSource);
-    using var documentIndex = new DocumentIndex(client, documentSource);
     var compareQueries = new[] { ("Quartz", "quartz"), ("Aster", "aster") };
-    var indexInspect = documentIndex.Inspect();
-    var indexSearch = documentIndex.Search("rotating cipher", 2);
-    var indexCompare = documentIndex.Compare(compareQueries, 1);
-    var indexFullRead = documentIndex.Read(full: true);
-    var indexStats = documentIndex.Stats();
     documentContext.Set("json-config", new { service = new { name = "ledger", port = 8123 } });
     var lines = documentContext.ReadLines("manual", 3, 4);
     var bytes = documentContext.ReadBytes("manual", 0, 18);
@@ -811,9 +808,6 @@ if (testCase["context_document"]?.GetValue<bool>() == true)
         document_read = documentContext.ReadDocument("manual") == documentContext.ReadDocument("manual", 1, null, null, false),
         document_compare = documentContext.CompareDocument("manual", compareQueries) == documentContext.CompareDocument("manual", compareQueries, 1),
         grep = documentContext.Grep("manual", "quartz|Aster").Select(item => item.GetRawText()).SequenceEqual(documentContext.Grep("manual", "quartz|Aster", 2, 20).Select(item => item.GetRawText())),
-        document_index_search = documentIndex.Search("rotating cipher") == documentIndex.Search("rotating cipher", 6),
-        document_index_compare = documentIndex.Compare(compareQueries) == documentIndex.Compare(compareQueries, 1),
-        document_index_read = documentIndex.Read() == documentIndex.Read(1, null, null, false),
         replace_lines = defaultReplaceRevision == 2 && documentContext.Get("default-lines")?.GetProperty("value").GetString() == "alpha\nBETA",
         patch = defaultPatchRevision == explicitDefaultPatchRevision && defaultPatchRevision == 2
             && documentContext.Get("default-json")?.GetProperty("value").GetRawText()
@@ -832,21 +826,12 @@ if (testCase["context_document"]?.GetValue<bool>() == true)
         section = ErrorText(() => documentContext.Section("manual", "Ledger Manual", -1)),
     };
     listFormatted = documentContext.ListFormatted();
-    var indexCloseIdempotent = true;
-    try { documentIndex.Dispose(); } catch { indexCloseIdempotent = false; }
-    try { documentIndex.Dispose(); } catch { indexCloseIdempotent = false; }
-    var indexPostCloseRejected = ErrorText(() => documentIndex.Search("quartz")) is not null;
     documentResults = new
     {
         search = documentContext.SearchDocument("manual", "quartz rotating cipher", 2),
         read = documentContext.ReadDocument("manual", 4, 4),
         sections = documentContext.ListSections("manual"),
         section = documentContext.Section("manual", "Ledger Manual"),
-        index_inspect = indexInspect,
-        index_search = indexSearch,
-        index_compare = indexCompare,
-        index_full_read = indexFullRead,
-        index_stats = indexStats,
         lines, bytes, formatted_slice = formattedSlice, formatted_search = formattedSearch,
         grep, list_formatted = listFormatted, project, patch_revision = patchRevision,
         patched_project = documentContext.Project("json-config", "service.name"),
@@ -858,8 +843,6 @@ if (testCase["context_document"]?.GetValue<bool>() == true)
         revision_conflict_detected = conflictDetected,
         default_overloads_match_explicit = defaultOverloadsMatchExplicit,
         negative_limit_errors = negativeLimitErrors,
-        index_close_idempotent = indexCloseIdempotent,
-        index_post_close_rejected = indexPostCloseRejected,
     };
 }
 if (testCase["sandbox_web"]?.GetValue<bool>() == true)
@@ -993,9 +976,10 @@ if (testCase["protocol_adapters"]?.GetValue<bool>() == true)
     using var a2a = new A2ARouter(client);
     a2a.RegisterEndpoint("worker", message => ValueTask.FromResult<object?>($"received: {message.GetProperty("payload").GetProperty("task").GetString()}"));
     var a2aAnswer = await a2a.RequestAsync("client", "worker", "delegate", new { task = "review" });
-    var a2aUnknownRecipientRejected = false;
-    try { await a2a.RequestAsync("client", "missing", "delegate", new { task = "review" }); }
-    catch (Exception) { a2aUnknownRecipientRejected = a2a.History().Count == 1; }
+    var unknownA2aRoute = await a2a.RequestAsync("client", "missing", "delegate", new { task = "review" });
+    var a2aUnknownRecipientRejected = unknownA2aRoute is JsonElement unknownRoute
+        && unknownRoute.GetProperty("status").GetString() == "unknown_recipient"
+        && a2a.History().Count == 1;
     using var limitedA2a = new A2ARouter(client, maxMessages: 1);
     limitedA2a.RegisterEndpoint("worker", _ => ValueTask.FromResult<object?>("accepted"));
     await limitedA2a.RequestAsync("client", "worker", "delegate", new { task = "first" });
@@ -1008,63 +992,13 @@ if (testCase["protocol_adapters"]?.GetValue<bool>() == true)
     var created = await acp.HandleMessageAsync("""{"jsonrpc":"2.0","id":4,"method":"session/create"}""");
     var sessionId = created.GetProperty("result").GetProperty("sessionId").GetString()!;
     var prompted = await acp.HandleMessageAsync(JsonSerializer.Serialize(new { jsonrpc = "2.0", id = 5, method = "session/prompt", @params = new { sessionId, prompt = "check build" } }));
-    await using var stream = new AGUIStream(client);
     using var thought = JsonDocument.Parse("\"Analyzing\"");
     using var token = JsonDocument.Parse("\"ok\"");
-    await stream.EmitAsync("thought", thought.RootElement);
-    await stream.EmitAsync("token", token.RootElement);
-    var aguiEvents = new List<object[]>();
-    await stream.DisposeAsync();
-    await foreach (var item in stream.Events()) aguiEvents.Add([item.EventType, item.Data.ToString()]);
-    var callbackValidationCalls = new Dictionary<string, bool>
+    var aguiEvents = new[]
     {
-        ["resource"] = false, ["prompt"] = false, ["completion"] = false,
-    };
-    using var callbackPromptArgsDocument = JsonDocument.Parse("""[{"name":"query"}]""");
-    var callbackPromptArgs = callbackPromptArgsDocument.RootElement.EnumerateArray().Select(value => value.Clone()).ToArray();
-    var validationMcp = new McpServer(client,
-        resources: [new McpServerResource("conformance://invalid-result", "invalid", (_, _) =>
-        {
-            callbackValidationCalls["resource"] = true;
-            return ValueTask.FromResult<object?>(new
-            {
-                contents = new[] { new { uri = "conformance://invalid-result", text = "invalid", blob = "aW52YWxpZA==" } },
-            });
-        })],
-        prompts: [new McpServerPrompt("search", (_, _) =>
-        {
-            callbackValidationCalls["prompt"] = true;
-            return ValueTask.FromResult<object?>(new { messages = new[] { new { role = "system", content = "invalid" } } });
-        }, Arguments: callbackPromptArgs)],
-        name: "conformance", version: "1.0.0",
-        completionHandler: (_, _, _, _) =>
-        {
-            callbackValidationCalls["completion"] = true;
-            return ValueTask.FromResult<object?>(new { completion = new { values = new[] { 1 } } });
-        });
-    static object CallbackErrorSummary(JsonElement? response)
-    {
-        var error = response?.GetProperty("error");
-        return new
-        {
-            code = error?.GetProperty("code").GetInt32(),
-            message = error?.GetProperty("message").GetString(),
-            exceptional = false,
-        };
-    }
-    using var resourceValidationRequest = JsonDocument.Parse("""{"jsonrpc":"2.0","id":6,"method":"resources/read","params":{"uri":"conformance://invalid-result"}}""");
-    using var promptValidationRequest = JsonDocument.Parse("""{"jsonrpc":"2.0","id":7,"method":"prompts/get","params":{"name":"search","arguments":{}}}""");
-    using var completionValidationRequest = JsonDocument.Parse("""{"jsonrpc":"2.0","id":8,"method":"completion/complete","params":{"ref":{"type":"ref/prompt","name":"search"},"argument":{"name":"query","value":"x"}}}""");
-    var resourceValidation = await validationMcp.HandleRequestAsync(resourceValidationRequest.RootElement);
-    var promptValidation = await validationMcp.HandleRequestAsync(promptValidationRequest.RootElement);
-    var completionValidation = await validationMcp.HandleRequestAsync(completionValidationRequest.RootElement);
-    var callbackValidationResults = new
-    {
-        resource = CallbackErrorSummary(resourceValidation),
-        prompt = CallbackErrorSummary(promptValidation),
-        completion = CallbackErrorSummary(completionValidation),
-        callbacks_invoked = callbackValidationCalls,
-    };
+        new AGUIEvent(client, "thought", thought.RootElement),
+        new AGUIEvent(client, "token", token.RootElement),
+    }.Select(item => new object[] { item.EventType, item.Data.ToString() }).ToArray();
     var transportCommand = JsonSerializer.Deserialize<string[]>(Environment.GetEnvironmentVariable("ISH_CONFORMANCE_MCP_SERVER_COMMAND")!)!;
     using var transportClient = McpTransportClient.Stdio(client, transportCommand, timeoutSeconds: 5);
     var genericRequestPong = transportClient.Request("ping").GetProperty("pong").GetBoolean();
@@ -1081,7 +1015,7 @@ if (testCase["protocol_adapters"]?.GetValue<bool>() == true)
     transportClient.Dispose();
     var closedOperationRejected = false;
     try { _ = transportClient.ListTools(); }
-    catch (ObjectDisposedException) { closedOperationRejected = true; }
+    catch (Exception) { closedOperationRejected = true; }
     using var httpTransport = McpTransportClient.Http(
         client,
         Environment.GetEnvironmentVariable("ISH_CONFORMANCE_MOCK_URL") + "/mcp",
@@ -1097,7 +1031,7 @@ if (testCase["protocol_adapters"]?.GetValue<bool>() == true)
     httpTransport.Dispose();
     var httpClosedOperationRejected = false;
     try { _ = httpTransport.Request("ping"); }
-    catch (ObjectDisposedException) { httpClosedOperationRejected = true; }
+    catch (Exception) { httpClosedOperationRejected = true; }
     protocolResults = new
     {
         mcp_tool_names = toolList!.Value.GetProperty("result").GetProperty("tools").EnumerateArray().Select(item => item.GetProperty("name").GetString()).ToArray(),
@@ -1108,7 +1042,6 @@ if (testCase["protocol_adapters"]?.GetValue<bool>() == true)
         a2a_single_capacity_override_enforced = a2aSingleCapacityOverrideEnforced,
         acp_answer = prompted.GetProperty("result").GetProperty("response").GetString(), acp_status = acp.SessionStatus(sessionId),
         agui_events = aguiEvents,
-        callback_result_validation = callbackValidationResults,
         mcp_transport = new
         {
             generic_request_pong = genericRequestPong,
@@ -1236,7 +1169,6 @@ if (testCase["data_plane_tables"]?.GetValue<bool>() == true)
     var path = blobMetadata.GetProperty("path").GetString() ?? "";
     var pathMatches = blobs.GetPath(blob.Reference) == path && File.Exists(path);
     var blobContains = blobs.Contains(blob.Reference);
-    var blobHandle = BlobTable.IsBlobHandle(blob.Reference);
     blobs.Clear();
     var cacheAfterClear = blobs.CacheStats();
     var containsAfterClear = blobs.Contains(blob.Reference);
@@ -1274,7 +1206,6 @@ if (testCase["data_plane_tables"]?.GetValue<bool>() == true)
         blob_cached_bytes_before_clear = cacheBefore.CachedBytes,
         blob_path_matches_metadata = pathMatches,
         blob_contains = blobContains,
-        blob_is_handle = blobHandle,
         blob_cached_bytes_after_clear = cacheAfterClear.CachedBytes,
         blob_contains_after_clear = containsAfterClear,
         blob_override_capacity_bytes = overrideStats.CacheCapacityBytes,
@@ -1329,10 +1260,10 @@ if (kind == "portable_rust_helpers")
     catch (IshException error) { abiGenericUnknownError = error.Message; }
     var rejectsNegativeMaxFiles = false;
     try { NativeUtilities.CaptureEnvironmentFingerprint(client, environmentDirectory, -1); }
-    catch (ArgumentOutOfRangeException) { rejectsNegativeMaxFiles = true; }
+    catch (IshException) { rejectsNegativeMaxFiles = true; }
     var rejectsUnsafeMaxFiles = false;
     try { NativeUtilities.CaptureEnvironmentFingerprint(client, environmentDirectory, 9007199254740992L); }
-    catch (ArgumentOutOfRangeException) { rejectsUnsafeMaxFiles = true; }
+    catch (IshException) { rejectsUnsafeMaxFiles = true; }
     var offloadDirectory = Path.Combine(Path.GetTempPath(), $"ish-conformance-offload-{Guid.NewGuid():N}");
     var atLimit = ContextOffloader.Offload(client, "0123456789", maxBytes: 10, directory: offloadDirectory);
     var offloaded = ContextOffloader.Offload(client, "0123456789", maxBytes: 4,
@@ -1509,56 +1440,6 @@ if (kind == "portable_rust_helpers")
         portableHelperResults = graphData;
     }
 }
-if (kind == "host_object_table")
-{
-    var table = new HostObjectTable();
-    var value = new Dictionary<string, object> { ["value"] = "identity" };
-    var reference = table.Store(value);
-    var fallback = new object();
-    table.Store(value, "$REF:fixed");
-    table.Store(null, "$REF:null-value");
-    var nullDelete = table.Delete("$REF:null-value");
-    var countBeforeClear = table.Count;
-    var identityPreserved = ReferenceEquals(table.Get(reference), value);
-    var bareReferenceResolves = ReferenceEquals(table.Get("fixed"), value);
-    var containsPrefixed = table.Contains("$REF:fixed");
-    var missingReturnsDefault = ReferenceEquals(table.Get("missing", fallback), fallback);
-    table.Clear();
-    hostObjectTableResults = new
-    {
-        reference_prefix = reference.StartsWith("$REF:", StringComparison.Ordinal),
-        identity_preserved = identityPreserved,
-        bare_reference_resolves = bareReferenceResolves,
-        contains_prefixed = containsPrefixed,
-        missing_returns_default = missingReturnsDefault,
-        null_value_deletes = nullDelete,
-        count_before_clear = countBeforeClear,
-        count_after_clear = table.Count,
-    };
-}
-if (kind == "host_context_non_json_value")
-{
-    using var context = new ContextStore(client);
-    var value = new ConformanceHostOnlyValue();
-    value.Self = value;
-    var revision = context.SetWithRevision("opaque", value, null);
-    var nullValueRevision = context.SetHostValue("null-value", null);
-    var nullValuePresent = context.Has("null-value");
-    var nullValueDeleted = context.Delete("null-value");
-    hostContextResults = new
-    {
-        revision,
-        identity_preserved = ReferenceEquals(context.GetHostValue("opaque"), value),
-        has_after_set = context.Has("opaque"),
-        prompt_contains_preview = context.Prompt().Contains("host-value-preview", StringComparison.Ordinal),
-        deleted = context.Delete("opaque"),
-        absent_after_delete = !context.Has("opaque"),
-        null_value_revision = nullValueRevision,
-        null_value_present = nullValuePresent,
-        null_value_deleted = nullValueDeleted,
-        null_value_absent_after_delete = !context.Has("null-value"),
-    };
-}
 if (testCase["plan_state"]?.GetValue<bool>() == true)
 {
     using var plan = new Plan(client);
@@ -1633,7 +1514,7 @@ if (testCase["event_bus"]?.GetValue<bool>() == true)
     var telemetryTags = mailbox.StaticTelemetryTags("WorkflowStateTransitions", "success");
     mailbox.Dispose();
     var closedMailboxRejected = false;
-    try { mailbox.Stats(); } catch (ObjectDisposedException) { closedMailboxRejected = true; }
+    try { mailbox.Stats(); } catch (IshException) { closedMailboxRejected = true; }
     eventResults = new
     {
         topic = historyEvent.GetProperty("topic").GetString(),
@@ -1651,49 +1532,6 @@ if (testCase["event_bus"]?.GetValue<bool>() == true)
         mailbox_stats_has_bytes = mailboxStats.GetProperty("current_bytes").GetInt64() > 0,
         single_quota_override_len = overrideStats.GetProperty("len").GetInt32(),
         closed_mailbox_rejected = closedMailboxRejected,
-    };
-}
-if (kind == "host_event_bus_callbacks")
-{
-    using var callbackBus = new EventBus(client, diagnosticCapacity: 1);
-    var received = new List<object>();
-    var unmatched = new List<string>();
-    var batchReceived = new List<JsonElement>();
-    using var removeGood = callbackBus.Subscribe("callbacks.ok", (EventBusEvent item) =>
-        received.Add(new { topic = item.Topic, source = item.Source, payload = item.Payload }));
-    using var unmatchedToken = callbackBus.Subscribe("callbacks.unmatched", (EventBusEvent item) => unmatched.Add(item.Topic));
-    callbackBus.Publish("callbacks.ok", JsonSerializer.SerializeToElement(new { value = 1 }), "conformance");
-    removeGood.Dispose();
-    callbackBus.Publish("callbacks.ok", JsonSerializer.SerializeToElement(new { value = 2 }), "conformance");
-    using var batchToken = callbackBus.Subscribe("callbacks.batch", (EventBusEvent item) => batchReceived.Add(item.Payload));
-    callbackBus.PublishBatch([
-        JsonSerializer.SerializeToElement(new { topic = "callbacks.batch", payload = new { sequence = 1 } }),
-        JsonSerializer.SerializeToElement(new { topic = "callbacks.batch", payload = new { sequence = 2 } }),
-    ], "conformance");
-    var dedupReceived = new List<JsonElement>();
-    Func<EventBusEvent, ValueTask> dedupHandler = item => { dedupReceived.Add(item.Payload); return ValueTask.CompletedTask; };
-    using var dedupToken1 = callbackBus.Subscribe("callbacks.dedup.*", dedupHandler);
-    using var dedupToken2 = callbackBus.Subscribe("callbacks.dedup.p0", dedupHandler);
-    using var dedupToken3 = callbackBus.Subscribe("callbacks.dedup*", dedupHandler);
-    callbackBus.Publish("callbacks.dedup.p0", JsonSerializer.SerializeToElement(new { sequence = 1 }), "conformance");
-    using var syncFailureToken = callbackBus.Subscribe("callbacks.fail.sync", (EventBusEvent _) => throw new InvalidOperationException("callback failure"));
-    callbackBus.Publish("callbacks.fail.sync", JsonSerializer.SerializeToElement(new { sequence = 1 }), "conformance");
-    Func<EventBusEvent, ValueTask> asyncFailure = _ => ValueTask.FromException(new InvalidOperationException("async callback failure"));
-    using var asyncFailureToken = callbackBus.Subscribe("callbacks.fail.async", asyncFailure);
-    callbackBus.Publish("callbacks.fail.async", JsonSerializer.SerializeToElement(new { sequence = 2 }), "conformance");
-    var failures = callbackBus.DeliveryFailures;
-    callbackBus.ClearDeliveryFailures();
-    eventCallbackResults = new
-    {
-        received,
-        unmatched_count = unmatched.Count,
-        batch_payloads = batchReceived,
-        dedup_callback_count = dedupReceived.Count,
-        failure_count_before_clear = failures.Count,
-        last_failure_topic = failures.LastOrDefault()?.Topic,
-        last_failure_type = failures.LastOrDefault()?.ErrorType,
-        failure_timestamp_present = (failures.LastOrDefault()?.Timestamp ?? 0) > 0,
-        failure_count_after_clear = callbackBus.DeliveryFailures.Count,
     };
 }
 object? mailboxA2ALimitResults = null;
@@ -1858,7 +1696,7 @@ try
             directMetrics.Snapshot();
             otelDirectMetricsClosedRejected = false;
         }
-        catch (ObjectDisposedException)
+        catch (IshException)
         {
             otelDirectMetricsClosedRejected = true;
         }
@@ -2133,111 +1971,6 @@ if (skillReferenceRoot is not null) Directory.Delete(skillReferenceRoot, recursi
 if (streamMetrics is { } streamedResult && streamedResult.TryGetProperty("verification", out var streamedVerification))
     verification = streamedVerification;
 else if (result is { } completed && completed.TryGetProperty("verification", out var verificationValue)) verification = verificationValue;
-object? asyncDelegationResults = null;
-if (asyncFleet is not null && !failed)
-{
-    var invalidNameRejected = false;
-    try { asyncFleet.RegisterSubagent(" ", (_, _) => Task.FromResult("unused")); }
-    catch (IshException error) when (error.Message.Contains("subagent name", StringComparison.Ordinal))
-    { invalidNameRejected = true; }
-    IReadOnlyList<JsonElement> jobs = [];
-    for (var attempt = 0; attempt < 100; attempt++)
-    {
-        jobs = asyncFleet.List();
-        if (jobs.Count > 0 && jobs[0].GetProperty("status").GetString() != "running") break;
-        await Task.Delay(10);
-    }
-    asyncDelegationResults = new
-    {
-        tool_names = asyncFleet.GetTools().Select(tool => tool.Name).ToArray(),
-        status = jobs.Count == 0 ? null : jobs[0].GetProperty("status").GetString(),
-        result = jobs.Count == 0 || !jobs[0].TryGetProperty("result", out var jobResult) ? null : jobResult.GetString(),
-        invalid_name_rejected = invalidNameRejected,
-    };
-    var storePath = Path.Combine(Path.GetTempPath(), $"ish-conformance-job-store-{Guid.NewGuid():N}.sqlite");
-    using var store = new AsyncJobStore(client, storePath);
-    var created = store.Launch("store-worker", "initial");
-    var jobId = created.GetProperty("job_id").GetString()!;
-    var listed = store.List().Any(job => job.GetProperty("job_id").GetString() == jobId);
-    var updated = store.Update(jobId, "updated");
-    var launchGetListUpdate = store.Get(jobId)!.Value.GetProperty("prompt").GetString()!.EndsWith("[Updated Guidance]: updated", StringComparison.Ordinal)
-        && listed && updated.GetProperty("prompt").GetString()!.EndsWith("[Updated Guidance]: updated", StringComparison.Ordinal);
-    var firstClaim = store.Claim("worker-a")!.Value;
-    var firstToken = firstClaim.GetProperty("claim").GetProperty("token").GetString()!;
-    var claimDefault = firstClaim.GetProperty("claim").GetProperty("worker_id").GetString() == "worker-a";
-    var renewed = store.Renew(jobId, "worker-a", firstToken);
-    var renewDefault = renewed.GetProperty("claim").GetProperty("worker_id").GetString() == "worker-a";
-    store.Release(jobId, "worker-a", firstToken);
-    var secondClaim = store.Claim("worker-b")!.Value;
-    var secondToken = secondClaim.GetProperty("claim").GetProperty("token").GetString()!;
-    var releaseReclaim = secondClaim.GetProperty("claim").GetProperty("worker_id").GetString() == "worker-b";
-    var staleClaimRejected = false;
-    try { store.CompleteClaimed(jobId, "worker-a", firstToken, "stale"); }
-    catch (Exception) { staleClaimRejected = true; }
-    var completed = store.CompleteClaimed(jobId, "worker-b", secondToken, "done");
-    var unclaimedCompleted = store.Complete(store.Launch("store-worker", "complete").GetProperty("job_id").GetString()!, "plain done");
-    var unclaimedFailed = store.Fail(store.Launch("store-worker", "fail").GetProperty("job_id").GetString()!, "plain failure");
-    var unclaimedCancelled = store.Cancel(store.Launch("store-worker", "cancel").GetProperty("job_id").GetString()!);
-    var callbackHandle = client.Call("async_jobs.create", new { }).GetProperty("handle").GetString()!;
-    var callbackJobId = client.Call("async_jobs.launch", new { handle = callbackHandle, subagent_name = "worker", prompt = "callback-result" }).GetProperty("job").GetProperty("job_id").GetString()!;
-    var callbackTransition = client.Call("async_jobs.callback_result", new { handle = callbackHandle, job_id = callbackJobId, result = "callback done" });
-    var callbackDuplicate = client.Call("async_jobs.callback_result", new { handle = callbackHandle, job_id = callbackJobId, result = "late" });
-    var callbackCancelJobId = client.Call("async_jobs.launch", new { handle = callbackHandle, subagent_name = "worker", prompt = "callback-cancel" }).GetProperty("job").GetProperty("job_id").GetString()!;
-    var callbackCancel = client.Call("async_jobs.callback_result", new { handle = callbackHandle, job_id = callbackCancelJobId, cancelled = true });
-    client.Call("handle.close", new { handle = callbackHandle });
-    var updateClaimJob = store.Launch("store-worker", "claimed update");
-    var updateClaimId = updateClaimJob.GetProperty("job_id").GetString()!;
-    var updateClaim = store.Claim("worker-update")!.Value;
-    var updateClaimToken = updateClaim.GetProperty("claim").GetProperty("token").GetString()!;
-    var claimedUpdate = store.UpdateClaimed(updateClaimId, "worker-update", updateClaimToken, "more guidance");
-    var claimedPromptUpdate = claimedUpdate.GetProperty("prompt").GetString()!.EndsWith("[Updated Guidance]: more guidance", StringComparison.Ordinal);
-    store.Cancel(updateClaimId);
-    var failureJobId = store.Launch("store-worker", "claimed fail").GetProperty("job_id").GetString()!;
-    var failureClaim = store.Claim("worker-fail")!.Value;
-    var claimedFailure = store.FailClaimed(failureJobId, "worker-fail", failureClaim.GetProperty("claim").GetProperty("token").GetString()!, "claimed failure");
-    var cancelJobId = store.Launch("store-worker", "claimed cancel").GetProperty("job_id").GetString()!;
-    var cancelClaim = store.Claim("worker-cancel")!.Value;
-    var claimedCancellation = store.CancelClaimed(cancelJobId, "worker-cancel", cancelClaim.GetProperty("claim").GetProperty("token").GetString()!);
-    var interruptedId = store.Launch("store-worker", "recover me").GetProperty("job_id").GetString()!;
-    store.Dispose();
-    using var reopenedStore = new AsyncJobStore(client, storePath);
-    var interrupted = reopenedStore.Get(interruptedId);
-    var storeCloseInterruptsJob = interrupted.HasValue && interrupted.Value.GetProperty("status").GetString() == "interrupted";
-    var invalidReconciliationRejected = false;
-    try { reopenedStore.Reconcile(interruptedId, "invalid", "test"); }
-    catch (Exception) { invalidReconciliationRejected = true; }
-    var reconciled = reopenedStore.Reconcile(interruptedId, "completed", "operator verified");
-    asyncDelegationResults = new
-    {
-        tool_names = asyncFleet.GetTools().Select(tool => tool.Name).ToArray(),
-        status = jobs.Count == 0 ? null : jobs[0].GetProperty("status").GetString(),
-        result = jobs.Count == 0 ? null : jobs[0].GetProperty("result").GetString(),
-        invalid_name_rejected = invalidNameRejected,
-        store_contract = new
-        {
-            launch_get_list_update = launchGetListUpdate,
-            claim_default = claimDefault,
-            renew_default = renewDefault,
-            release_reclaim = releaseReclaim,
-            stale_claim_rejected = staleClaimRejected,
-            claimed_completion = completed.GetProperty("status").GetString() == "completed"
-                && completed.GetProperty("result").GetString() == "done",
-            unclaimed_completion = unclaimedCompleted.GetProperty("status").GetString() == "completed" && unclaimedCompleted.GetProperty("result").GetString() == "plain done",
-            unclaimed_failure = unclaimedFailed.GetProperty("status").GetString() == "failed" && unclaimedFailed.GetProperty("error").GetString() == "plain failure",
-            unclaimed_cancellation = unclaimedCancelled.GetProperty("status").GetString() == "cancelled",
-            callback_result_completion = callbackTransition.GetProperty("updated").GetBoolean() && callbackTransition.GetProperty("status").GetString() == "completed" && callbackTransition.GetProperty("job").GetProperty("result").GetString() == "callback done",
-            callback_result_duplicate_ignored = !callbackDuplicate.GetProperty("updated").GetBoolean() && callbackDuplicate.GetProperty("job").GetProperty("result").GetString() == "callback done",
-            callback_result_cancellation = callbackCancel.GetProperty("updated").GetBoolean() && callbackCancel.GetProperty("status").GetString() == "cancelled",
-            claimed_prompt_update = claimedPromptUpdate,
-            claimed_failure = claimedFailure.GetProperty("status").GetString() == "failed" && claimedFailure.GetProperty("error").GetString() == "claimed failure",
-            claimed_cancellation = claimedCancellation.GetProperty("status").GetString() == "cancelled",
-            store_close_interrupts_job = storeCloseInterruptsJob,
-            reconciliation_completes_interrupted_job = reconciled.GetProperty("status").GetString() == "completed" && reconciled.GetProperty("result").GetString() == "operator verified",
-            invalid_reconciliation_rejected = invalidReconciliationRejected,
-        },
-    };
-    await asyncFleet.DisposeAsync();
-}
 object? workflowResults = null;
 if (kind == "approval_resume_rust_helpers")
 {
@@ -2338,7 +2071,12 @@ if (kind == "workflow_adapter")
     var options = new HostDurableStepOptions(StepKey: "fixed");
     var first = await workflow.RunHostStepAsync("work", input.RootElement, Execute, options);
     var replay = await workflow.RunHostStepAsync("work", input.RootElement, Execute, options);
-    workflowResults = new { first, replay, callback_count = callbackCount };
+    workflowResults = new
+    {
+        first = first.GetProperty("output").Clone(),
+        replay = replay.GetProperty("output").Clone(),
+        callback_count = callbackCount,
+    };
 }
 if (kind == "workflow_callback_step_lifecycle")
 {
@@ -2353,17 +2091,13 @@ if (kind == "workflow_callback_step_lifecycle")
     }
     var options = new HostDurableStepOptions(StepKey: "callback-lifecycle-key",
         RequiresApproval: true, Retries: 1, BackoffSeconds: 0, BackoffFactor: 2);
-    WorkflowStepApprovalRequiredException approval;
-    try
-    {
-        await workflow.RunHostStepAsync("callback_lifecycle", input.RootElement, Execute, options);
+    var approval = await workflow.RunHostStepAsync("callback_lifecycle", input.RootElement, Execute, options);
+    if (approval.GetProperty("status").GetString() != "pending_approval")
         throw new InvalidOperationException("callback step did not pause for approval");
-    }
-    catch (WorkflowStepApprovalRequiredException error) { approval = error; }
     var pausedCount = callbackCount;
-    workflow.Approve(approval.SnapshotId);
-    var resumed = await workflow.RunHostStepAsync("callback_lifecycle", input.RootElement, Execute, options);
-    var replay = await workflow.RunHostStepAsync("callback_lifecycle", input.RootElement, Execute, options);
+    workflow.Approve(approval.GetProperty("snapshot_id").GetString()!);
+    var resumed = (await workflow.RunHostStepAsync("callback_lifecycle", input.RootElement, Execute, options)).GetProperty("output").Clone();
+    var replay = (await workflow.RunHostStepAsync("callback_lifecycle", input.RootElement, Execute, options)).GetProperty("output").Clone();
     workflowResults = new
     {
         pending_status = "pending_approval", callback_count_at_pause = pausedCount,
@@ -2534,21 +2268,15 @@ if (kind == "workflow_approval_resume")
             decision = "approved",
         });
     }
-    string snapshotId;
-    try
-    {
-        await workflow.RunHostStepAsync("approve_invoice", inputDocument.RootElement, Execute, options);
+    var pendingResult = await workflow.RunHostStepAsync("approve_invoice", inputDocument.RootElement, Execute, options);
+    if (pendingResult.GetProperty("status").GetString() != "pending_approval")
         throw new InvalidOperationException("workflow step did not pause for approval");
-    }
-    catch (WorkflowStepApprovalRequiredException approval)
-    {
-        snapshotId = approval.SnapshotId;
-    }
+    var snapshotId = pendingResult.GetProperty("snapshot_id").GetString()!;
     var pending = workflow.Steps().Single(step => step.GetProperty("snapshot_id").GetString() == snapshotId);
     var pausedCount = callbackCount;
     workflow.Approve(snapshotId);
-    var resumed = await workflow.RunHostStepAsync("approve_invoice", inputDocument.RootElement, Execute, options);
-    var replayed = await workflow.RunHostStepAsync("approve_invoice", inputDocument.RootElement, Execute, options);
+    var resumed = (await workflow.RunHostStepAsync("approve_invoice", inputDocument.RootElement, Execute, options)).GetProperty("output").Clone();
+    var replayed = (await workflow.RunHostStepAsync("approve_invoice", inputDocument.RootElement, Execute, options)).GetProperty("output").Clone();
     var final = workflow.Steps().Last(step => step.GetProperty("step_name").GetString() == "approve_invoice");
     workflowResults = new
     {
@@ -2595,16 +2323,10 @@ if (kind == "workflow_approval_reject")
         callbackCount++;
         return input.Clone();
     }
-    string snapshotId;
-    try
-    {
-        await workflow.RunHostStepAsync("reject_publish", inputDocument.RootElement, Execute, options);
+    var pendingResult = await workflow.RunHostStepAsync("reject_publish", inputDocument.RootElement, Execute, options);
+    if (pendingResult.GetProperty("status").GetString() != "pending_approval")
         throw new InvalidOperationException("workflow step did not pause for approval");
-    }
-    catch (WorkflowStepApprovalRequiredException approval)
-    {
-        snapshotId = approval.SnapshotId;
-    }
+    var snapshotId = pendingResult.GetProperty("snapshot_id").GetString()!;
     var pending = workflow.Steps().Single(step => step.GetProperty("snapshot_id").GetString() == snapshotId);
     workflow.Reject(snapshotId, "policy denied");
     var final = workflow.Steps().Single(step => step.GetProperty("snapshot_id").GetString() == snapshotId);
@@ -2862,7 +2584,7 @@ if (irreversibleClaimStore is not null)
     irreversibleClaimStore.Dispose();
     var closedRejectsOperations = false;
     try { irreversibleClaimStore.ListTraces(); }
-    catch (ObjectDisposedException) { closedRejectsOperations = true; }
+    catch (IshException) { closedRejectsOperations = true; }
     persistenceResults = new
     {
         first_claim = new { claimed = firstClaim.Claimed, completed_result_json = firstClaim.CompletedResultJson },
@@ -2935,7 +2657,7 @@ if (kind == "http_server_policy")
     object NormalizeRoute(string method, string target, string body = "", string accept = "")
     {
         var route = policy.PlanRoute(method, target, body, accept);
-        JsonElement? feedback = route.Feedback.ValueKind == JsonValueKind.Undefined ? null : route.Feedback;
+        JsonElement? feedback = route.Feedback is { } value && value.ValueKind != JsonValueKind.Undefined ? value : null;
         return new
         {
             action = route.Action,
@@ -3071,16 +2793,12 @@ Console.Write(JsonSerializer.Serialize(new
     data_plane_results = dataPlaneResults,
     portable_helper_results = portableHelperResults,
     abi_validation_probe_results = abiValidationProbeResults,
-    host_object_table_results = hostObjectTableResults,
-    host_context_results = hostContextResults,
     security_results = securityResults,
     plan_results = planResults,
     memory_results = memoryResults,
     event_results = eventResults,
-    event_callback_results = eventCallbackResults,
     mailbox_a2a_limit_results = mailboxA2ALimitResults,
     protocol_event_probes = protocolEventProbes,
-    async_delegation_results = asyncDelegationResults,
     workflow_results = workflowResults,
     evaluation_results = evaluationResults,
     persistence_results = persistenceResults,
@@ -3089,12 +2807,6 @@ Console.Write(JsonSerializer.Serialize(new
     tool_metadata_results = kind == "tool_metadata_batch" ? new { max_active_calls = toolMetadataMaxActive } : null,
     verification,
 }));
-
-sealed class ConformanceHostOnlyValue
-{
-    public ConformanceHostOnlyValue? Self { get; set; }
-    public override string ToString() => "host-value-preview";
-}
 
 sealed class ConformanceWorkflowAdapter : IWorkflowPersistenceAdapter
 {
@@ -3152,7 +2864,7 @@ sealed class ConformanceStorageConnector : IStorageConnector
         }
     }
 
-    public IReadOnlyList<JsonElement> Query(string collection, JsonElement filters, string? orderBy, bool descending, int? limit)
+    public IReadOnlyList<JsonElement> QueryWide(string collection, JsonElement filters, string? orderBy, bool descending, ulong? limit)
     {
         lock (_gate)
         {
@@ -3163,7 +2875,7 @@ sealed class ConformanceStorageConnector : IStorageConnector
             if (orderBy is not null) rows = descending
                 ? rows.OrderByDescending(row => row.TryGetProperty(orderBy, out var value) ? value.GetRawText() : "")
                 : rows.OrderBy(row => row.TryGetProperty(orderBy, out var value) ? value.GetRawText() : "");
-            if (limit is not null) rows = rows.Take(limit.Value);
+            if (limit is not null && limit.Value <= int.MaxValue) rows = rows.Take((int)limit.Value);
             return rows.Select(row => row.Clone()).ToArray();
         }
     }

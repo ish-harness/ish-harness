@@ -34,13 +34,11 @@ public final class AsyncJobStore implements AutoCloseable {
   }
 
   public JsonNode get(String jobId) {
-    ensureOpen();
     JsonNode value = invoke("async_jobs.get", Map.of("job_id", jobId)).get("job");
     return value == null || value.isNull() ? null : value.deepCopy();
   }
 
   public List<JsonNode> list() {
-    ensureOpen();
     List<JsonNode> result = new ArrayList<>();
     invoke("async_jobs.list", Map.of()).path("jobs").forEach(item -> result.add(item.deepCopy()));
     return List.copyOf(result);
@@ -79,7 +77,6 @@ public final class AsyncJobStore implements AutoCloseable {
   }
 
   public JsonNode claim(String workerId, double leaseSeconds) {
-    ensureOpen();
     JsonNode value =
         invoke("async_jobs.claim", Map.of("worker_id", workerId, "lease_seconds", leaseSeconds))
             .get("job");
@@ -87,7 +84,6 @@ public final class AsyncJobStore implements AutoCloseable {
   }
 
   public JsonNode claim(String workerId) {
-    ensureOpen();
     JsonNode value = invoke("async_jobs.claim", Map.of("worker_id", workerId)).get("job");
     return value == null || value.isNull() ? null : value.deepCopy();
   }
@@ -107,12 +103,10 @@ public final class AsyncJobStore implements AutoCloseable {
   }
 
   public JsonNode renew(String jobId, String workerId, String claimToken) {
-    ensureOpen();
     return job("async_jobs.renew", Map.of("job_id", jobId, "worker_id", workerId, "claim_token", claimToken));
   }
 
   public void release(String jobId, String workerId, String claimToken) {
-    ensureOpen();
     invoke(
         "async_jobs.release",
         Map.of("job_id", jobId, "worker_id", workerId, "claim_token", claimToken));
@@ -145,7 +139,6 @@ public final class AsyncJobStore implements AutoCloseable {
   }
 
   private JsonNode job(String operation, Map<String, ?> payload) {
-    ensureOpen();
     return invoke(operation, payload).path("job").deepCopy();
   }
 
@@ -153,10 +146,6 @@ public final class AsyncJobStore implements AutoCloseable {
     Map<String, Object> request = new LinkedHashMap<>(payload);
     request.put("handle", handle);
     return client.invoke(operation, JSON.valueToTree(request));
-  }
-
-  private void ensureOpen() {
-    if (closed) throw new IllegalStateException("AsyncJobStore is closed");
   }
 
   @Override

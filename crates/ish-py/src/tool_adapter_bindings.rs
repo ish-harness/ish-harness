@@ -524,11 +524,14 @@ impl ToolBackend for PyToolAdapter {
     }
 
     fn handle_resolution_mode(&self) -> ToolHandleResolutionMode {
-        // The Python adapter retains `$REF` markers to recover object identity
-        // and binary `$BLOB` bytes; CoreRunner performs portable handle policy
-        // checks and `$SOURCE_DATA` resolution before this adapter resolves
-        // host-specific values at the Python boundary.
-        ToolHandleResolutionMode::HostAdapter
+        // Only tools that explicitly request raw host references need Python
+        // to preserve opaque markers. Ordinary tools use Rust's portable
+        // resolver for ObjectTable and BlobTable handles.
+        if self.raw_handles() {
+            ToolHandleResolutionMode::HostAdapter
+        } else {
+            ToolHandleResolutionMode::Core
+        }
     }
 
     fn uses_staged_invocation(&self) -> bool {

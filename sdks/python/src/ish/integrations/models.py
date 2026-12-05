@@ -1,7 +1,6 @@
-import asyncio, json
+import json
 from dataclasses import dataclass
-from pathlib import Path
-from typing import Any, Callable, Optional, Protocol, Union
+from typing import Any, Callable, Optional, Protocol
 from ish import _ish_core
 from ish.primitives.types import ChatMessage, ModelResponse
 
@@ -64,61 +63,16 @@ class _RustDefaultModel:
         return self._generate_sync(messages, **kwargs)
 
 
-class MockModel:
-    __init__ = lambda self, responses=None: (
-        (
-            setattr(self, "responses", list(responses or [])),
-            setattr(self, "index", 0),
-            setattr(self, "call_history", []),
-        ),
-        None,
-    )[-1]
-    queue_response = lambda self, response: (self.responses.append(response), None)[-1]
-
-    def _generate_sync(
-        self, messages: list[ChatMessage], **kwargs: Any
-    ) -> ModelResponse:
-        self.call_history.append(messages)
-        r = (
-            self.responses[self.index]
-            if self.index < len(self.responses)
-            else {"content": "Mock default response"}
-        )
-        self.index += self.index < len(self.responses)
-        r = (
-            ModelResponse(
-                content=r.get("content", ""),
-                tool_calls=r.get("tool_calls", []),
-                prompt_tokens=r.get("prompt_tokens", 0),
-                completion_tokens=r.get("completion_tokens", 0),
-                reasoning_tokens=r.get("reasoning_tokens", 0),
-                cached_prompt_tokens=r.get("cached_prompt_tokens", 0),
-                cache_write_tokens=r.get("cache_write_tokens", 0),
-                estimated_cost_usd=r.get("estimated_cost_usd"),
-                cost_rate_provenance=r.get("cost_rate_provenance"),
-            )
-            if isinstance(r, dict)
-            else r
-        )
-        ((on_chunk := kwargs.get("on_chunk")) and r.content) and on_chunk(r.content)
-        return r
-
-    async def generate(
-        self, messages: list[ChatMessage], **kwargs: Any
-    ) -> ModelResponse:
-        return self._generate_sync(messages, **kwargs)
-
-
 class OpenAICompatibleModel:
     rust_provider = "openai_chat"
     def __init__(
-        self, model=None, base_url=None, api_key=None, temperature=None, timeout=120.0,
-        retry_attempts=3, prompt_cost_per_million_tokens=None,
+        self, model=None, base_url=None, api_key=None, temperature=None, timeout=None,
+        retry_attempts=None, prompt_cost_per_million_tokens=None,
         completion_cost_per_million_tokens=None, cost_rate_provenance=None,
         max_output_tokens=None, cached_prompt_cost_per_million_tokens=None,
         cache_write_cost_per_million_tokens=None, extra_headers=None, extra_body=None,
-        stream_options_include_usage=None, anthropic_prompt_caching=False,
-        reasoning_effort=None, store=False, **kwargs,
+        stream_options_include_usage=None, anthropic_prompt_caching=None,
+        reasoning_effort=None, store=None, **kwargs,
     ):
         legacy_max_tokens = kwargs.pop("max_tokens", None)
         normalized = json.loads(_ish_core.ish_invoke_json_py(
@@ -153,14 +107,29 @@ class OpenAICompatibleModel:
         self.anthropic_prompt_caching = anthropic_prompt_caching
         self.reasoning_effort, self.store = reasoning_effort, store
         encode = lambda value: json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False) if value is not None else None
+        native_options = {
+            "prompt_cost_per_million_tokens": prompt_cost_per_million_tokens,
+            "completion_cost_per_million_tokens": completion_cost_per_million_tokens,
+            "max_output_tokens": max_output_tokens,
+            "cost_rate_provenance_json": encode(cost_rate_provenance),
+            "cached_prompt_cost_per_million_tokens": cached_prompt_cost_per_million_tokens,
+            "cache_write_cost_per_million_tokens": cache_write_cost_per_million_tokens,
+            "extra_headers_json": encode(extra_headers),
+            "extra_body_json": encode(extra_body),
+            "stream_options_include_usage": stream_options_include_usage,
+            "reasoning_effort": reasoning_effort,
+        }
+        for key, value in (
+            ("timeout", timeout),
+            ("retry_attempts", retry_attempts),
+            ("anthropic_prompt_caching", anthropic_prompt_caching),
+            ("store", store),
+        ):
+            if value is not None:
+                native_options[key] = value
         self._native = _ish_core.NativeProviderModel(
-            self.rust_provider, self.model, self.base_url, self.api_key, temperature,
-            timeout, retry_attempts, prompt_cost_per_million_tokens,
-            completion_cost_per_million_tokens, max_output_tokens,
-            encode(cost_rate_provenance), cached_prompt_cost_per_million_tokens,
-            cache_write_cost_per_million_tokens, encode(extra_headers), encode(extra_body),
-            stream_options_include_usage, self.anthropic_prompt_caching,
-            reasoning_effort, store,
+            self.rust_provider, self.model, self.base_url, self.api_key,
+            temperature, **native_options,
         )
     _ish_rust_model_config = lambda self: {
         "provider": self.rust_provider,
@@ -168,8 +137,8 @@ class OpenAICompatibleModel:
         "base_url": self.base_url,
         "api_key": self.api_key,
         **({"temperature": self.temperature} if self.temperature is not None else {}),
-        "timeout": self.timeout,
-        "retry_attempts": self.retry_attempts,
+        **({"timeout": self.timeout} if self.timeout is not None else {}),
+        **({"retry_attempts": self.retry_attempts} if self.retry_attempts is not None else {}),
         "prompt_cost_per_million_tokens": self.prompt_cost_per_million_tokens,
         "completion_cost_per_million_tokens": self.completion_cost_per_million_tokens,
         "cached_prompt_cost_per_million_tokens": self.cached_prompt_cost_per_million_tokens,
@@ -179,9 +148,9 @@ class OpenAICompatibleModel:
         "extra_headers": self.extra_headers,
         "extra_body": self.extra_body,
         "stream_options_include_usage": self.stream_options_include_usage,
-        "anthropic_prompt_caching": self.anthropic_prompt_caching,
+        **({"anthropic_prompt_caching": self.anthropic_prompt_caching} if self.anthropic_prompt_caching is not None else {}),
         "reasoning_effort": self.reasoning_effort,
-        "store": self.store,
+        **({"store": self.store} if self.store is not None else {}),
     }
 
     async def aclose(self) -> None:
@@ -219,7 +188,6 @@ class OpenAICompatibleModel:
             estimated_cost_usd=raw.get("estimated_cost_usd"),
             cost_rate_provenance=raw.get("cost_rate_provenance"),
         )
-        ((on_chunk := kwargs.get("on_chunk")) and res.content) and on_chunk(res.content)
         return res
 
 
@@ -257,101 +225,6 @@ class OpenAIResponsesModel(OpenAICompatibleModel):
     rust_provider = "openai_responses"
 
 
-class LocalModel(OpenAICompatibleModel):
-    def __init__(
-        self,
-        model: str = "llama3.2",
-        endpoint: str = "http://localhost:11434/v1",
-        temperature: Optional[float] = None,
-        max_tokens: Optional[int] = None,
-        timeout: float = 30.0,
-        **kwargs: Any,
-    ):
-        (
-            max_tokens := kwargs.pop("max_output_tokens", None)
-        ) if max_tokens is None else "max_output_tokens" in kwargs and (
-            _ for _ in ()
-        ).throw(TypeError("Specify only one of max_output_tokens or max_tokens"))
-        self.max_tokens = self.max_output_tokens = max_tokens
-        super().__init__(
-            model,
-            endpoint,
-            "",
-            temperature,
-            timeout,
-            max_output_tokens=max_tokens,
-            **kwargs,
-        )
-
-
-class ReplayModel:
-    __init__ = lambda self, recorder=None, fixtures=None: (
-        (
-            setattr(self, "recorder", recorder),
-            setattr(self, "recorded", []),
-            setattr(self, "_fixtures", []),
-            setattr(self, "_cursor", 0),
-        ),
-        [
-            self._fixtures.append(
-                item
-                if isinstance(item, ModelResponse)
-                else ModelResponse(
-                    content=item.get("content", ""),
-                    tool_calls=item.get("tool_calls", []),
-                    model=item.get("model", "replay"),
-                    prompt_tokens=item.get("prompt_tokens", 0),
-                    completion_tokens=item.get("completion_tokens", 0),
-                )
-            )
-            for item in fixtures or []
-        ],
-        None,
-    )[-1]
-    queue_response = lambda self, response: (self._fixtures.append(response), None)[-1]
-
-    async def generate(
-        self, messages: list[ChatMessage], **kwargs: Any
-    ) -> ModelResponse:
-        on_chunk = kwargs.get("on_chunk")
-        if self.recorder:
-            res = self.recorder.generate(messages, **kwargs)
-            resp = await res if asyncio.iscoroutine(res) else res
-            self.recorded.append(resp)
-            return resp
-        if self._cursor < len(self._fixtures):
-            resp = self._fixtures[self._cursor]
-            self._cursor += 1
-            if on_chunk and resp.content:
-                res = on_chunk(resp.content)
-                if asyncio.iscoroutine(res):
-                    await res
-            return resp
-        return ModelResponse(
-            content="[ReplayModel: End of fixture stream reached]",
-            tool_calls=[],
-            model="replay",
-        )
-
-    save_fixtures = lambda self, path: (
-        (target := Path(path)),
-        target.parent.mkdir(parents=True, exist_ok=True),
-        target.write_text(
-            json.dumps(
-                [r.model_dump() for r in self.recorded or self._fixtures],
-                indent=2,
-                default=str,
-            ),
-            encoding="utf-8",
-        ),
-        None,
-    )[-1]
-
-    @classmethod
-    def load_fixtures(cls, path: Union[str, Path]) -> "ReplayModel":
-        return cls(fixtures=json.loads(Path(path).read_text(encoding="utf-8")))
-
-
 class ModelCascade:
     def __init__(self, providers):
         configs = [provider._ish_rust_model_config() for provider in providers]
@@ -381,9 +254,6 @@ def resolve_model(model: Any, **kwargs: Any) -> Any:
     if model is None:
         return _RustDefaultModel()
     if isinstance(model, str):
-        lower = model.lower()
-        if lower in ("mock", "replay", "test"):
-            return MockModel()
         provider = _ish_core.resolve_model_provider_py(
             model,
             kwargs.get("base_url"),

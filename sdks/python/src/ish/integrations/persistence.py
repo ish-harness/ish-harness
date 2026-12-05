@@ -524,13 +524,14 @@ class SQLiteLogger:
         error: Optional[str] = None,
         end_time: Optional[float] = None,
         duration_ms: Optional[float] = None,
+        status: str = "completed",
         **kwargs: Any,
     ) -> None:
         try:
             self._native.finish_trace(
                 trace_id,
                 end_time,
-                "completed" if not error else "failed",
+                status,
             )
         except Exception as exc:
             self._record_diagnostic("end_trace", exc)
@@ -845,26 +846,25 @@ class ConnectorPersistence(SQLiteLogger):
         if diagnostic_capacity is not None:
             self._native_logger.set_diagnostic_capacity(diagnostic_capacity)
 
-
-class InMemoryPersistence(SQLiteLogger):
-    def __init__(self, **kwargs: Any):
-        super().__init__(db_path=None)
-
-
-class SQLPersistence(SQLiteLogger):
-    def __init__(
+    async def end_trace(
         self,
-        dsn: str = "sqlite:///:memory:",
-        executor: Optional[Any] = None,
+        trace_id: str,
+        output_response: Optional[str] = None,
+        error: Optional[str] = None,
+        end_time: Optional[float] = None,
+        duration_ms: Optional[float] = None,
+        status: str = "completed",
         **kwargs: Any,
-    ):
-        executor is not None and (_ for _ in ()).throw(
-            NotImplementedError(
-                "Custom SQL executors are not a complete persistence backend; provide a custom persistence object instead"
-            )
+    ) -> None:
+        await super().end_trace(
+            trace_id=trace_id,
+            output_response=output_response,
+            error=error,
+            end_time=end_time,
+            duration_ms=duration_ms,
+            status=status,
+            **kwargs,
         )
-        super().__init__(db_path=dsn, **kwargs)
-        self.dsn, self.dialect = (dsn, "sqlite")
 
 
 PersistenceProvider = Any
@@ -876,5 +876,5 @@ def resolve_persistence(val: Any) -> Any:
     if not isinstance(val, str):
         return val
     if _ish_core.NativeSqliteWalLogger.path_is_memory(val):
-        return InMemoryPersistence()
+        return SQLiteLogger(db_path=val)
     return SQLiteLogger(db_path=val)

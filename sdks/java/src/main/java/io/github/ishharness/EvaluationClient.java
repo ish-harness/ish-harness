@@ -201,14 +201,7 @@ public final class EvaluationClient {
       if (handle != null) payload.put("handle", handle);
       if (runId != null) payload.put("run_id", runId);
     }
-    try {
-      return client.invoke("eval.run.prepare", payload);
-    } catch (IshClient.IshException error) {
-      if (error.getMessage() != null && error.getMessage().contains("already exists")) {
-        throw new IllegalArgumentException(error.getMessage(), error);
-      }
-      throw error;
-    }
+    return client.invoke("eval.run.prepare", payload);
   }
 
   JsonNode prepareScheduledRun(Collection<EvalCase> cases, int concurrency, boolean captureArtifact,
@@ -223,14 +216,7 @@ public final class EvaluationClient {
       if (handle != null) payload.put("handle", handle);
       if (runId != null) payload.put("run_id", runId);
     }
-    try {
-      return client.invoke("eval.run.prepare", payload);
-    } catch (IshClient.IshException error) {
-      if (error.getMessage() != null && error.getMessage().contains("already exists")) {
-        throw new IllegalArgumentException(error.getMessage(), error);
-      }
-      throw error;
-    }
+    return client.invoke("eval.run.prepare", payload);
   }
 
   String startRunCaseTimer() {
@@ -385,7 +371,11 @@ public final class EvaluationClient {
   }
 
   public List<JsonNode> listRuns(String persistenceHandle) {
-    return listRuns(persistenceHandle, 100);
+    List<JsonNode> runs = new ArrayList<>();
+    invoke("eval.run.list", Map.of("handle", persistenceHandle))
+        .path("runs")
+        .forEach(run -> runs.add(run.deepCopy()));
+    return List.copyOf(runs);
   }
 
   private JsonNode invoke(String operation, Map<String, ?> payload) {

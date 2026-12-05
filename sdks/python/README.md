@@ -59,7 +59,7 @@ ISH is designed from systems principles:
 | **Execution Loop** | — | **Rust-owned model/tool loop**; agents are not forced into workflow graphs. |
 | **Subagent Context** | — | **Isolated by default**, with explicit context forwarding and shared-context tools when requested. |
 | **Telemetry** | Heavy external SaaS dependencies (e.g. LangSmith). | **Embedded SQLite WAL** (`traces`, `spans`, `snapshots`, `memories`) out of the box. |
-| **Approval Gates** | Complex external state serializers and graph rewinding. | **Native State Snapshots** (`requires_approval=True`, `agent.resume(snapshot_id=...)`). |
+| **Approval Gates** | Complex external state serializers. | **Native State Snapshots** (`requires_approval=True`). |
 | **Web Server** | Heavy third-party frameworks (FastAPI, Starlette). | **Zero-Dependency Native HTTP & SSE Server** on `asyncio.start_server`. |
 | **Runtime dependencies** | No additional Python runtime packages are required by the SDK. | The wheel includes the native Rust extension; shared agent behavior is provided by the Rust core. |
 
@@ -83,6 +83,10 @@ expected_rev=...)` use the Rust context store's atomic optimistic-concurrency
 checks. The other SDKs expose the same behavior through typed context methods;
 omitting the revision preserves unconditional operations.
 
+`EventBus.subscribe(topic_pattern)` creates a Rust-backed subscription;
+`EventBus.poll(subscription)` reads pending messages. Publish and inbox methods
+are direct Rust operations. A shared callback dispatcher is future work.
+
 ### Context-window limits
 
 Pass `context_window_tokens` to `Agent` when the model endpoint has a known context limit. ISH then uses provider-reported prompt usage to calibrate a conservative estimate of the serialized conversation, and archives older history before the next model request when the remaining context budget is low. If the model wrapper exposes `max_output_tokens`, ISH reserves that completion budget; otherwise it reserves 20% of the context window plus a safety margin. The default `None` leaves current compaction behavior unchanged.
@@ -96,10 +100,9 @@ agent = Agent(
 ```
 
 `context_offload` is applied by the shared Rust runner and is available across
-all six SDKs. Pass `True` for the shared defaults, an integer byte threshold, or a
-`ContextOffloadInterceptor` to customize the byte limit, output directory, and
-preview length. The existing interceptor class remains available for direct
-use with Python lifecycle hooks.
+all six SDKs. Pass `True` for the shared defaults, an integer byte threshold, or
+a dictionary with `max_bytes`, `offload_dir`, and `preview_chars` to customize
+the shared policy.
 
 For direct use of the Rust artifact operation exposed by the other SDKs, call
 `ContextOffloader.offload(output, max_bytes=..., directory=..., entity_name=...,
@@ -111,8 +114,9 @@ It receives a dictionary with `event`, `context`, and optional `chunk`; return
 an updated context dictionary to apply mutations. Awaitable callbacks run on
 the agent's captured event loop. `model_chunk` is best effort: its return value
 and callback errors are ignored, and awaitable callbacks are scheduled without
-waiting when the agent has a captured event loop. This API is additive; Python's
-`InterceptorRegistry` and `BaseInterceptor` retain their existing behavior.
+waiting when the agent has a captured event loop. This is the shared lifecycle
+callback API; Python does not add a separate interceptor registry or
+agent-level permission interceptor.
 
 ```python
 async def lifecycle(request):
@@ -127,12 +131,27 @@ agent = Agent(tools=[my_tool], native_lifecycle=lifecycle)
 
 ### 1. Basic Agent with Custom Tools
 
+Tool names, descriptions, and parameter schemas are explicit DTOs. Python type
+annotations and docstrings are not used to infer a model-facing schema.
+
 ```python
 import asyncio
 from ish import Agent, tool
 
 
-@tool
+@tool(
+    name="calculate_discount",
+    description="Calculate a discounted item price.",
+    parameters_schema={
+        "type": "object",
+        "properties": {
+            "price": {"type": "number"},
+            "discount_percent": {"type": "number"},
+        },
+        "required": ["price", "discount_percent"],
+        "additionalProperties": False,
+    },
+)
 async def calculate_discount(price: float, discount_percent: float) -> float:
     """Calculate discounted total price."""
     return price * (1.0 - (discount_percent / 100.0))
@@ -156,7 +175,7 @@ asyncio.run(main())
 
 ---
 
-### 2. Sandboxed filesystem, in-process evaluation
+### 2. Sandboxed filesystem, deterministic expression evaluation
 
 The harness includes 8 built-in filesystem tools (`read_file`, `write_file`, `edit_file`, `delete`, `ls`, `glob`, `grep`, `execute`). Their names, schemas, descriptions, and operation mappings come from the shared Rust catalog used by the other SDKs. Python's existing `filesystem_tools()` convenience API remains available. `fetch_page` also uses the shared Rust implementation exposed through all language SDKs. File operations are bounded to a configured root directory:
 
@@ -210,12 +229,14 @@ held by Python `Context` are host-local and are not restored across processes.
 
 ---
 
-### 3. Declarative Filesystem Permissions
+### 3. Permission Decisions
 
-Apply fine-grained, top-to-bottom security rules using glob patterns:
+Use the shared Rust permission manager to evaluate a request. It is not
+automatically attached to an `Agent`; the host callback or orchestration must
+apply the returned decision:
 
 ```python
-from ish import Agent, PermissionRule, filesystem_tools
+from ish import PermissionRule, PermissionsManager
 
 rules = [
     # Protect sensitive configuration files
@@ -224,11 +245,13 @@ rules = [
     PermissionRule(paths=["workspace/**"], operations=["read", "write"], mode="allow"),
 ]
 
-agent = Agent(
-    name="sandboxed_bot",
-    tools=filesystem_tools(root_dir="."),
-    permissions=rules,
-)
+permissions = PermissionsManager(rules=rules)
+try:
+    decision = permissions.explain("read", "workspace/README.md")
+    if not decision["allowed"]:
+        raise PermissionError(decision["reason"])
+finally:
+    permissions.close()
 ```
 
 For custom policy callbacks, set `sanitize_literal_arguments=True` to have the
@@ -237,6 +260,11 @@ tool arguments through the callback's `action="sanitize"` decision. Data
 handles remain on their existing resolution and sanitization path. The option
 defaults to `False`; Python's existing `DataPlanePolicy(mask_pii=True)` and
 `mask_secrets=True` behavior remains available without changing call sites.
+When native blob/object tables or native policy are attached, source-register
+references are resolved in Rust before a host tool callback. Set
+`resolve_source_data_in_rust=False` only to opt out of that Rust resolution;
+`$REF`/`$BLOB` handles still cross the callback boundary for Python object and
+byte conversion.
 
 ---
 
@@ -248,7 +276,17 @@ Pause destructive or sensitive actions for human approval:
 from ish import Agent, tool, ApprovalRequired
 
 
-@tool(requires_approval=True)
+@tool(
+    name="drop_database",
+    description="Drop a database after human approval.",
+    requires_approval=True,
+    parameters_schema={
+        "type": "object",
+        "properties": {"db_name": {"type": "string"}},
+        "required": ["db_name"],
+        "additionalProperties": False,
+    },
+)
 async def drop_database(db_name: str) -> str:
     """Dangerous operation requiring human sign-off."""
     return f"Database '{db_name}' dropped."
@@ -260,29 +298,15 @@ try:
     await agent.run("Please drop the analytics database.")
 except ApprovalRequired as signal:
     print(f"Paused for approval! Snapshot ID: {signal.snapshot_id}")
-    # Resume with approval
-    result = await agent.resume(snapshot_id=signal.snapshot_id, approved=True)
 ```
 
 ---
 
-### 5. Structured Task Planning
+### 5. Plan State
 
-Equip agents with an explicit execution plan:
-
-```python
-from ish import Agent
-
-agent = Agent(
-    name="planner",
-    planner=True,  # Injects update_plan tool and tracks step status (pending, in_progress, completed)
-)
-```
-
-The `update_plan` input schema is defined in Rust and shared with the other
-SDKs' `Plan.agentTools()` / `Plan.AgentTools()` descriptors. Python keeps its
-async callable adapter while plan state, normalization, and Markdown rendering
-remain in Rust.
+`Plan` is a Rust-backed state container for structured plan steps. It does not
+automatically mount an `update_plan` tool on `Agent`; pass a shared tool
+descriptor from your application if the model should update a plan.
 
 ---
 
@@ -302,25 +326,18 @@ skills.add_search_path("./skills")
 
 agent = Agent(
     name="lead_engineer",
-    memory=memory,
+    instructions=memory.get_system_prompt_block(),
+    tools=memory.get_tools(),
     skills=skills,
 )
 ```
 
 ---
 
-### 7. Isolated subagents, parallel fleet
+### 7. Isolated subagents
 
 ```python
-from ish import Agent, AsyncDelegationFleet
-
-# Isolated synchronous subagent (single handoff, zero context bloat)
-analyst = Agent(name="analyst", instructions="Analyze financial data.")
-supervisor = Agent(name="manager", subagents=[analyst])
-
-# Declarative portable child definition; Rust runs the same dispatcher used by
-# TypeScript, C#, and Java. Child tool names must be registered by the parent.
-from ish import SubagentDefinition
+from ish import Agent, SubagentDefinition
 
 portable_manager = Agent(
     name="portable-manager",
@@ -336,16 +353,7 @@ portable_manager = Agent(
         )
     ],
 )
-
-# Non-blocking parallel background subagent fleet with mid-flight steering
-fleet = AsyncDelegationFleet(subagents=[analyst])
-lead = Agent(
-    name="fleet_commander",
-    tools=fleet.get_tools(),  # launch_subagent, check_subagent, update_subagent, cancel_subagent, list_subagents
-)
 ```
-
----
 
 ### 8. Real-time streaming, native HTTP/SSE server
 
@@ -378,42 +386,31 @@ subject to the same `max_body_bytes` limit as fixed-length bodies.
 
 ### 9. Durable Workflows
 
-Crash-resilient workflows with automatic step memoization and exponential backoff retries:
-
-The Python `@step` and `run_durable_step` interfaces remain available. They use
-the shared Rust workflow engine for replay, approval decisions, execution
-claims, retry policy, and durable result persistence; other language SDKs can
-run host callbacks through their corresponding `DurableWorkflow` APIs.
-Cancellation is recorded as a failed step with an uncertain execution claim;
-inspect it with `execution_claims(workflow_id)` and reconcile any external
-side effects before retrying.
+Rust owns workflow graph validation, progression, retries, and persistence.
+Python can pass callbacks requested by a Rust graph run:
 
 `RunnerCheckpointStore` inspects and explicitly reconciles durable checkpoints
 from the same Rust SQLite logger used by `Runner` and `Agent`; `flush()` drains
 pending writes.
 
 ```python
-from ish import workflow, step
+from ish import DurableWorkflow, SQLiteLogger
 
+async def fetch_user(state: dict) -> dict:
+    return {**state, "user": {"id": state["user_id"], "status": "active"}}
 
-@step(retries=3, backoff_seconds=1.0)
-async def fetch_user(user_id: str) -> dict:
-    return {"id": user_id, "status": "active"}
+async def process_account(state: dict) -> dict:
+    return {**state, "result": f"Processed {state['user']['id']}"}
 
+onboarding = DurableWorkflow(
+    persistence=SQLiteLogger(db_path="traces.db"),
+    workflow_id="wf_123",
+    entry="fetch_user",
+)
+onboarding.add_step("fetch_user", fetch_user).add_step("process_account", process_account)
+onboarding.add_edge("fetch_user", "process_account")
 
-@step
-async def process_account(user: dict) -> str:
-    return f"Processed {user['id']}"
-
-
-@workflow(name="onboarding_pipeline")
-async def onboarding_workflow(user_id: str) -> str:
-    user = await fetch_user(user_id)
-    return await process_account(user)
-
-
-# Run with workflow ID for durable replay
-result = await onboarding_workflow.run("usr_123", workflow_id="wf_123")
+result = await onboarding.run({"user_id": "usr_123"})
 ```
 
 ---

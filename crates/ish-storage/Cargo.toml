@@ -11,8 +11,8 @@ readme = "README.md"
 
 [dependencies]
 chrono.workspace = true
-ish-data-plane = { version = "0.1.0", path = "../ish-data-plane" }
-ish-eval = { version = "0.1.0", path = "../ish-eval" }
+ish-data-plane = { version = "0.1.1", path = "../ish-data-plane" }
+ish-eval = { version = "0.1.1", path = "../ish-eval" }
 parking_lot.workspace = true
 rusqlite.workspace = true
 serde.workspace = true

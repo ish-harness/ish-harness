@@ -164,274 +164,10 @@ func formatElapsedOneDecimal(startedAt float64, completedAt float64) string {
 	return strconv.FormatFloat(elapsed, 'f', -1, 64)
 }
 
-type asyncFleet struct {
-	client     *ish.IshClient
-	jobsHandle string
-	mu         sync.Mutex
-	subagents  []string
-	wg         sync.WaitGroup
-}
-
-func newAsyncFleet(client *ish.IshClient) (*asyncFleet, error) {
-	created, err := invoke(client, "async_jobs.create", map[string]any{})
-	if err != nil {
-		return nil, err
-	}
-	return &asyncFleet{
-		client:     client,
-		jobsHandle: asString(created["handle"]),
-		subagents:  []string{"worker"},
-	}, nil
-}
-
-func (f *asyncFleet) toolsDefinitions() []map[string]any {
-	schema := func(props map[string]any, required []string) map[string]any {
-		return map[string]any{
-			"type":       "object",
-			"properties": props,
-			"required":   required,
-		}
-	}
-	return []map[string]any{
-		{
-			"name":        "launch_subagent",
-			"description": "Launch a subagent asynchronously in the background. Returns a job_id immediately.",
-			"parameters": schema(map[string]any{
-				"subagent_name": map[string]any{"type": "string"},
-				"prompt":        map[string]any{"type": "string"},
-			}, []string{"subagent_name", "prompt"}),
-		},
-		{
-			"name":        "check_subagent",
-			"description": "Check the execution status and output of a background subagent by job_id.",
-			"parameters": schema(map[string]any{
-				"job_id": map[string]any{"type": "string"},
-			}, []string{"job_id"}),
-		},
-		{
-			"name":        "update_subagent",
-			"description": "Append guidance to the durable job record. This does not inject instructions into an already running callback.",
-			"parameters": schema(map[string]any{
-				"job_id":  map[string]any{"type": "string"},
-				"message": map[string]any{"type": "string"},
-			}, []string{"job_id", "message"}),
-		},
-		{
-			"name":        "cancel_subagent",
-			"description": "Cancel a running background subagent task.",
-			"parameters": schema(map[string]any{
-				"job_id": map[string]any{"type": "string"},
-			}, []string{"job_id"}),
-		},
-		{
-			"name":        "list_subagents",
-			"description": "List all background subagent jobs and their statuses.",
-			"parameters": map[string]any{
-				"type":       "object",
-				"properties": map[string]any{},
-			},
-		},
-		{
-			"name":        "reconcile_subagent",
-			"description": "Record an externally verified outcome for a job interrupted by process restart.",
-			"parameters": schema(map[string]any{
-				"job_id":  map[string]any{"type": "string"},
-				"outcome": map[string]any{"type": "string", "enum": []string{"completed", "failed", "cancelled"}},
-				"detail":  map[string]any{"type": "string"},
-			}, []string{"job_id", "outcome", "detail"}),
-		},
-	}
-}
-
-func (f *asyncFleet) executeTool(name string, args map[string]any) (string, error) {
-	switch name {
-	case "launch_subagent":
-		subagentName := asString(args["subagent_name"])
-		prompt := asString(args["prompt"])
-		f.mu.Lock()
-		found := false
-		for _, s := range f.subagents {
-			if s == subagentName {
-				found = true
-				break
-			}
-		}
-		avail := strings.Join(f.subagents, ", ")
-		f.mu.Unlock()
-		if !found {
-			return fmt.Sprintf("Error: Unknown subagent '%s'. Available: %s", subagentName, avail), nil
-		}
-		launched, err := invoke(f.client, "async_jobs.launch", map[string]any{
-			"handle":        f.jobsHandle,
-			"subagent_name": subagentName,
-			"prompt":        prompt,
-		})
-		if err != nil {
-			return "", err
-		}
-		job := asMap(launched["job"])
-		jobID := asString(job["job_id"])
-		jobPrompt := asString(job["prompt"])
-		f.wg.Add(1)
-		go func(handleCopy string, idCopy string, promptCopy string) {
-			defer f.wg.Done()
-			outcome := "done:" + promptCopy
-			cur, err := invoke(f.client, "async_jobs.get", map[string]any{
-				"handle": handleCopy,
-				"job_id": idCopy,
-			})
-			if err != nil {
-				return
-			}
-			curJob := asMap(cur["job"])
-			if asString(curJob["status"]) == "running" {
-				_, _ = invoke(f.client, "async_jobs.complete", map[string]any{
-					"handle": handleCopy,
-					"job_id": idCopy,
-					"result": outcome,
-				})
-			}
-		}(f.jobsHandle, jobID, jobPrompt)
-		return fmt.Sprintf("Subagent '%s' launched in background with job_id: '%s'.", subagentName, jobID), nil
-
-	case "check_subagent":
-		jobID := asString(args["job_id"])
-		res, err := invoke(f.client, "async_jobs.get", map[string]any{
-			"handle": f.jobsHandle,
-			"job_id": jobID,
-		})
-		if err != nil {
-			return "", err
-		}
-		job := asMap(res["job"])
-		if job == nil {
-			return fmt.Sprintf("Error: No job found with id '%s'.", jobID), nil
-		}
-		status := asString(job["status"])
-		startedAt, ok := asFloat64(job["started_at"])
-		if !ok {
-			startedAt = nowSecs()
-		}
-		completedAt, ok := asFloat64(job["completed_at"])
-		if !ok {
-			completedAt = nowSecs()
-		}
-		elapsed := formatElapsedOneDecimal(startedAt, completedAt)
-		switch status {
-		case "running":
-			return fmt.Sprintf("Job '%s' (%s) is still RUNNING. (Elapsed: %ss)", jobID, asString(job["subagent_name"]), elapsed), nil
-		case "completed":
-			return fmt.Sprintf("Job '%s' COMPLETED in %ss.\nResult:\n%s", jobID, elapsed, asString(job["result"])), nil
-		case "failed":
-			return fmt.Sprintf("Job '%s' FAILED with error: %s", jobID, asString(job["error"])), nil
-		case "interrupted":
-			return fmt.Sprintf("Job '%s' was INTERRUPTED before its result was recorded. Verify external effects, then use reconcile_subagent to record the outcome. Details: %s", jobID, asString(job["error"])), nil
-		default:
-			return fmt.Sprintf("Job '%s' is CANCELLED.", jobID), nil
-		}
-
-	case "update_subagent":
-		res, err := invoke(f.client, "async_jobs.update", map[string]any{
-			"handle":  f.jobsHandle,
-			"job_id":  args["job_id"],
-			"message": args["message"],
-		})
-		if err != nil {
-			return "", err
-		}
-		return encodeJSON(res["job"])
-
-	case "cancel_subagent":
-		jobID := asString(args["job_id"])
-		cur, err := invoke(f.client, "async_jobs.get", map[string]any{
-			"handle": f.jobsHandle,
-			"job_id": jobID,
-		})
-		if err != nil {
-			return "", err
-		}
-		job := asMap(cur["job"])
-		if job == nil {
-			return fmt.Sprintf("Error: No job found with id '%s'.", jobID), nil
-		}
-		status := asString(job["status"])
-		if status != "running" {
-			return fmt.Sprintf("Job '%s' already finished (status: %s).", jobID, status), nil
-		}
-		if _, err := invoke(f.client, "async_jobs.cancel", map[string]any{
-			"handle": f.jobsHandle,
-			"job_id": jobID,
-		}); err != nil {
-			return "", err
-		}
-		return fmt.Sprintf("Successfully cancelled job '%s'.", jobID), nil
-
-	case "list_subagents":
-		jobs, err := f.list()
-		if err != nil {
-			return "", err
-		}
-		if len(jobs) == 0 {
-			return "No subagent jobs active or recorded.", nil
-		}
-		now := nowSecs()
-		lines := make([]string, 0, len(jobs))
-		for _, item := range jobs {
-			job := asMap(item)
-			completedAt, ok := asFloat64(job["completed_at"])
-			if !ok {
-				completedAt = now
-			}
-			startedAt, ok := asFloat64(job["started_at"])
-			if !ok {
-				startedAt = now
-			}
-			elapsed := formatElapsedOneDecimal(startedAt, completedAt)
-			lines = append(lines, fmt.Sprintf(
-				"- **%s** [%s]: %s (%ss)",
-				asString(job["job_id"]),
-				asString(job["subagent_name"]),
-				strings.ToUpper(asString(job["status"])),
-				elapsed,
-			))
-		}
-		return "### Subagent Jobs:\n" + strings.Join(lines, "\n"), nil
-
-	case "reconcile_subagent":
-		res, err := invoke(f.client, "async_jobs.reconcile", map[string]any{
-			"handle":  f.jobsHandle,
-			"job_id":  args["job_id"],
-			"outcome": args["outcome"],
-			"detail":  args["detail"],
-		})
-		if err != nil {
-			return "", err
-		}
-		return encodeJSON(res["job"])
-
-	default:
-		return "", fmt.Errorf("Unknown async fleet tool '%s'", name)
-	}
-}
-
-func (f *asyncFleet) list() ([]any, error) {
-	res, err := invoke(f.client, "async_jobs.list", map[string]any{"handle": f.jobsHandle})
-	if err != nil {
-		return nil, err
-	}
-	return asSlice(res["jobs"]), nil
-}
-
-func (f *asyncFleet) close() {
-	f.wg.Wait()
-	_, _ = invoke(f.client, "handle.close", map[string]any{"handle": f.jobsHandle})
-}
-
 type agentCallbackState struct {
 	client                *ish.IshClient
 	kind                  string
 	toolFlags             map[string]any
-	asyncFleet            *asyncFleet
 	mu                    sync.Mutex
 	events                []string
 	toolArguments         []any
@@ -444,7 +180,7 @@ type agentCallbackState struct {
 	streamMetrics         map[string]any
 }
 
-func newAgentCallbackState(client *ish.IshClient, kind string, toolFlags map[string]any, fleet *asyncFleet) *agentCallbackState {
+func newAgentCallbackState(client *ish.IshClient, kind string, toolFlags map[string]any) *agentCallbackState {
 	if toolFlags == nil {
 		toolFlags = map[string]any{}
 	}
@@ -452,7 +188,6 @@ func newAgentCallbackState(client *ish.IshClient, kind string, toolFlags map[str
 		client:                client,
 		kind:                  kind,
 		toolFlags:             toolFlags,
-		asyncFleet:            fleet,
 		events:                []string{},
 		toolArguments:         []any{},
 		toolMetadataArguments: []string{},
@@ -664,9 +399,6 @@ func (s *agentCallbackState) onToolCall(_ context.Context, name string, args map
 			s.mu.Unlock()
 			return "host-child-result", nil
 		}
-		if s.asyncFleet != nil {
-			return s.asyncFleet.executeTool(name, args)
-		}
 		return nil, fmt.Errorf("Unknown host tool '%s'", name)
 	case "echo":
 		var rendered string
@@ -691,9 +423,6 @@ func (s *agentCallbackState) onToolCall(_ context.Context, name string, args map
 		}
 		return "received:" + rendered, nil
 	default:
-		if s.asyncFleet != nil {
-			return s.asyncFleet.executeTool(name, args)
-		}
 		return nil, fmt.Errorf("Unknown host tool '%s'", name)
 	}
 }
@@ -989,7 +718,7 @@ func runCase() (map[string]any, error) {
 			"model":       modelMap,
 			"user_prompt": "Probe duplicate tool names.",
 		}
-		st := newAgentCallbackState(client, kind, nil, nil)
+		st := newAgentCallbackState(client, kind, nil)
 		tools := []ish.AgentTool{
 			makeSDKTool(dupDef, st.onToolCall, true),
 			makeSDKTool(dupDef, st.onToolCall, true),
@@ -1138,15 +867,6 @@ func runCase() (map[string]any, error) {
 		}
 		checkpointHandle = asString(res["handle"])
 		ownedHandles = append(ownedHandles, checkpointHandle)
-	}
-
-	var fleet *asyncFleet
-	if kind == "async_delegation" {
-		fleet, err = newAsyncFleet(client)
-		if err != nil {
-			return nil, err
-		}
-		defer fleet.close()
 	}
 
 	var planningHandle string
@@ -1507,11 +1227,6 @@ func runCase() (map[string]any, error) {
 		}
 	}
 
-	if fleet != nil {
-		for _, td := range fleet.toolsDefinitions() {
-			configuredSpecs = append(configuredSpecs, rawToolSpec{def: td, isHost: true})
-		}
-	}
 	if portableMemoryHandle != "" {
 		res, err := invoke(client, "memory.agent_tools", map[string]any{"handle": portableMemoryHandle})
 		if err != nil {
@@ -1745,7 +1460,7 @@ func runCase() (map[string]any, error) {
 	hasPolicy := kind == "literal_argument_sanitization"
 	hasLifecycle := kind == "model_lifecycle" || kind == "tool_lifecycle" || kind == "before_model_failure" || kind == "provider_failure"
 
-	state := newAgentCallbackState(client, kind, toolFlags, fleet)
+	state := newAgentCallbackState(client, kind, toolFlags)
 	agentTools := make([]ish.AgentTool, 0, len(configuredSpecs))
 	for _, sp := range configuredSpecs {
 		agentTools = append(agentTools, makeSDKTool(sp.def, state.onToolCall, sp.isHost))
@@ -2210,8 +1925,8 @@ func runCase() (map[string]any, error) {
 		if ra, exists := testCase["retry_attempts"]; exists && ra != nil {
 			req["retry_attempts"] = ra
 		}
-		decisions, _ := ish.NewDecisionsClient(client, map[string]any{})
-		resp, decErr := decisions.Decide(testCase["input"].(string), testCase["questions"].([]any), req)
+		decisions, _ := ish.NewDecisionsClient(client)
+		resp, decErr := decisions.Decide(req)
 		if decErr != nil {
 			failed = true
 			errorMessage = decErr.Error()
@@ -2442,15 +2157,6 @@ func runCase() (map[string]any, error) {
 		}
 	}
 
-	var asyncDelegationResults any
-	if fleet != nil && !failed {
-		adr, err := runAsyncDelegationSection(client, fleet, &tempDirs)
-		if err != nil {
-			return nil, err
-		}
-		asyncDelegationResults = adr
-	}
-
 	sec, err := runConformanceSections(client, testCase, kind, mockURL, planningHandle, portableMemoryHandle, skillCatalogHandle, isHostModel, state, &tempDirs)
 	if err != nil {
 		return nil, err
@@ -2542,7 +2248,6 @@ func runCase() (map[string]any, error) {
 		"total_cost_usd":                      metricOrZero("total_cost_usd"),
 		"state":                               sec.stateVal,
 		"durable_state_results":               sec.durableStateResults,
-		"host_context_results":                sec.hostContextResults,
 		"context_result_publication":          contextResultPublication,
 		"decision_results":                    decisionResults,
 		"otel_resolution":                     otelResolution,
@@ -2564,14 +2269,11 @@ func runCase() (map[string]any, error) {
 		"data_plane_results":                  sec.dataPlaneResults,
 		"portable_helper_results":             sec.portableHelperResults,
 		"abi_validation_probe_results":        sec.abiValidationProbeResults,
-		"host_object_table_results":           sec.hostObjectTableResults,
 		"security_results":                    sec.securityResults,
 		"plan_results":                        sec.planResults,
 		"memory_results":                      sec.memoryResults,
 		"event_results":                       sec.eventResults,
-		"event_callback_results":              sec.eventCallbackResults,
 		"mailbox_a2a_limit_results":           sec.mailboxA2ALimitResults,
-		"async_delegation_results":            asyncDelegationResults,
 		"workflow_results":                    sec.workflowResults,
 		"evaluation_results":                  sec.evaluationResults,
 		"persistence_results":                 sec.persistenceResults,

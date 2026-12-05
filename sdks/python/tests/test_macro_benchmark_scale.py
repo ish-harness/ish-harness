@@ -8,9 +8,8 @@ import pytest
 from ish import (
     Agent,
     ChatMessage,
-    ContextOffloadInterceptor,
+    ContextOffloader,
     LifecycleContext,
-    MockModel,
     ModelResponse,
     SQLiteLogger,
     ToolCall,
@@ -88,7 +87,7 @@ async def test_parallel_fanout_macro_benchmark_32_workers():
     num_workers = 32
     processed_modules: dict[int, str] = {}
 
-    @tool
+    @tool(name='ast_security_analyzer', description='Analyze a slice of the codebase referenced via zero-copy data plane.')
     async def ast_security_analyzer(worker_id: int, manifest_ref: str) -> str:
         """Analyze a slice of the codebase referenced via zero-copy data plane."""
         # Confirm that the reference was dereferenced at the tool boundary
@@ -233,9 +232,9 @@ async def test_sqlite_wal_heavy_contention_32_concurrent_writers(tmp_path: Path)
 # ---------------------------------------------------------------------------
 @pytest.mark.asyncio
 async def test_context_bloat_guardrail_suppresses_quadratic_prefill(tmp_path: Path):
-    """Monitor token and character growth across 16 turns with and without ContextOffloadInterceptor.
+    """Monitor token and character growth across 16 turns with and without Rust offloading.
 
-    Proves that ContextOffloadInterceptor suppresses quadratic context accumulation
+    Proves that the shared Rust operation suppresses quadratic context accumulation
     by offloading oversized tool outputs (>10 KB) to disk files and substituting file URIs.
     """
     turns = 16
@@ -264,13 +263,8 @@ async def test_context_bloat_guardrail_suppresses_quadratic_prefill(tmp_path: Pa
         total_unbounded_bytes > 250_000
     )  # Demonstrates quadratic token bloat > 60k tokens
 
-    # Case B: With ContextOffloadInterceptor active
+    # Case B: With the shared Rust offload operation
     offload_dir = str(tmp_path / "bench_offload")
-    interceptor = ContextOffloadInterceptor(
-        max_bytes=10240,  # 10 KB threshold
-        offload_dir=offload_dir,
-        preview_chars=300,
-    )
 
     bounded_history: list[ChatMessage] = [
         ChatMessage(role="user", content="Begin multi-step data audit pipeline.")
@@ -281,17 +275,15 @@ async def test_context_bloat_guardrail_suppresses_quadratic_prefill(tmp_path: Pa
                 role="assistant", content=f"Calling extraction tool for batch {turn}"
             )
         )
-        # Simulate tool execution through interceptor
-        ctx = LifecycleContext(
-            trace_id="bloat_bench_trace",
-            span_id=f"span_{turn}",
-            entity_type=EntityType.TOOL,
+        output = ContextOffloader.offload(
+            f"Batch {turn} data:\n{large_tool_payload}",
+            max_bytes=10240,
+            directory=offload_dir,
             entity_name="data_extractor",
-            output_payload=f"Batch {turn} data:\n{large_tool_payload}",
+            span_id=f"span_{turn}",
+            preview_chars=300,
         )
-        await interceptor.after_tool(ctx)
-        # Context received by LLM observation
-        bounded_history.append(ChatMessage(role="tool", content=ctx.output))
+        bounded_history.append(ChatMessage(role="tool", content=output))
 
     total_bounded_bytes = sum(len(m.content or "") for m in bounded_history)
 
@@ -327,7 +319,7 @@ async def test_50_concurrent_subagents_macro_payload_isolation_and_immutability(
     immutability_verified: list[bool] = []
     received_checksums: dict[int, str] = {}
 
-    @tool
+    @tool(name='process_macro_slice', description='Inspect data-plane register immutability and payload integrity under 50-way concurrency.')
     async def process_macro_slice(worker_id: int, manifest_data: str) -> str:
         """Inspect data-plane register immutability and payload integrity under 50-way concurrency."""
         inh_reg = shared_agent.runner.inherited_source_data

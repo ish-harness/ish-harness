@@ -11,21 +11,18 @@ public final class DecisionsClient {
   private static final ObjectMapper JSON = new ObjectMapper();
   private final IshClient client;
   private final ObjectNode defaults;
-  public DecisionsClient(IshClient client) { this(client, "openai", "gpt-4o-mini", null, null); }
+  public DecisionsClient(IshClient client) { this(client, null, null, null, null); }
   public DecisionsClient(IshClient client, String provider, String model, String baseUrl, String apiKey) {
-    this.client = Objects.requireNonNull(client, "client"); defaults = JSON.createObjectNode().put("provider", provider).put("model", model);
+    this.client = Objects.requireNonNull(client, "client"); defaults = JSON.createObjectNode();
+    if (provider != null) defaults.put("provider", provider);
+    if (model != null) defaults.put("model", model);
     if (baseUrl != null) defaults.put("base_url", baseUrl); if (apiKey != null) defaults.put("api_key", apiKey);
   }
-  public JsonNode decide(String input, JsonNode questions, JsonNode options) {
+  public JsonNode decide(String input, JsonNode questions, ObjectNode options) {
     ObjectNode payload = JSON.createObjectNode();
-    defaults.fields().forEachRemaining(entry -> {
-      if (!(entry.getKey().equals("provider") && entry.getValue().asText().equals("openai"))
-          && !(entry.getKey().equals("model") && entry.getValue().asText().equals("gpt-4o-mini"))) {
-        payload.set(entry.getKey(), entry.getValue().deepCopy());
-      }
-    });
+    defaults.fields().forEachRemaining(entry -> payload.set(entry.getKey(), entry.getValue().deepCopy()));
     payload.put("input", input); payload.set("questions", questions);
-    if (options != null && options.isObject()) options.fields().forEachRemaining(entry -> payload.set(entry.getKey(), entry.getValue().deepCopy()));
+    if (options != null) options.fields().forEachRemaining(entry -> payload.set(entry.getKey(), entry.getValue().deepCopy()));
     return client.invoke("model.decide", payload);
   }
   public JsonNode decide(String input, JsonNode questions) { return decide(input, questions, null); }

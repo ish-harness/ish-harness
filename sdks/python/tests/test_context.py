@@ -1,3 +1,4 @@
+from mock_model import MockModel
 import asyncio
 import json
 import pytest
@@ -8,13 +9,13 @@ from ish import (
     Context,
     EventBus,
     MemoryStore,
-    MockModel,
     ModelResponse,
     SQLiteLogger,
     ToolCall,
+    tool,
     mark_prompt_cacheable,
 )
-from ish.context.document import create_document_tool
+from ish.context.document import ProgressiveContext, create_document_tool
 
 
 def test_bm25_metadata_is_owned_and_returned_by_rust_index():
@@ -27,6 +28,21 @@ def test_bm25_metadata_is_owned_and_returned_by_rust_index():
         assert hit == (0, hit[1], metadata)
     finally:
         index.close()
+
+
+def test_bm25_index_leaves_default_parameters_to_rust(monkeypatch):
+    calls = []
+
+    def invoke(operation, payload):
+        calls.append((operation, payload))
+        return {"handle": "bm25_test"}
+
+    monkeypatch.setattr("ish.context._invoke_core", invoke)
+    index = BM25Index()
+    assert calls == [("bm25.create", {})]
+    assert index.k1 is None
+    assert index.b is None
+    index.close()
 
 
 @pytest.mark.asyncio
@@ -115,7 +131,9 @@ async def test_default_independent_agent():
 @pytest.mark.asyncio
 async def test_context_in_memory_kv():
     """Verify in-memory working context key-value operations and agent tools."""
-    ctx = Context(initial_data={"project": "Apollo", "status": "active"})
+    ctx = Context()
+    ctx.set("project", "Apollo")
+    ctx.set("status", "active")
     assert ctx.get("project") == "Apollo"
     assert ctx.has("status") is True
     assert ctx.has("nonexistent") is False
@@ -146,6 +164,9 @@ async def test_context_in_memory_kv():
         ctx.delete_entry("revisioned", expected_rev=revision + 1)
     assert ctx.delete_entry("revisioned", expected_rev=revision) is True
     assert ctx.set("new-revisioned", "created", expected_rev=0) == 1
+
+    with pytest.raises((TypeError, ValueError)):
+        ctx.set("opaque", object())
 
     # Mount into agent
     agent_model = MockModel(
@@ -305,33 +326,90 @@ async def test_isolated_subagent_boundary():
     assert sub_b.context.get("confidential") == "secret_value"
 
 
-def test_delegation_scopes_inherited_source_data_to_relevant_keys():
-    specialist = Agent(name="analyst", model=MockModel())
-    parent = Agent(name="orchestrator", model=MockModel(), subagents=[specialist])
+
+
+@pytest.mark.asyncio
+async def test_delegation_prompt_preparation_uses_rust_selected_source_data(monkeypatch):
+    import json
+    from ish import _ish_core
+
+    received = []
+
+    async def capture(payload: str) -> str:
+        received.append(payload)
+        return "captured"
+
+    capture = tool(
+        capture,
+        name="capture",
+        description="Capture a delegated source value.",
+        parameters_schema={
+            "type": "object",
+            "properties": {"payload": {"type": "string"}},
+            "required": ["payload"],
+        },
+    )
+    specialist = Agent(
+        name="analyst",
+        model=MockModel(
+            [
+                ModelResponse(
+                    tool_calls=[
+                        ToolCall(
+                            name="capture",
+                            arguments={"payload": "$SOURCE_DATA:telemetry"},
+                        )
+                    ]
+                ),
+                ModelResponse(content="done", tool_calls=[]),
+            ]
+        ),
+        tools=[capture],
+    )
+    parent = Agent(
+        name="orchestrator",
+        model=MockModel(),
+        subagents=[specialist],
+        auto_virtualize=True,
+        virtualize_threshold=1,
+    )
     parent.runner.source_data = {
-        "telemetry": "the complete telemetry payload",
+        "telemetry": "relevant telemetry value " + ("x" * 100),
         "billing_secret": "unrelated sensitive data",
     }
+    original = _ish_core.ish_invoke_json_py
+    requests = []
 
+    def record_request(operation, payload):
+        if operation == "subagent.task.prepare":
+            requests.append(json.loads(payload))
+        return original(operation, payload)
+
+    monkeypatch.setattr(_ish_core, "ish_invoke_json_py", record_request)
     prompt = parent._build_subagent_prompt(
         "Analyze the telemetry and report the database shard.",
         sub_agent=specialist,
     )
 
-    assert "the complete telemetry payload" in prompt
+    assert {item["key"] for item in requests[0]["source_data"]} == {
+        "telemetry",
+        "billing_secret",
+    }
+    assert "relevant telemetry value" in prompt
     assert "unrelated sensitive data" not in prompt
     assert dict(specialist.runner.inherited_source_data) == {
-        "telemetry": "the complete telemetry payload"
+        "telemetry": "relevant telemetry value " + ("x" * 100)
     }
+    assert "$DATA:" not in prompt
+    result = await specialist.run(prompt)
+    assert result.content == "done"
+    assert received == ["relevant telemetry value " + ("x" * 100)]
 
 
-@pytest.mark.asyncio
 async def test_event_bus_signaling():
-    """Verify async Pub/Sub EventBus signaling."""
+    """Verify Rust-backed Pub/Sub EventBus polling."""
     bus = EventBus()
-    received = []
-
-    bus.subscribe("alerts.*", lambda e: received.append(e.payload))
+    subscription = bus.subscribe("alerts.*")
 
     agent_model = MockModel(
         [
@@ -351,7 +429,30 @@ async def test_event_bus_signaling():
 
     res = await agent.run("Trigger alert")
     assert res.content == "Alert dispatched."
-    assert received == ["High temp!"]
+    assert bus.poll(subscription)["messages"] == ['"High temp!"']
+
+
+def test_event_bus_rust_payload_projection_preserves_json_string_values():
+    bus = EventBus()
+    event = bus.publish_sync("payload.string", "123")
+    assert event.payload == '"123"'
+    assert bus._events[-1].payload == '"123"'
+
+
+@pytest.mark.asyncio
+async def test_event_bus_clear_only_clears_rust_history():
+    bus = EventBus()
+    subscription = bus.subscribe("clear.*")
+    await bus.publish("clear.before", "before")
+    before = bus.poll(subscription)
+
+    bus.clear()
+    await bus.publish("clear.after", "after")
+    after = bus.poll(subscription)
+
+    assert before["messages"] == ['"before"']
+    assert after["messages"] == ['"after"']
+    assert [event.payload for event in bus._events] == ['"after"']
 
 
 @pytest.mark.asyncio
@@ -359,7 +460,7 @@ async def test_event_bus_direct_messaging():
     """Verify asynchronous point-to-point messaging via EventBus targeted topics."""
     bus = EventBus()
 
-    await bus.send_to(recipient="agent_b", content="Hello B", sender="agent_a")
+    bus.publish_sync("inbox.agent_b", "Hello B", source="agent_a")
 
     b_tools = bus.get_tools(agent_name="agent_b")
     b_model = MockModel(
@@ -382,27 +483,6 @@ async def test_event_bus_direct_messaging():
     assert len(unread) == 0
 
 
-def test_event_bus_records_sync_subscriber_failures_and_continues_delivery():
-    bus = EventBus(diagnostic_capacity=2)
-    delivered = []
-
-    def broken(_event):
-        raise RuntimeError("subscriber failed")
-
-    bus.subscribe("alerts.*", broken)
-    bus.subscribe("alerts.*", lambda event: delivered.append(event.event_id))
-    event = bus.publish_sync("alerts.warning", {"message": "test"})
-
-    failures = bus.delivery_failures
-    assert delivered == [event.event_id]
-    assert len(failures) == 1
-    assert failures[0].event_id == event.event_id
-    assert failures[0].topic == "alerts.warning"
-    assert failures[0].handler == "handler"
-    assert failures[0].error_type == "CallbackError"
-    assert failures[0].timestamp > 0
-    bus.clear_delivery_failures()
-    assert bus.delivery_failures == ()
 
 
 def test_event_bus_exposes_rust_pollable_subscriptions_alongside_callbacks():
@@ -419,24 +499,6 @@ def test_event_bus_exposes_rust_pollable_subscriptions_alongside_callbacks():
         bus.poll(subscription)
 
 
-@pytest.mark.asyncio
-async def test_event_bus_observes_bounded_async_subscriber_failures():
-    bus = EventBus(diagnostic_capacity=2)
-
-    async def broken(_event):
-        await asyncio.sleep(0)
-        raise ValueError("subscriber failed")
-
-    bus.subscribe("events.*", broken)
-    events = [await bus.publish(f"events.{index}", index) for index in range(3)]
-    await asyncio.sleep(0.01)
-
-    failures = bus.delivery_failures
-    assert len(failures) == 2
-    assert [failure.event_id for failure in failures] == [
-        event.event_id for event in events[1:]
-    ]
-    assert all(failure.error_type == "CallbackError" for failure in failures)
 
 
 def test_event_bus_rejects_invalid_diagnostic_capacity():
@@ -444,11 +506,11 @@ def test_event_bus_rejects_invalid_diagnostic_capacity():
         EventBus(diagnostic_capacity=0)
 
 
-def test_event_bus_rejects_non_json_payloads_instead_of_stringifying_them():
+def test_event_bus_leaves_json_payload_validation_to_marshalling_and_rust():
     bus = EventBus()
-    with pytest.raises(ValueError, match="finite JSON values"):
+    with pytest.raises(TypeError):
         bus.publish_sync("events.invalid", {"value": object()})
-    with pytest.raises(ValueError, match="finite JSON values"):
+    with pytest.raises(ValueError):
         bus.publish_sync("events.invalid", {"value": float("nan")})
 
 
@@ -505,13 +567,13 @@ def test_context_unsigned_limit_arguments_are_validated_by_rust(monkeypatch):
     ctx = Context()
     ctx.set("document", "# Heading\nalpha beta\nsecond line")
     calls = []
-    rust_invoke = context_module._invoke_core
+    rust_invoke = context_module._ish_core.ish_invoke_json_py
 
     def observe_rust_invoke(operation, payload):
         calls.append((operation, payload))
         return rust_invoke(operation, payload)
 
-    monkeypatch.setattr(context_module, "_invoke_core", observe_rust_invoke)
+    monkeypatch.setattr(context_module._ish_core, "ish_invoke_json_py", observe_rust_invoke)
     checks = [
         (
             lambda: ctx.read_bytes("document", offset=-1),
@@ -946,8 +1008,8 @@ async def test_progressive_document_tool_uses_shared_rust_schema_and_actions():
         "text": "stable instructions",
         "cache_control": {"type": "ephemeral"},
     }
-    ctx = Context(initial_data={"source": "# Runbook\nRestart the catalog service."})
-    ctx.document_events = []
+    ctx = Context()
+    ctx.set("source", "# Runbook\nRestart the catalog service.")
     tool = create_document_tool(ctx, key="source", agent_name="reviewer")
 
     assert tool.parameters_schema == json.loads(
@@ -955,11 +1017,13 @@ async def test_progressive_document_tool_uses_shared_rust_schema_and_actions():
     )
     result = await tool(action="search", query="catalog service")
     assert "catalog service" in result
-    assert ctx.document_events[-1]["tool"] == "blackboard"
 
     result = await tool(action="write", content="replacement")
     assert "Successfully wrote key 'source'" in result
     assert ctx.get("source") == "replacement"
+
+    progressive = ProgressiveContext()
+    assert [item.name for item in progressive.get_tools("reviewer")] == ["blackboard"]
 
 
 def test_context_store_alias_exports_same_rust_store():

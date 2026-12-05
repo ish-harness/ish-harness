@@ -64,29 +64,20 @@ def run_wasi_module(
     stdin: Union[bytes, bytearray, memoryview] = b"",
     fuel_limit: Optional[int] = None,
 ) -> dict[str, Any]:
-    not isinstance(module, (bytes, bytearray, memoryview)) and (_ for _ in ()).throw(
-        TypeError("module must be bytes-like WebAssembly or WAT data")
-    )
-    not isinstance(stdin, (bytes, bytearray, memoryview)) and (_ for _ in ()).throw(
-        TypeError("stdin must be bytes-like")
-    )
-    req = {
-        "module_b64": base64.b64encode(bytes(module)).decode("ascii"),
-        "args": args or [],
-        "env": env or {},
-        "stdin_b64": base64.b64encode(bytes(stdin)).decode("ascii"),
-        "fuel_limit": fuel_limit,
+    req: dict[str, Any] = {
+        "module_b64": base64.b64encode(module).decode("ascii"),
     }
+    if args is not None:
+        req["args"] = args
+    if env is not None:
+        req["env"] = env
+    if stdin:
+        req["stdin_b64"] = base64.b64encode(stdin).decode("ascii")
+    if fuel_limit is not None:
+        req["fuel_limit"] = fuel_limit
     if profile is not None:
         req["profile"] = profile
-    try:
-        payload = json.dumps(
-            req, sort_keys=True, separators=(",", ":"), allow_nan=False
-        )
-    except (TypeError, ValueError) as exc:
-        raise ValueError(
-            f"WASI request must contain finite JSON values: {exc}"
-        ) from exc
+    payload = json.dumps(req, sort_keys=True, separators=(",", ":"))
     response = json.loads(_ish_core.ish_invoke_json_py("sandbox.wasm.execute", payload))
     not response.get("ok") and (_ for _ in ()).throw(
         ValueError(response.get("error", "Rust WASI execution failed"))
@@ -114,7 +105,7 @@ class Sandbox(Protocol):
     async def grep(
         self, query: str, path: str = ".", case_sensitive: bool = True
     ) -> str: ...
-    async def execute(self, command: str, timeout: float = 30.0) -> str: ...
+    async def execute(self, command: str, timeout: Optional[float] = None) -> str: ...
 
 
 class LocalSandbox:
@@ -140,22 +131,20 @@ class LocalSandbox:
         self._native.grep(query, path, case_sensitive)
     )
 
-    async def execute(self, command: str, timeout: float = 30.0) -> str:
-        try:
+    async def execute(self, command: str, timeout: Optional[float] = None) -> str:
+        if timeout is None:
+            out, err, code, timed_out = await self._native.execute_process(command)
+        else:
             out, err, code, timed_out = await self._native.execute_process(
                 command, _process_timeout_ms(timeout)
             )
-            return _sandbox_operation("sandbox.process.format", {
-                "style": "local", "stdout": out, "stderr": err,
-                "exit_code": code, "timed_out": timed_out,
-                "timeout_seconds": timeout,
-            })["text"]
-        except asyncio.CancelledError:
-            raise
-        except Exception as err:
-            return _sandbox_operation("sandbox.process.format", {
-                "style": "local", "error_message": str(err),
-            })["text"]
+        format_options = {
+            "style": "local", "stdout": out, "stderr": err,
+            "exit_code": code, "timed_out": timed_out,
+        }
+        if timeout is not None:
+            format_options["timeout_seconds"] = timeout
+        return _sandbox_operation("sandbox.process.format", format_options)["text"]
 
 
 def filesystem_tools(sandbox_or_path=None, *, root_dir=None):
@@ -196,7 +185,7 @@ def filesystem_tools(sandbox_or_path=None, *, root_dir=None):
 @tool(name="fetch_page", description="Fetch a web page URL and extract clean text.")
 async def fetch_page(
     url: str,
-    max_chars: int = 10000,
+    max_chars: Optional[int] = None,
     *,
     timeout_seconds: Optional[float] = None,
     max_redirects: Optional[int] = None,
@@ -204,7 +193,9 @@ async def fetch_page(
     max_response_bytes: Optional[int] = None,
 ) -> str:
     try:
-        request_payload: dict[str, Any] = {"url": url, "max_chars": max_chars}
+        request_payload: dict[str, Any] = {"url": url}
+        if max_chars is not None:
+            request_payload["max_chars"] = max_chars
         if timeout_seconds is not None:
             request_payload["timeout_seconds"] = timeout_seconds
         if max_redirects is not None:
@@ -222,12 +213,10 @@ async def fetch_page(
             )
         )
         if not envelope.get("ok"):
-            return f"Error fetching {url}: {envelope.get('error', 'Rust page fetch failed')}"
+            raise RuntimeError(envelope.get("error", "Rust page fetch failed"))
         return envelope["data"]["output"]
     except asyncio.CancelledError:
         raise
-    except Exception as err:
-        return f"Error fetching {url}: {type(err).__name__}: {err}"
 
 
 def _apply_shared_fetch_page_metadata() -> None:
@@ -253,14 +242,19 @@ class ProcessSandbox(LocalSandbox):
         root_dir: Union[str, Path] = ".",
         max_memory_bytes: Optional[int] = None,
         max_cpu_seconds: Optional[int] = None,
-        default_timeout: float = 30.0,
+        default_timeout: Optional[float] = None,
     ):
         super().__init__(root_dir)
-        options = _sandbox_operation("sandbox.process.options", {
-            "max_memory_bytes": max_memory_bytes,
-            "max_cpu_seconds": max_cpu_seconds,
-            "default_timeout": default_timeout,
-        })
+        # Let the shared Rust operation supply unset resource limits and its
+        # 30-second timeout default; preserve all non-default user choices.
+        request = {}
+        if max_memory_bytes is not None:
+            request["max_memory_bytes"] = max_memory_bytes
+        if max_cpu_seconds is not None:
+            request["max_cpu_seconds"] = max_cpu_seconds
+        if default_timeout is not None:
+            request["default_timeout"] = default_timeout
+        options = _sandbox_operation("sandbox.process.options", request)
         self._apply_memory_limit = options["apply_memory_limit"]
         self._apply_cpu_limit = options["apply_cpu_limit"]
         self._disable_memory_limit = options["disable_memory_limit"]
@@ -271,40 +265,32 @@ class ProcessSandbox(LocalSandbox):
 
     async def execute(self, command: str, timeout: Optional[float] = None) -> str:
         eff = timeout if timeout is not None else self.default_timeout
-        try:
-            out, err, code, timed_out = await self._native.execute_process(
-                command,
-                _process_timeout_ms(eff),
-                self.max_cpu_seconds if self._apply_cpu_limit else None,
-                self.max_memory_bytes if self._apply_memory_limit else None,
-                self._apply_cpu_limit,
-                self._apply_memory_limit,
-                True,
-                self._disable_cpu_limit,
-                self._disable_memory_limit,
-            )
-            return _sandbox_operation("sandbox.process.format", {
-                "style": "process", "stdout": out, "stderr": err,
-                "exit_code": code, "timed_out": timed_out,
-                "timeout_seconds": eff,
-            })["text"]
-        except asyncio.CancelledError:
-            raise
-        except Exception as err:
-            return _sandbox_operation("sandbox.process.format", {
-                "style": "process", "error_type": type(err).__name__,
-                "error_message": str(err),
-            })["text"]
+        out, err, code, timed_out = await self._native.execute_process(
+            command,
+            _process_timeout_ms(eff),
+            self.max_cpu_seconds if self._apply_cpu_limit else None,
+            self.max_memory_bytes if self._apply_memory_limit else None,
+            self._apply_cpu_limit,
+            self._apply_memory_limit,
+            True,
+            self._disable_cpu_limit,
+            self._disable_memory_limit,
+        )
+        return _sandbox_operation("sandbox.process.format", {
+            "style": "process", "stdout": out, "stderr": err,
+            "exit_code": code, "timed_out": timed_out,
+            "timeout_seconds": eff,
+        })["text"]
 
 
 class KernelSandbox(ProcessSandbox):
     def __init__(
         self,
         root_dir: Union[str, Path] = ".",
-        network: bool = True,
+        network: Optional[bool] = None,
         max_memory_bytes: Optional[int] = None,
         max_cpu_seconds: Optional[int] = None,
-        default_timeout: float = 30.0,
+        default_timeout: Optional[float] = None,
     ):
         super().__init__(
             root_dir=root_dir,
@@ -319,34 +305,19 @@ class KernelSandbox(ProcessSandbox):
         return self._native.kernel_isolation_backend()
 
     async def execute(self, command: str, timeout: Optional[float] = None) -> str:
-        if self.isolation_backend is None:
-            return _sandbox_operation("sandbox.process.format", {
-                "style": "kernel_unavailable",
-            })["text"]
         eff = timeout if timeout is not None else self.default_timeout
-        try:
-            (
-                out,
-                err,
-                code,
-                timed_out,
-                _backend,
-            ) = await self._native.execute_kernel_process(
-                command,
-                _process_timeout_ms(eff),
-                self.max_cpu_seconds if self._apply_cpu_limit else None,
-                self.max_memory_bytes if self._apply_memory_limit else None,
-                self.network,
-            )
-            return _sandbox_operation("sandbox.process.format", {
-                "style": "process", "stdout": out, "stderr": err,
-                "exit_code": code, "timed_out": timed_out,
-                "timeout_seconds": eff,
-            })["text"]
-        except asyncio.CancelledError:
-            raise
-        except Exception as err:
-            return _sandbox_operation("sandbox.process.format", {
-                "style": "process", "error_type": type(err).__name__,
-                "error_message": str(err),
-            })["text"]
+        request = (
+            command,
+            _process_timeout_ms(eff),
+            self.max_cpu_seconds if self._apply_cpu_limit else None,
+            self.max_memory_bytes if self._apply_memory_limit else None,
+        )
+        options = {} if self.network is None else {"network": self.network}
+        out, err, code, timed_out, _backend = await self._native.execute_kernel_process(
+            *request, **options
+        )
+        return _sandbox_operation("sandbox.process.format", {
+            "style": "process", "stdout": out, "stderr": err,
+            "exit_code": code, "timed_out": timed_out,
+            "timeout_seconds": eff,
+        })["text"]

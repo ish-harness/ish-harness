@@ -1,6 +1,6 @@
-import asyncio, inspect, json
+import inspect, json
 from dataclasses import dataclass, field
-from typing import Any, AsyncIterator, Callable, ClassVar, Literal, Optional, Union
+from typing import Any, Callable, ClassVar, Literal, Optional, Union
 from ish import _ish_core
 from ish.primitives.types import _BaseTypeMixin
 from .mcp import (
@@ -19,12 +19,9 @@ _A2A_MESSAGE_FACTORY = _ish_core.NativeA2AMessageLog()
 
 
 def _agui_operation(operation: str, **payload: Any) -> Any:
-    try:
-        request = json.dumps(
-            payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False
-        )
-    except (TypeError, ValueError) as exc:
-        raise ValueError(f"AG-UI event must contain finite JSON data: {exc}") from exc
+    request = json.dumps(
+        payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False
+    )
     envelope = json.loads(_ish_core.ish_invoke_json_py(operation, request))
     if not envelope.get("ok"):
         raise ValueError(envelope.get("error", "Rust AG-UI operation failed"))
@@ -32,12 +29,9 @@ def _agui_operation(operation: str, **payload: Any) -> Any:
 
 
 def _a2a_operation(operation: str, **payload: Any) -> Any:
-    try:
-        request = json.dumps(
-            payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False
-        )
-    except (TypeError, ValueError) as exc:
-        raise ValueError(f"A2A operation arguments must be finite JSON: {exc}") from exc
+    request = json.dumps(
+        payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False
+    )
     envelope = json.loads(_ish_core.ish_invoke_json_py(operation, request))
     if not envelope.get("ok"):
         raise ValueError(envelope.get("error", "Rust A2A operation failed"))
@@ -45,14 +39,7 @@ def _a2a_operation(operation: str, **payload: Any) -> Any:
 
 
 def _serialize_a2a_json(value: Any) -> str:
-    try:
-        return json.dumps(
-            value, ensure_ascii=False, separators=(",", ":"), allow_nan=False
-        )
-    except (TypeError, ValueError) as exc:
-        raise ValueError(
-            f"A2A messages must contain finite JSON values: {exc}"
-        ) from exc
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
 @dataclass(slots=True)
@@ -138,20 +125,16 @@ class A2ARouter:
 
     _message_log = property(lambda self: self.get_history())
     def register_endpoint(self, agent_name, handler):
-        self._ensure_open()
         _a2a_operation("a2a.endpoint.register", handle=self._handle, name=agent_name)
         self._endpoints[agent_name] = handler
 
     async def send(self, message: A2AMessage) -> Any:
-        self._ensure_open()
         handler = self._endpoints.get(message.recipient)
         route = _a2a_operation(
             "a2a.message.route", handle=self._handle, message=message.model_dump()
         )
-        if route["status"] == "unknown_recipient":
-            raise KeyError(route["error"])
-        if route["status"] == "history_full":
-            raise BufferError(route["error"])
+        if route["status"] != "dispatched":
+            return route
         if handler is None:
             raise RuntimeError("Rust A2A routing accepted an endpoint without a callback")
         return (
@@ -174,7 +157,6 @@ class A2ARouter:
         )
 
     def get_history(self, correlation_id=None, limit=None):
-        self._ensure_open()
         return [
             A2AMessage(**message)
             for message in _a2a_operation(
@@ -186,7 +168,6 @@ class A2ARouter:
         ]
 
     def clear(self):
-        self._ensure_open()
         return _a2a_operation("a2a.clear", handle=self._handle)
 
     def close(self):
@@ -196,9 +177,6 @@ class A2ARouter:
         self._endpoints.clear()
         self._closed = True
 
-    def _ensure_open(self):
-        if self._closed:
-            raise RuntimeError("A2ARouter is closed")
 
 
 @dataclass(slots=True)
@@ -249,34 +227,6 @@ class AGUIEvent(_BaseTypeMixin):
     )["sse"]
 
 
-class AGUIStream:
-    def __init__(self):
-        self._queue: asyncio.Queue[Optional[AGUIEvent]] = asyncio.Queue()
-        self._closed = False
-
-    async def emit(self, event_type: str, data: Any) -> None:
-        self._closed and (_ for _ in ()).throw(RuntimeError("AG-UI stream is closed"))
-        await self._queue.put(AGUIEvent(event_type=event_type, data=data))
-
-    async def close(self) -> None:
-        if self._closed:
-            return
-        self._closed = True
-        await self._queue.put(None)
-
-    async def events(self) -> AsyncIterator[AGUIEvent]:
-        while True:
-            ev = await self._queue.get()
-            if ev is None:
-                self._queue.put_nowait(None)
-                return
-            yield ev
-
-    async def sse_stream(self) -> AsyncIterator[str]:
-        async for event in self.events():
-            yield event.to_sse()
-
-
 __all__ = [
     "MCPClient",
     "MCPToolDefinition",
@@ -292,5 +242,4 @@ __all__ = [
     "A2AMessage",
     "A2ARouter",
     "AGUIEvent",
-    "AGUIStream",
 ]

@@ -11,12 +11,17 @@ from .mcp import (
 )
 
 
-def _callback_failure_response(request_id: Any, failure_kind: str) -> dict[str, Any]:
+def _callback_failure_response(
+    request_id: Any, failure_kind: Optional[str] = None
+) -> dict[str, Any]:
     envelope = json.loads(
         _ish_core.ish_invoke_json_py(
             "mcp.server.error",
             json.dumps(
-                {"id": request_id, "failure_kind": failure_kind},
+                {
+                    "id": request_id,
+                    **({"failure_kind": failure_kind} if failure_kind is not None else {}),
+                },
                 ensure_ascii=False,
                 separators=(",", ":"),
             ),
@@ -30,7 +35,6 @@ def _callback_failure_response(request_id: Any, failure_kind: str) -> dict[str, 
 class MCPServer:
     def __init__(
         self,
-        agent: Optional[Any] = None,
         tools: Optional[list[Union[Tool, Callable]]] = None,
         resources: Optional[list[MCPResourceDefinition]] = None,
         prompts: Optional[list[MCPPromptDefinition]] = None,
@@ -41,12 +45,11 @@ class MCPServer:
         completion_handler: Optional[Callable[..., Any]] = None,
     ) -> None:
         (
-            self.agent,
             self.name,
             self.version,
             self.instructions,
             self.completion_handler,
-        ) = (agent, name, version, instructions, completion_handler)
+        ) = (name, version, instructions, completion_handler)
         self.tools: dict[str, Tool] = {}
         self.resources = {i.uri: i for i in resources or []}
         self.resource_templates = {i.uriTemplate: i for i in resource_templates or []}
@@ -61,29 +64,6 @@ class MCPServer:
                     else None
                 )
             ) and self.tools.__setitem__(wrapped.name, wrapped)
-        if agent:
-            [
-                self.tools.__setitem__(p.name, p)
-                if isinstance(p, Tool)
-                else hasattr(p, "func")
-                and self.tools.__setitem__(
-                    tname,
-                    Tool(
-                        p.func, name=tname, description=getattr(p, "description", None)
-                    ),
-                )
-                for tname, p in getattr(agent, "primitives", {}).items()
-            ]
-
-            async def run_agent(prompt: str) -> str:
-                return (await self.agent.run(prompt)).content
-
-            self.tools[f"run_{agent.name}"] = Tool(
-                run_agent,
-                name=f"run_{agent.name}",
-                description=f"Execute prompt on agent '{agent.name}'",
-            )
-
     _tool_definitions = lambda self: [
         {
             "name": i.name,
@@ -130,11 +110,11 @@ class MCPServer:
                 request_json,
                 self.name or "",
                 self.version or "",
-                json.dumps(self._tool_definitions(), default=str),
+                json.dumps(self._tool_definitions()),
                 self.instructions,
-                json.dumps(self._resource_definitions(), default=str),
-                json.dumps(self._prompt_definitions(), default=str),
-                json.dumps(self._resource_template_definitions(), default=str),
+                json.dumps(self._resource_definitions()),
+                json.dumps(self._prompt_definitions()),
+                json.dumps(self._resource_template_definitions()),
             )
         )
         if action["action"] == "ignore":
@@ -143,21 +123,17 @@ class MCPServer:
             return action["response"]
         if action["action"] == "complete":
             try:
-                res = (
-                    {"completion": {"values": []}}
-                    if self.completion_handler is None
-                    else self.completion_handler(
-                        reference=action["reference"],
-                        argument=action["argument"],
-                        context=action["context"],
-                    )
+                res = self.completion_handler(
+                    reference=action["reference"],
+                    argument=action["argument"],
+                    context=action["context"],
                 )
                 if inspect.isawaitable(res):
                     res = await res
                 return json.loads(
                     _ish_core.mcp_server_complete_result_py(
                         json.dumps(action["id"]),
-                        json.dumps(res, default=str),
+                        json.dumps(res),
                         "completion",
                         None,
                         None,
@@ -193,7 +169,7 @@ class MCPServer:
                 return json.loads(
                     _ish_core.mcp_server_complete_result_py(
                         json.dumps(action["id"]),
-                        json.dumps(res, default=str),
+                        json.dumps(res),
                         "resource" if action["action"] == "read_resource" else "prompt",
                         action.get("uri"),
                         self.prompts[action["name"]].description
@@ -211,33 +187,25 @@ class MCPServer:
                     "resource" if action["action"] == "read_resource" else "prompt",
                 )
         try:
-            tool = self.tools.get(action["name"])
-            if tool is None:
-                tool_error = {"kind": "unknown_tool", "message": action["name"]}
-            else:
-                tool_value = await tool(**action["arguments"])
-                if hasattr(tool_value, "model_dump"):
-                    tool_value = tool_value.model_dump(mode="json")
-                tool_error = None
-        except Exception as error:
-            tool_value = None
-            tool_error = {"kind": "execution", "message": str(error)}
+            tool = self.tools[action["name"]]
+            tool_value = await tool(**action["arguments"])
+            if hasattr(tool_value, "model_dump"):
+                tool_value = tool_value.model_dump(mode="json")
+        except Exception:
+            return _callback_failure_response(action["id"])
         completion = {
             "id": action["id"],
             "modern": action["modern"],
             **({"server_name": self.name} if self.name is not None else {}),
             **({"server_version": self.version} if self.version is not None else {}),
         }
-        if tool_error is None:
-            completion["tool_value"] = tool_value
-        else:
-            completion["tool_error"] = tool_error
+        completion["tool_value"] = tool_value
         if action.get("output_schema") is not None:
             completion["output_schema"] = action["output_schema"]
         envelope = json.loads(
             _ish_core.ish_invoke_json_py(
                 "mcp.server.complete_tool",
-                json.dumps(completion, default=str, separators=(",", ":")),
+                json.dumps(completion, separators=(",", ":")),
             )
         )
         if not envelope.get("ok"):
@@ -245,7 +213,7 @@ class MCPServer:
         return envelope["data"]
 
     async def handle_request(self, request: dict[str, Any]) -> Optional[dict[str, Any]]:
-        return await self._handle_request_json(json.dumps(request, default=str))
+        return await self._handle_request_json(json.dumps(request))
 
     async def run_stdio(self, reader=None, writer=None) -> None:
         if reader is None:
@@ -261,7 +229,7 @@ class MCPServer:
                 # deliberately invalid JSON so it follows the same parser path.
                 response = await self._handle_request_json("{")
             if response is not None:
-                output = json.dumps(response, default=str) + "\n"
+                output = json.dumps(response) + "\n"
                 if writer:
                     writer.write(output.encode("utf-8"))
                     await writer.drain()

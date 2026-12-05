@@ -71,7 +71,6 @@ class _MCPClientProtocol:
                     await self._send_request(
                         "tools/call", {"name": name, "arguments": arguments}
                     ),
-                    default=str,
                 )
             )
         )
@@ -120,7 +119,7 @@ class _MCPClientProtocol:
                 f"{kind}/list", {"cursor": cursor} if cursor is not None else {}
             )
             page_json, next_cursor = _ish_core.mcp_client_catalog_page_py(
-                json.dumps(res, default=str), kind
+                json.dumps(res), kind
             )
             items.extend(json.loads(page_json))
             pages += 1

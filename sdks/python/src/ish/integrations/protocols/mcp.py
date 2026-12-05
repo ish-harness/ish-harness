@@ -5,9 +5,6 @@ from typing import Any, Callable, Optional
 from ish.primitives.base import Tool
 from ish.primitives.types import _BaseTypeMixin
 
-MCP_MODERN_VERSION, MCP_LEGACY_VERSION = ("2026-07-28", "2025-11-25")
-
-
 @dataclass(slots=True)
 class MCPToolDefinition(_BaseTypeMixin):
     name: str
@@ -61,8 +58,6 @@ from .mcp_client import MCPClient, RemoteMCPClient, _MCPClientProtocol, load_mcp
 from .mcp_server import MCPServer
 
 __all__ = [
-    "MCP_MODERN_VERSION",
-    "MCP_LEGACY_VERSION",
     "MCPToolDefinition",
     "MCPResourceDefinition",
     "MCPResourceTemplateDefinition",

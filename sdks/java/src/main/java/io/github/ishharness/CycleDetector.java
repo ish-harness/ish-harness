@@ -27,14 +27,12 @@ public final class CycleDetector implements AutoCloseable {
   }
 
   public JsonNode record(String toolName, String payloadHash) {
-    ensureOpen();
     return invoke(
         "cycle_detector.record",
         Map.of("handle", handle, "tool_name", toolName, "payload_hash", payloadHash));
   }
 
   public JsonNode recordEvent(String toolName, Object payload) {
-    ensureOpen();
     try {
       return invoke(
           "cycle_detector.record_event",
@@ -54,7 +52,6 @@ public final class CycleDetector implements AutoCloseable {
   }
 
   public JsonNode beforeTool(String toolName, Object payload, String action) {
-    ensureOpen();
     Map<String, Object> request = new java.util.HashMap<>();
     request.put("handle", handle);
     request.put("tool_name", toolName);
@@ -64,7 +61,6 @@ public final class CycleDetector implements AutoCloseable {
   }
 
   public List<JsonNode> history() {
-    ensureOpen();
     List<JsonNode> result = new java.util.ArrayList<>();
     invoke("cycle_detector.history", Map.of("handle", handle))
         .path("cycles")
@@ -83,7 +79,5 @@ public final class CycleDetector implements AutoCloseable {
     return client.invoke(operation, JSON.valueToTree(payload));
   }
 
-  private void ensureOpen() {
-    if (closed) throw new IllegalStateException("CycleDetector is closed");
-  }
+
 }

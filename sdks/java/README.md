@@ -93,13 +93,8 @@ also have typed `AgentRequest` builder methods. Rust-backed tool descriptors can
 be created with `AgentOperationTool`, including typed parameters, result text
 field, base payload, and `AgentToolOptions` metadata.
 
-`ApprovalResumeSupport.resume(snapshotId, expectedRevision, approved, feedback,
-executeAction, continueRun)` composes host callbacks around Rust-owned plan
-validation, atomic claims, revision-bound progress saves, and finalization. The
-action callback receives the stable idempotency key and should use it for
-external side effects. The continuation callback receives the snapshot, plan,
-and updated history. Callback failures leave the claim uncertain for explicit
-reconciliation.
+`ApprovalResumeSupport` exposes direct Rust-backed `begin`, `saveProgress`, and
+`finish` operations for callers that manage approval-resume lifecycles in Rust.
 
 Host-language tools are also supported. Rust owns the model loop and tool
 lifecycle. Java supports both ordinary handlers and `CompletionStage`-based
@@ -179,15 +174,13 @@ batch document comparison, line/byte slicing, regex grep, append, line
 replacement, section reading, JSON projection, and patch operations.
 `setWithRevision` and the `delete(key, expectedRevision)` overload use atomic
 optimistic concurrency; `setWithRevision` returns the resulting revision.
-`DocumentIndex` provides the same retrieval operations for a standalone source.
 `ContextStore.agentTools(agentName, defaultKey)` returns the same Rust-generated
 progressive Blackboard descriptor with an optional default document key.
 Attach a `ContextStore` to an `AgentRequest` with `context(context)` to mount its
 context tools automatically; `agentTools()` remains available for manual composition.
 `ProgressiveContext.getTools(agentName)` returns only that descriptor, matching
 Python's existing progressive-context convenience.
-`ContextOffloader.offload()` uses the Rust output offload implementation also
-used by Python's `ContextOffloadInterceptor`.
+`ContextOffloader.offload()` uses the shared Rust output offload operation.
 `AgentRequest.contextOffload(maxBytes, directory, previewChars)` enables the
 same automatic policy inside the shared Rust runner.
 `PromptCache.markCacheableText()` creates the same Rust-defined ephemeral-cache
@@ -221,8 +214,6 @@ handle-bound `update_plan` descriptor for `AgentRequest.operationTool(...)`.
 `LwwScratchpad` wraps Rust last-write-wins shared state and merge operations.
 `AsyncJobStore` wraps durable Rust delegation state and claim leases; task
 scheduling is supplied by the host application.
-`AsyncDelegationFleet` supplies that host adapter and the same six
-model-callable delegation tools available in Python.
 `DurableWorkflow` supports Rust-operation-backed steps and host callbacks with
 `runHostStep` / `runHostStepSync`. Rust owns input comparison, replay and
 approval decisions, execution claims, retry policy, and durable result
@@ -239,17 +230,14 @@ workflow, intent, snapshot, approval-resume claim, durable-WAL acknowledgement,
 and ring-buffer-stat operations.
 `EvaluationClient` exposes Rust scoring, artifact generation, quality gates,
 diffs, and persisted run history, with typed `EvaluationClient.EvalCase`
-assertions and `EvalArtifactCase` captured sources. `AgentEvaluator` runs
-suites through a host callback while Rust handles scoring and artifacts. It
-also supports artifact re-execution, JSONL case files, and scoreboard formatting.
-For active case cancellation, construct it with a two-argument
-`AgentEvaluator.CancellableAgent`, create a token with
-`IshClient.newCancellationToken()`, and pass that token to `runCase`, `runCases`,
-`runJsonl`, or `reexecuteArtifact`. The callback can pass the same token to
-`IshClient.runAgent(request, token)` so Rust cancels the in-flight run.
+assertions and `EvalArtifactCase` captured sources. Evaluation assignment and
+run coordination are Rust-owned; Java exposes the direct operations through
+`EvaluationClient`.
 `EventBus`, `BoundedMailbox`, and
 `DurableMailbox` expose Rust event delivery, bounded quotas, durable leases,
-and acknowledgements. `Sandbox` exposes Rust-backed filesystem and bounded
+and acknowledgements. `EventBus` exposes direct Rust publish, subscription,
+polling, history, and inbox operations; host callback registration and inline
+publish dispatch are not part of the Java surface. `Sandbox` exposes Rust-backed filesystem and bounded
 shell-process operations, profile assessment, and WASI execution. Its
 `agentTools()` method returns the shared Rust-defined filesystem tool catalog,
 bound to that sandbox handle; add each descriptor to an `AgentRequest` with
@@ -263,6 +251,9 @@ detected `sandbox-exec` or `bwrap` backend and fails closed when none is availab
 `PermissionsManager`, `DataPlanePolicy`,
 `SecretMasker`, and `SecurityClient` wrap Rust permission, masking,
 sanitization, and domain operations.
+Custom data policy callbacks are invoked only during `runAgentWithPolicy` or
+`streamAgentWithPolicy`; direct `check` and `sanitize` calls always use the
+corresponding Rust policy operations.
 Call `AgentRequest.sanitizeLiteralArguments(true)` to apply the custom policy
 sanitizer recursively to nested literal string tool arguments in the shared Rust
 runner; handle-backed values keep their resolver path.
@@ -285,8 +276,7 @@ and `runStdio` provides newline-delimited stdio handling. Rust normalizes tool
 callback values and validates structured output schemas.
 `AgentProtocols.A2ARouter` and `AgentProtocols.ACPServer` use Rust-owned
 message/session protocol state with Java callbacks for endpoint and agent work.
-`AGUIEvent` uses Rust validation and SSE serialization; `AGUIStream` adapts
-delivery to a Java blocking queue.
+`AGUIEvent` uses Rust validation and SSE serialization.
 `NativeUtilities` exposes Rust-backed environment fingerprints, drift checks,
 secret-input schema path validation, W3C trace helpers, OpenTelemetry span
 projection/building, model temperature capability lookup, and identifier
@@ -319,5 +309,5 @@ schemas, callback lifetime rules, and the complete operation catalog.
 Connector-backed setup: Java: `var store = PersistenceStore.fromConnector(client, connector)` and `new DurableWorkflow(client, "review-42", store)`.
 
 The legacy connector methods use `Long` revisions and `Integer` query limits.
-Override `putIfUnsigned` and `queryWide` to receive exact `BigInteger` values
+Implement `putIfUnsigned` and `queryWide` to receive exact `BigInteger` values
 outside those ranges; defaults fail explicitly rather than truncating them.

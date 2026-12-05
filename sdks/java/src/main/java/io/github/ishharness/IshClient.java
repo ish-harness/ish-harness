@@ -990,11 +990,9 @@ public final class IshClient implements AutoCloseable {
       try {
         result = decodeAndFree(response);
       } catch (RuntimeException error) {
-        bridge.rethrowCallbackFailure();
         if (tools != null) tools.rethrowCallbackFailure();
         throw error;
       }
-      bridge.rethrowCallbackFailure();
       if (tools != null) tools.rethrowCallbackFailure();
       return result;
     } catch (IOException e) {
@@ -1071,12 +1069,10 @@ public final class IshClient implements AutoCloseable {
         result = decodeAndFree(response);
       } catch (RuntimeException error) {
         events.rethrowCallbackFailure();
-        policyBridge.rethrowCallbackFailure();
         if (tools != null) tools.rethrowCallbackFailure();
         throw error;
       }
       events.rethrowCallbackFailure();
-      policyBridge.rethrowCallbackFailure();
       if (tools != null) tools.rethrowCallbackFailure();
       return result;
     } catch (IOException e) {
@@ -1135,13 +1131,11 @@ public final class IshClient implements AutoCloseable {
         result = decodeAndFree(response);
       } catch (RuntimeException error) {
         lifecycle.rethrowCallbackFailure();
-        if (policy != null) policy.rethrowCallbackFailure();
         if (tools != null) tools.rethrowCallbackFailure();
         if (model != null) model.rethrowCallbackFailure();
         throw error;
       }
       lifecycle.rethrowCallbackFailure();
-      if (policy != null) policy.rethrowCallbackFailure();
       if (tools != null) tools.rethrowCallbackFailure();
       if (model != null) model.rethrowCallbackFailure();
       return result;
@@ -1207,14 +1201,12 @@ public final class IshClient implements AutoCloseable {
       } catch (RuntimeException error) {
         events.rethrowCallbackFailure();
         lifecycle.rethrowCallbackFailure();
-        if (policy != null) policy.rethrowCallbackFailure();
         if (tools != null) tools.rethrowCallbackFailure();
         if (model != null) model.rethrowCallbackFailure();
         throw error;
       }
       events.rethrowCallbackFailure();
       lifecycle.rethrowCallbackFailure();
-      if (policy != null) policy.rethrowCallbackFailure();
       if (tools != null) tools.rethrowCallbackFailure();
       if (model != null) model.rethrowCallbackFailure();
       return result;
@@ -1630,7 +1622,6 @@ public final class IshClient implements AutoCloseable {
         FunctionDescriptor.ofVoid(ValueLayout.ADDRESS, ValueLayout.ADDRESS);
     private final PolicyDecisionEvaluator callback;
     private final Map<Long, Arena> resultArenas = new ConcurrentHashMap<>();
-    private volatile Throwable failure;
 
     private PolicyDecisionBridge(PolicyDecisionEvaluator callback) {
       this.callback = callback;
@@ -1681,7 +1672,6 @@ public final class IshClient implements AutoCloseable {
             .set(ValueLayout.ADDRESS, 0, encoded);
         return 0;
       } catch (Throwable throwable) {
-        failure = throwable;
         return -1;
       }
     }
@@ -1693,9 +1683,6 @@ public final class IshClient implements AutoCloseable {
       if (resultArena != null) resultArena.close();
     }
 
-    private void rethrowCallbackFailure() {
-      if (failure != null) throw policyCallbackException(failure);
-    }
   }
 
   private static IshException policyCallbackException(Throwable failure) {
@@ -2008,16 +1995,12 @@ public final class IshClient implements AutoCloseable {
 
     /** Require the named skill to be active before Rust exposes or executes the tool. */
     public AgentToolOptions requiresSkill(String skillName) {
-      if (Objects.requireNonNull(skillName, "skillName").isBlank())
-        throw new IllegalArgumentException("skillName must not be blank");
       values.put("requires_skill", skillName);
       return this;
     }
 
     /** Bind the Rust catalog handle used to evaluate the skill requirement. */
     public AgentToolOptions skillCatalogHandle(String handle) {
-      if (Objects.requireNonNull(handle, "handle").isBlank())
-        throw new IllegalArgumentException("handle must not be blank");
       values.put("skill_catalog_handle", handle);
       return this;
     }
@@ -2064,10 +2047,6 @@ public final class IshClient implements AutoCloseable {
     private final ObjectNode value = JSON.createObjectNode();
 
     public AgentOperationTool(String name, String operation) {
-      if (Objects.requireNonNull(name, "name").isBlank())
-        throw new IllegalArgumentException("tool name must not be blank");
-      if (Objects.requireNonNull(operation, "operation").isBlank())
-        throw new IllegalArgumentException("tool operation must not be blank");
       value.put("name", name);
       value.put("operation", operation);
     }
@@ -2103,7 +2082,6 @@ public final class IshClient implements AutoCloseable {
 
     private AgentOperationTool putObject(String field, JsonNode item) {
       Objects.requireNonNull(item, field);
-      if (!item.isObject()) throw new IllegalArgumentException(field + " must be a JSON object");
       value.set(field, item.deepCopy());
       return this;
     }
@@ -2115,9 +2093,6 @@ public final class IshClient implements AutoCloseable {
     private final List<AgentSubagent> hostSubagents = new ArrayList<>();
     private IshClient hostSubagentClient;
     private ContextStore contextStore;
-    private ContextStore implicitContextStore;
-    private IshClient implicitContextClient;
-    private boolean closed;
     private Function<JsonNode, JsonNode> lifecycleHook;
     private Function<JsonNode, ? extends CompletionStage<JsonNode>> asyncLifecycleHook;
     private HostModelProvider modelProvider;
@@ -2204,7 +2179,6 @@ public final class IshClient implements AutoCloseable {
 
     /** Attach Rust-backed context and automatically mount its shared Blackboard tools. */
     public AgentRequest context(ContextStore context) {
-      ensureOpen();
       contextStore = Objects.requireNonNull(context, "context");
       return this;
     }
@@ -2224,17 +2198,12 @@ public final class IshClient implements AutoCloseable {
     /** Configure a provider-backed speculative draft model. */
     public AgentRequest speculativeDraftModel(JsonNode model) {
       Objects.requireNonNull(model, "model");
-      if (!model.isObject())
-        throw new IllegalArgumentException(
-            "speculative draft model must be a provider configuration object");
       payload.set("speculative_draft_model", model.deepCopy());
       return this;
     }
 
     /** Select the speculative tool execution gate; currently only read_only is supported. */
     public AgentRequest speculativeGate(String gate) {
-      if (!"read_only".equals(gate))
-        throw new IllegalArgumentException("speculative gate must be read_only");
       payload.put("speculative_gate", gate);
       return this;
     }
@@ -2244,24 +2213,15 @@ public final class IshClient implements AutoCloseable {
       return this;
     }
 
+    // DTO accessor used by SkillCatalog to pass the current prompt to Rust's
+    // skills.attach_prompt operation before the final agent request is sent.
     String currentSystemPrompt() {
       return payload.path("system_prompt").asText("");
     }
 
     /** Attach an existing Rust skill catalog to this agent run. */
     public AgentRequest skillCatalogHandle(String handle) {
-      if (Objects.requireNonNull(handle, "handle").isBlank())
-        throw new IllegalArgumentException("handle must not be blank");
       payload.put("skill_catalog_handle", handle);
-      return this;
-    }
-
-    /** Append the shared Rust-generated catalog instructions unless already present. */
-    public AgentRequest appendSystemPromptBlock(String block) {
-      Objects.requireNonNull(block, "block");
-      String current = payload.path("system_prompt").asText("");
-      if (!current.contains("### Available Skills (Progressive Disclosure)"))
-        payload.put("system_prompt", current.isBlank() ? block : current + "\n\n" + block);
       return this;
     }
 
@@ -2296,8 +2256,6 @@ public final class IshClient implements AutoCloseable {
     }
 
     public AgentRequest modelTimeout(double seconds) {
-      if (!Double.isFinite(seconds))
-        throw new IllegalArgumentException("model timeout must be finite");
       payload.with("model").put("timeout", seconds);
       return this;
     }
@@ -2351,14 +2309,11 @@ public final class IshClient implements AutoCloseable {
 
     private AgentRequest putModelObject(String name, JsonNode value) {
       Objects.requireNonNull(value, name);
-      if (!value.isObject()) throw new IllegalArgumentException(name + " must be a JSON object");
       payload.with("model").set(name, value.deepCopy());
       return this;
     }
 
     private void putNonNegativeModelRate(String name, double value) {
-      if (!Double.isFinite(value))
-        throw new IllegalArgumentException(name + " must be finite");
       payload.with("model").put(name, value);
     }
 
@@ -2410,15 +2365,11 @@ public final class IshClient implements AutoCloseable {
     /** Attach provenance for the rates used by Rust cost accounting. */
     public AgentRequest costRateProvenance(JsonNode provenance) {
       Objects.requireNonNull(provenance, "provenance");
-      if (!provenance.isObject())
-        throw new IllegalArgumentException("cost rate provenance must be a JSON object");
       payload.set("cost_rate_provenance", provenance.deepCopy());
       return this;
     }
 
     private void putNonNegativeRate(String name, double value) {
-      if (!Double.isFinite(value))
-        throw new IllegalArgumentException(name + " must be finite");
       payload.put(name, value);
     }
 
@@ -2442,15 +2393,12 @@ public final class IshClient implements AutoCloseable {
 
     public AgentRequest history(JsonNode messages) {
       Objects.requireNonNull(messages, "messages");
-      if (!messages.isArray()) throw new IllegalArgumentException("history must be a JSON array");
       payload.set("history", messages.deepCopy());
       return this;
     }
 
     public AgentRequest traceContext(JsonNode context) {
       Objects.requireNonNull(context, "context");
-      if (!context.isObject())
-        throw new IllegalArgumentException("trace context must be a JSON object");
       payload.set("trace_context", context.deepCopy());
       return this;
     }
@@ -2532,8 +2480,6 @@ public final class IshClient implements AutoCloseable {
     /** Set artifact names required by the final response. */
     public AgentRequest expectedArtifacts(java.util.Collection<String> artifacts) {
       Objects.requireNonNull(artifacts, "artifacts");
-      if (artifacts.stream().anyMatch(Objects::isNull))
-        throw new IllegalArgumentException("expected artifacts must not contain null");
       payload.set("expected_artifacts", JSON.valueToTree(artifacts));
       return this;
     }
@@ -2545,13 +2491,11 @@ public final class IshClient implements AutoCloseable {
     }
 
     public AgentRequest maxDepth(int value) {
-      ensureOpen();
       payload.put("max_depth", value);
       return this;
     }
 
     public AgentRequest passByReference(boolean value) {
-      ensureOpen();
       payload.put("pass_by_reference", value);
       return this;
     }
@@ -2559,8 +2503,6 @@ public final class IshClient implements AutoCloseable {
     /** Configure child agents executed inside the shared Rust runner. */
     public AgentRequest subagents(JsonNode definitions) {
       Objects.requireNonNull(definitions, "definitions");
-      if (!definitions.isArray())
-        throw new IllegalArgumentException("subagents must be a JSON array");
       hostSubagents.clear();
       payload.set("subagents", definitions.deepCopy());
       return this;
@@ -2657,16 +2599,12 @@ public final class IshClient implements AutoCloseable {
 
     public AgentRequest knownSecrets(Collection<String> secrets) {
       Objects.requireNonNull(secrets, "secrets");
-      if (secrets.stream().anyMatch(Objects::isNull))
-        throw new IllegalArgumentException("known secrets must not contain null");
       payload.set("known_secrets", JSON.valueToTree(secrets));
       return this;
     }
 
     public AgentRequest approvedActions(Collection<JsonNode> actions) {
       Objects.requireNonNull(actions, "actions");
-      if (actions.stream().anyMatch(action -> action == null || !action.isObject()))
-        throw new IllegalArgumentException("approved actions must be JSON objects");
       payload.set("approved_actions", JSON.valueToTree(actions));
       return this;
     }
@@ -2677,7 +2615,6 @@ public final class IshClient implements AutoCloseable {
 
     private AgentRequest putObject(String key, JsonNode value) {
       Objects.requireNonNull(value, key);
-      if (!value.isObject()) throw new IllegalArgumentException(key + " must be a JSON object");
       payload.set(key, value.deepCopy());
       return this;
     }
@@ -2735,17 +2672,10 @@ public final class IshClient implements AutoCloseable {
         Map<String, ?> metadata) {
       Objects.requireNonNull(name, "name");
       Objects.requireNonNull(handler, "handler");
-      if (hostTools.containsKey(name))
-        throw new IllegalArgumentException("Duplicate tool name: " + name);
       ObjectNode tool =
-          JSON.createObjectNode()
-              .put("name", name)
-              .put("description", description == null ? "" : description);
-      tool.set(
-          "parameters",
-          parameters == null
-              ? JSON.createObjectNode().put("type", "object")
-              : parameters.deepCopy());
+          JSON.createObjectNode().put("name", name);
+      if (description != null) tool.put("description", description);
+      if (parameters != null) tool.set("parameters", parameters.deepCopy());
       metadata.forEach((key, value) -> tool.set(key, JSON.valueToTree(value)));
       payload.withArray("tools").add(tool);
       hostTools.put(name, handler);
@@ -2872,12 +2802,6 @@ public final class IshClient implements AutoCloseable {
     /** Adds a complete Rust-generated tool descriptor without reinterpreting its metadata. */
     public AgentRequest operationTool(JsonNode descriptor) {
       Objects.requireNonNull(descriptor, "descriptor");
-      if (!descriptor.isObject()
-          || descriptor.path("name").asText().isBlank()
-          || descriptor.path("operation").asText().isBlank()) {
-        throw new IllegalArgumentException(
-            "Rust operation tool descriptor needs name and operation");
-      }
       payload.withArray("tools").add(descriptor.deepCopy());
       return this;
     }
@@ -2905,24 +2829,16 @@ public final class IshClient implements AutoCloseable {
     }
 
     public ObjectNode toJson() {
-      ensureOpen();
       if (!hostSubagents.isEmpty())
         throw new IllegalStateException("Host callback subagents require toJson(IshClient)");
       return toJsonWithContext(null, contextStore);
     }
 
-    /**
-     * Serialize using this client, creating a request-owned Rust ContextStore for PBR by default.
-     */
+    /** Serialize using this client and any explicitly supplied Rust-backed context store. */
     public ObjectNode toJson(IshClient client) {
       Objects.requireNonNull(client, "client");
-      ensureOpen();
-      ContextStore resolved = contextStore;
-      if (resolved == null && payload.path("pass_by_reference").asBoolean(false)) {
-        resolved = implicitContextStore(client);
-      }
       registerHostSubagentTaskTool(client);
-      return toJsonWithContext(client, resolved);
+      return toJsonWithContext(client, contextStore);
     }
 
     private void registerHostSubagentTaskTool(IshClient client) {
@@ -2942,14 +2858,11 @@ public final class IshClient implements AutoCloseable {
                 .findFirst()
                 .orElse(null);
             if (child == null) {
+              Map<String, Object> schemaRequest = new LinkedHashMap<>();
+              schemaRequest.put("host_subagents", hostSubagentDescriptors());
+              schemaRequest.put("unknown_name", name);
               return client.invoke(
-                      "subagent.task.schema", JSON.valueToTree(Map.of("host_subagents", hostSubagents.stream()
-                          .map(item -> Map.of(
-                              "name", item.value.path("name").asText(),
-                              "description", item.value.path("description").asText(""),
-                              "return_direct", item.value.path("return_direct").asBoolean(false),
-                              "requires_approval", item.requiresApproval))
-                          .toList(), "unknown_name", name)))
+                      "subagent.task.schema", JSON.valueToTree(schemaRequest))
                   .path("unknown_message").asText();
             }
             return child.hostExecute.invoke(normalized, cancellationToken);
@@ -2964,45 +2877,18 @@ public final class IshClient implements AutoCloseable {
         throw new IllegalStateException("Request planning requires the owning IshClient");
 
       ObjectNode planRequest = JSON.createObjectNode();
-      planRequest.put("agent_name", result.path("agent_name").asText("agent"));
+      if (result.has("agent_name")) planRequest.set("agent_name", result.get("agent_name").deepCopy());
       if (result.has("system_prompt")) planRequest.set("instructions", result.get("system_prompt"));
       if (result.has("tools")) planRequest.set("tools", result.get("tools").deepCopy());
       if (result.has("subagents")) planRequest.set("subagents", result.get("subagents").deepCopy());
-      ArrayNode hostDescriptors = JSON.createArrayNode();
-      hostSubagents.forEach(child -> hostDescriptors.add(JSON.createObjectNode()
-          .put("name", child.value.path("name").asText())
-          .put("description", child.value.path("description").asText(""))
-          .put("return_direct", child.value.path("return_direct").asBoolean(false))
-          .put("requires_approval", child.requiresApproval)));
+      ArrayNode hostDescriptors = hostSubagentDescriptors();
       planRequest.set("host_subagents", hostDescriptors);
       if (context != null) {
-        String agentName = result.path("agent_name").asText("agent");
-        ArrayNode contextTools = JSON.createArrayNode();
-        context.agentTools(agentName).forEach(tool -> contextTools.add(tool.deepCopy()));
-        planRequest.set("context_tools", contextTools);
-        String contextPrompt = context.prompt();
-        if (!contextPrompt.isBlank()) planRequest.put("context_prompt", contextPrompt);
-        ArrayNode projections = JSON.createArrayNode();
-        JsonNode contextKeys = result.path("context_keys");
-        if (contextKeys.isArray()) {
-          contextKeys.forEach(keyNode -> {
-            if (!keyNode.isTextual()) return;
-            String key = keyNode.asText();
-            var hostValue = context.findHostValue(key);
-            String value;
-            if (hostValue.found()) {
-              if (hostValue.value() == null) return;
-              value = hostValue.value().toString();
-            } else {
-              JsonNode entry = context.get(key);
-              if (entry == null || entry.isNull() || entry.path("value").isNull()) return;
-              value = owner.invoke("context.prompt_projection", JSON.valueToTree(Map.of("value", entry.get("value"))))
-                  .path("value").asText();
-            }
-            projections.add(JSON.createObjectNode().put("key", key).put("value", value));
-          });
-        }
-        planRequest.set("context_projections", projections);
+        planRequest.put("context_handle", context.nativeHandle());
+        if (context.storageDirectory() != null)
+          planRequest.put("context_storage_dir", context.storageDirectory());
+        if (result.has("context_keys"))
+          planRequest.set("context_keys", result.get("context_keys").deepCopy());
       }
       for (String key : List.of("skill_catalog_handle", "max_active_skills", "max_skill_prompt_items", "catalog_format"))
         if (result.has(key)) planRequest.set(key, result.get(key).deepCopy());
@@ -3013,31 +2899,24 @@ public final class IshClient implements AutoCloseable {
       return result;
     }
 
-    private synchronized ContextStore implicitContextStore(IshClient client) {
-      ensureOpen();
-      if (implicitContextStore == null) {
-        implicitContextStore = new ContextStore(client);
-        implicitContextClient = client;
-      } else if (implicitContextClient != client) {
-        throw new IllegalStateException(
-            "AgentRequest implicit context belongs to a different IshClient");
+    private ArrayNode hostSubagentDescriptors() {
+      ArrayNode descriptors = JSON.createArrayNode();
+      for (AgentSubagent child : hostSubagents) {
+        ObjectNode descriptor = JSON.createObjectNode();
+        descriptor.set("name", child.value.get("name").deepCopy());
+        if (child.value.has("description"))
+          descriptor.set("description", child.value.get("description").deepCopy());
+        if (child.value.has("return_direct"))
+          descriptor.set("return_direct", child.value.get("return_direct").deepCopy());
+        if (child.requiresApproval) descriptor.put("requires_approval", true);
+        descriptors.add(descriptor);
       }
-      return implicitContextStore;
+      return descriptors;
     }
 
-    private void ensureOpen() {
-      if (closed) throw new IllegalStateException("AgentRequest is closed");
-    }
-
-    /**
-     * Close the request-owned implicit Rust context; caller-supplied contexts remain caller-owned.
-     */
+    /** This request DTO owns no native or host resources. */
     @Override
-    public synchronized void close() {
-      if (closed) return;
-      closed = true;
-      if (implicitContextStore != null) implicitContextStore.close();
-    }
+    public void close() {}
   }
 
   /** Typed builder for a portable Rust-executed child agent. */
@@ -3062,8 +2941,7 @@ public final class IshClient implements AutoCloseable {
 
     /** Set a child-specific provider/model configuration object; omission inherits the parent. */
     public AgentSubagent model(JsonNode config) {
-      if (config == null || !config.isObject())
-        throw new IllegalArgumentException("subagent model configuration must be an object");
+      Objects.requireNonNull(config, "config");
       value.set("model", config.deepCopy());
       return this;
     }

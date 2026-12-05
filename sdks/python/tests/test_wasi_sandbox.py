@@ -1,3 +1,4 @@
+import base64
 import pytest
 
 
@@ -77,12 +78,41 @@ def test_rust_wasi_runner_uses_runtime_isolation_when_profile_is_omitted():
     assert result["stderr"] == b""
 
 
+def test_wasi_wrapper_omits_unset_options_for_rust_defaults(monkeypatch):
+    import json
+    from ish.integrations import sandbox
+
+    requests = []
+
+    def invoke(operation, payload):
+        requests.append((operation, json.loads(payload)))
+        return json.dumps({
+            "ok": True,
+            "data": {
+                "exit_code": 0,
+                "timed_out": False,
+                "output_truncated": False,
+                "stdout_b64": "",
+                "stderr_b64": "",
+            },
+        })
+
+    monkeypatch.setattr(sandbox._ish_core, "ish_invoke_json_py", invoke)
+    sandbox.run_wasi_module(EMPTY_WASI_COMMAND)
+
+    operation, request = requests[0]
+    assert operation == "sandbox.wasm.execute"
+    assert request == {
+        "module_b64": base64.b64encode(EMPTY_WASI_COMMAND).decode("ascii")
+    }
+
+
 def test_rust_wasi_runner_rejects_invalid_module_and_host_code():
     from ish import run_wasi_module
 
     with pytest.raises(ValueError, match="invalid WASI WebAssembly module"):
         run_wasi_module(b"not wasm")
-    with pytest.raises(TypeError, match="bytes-like"):
+    with pytest.raises(TypeError):
         run_wasi_module("(module)")
 
 

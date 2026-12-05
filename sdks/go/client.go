@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"strings"
 	"sync"
 )
 
@@ -357,9 +356,6 @@ func (c *IshClient) InvokeRaw(operation string, payload any) (any, error) {
 	if closed || bridge == nil {
 		return nil, errors.New("IshClient is closed")
 	}
-	if strings.TrimSpace(operation) == "" {
-		return nil, errors.New("operation must not be empty")
-	}
 	if payload == nil {
 		payload = map[string]any{}
 	}
@@ -435,9 +431,6 @@ func (c *IshClient) runOrStream(ctx context.Context, request AgentRunRequest, st
 	prepared, err := c.prepareAgentRequest(request)
 	if err != nil {
 		return nil, err
-	}
-	if prepared.implicitCtx != nil {
-		defer prepared.implicitCtx.Close()
 	}
 
 	toolMap := make(map[string]func(context.Context, map[string]any) (any, error))
@@ -527,21 +520,11 @@ func (c *IshClient) runOrStream(ctx context.Context, request AgentRunRequest, st
 }
 
 type preparedAgentRun struct {
-	request     AgentRunRequest
-	implicitCtx *ContextStore
+	request AgentRunRequest
 }
 
 func (c *IshClient) prepareAgentRequest(req AgentRunRequest) (*preparedAgentRun, error) {
-	var implicitCtx *ContextStore
 	ctxStore := req.Context
-	if ctxStore == nil && req.PassByReference != nil && *req.PassByReference {
-		created, err := NewContextStore(c, "")
-		if err != nil {
-			return nil, err
-		}
-		ctxStore = created
-		implicitCtx = created
-	}
 
 	hostSubagents := make([]AgentSubagent, 0)
 	rustSubagents := make([]AgentSubagent, 0)
@@ -570,9 +553,6 @@ func (c *IshClient) prepareAgentRequest(req AgentRunRequest) (*preparedAgentRun,
 	for _, tool := range req.Tools {
 		descriptor, err := structToMap(tool, tool.AdditionalProperties)
 		if err != nil {
-			if implicitCtx != nil {
-				implicitCtx.Close()
-			}
 			return nil, err
 		}
 		delete(descriptor, "execute")
@@ -582,9 +562,6 @@ func (c *IshClient) prepareAgentRequest(req AgentRunRequest) (*preparedAgentRun,
 	for _, sub := range rustSubagents {
 		descriptor, err := structToMap(sub, nil)
 		if err != nil {
-			if implicitCtx != nil {
-				implicitCtx.Close()
-			}
 			return nil, err
 		}
 		nativeDescriptors = append(nativeDescriptors, descriptor)
@@ -599,28 +576,15 @@ func (c *IshClient) prepareAgentRequest(req AgentRunRequest) (*preparedAgentRun,
 	if ctxStore != nil {
 		handle, err := ctxStore.Handle()
 		if err != nil {
-			if implicitCtx != nil {
-				implicitCtx.Close()
-			}
 			return nil, err
 		}
 		planArgs["context_handle"] = handle
 		if ctxStore.storageDir != "" {
 			planArgs["context_storage_dir"] = ctxStore.storageDir
 		}
-		previews := make([]map[string]any, 0)
-		for _, key := range req.ContextKeys {
-			if value, ok := ctxStore.tryGetHostValue(key); ok {
-				previews = append(previews, map[string]any{"key": key, "text": fmt.Sprint(value)})
-			}
-		}
-		planArgs["context_host_entries"] = previews
 	}
 	planned, err := c.Invoke("agent.request.plan", planArgs)
 	if err != nil {
-		if implicitCtx != nil {
-			implicitCtx.Close()
-		}
 		return nil, err
 	}
 	var tools []AgentTool
@@ -629,9 +593,6 @@ func (c *IshClient) prepareAgentRequest(req AgentRunRequest) (*preparedAgentRun,
 		err = json.Unmarshal(encodedTools, &tools)
 	}
 	if err != nil {
-		if implicitCtx != nil {
-			implicitCtx.Close()
-		}
 		return nil, fmt.Errorf("Rust returned invalid planned tools: %w", err)
 	}
 	callbacks := make(map[string]func(context.Context, map[string]any) (any, error), len(req.Tools))
@@ -678,7 +639,7 @@ func (c *IshClient) prepareAgentRequest(req AgentRunRequest) (*preparedAgentRun,
 	out.Tools = tools
 	out.Subagents = rustSubagents
 	out.SystemPrompt = systemPrompt
-	return &preparedAgentRun{request: out, implicitCtx: implicitCtx}, nil
+	return &preparedAgentRun{request: out}, nil
 }
 
 func serializeAgentRequest(req AgentRunRequest) (map[string]any, error) {
@@ -752,86 +713,17 @@ func parseEnvelope(raw string) (any, error) {
 	return data, nil
 }
 
-// Agent wraps an IshClient and default AgentRunRequest configuration.
-type Agent struct {
-	Client  *IshClient
-	Request AgentRunRequest
+// Agent is a thin Go facade over Rust agent execution.
+type Agent struct{ Client *IshClient }
+
+func NewAgent(client *IshClient) *Agent { return &Agent{Client: client} }
+
+func (a *Agent) Run(ctx context.Context, request AgentRunRequest) (map[string]any, error) {
+	return a.Client.Run(ctx, request)
 }
 
-// NewAgent constructs an Agent bound to client and base request defaults.
-func NewAgent(client *IshClient, defaults AgentRunRequest) *Agent {
-	return &Agent{Client: client, Request: defaults}
-}
-
-// Run executes the agent with a prompt and optional per-call overrides merged onto defaults.
-func (a *Agent) Run(ctx context.Context, prompt string, override ...AgentRunRequest) (map[string]any, error) {
-	req := a.mergeRequest(prompt, override...)
-	return a.Client.Run(ctx, req)
-}
-
-// Stream executes the agent in streaming mode with a prompt and event callback.
-func (a *Agent) Stream(ctx context.Context, prompt string, onEvent StreamEventHandler, override ...AgentRunRequest) (map[string]any, error) {
-	req := a.mergeRequest(prompt, override...)
-	return a.Client.Stream(ctx, req, onEvent)
-}
-
-// Close is retained as a lifecycle hook for parity with host SDKs.
-func (a *Agent) Close() error { return nil }
-
-func (a *Agent) mergeRequest(prompt string, override ...AgentRunRequest) AgentRunRequest {
-	req := a.Request
-	if prompt != "" || req.UserPrompt == nil {
-		req.UserPrompt = StringPtr(prompt)
-	}
-	if len(override) > 0 {
-		ov := override[0]
-		if ov.Model != nil {
-			req.Model = ov.Model
-		}
-		if ov.Tools != nil {
-			req.Tools = ov.Tools
-		}
-		if ov.SystemPrompt != nil {
-			req.SystemPrompt = ov.SystemPrompt
-		}
-		if ov.UserPrompt != nil {
-			req.UserPrompt = ov.UserPrompt
-		}
-		if ov.History != nil {
-			req.History = ov.History
-		}
-		if ov.SessionId != "" {
-			req.SessionId = ov.SessionId
-		}
-		if ov.PersistenceHandle != "" {
-			req.PersistenceHandle = ov.PersistenceHandle
-		}
-		if ov.CheckpointRunId != "" {
-			req.CheckpointRunId = ov.CheckpointRunId
-		}
-		if ov.ResumeCheckpoint != nil {
-			req.ResumeCheckpoint = ov.ResumeCheckpoint
-		}
-		if ov.ExecutionFingerprint != "" {
-			req.ExecutionFingerprint = ov.ExecutionFingerprint
-		}
-		if ov.Lifecycle != nil {
-			req.Lifecycle = ov.Lifecycle
-		}
-		if ov.PolicyDecision != nil {
-			req.PolicyDecision = ov.PolicyDecision
-		}
-		if ov.PolicyCheck != nil {
-			req.PolicyCheck = ov.PolicyCheck
-		}
-		if ov.Policy != nil {
-			req.Policy = ov.Policy
-		}
-		if ov.ModelCallback != nil {
-			req.ModelCallback = ov.ModelCallback
-		}
-	}
-	return req
+func (a *Agent) Stream(ctx context.Context, request AgentRunRequest, onEvent StreamEventHandler) (map[string]any, error) {
+	return a.Client.Stream(ctx, request, onEvent)
 }
 
 func promptProjectionValue(client *IshClient, value any) (string, error) {

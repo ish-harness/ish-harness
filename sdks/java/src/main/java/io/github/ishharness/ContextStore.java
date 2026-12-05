@@ -14,11 +14,7 @@ public final class ContextStore implements AutoCloseable {
   private final IshClient client;
   private final String handle;
   private final String storageDirectory;
-  private final Map<String, HostEntry> hostEntries = new LinkedHashMap<>();
   private boolean closed;
-
-  private record HostEntry(Object value, String author, String description, double timestamp) {}
-  record HostValueLookup(boolean found, Object value) {}
 
   public ContextStore(IshClient client) {
     this(client, null);
@@ -35,6 +31,9 @@ public final class ContextStore implements AutoCloseable {
     this.handle = invoke("context.create", Map.of()).path("handle").asText();
     if (handle.isBlank()) throw new IshClient.IshException("Rust did not return a context handle");
   }
+
+  String nativeHandle() { return handle; }
+  String storageDirectory() { return storageDirectory; }
 
   /** Creates a context store whose JSON entries persist in the supplied store. */
   public ContextStore(IshClient client, PersistenceStore persistence, String namespace) {
@@ -60,7 +59,7 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public void set(String key, Object value) {
-    setWithRevision(key, value, "system", "", null, null);
+    setWithRevision(key, value, null, null, null, null);
   }
 
   public void set(String key, Object value, String author, String description, Double timestamp) {
@@ -74,74 +73,29 @@ public final class ContextStore implements AutoCloseable {
       String description,
       Double timestamp,
       Long expectedRevision) {
-    ensureOpen();
-    JsonNode portableValue;
-    try {
-      portableValue = JSON.valueToTree(value);
-    } catch (IllegalArgumentException error) {
-      if (expectedRevision != null) throw error;
-      return setHostValue(key, value, author, description);
-    }
+    JsonNode portableValue = JSON.valueToTree(value);
     var payload = JSON.createObjectNode()
         .put("handle", handle)
-        .put("key", key)
-        .put("author", author)
-        .put("description", description);
+        .put("key", key);
     payload.set("value", portableValue);
+    if (author != null) payload.put("author", author);
+    if (description != null) payload.put("description", description);
     if (timestamp != null) payload.put("timestamp", timestamp);
     if (expectedRevision != null) payload.put("expected_rev", expectedRevision);
     long revision = client.invoke("context.set", payload).path("revision").asLong();
-    hostEntries.remove(key);
     return revision;
   }
 
-  /** Stores an arbitrary host-language value without serializing it through Rust. */
-  public long setHostValue(String key, Object value, String author, String description) {
-    ensureOpen();
-    invoke("context.delete", Map.of("handle", handle, "key", key));
-    hostEntries.put(
-        key,
-        new HostEntry(
-            value,
-            author == null ? "system" : author,
-            description == null ? "" : description,
-            System.currentTimeMillis() / 1000.0));
-    return 1;
-  }
-
-  public long setHostValue(String key, Object value) {
-    return setHostValue(key, value, "system", "");
-  }
-
-  /** Reads a host value, or a Rust-backed JSON value when the key is portable. */
-  public Object getHostValue(String key) {
-    ensureOpen();
-    HostEntry hostEntry = hostEntries.get(key);
-    if (hostEntry != null) return hostEntry.value();
-    JsonNode entry = get(key);
-    return entry == null ? null : entry.get("value");
-  }
-
-  HostValueLookup findHostValue(String key) {
-    HostEntry entry = hostEntries.get(key);
-    return entry == null ? new HostValueLookup(false, null) : new HostValueLookup(true, entry.value());
-  }
-
   public JsonNode get(String key) {
-    ensureOpen();
     JsonNode entry = invoke("context.get", Map.of("handle", handle, "key", key)).get("entry");
     return entry == null || entry.isNull() ? null : entry;
   }
 
   public boolean has(String key) {
-    ensureOpen();
-    if (hostEntries.containsKey(key)) return true;
     return invoke("context.has", Map.of("handle", handle, "key", key)).path("exists").asBoolean();
   }
 
   public boolean delete(String key, Long expectedRevision) {
-    ensureOpen();
-    if (hostEntries.remove(key) != null) return true;
     Map<String, Object> payload = new LinkedHashMap<>();
     payload.put("handle", handle);
     payload.put("key", key);
@@ -154,37 +108,13 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public List<JsonNode> list() {
-    ensureOpen();
     List<JsonNode> entries = new ArrayList<>();
     invoke("context.list", Map.of("handle", handle)).path("entries").forEach(entries::add);
-    Map<String, String> previews = new LinkedHashMap<>();
-    formatHostEntries("").path("entries").forEach(entry -> previews.put(entry.path("key").asText(), entry.path("preview").asText()));
-    hostEntries.forEach(
-        (key, value) -> {
-          var entry = JSON.createObjectNode();
-          entry.put("key", key);
-          entry.put("author", value.author());
-          entry.put("description", value.description());
-          entry.put("preview", previews.get(key));
-          entry.put("timestamp", value.timestamp());
-          entry.put("revision", 1);
-          entries.add(entry);
-        });
     return List.copyOf(entries);
   }
 
   public String prompt() {
-    ensureOpen();
-    String prompt = invoke("context.prompt", Map.of("handle", handle)).path("prompt").asText();
-    if (hostEntries.isEmpty()) return prompt;
-    return formatHostEntries(prompt).path("prompt").asText();
-  }
-
-  private JsonNode formatHostEntries(String prompt) {
-    List<Map<String, Object>> entries = hostEntries.entrySet().stream()
-        .map(entry -> Map.<String, Object>of("key", entry.getKey(), "text", String.valueOf(entry.getValue().value())))
-        .toList();
-    return invoke("context.format_host_entries", Map.of("prompt", prompt, "entries", entries));
+    return invoke("context.prompt", Map.of("handle", handle)).path("prompt").asText();
   }
 
   IshClient client() {
@@ -201,7 +131,7 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public String searchDocument(String key, String query) {
-    return searchDocument(key, query, 6);
+    return documentCall("context.document.search", Map.of("key", key, "query", query));
   }
 
   public String compareDocument(String key, List<Map<String, String>> queries, int limitEach) {
@@ -211,38 +141,42 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public String compareDocument(String key, List<Map<String, String>> queries) {
-    return compareDocument(key, queries, 1);
+    return documentCall("context.document.compare", Map.of("key", key, "queries", queries));
   }
 
   public String readDocument(
       String key, int startLine, Integer endLine, String path, boolean full) {
+    return readDocumentRequest(key, startLine, endLine, path, full);
+  }
+
+  private String readDocumentRequest(
+      String key, int startLine, Integer endLine, String path, Boolean full) {
     Map<String, Object> payload = new LinkedHashMap<>();
     payload.put("key", key);
     payload.put("start_line", startLine);
     if (endLine != null) payload.put("end_line", endLine);
     if (path != null) payload.put("path", path);
-    payload.put("full", full);
+    if (full != null) payload.put("full", full);
     return documentCall("context.document.read", payload);
   }
 
   public String readDocument(String key) {
-    return readDocument(key, 1, null, null, false);
+    return documentCall("context.document.read", Map.of("key", key));
   }
 
   public String readDocument(String key, int startLine) {
-    return readDocument(key, startLine, null, null, false);
+    return readDocumentRequest(key, startLine, null, null, null);
   }
 
   public String readDocument(String key, int startLine, Integer endLine) {
-    return readDocument(key, startLine, endLine, null, false);
+    return readDocumentRequest(key, startLine, endLine, null, null);
   }
 
   public String readDocument(String key, int startLine, Integer endLine, String path) {
-    return readDocument(key, startLine, endLine, path, false);
+    return readDocumentRequest(key, startLine, endLine, path, null);
   }
 
   public JsonNode documentStats(String key) {
-    ensureOpen();
     return invoke("context.document.stats", Map.of("handle", handle, "key", key));
   }
 
@@ -255,7 +189,6 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public JsonNode readLines(String key, Integer startLine, Integer endLine) {
-    ensureOpen();
     Map<String, Object> payload = new LinkedHashMap<>();
     payload.put("handle", handle);
     payload.put("key", key);
@@ -274,7 +207,6 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public JsonNode readBytes(String key, Integer offset, Integer limit) {
-    ensureOpen();
     Map<String, Object> payload = new LinkedHashMap<>();
     payload.put("handle", handle);
     payload.put("key", key);
@@ -285,7 +217,6 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public String readFormattedSlice(String key, int startLine, Integer endLine) {
-    ensureOpen();
     Map<String, Object> payload = new LinkedHashMap<>();
     payload.put("handle", handle);
     payload.put("key", key);
@@ -295,11 +226,10 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public String readFormattedSlice(String key) {
-    return readFormattedSlice(key, 1, null);
+    return invoke("context.read_formatted", Map.of("handle", handle, "key", key)).path("output").asText();
   }
 
   public String searchFormatted(String key, String query, boolean useRegex, int maxMatches) {
-    ensureOpen();
     return invoke(
             "context.search_formatted",
             Map.of(
@@ -318,11 +248,10 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public String searchFormatted(String key, String query) {
-    return searchFormatted(key, query, false, 10);
+    return invoke("context.search_formatted", Map.of("handle", handle, "key", key, "query", query)).path("output").asText();
   }
 
   public String listFormatted() {
-    ensureOpen();
     return invoke("context.list_formatted", Map.of("handle", handle)).path("output").asText();
   }
 
@@ -331,7 +260,6 @@ public final class ContextStore implements AutoCloseable {
   }
 
   List<JsonNode> agentTools(String agentName, String defaultKey, boolean blackboardOnly) {
-    ensureOpen();
     Map<String, Object> request = new LinkedHashMap<>();
     request.put("handle", handle);
     request.put("agent_name", agentName);
@@ -350,48 +278,38 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public List<JsonNode> agentTools() {
-    return agentTools("agent", null);
+    return agentTools(null, null);
   }
 
   public String checkStoragePath(String filename) {
-    ensureOpen();
-    return invoke(
-            "context.check_storage_path",
-            Map.of("storage_dir", requireStorageDirectory(), "filename", filename))
+    Map<String, Object> request = new LinkedHashMap<>();
+    request.put("storage_dir", storageDirectory);
+    request.put("filename", filename);
+    return invoke("context.check_storage_path", request)
         .path("path")
         .asText();
   }
 
   public String writeFile(String filename, String content) {
-    ensureOpen();
-    return invoke(
-            "context.file.write",
-            Map.of(
-                "storage_dir", requireStorageDirectory(), "filename", filename, "content", content))
+    Map<String, Object> request = new LinkedHashMap<>();
+    request.put("storage_dir", storageDirectory);
+    request.put("filename", filename);
+    request.put("content", content);
+    return invoke("context.file.write", request)
         .path("path")
         .asText();
   }
 
   public String readFile(String filename) {
-    ensureOpen();
-    return invoke(
-            "context.file.read",
-            Map.of("storage_dir", requireStorageDirectory(), "filename", filename))
+    Map<String, Object> request = new LinkedHashMap<>();
+    request.put("storage_dir", storageDirectory);
+    request.put("filename", filename);
+    return invoke("context.file.read", request)
         .path("content")
         .asText();
   }
 
-  public List<String> listFiles() {
-    ensureOpen();
-    List<String> files = new ArrayList<>();
-    invoke("skills.list_files", Map.of("skill_dir", requireStorageDirectory(), "subdir", "."))
-        .path("files")
-        .forEach(item -> files.add(item.asText()));
-    return List.copyOf(files);
-  }
-
   public List<JsonNode> grep(String key, String pattern, int contextLines, int maxMatches) {
-    ensureOpen();
     List<JsonNode> matches = new ArrayList<>();
     invoke(
             "context.grep",
@@ -412,26 +330,32 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public List<JsonNode> grep(String key, String pattern, int contextLines) {
-    return grep(key, pattern, contextLines, 20);
+    List<JsonNode> matches = new ArrayList<>();
+    invoke("context.grep", Map.of("handle", handle, "key", key, "pattern", pattern,
+        "context_lines", contextLines)).path("matches").forEach(item -> matches.add(item.deepCopy()));
+    return List.copyOf(matches);
   }
 
   public List<JsonNode> grep(String key, String pattern) {
-    return grep(key, pattern, 2, 20);
+    List<JsonNode> matches = new ArrayList<>();
+    invoke("context.grep", Map.of("handle", handle, "key", key, "pattern", pattern))
+        .path("matches").forEach(item -> matches.add(item.deepCopy()));
+    return List.copyOf(matches);
   }
 
   public long append(String key, String content, String author, Long expectedRevision) {
-    ensureOpen();
     Map<String, Object> payload = new LinkedHashMap<>();
     payload.put("handle", handle);
     payload.put("key", key);
     payload.put("content", content);
-    payload.put("author", author);
+    if (author != null) payload.put("author", author);
     if (expectedRevision != null) payload.put("expected_rev", expectedRevision);
     return invoke("context.append", payload).path("revision").asLong();
   }
 
   public long append(String key, String content) {
-    return append(key, content, "system", null);
+    return invoke("context.append", Map.of("handle", handle, "key", key, "content", content))
+        .path("revision").asLong();
   }
 
   public long replaceLines(
@@ -441,14 +365,13 @@ public final class ContextStore implements AutoCloseable {
       String replacement,
       String author,
       Long expectedRevision) {
-    ensureOpen();
     Map<String, Object> payload = new LinkedHashMap<>();
     payload.put("handle", handle);
     payload.put("key", key);
     payload.put("start_line", startLine);
     payload.put("end_line", endLine);
     payload.put("replacement", replacement);
-    payload.put("author", author);
+    if (author != null) payload.put("author", author);
     if (expectedRevision != null) payload.put("expected_rev", expectedRevision);
     return invoke("context.replace_lines", payload).path("revision").asLong();
   }
@@ -459,7 +382,10 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public long replaceLines(String key, int startLine, int endLine, String replacement) {
-    return replaceLines(key, startLine, endLine, replacement, "system", null);
+    Map<String, Object> payload = new LinkedHashMap<>();
+    payload.put("handle", handle); payload.put("key", key); payload.put("start_line", startLine);
+    payload.put("end_line", endLine); payload.put("replacement", replacement);
+    return invoke("context.replace_lines", payload).path("revision").asLong();
   }
 
   public String listSections(String key) {
@@ -480,7 +406,7 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public String section(String key) {
-    return section(key, "", null, null);
+    return documentCall("context.section", Map.of("key", key));
   }
 
   public String project(String key, String path) {
@@ -488,13 +414,12 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public long patch(String key, String path, Object content, String author, Long expectedRevision) {
-    ensureOpen();
     Map<String, Object> payload = new LinkedHashMap<>();
     payload.put("handle", handle);
     payload.put("key", key);
     payload.put("path", path);
     payload.put("content", content);
-    payload.put("author", author);
+    if (author != null) payload.put("author", author);
     if (expectedRevision != null) payload.put("expected_rev", expectedRevision);
     return invoke("context.patch", payload).path("revision").asLong();
   }
@@ -504,22 +429,15 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public long patch(String key, String path, Object content) {
-    return patch(key, path, content, "system", null);
+    return invoke("context.patch", Map.of("handle", handle, "key", key, "path", path, "content", content))
+        .path("revision").asLong();
   }
 
   public void clear() {
-    ensureOpen();
-    hostEntries.clear();
     invoke("context.clear", Map.of("handle", handle));
   }
 
-  private static String hostPreview(Object value) {
-    String preview = value == null ? "null" : value.toString();
-    return preview.length() > 120 ? preview.substring(0, 120) + "..." : preview;
-  }
-
   private String documentCall(String operation, Map<String, ?> params) {
-    ensureOpen();
     Map<String, Object> payload = new LinkedHashMap<>(params);
     payload.put("handle", handle);
     return invoke(operation, payload).path("output").asText();
@@ -532,18 +450,10 @@ public final class ContextStore implements AutoCloseable {
   @Override
   public void close() {
     if (closed) return;
-    hostEntries.clear();
     invoke("handle.close", Map.of("handle", handle));
     closed = true;
   }
 
-  private void ensureOpen() {
-    if (closed) throw new IllegalStateException("ContextStore is closed");
-  }
 
-  private String requireStorageDirectory() {
-    if (storageDirectory == null || storageDirectory.isBlank())
-      throw new IllegalStateException("ContextStore has no storage directory configured");
-    return storageDirectory;
-  }
+
 }

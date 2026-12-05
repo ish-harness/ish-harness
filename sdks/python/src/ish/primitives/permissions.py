@@ -2,8 +2,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Literal, Optional, Union
 from ish import _ish_core
-from .interceptors import BaseInterceptor
-from .types import LifecycleContext, _BaseTypeMixin
+from .types import _BaseTypeMixin
 
 
 @dataclass(slots=True)
@@ -14,36 +13,31 @@ class PermissionRule(_BaseTypeMixin):
 
 
 class PermissionsManager:
-    __init__ = lambda self, rules=None, default_mode=None: (
-        (
-            setattr(self, "rules", rules or []),
-            setattr(self, "default_mode", default_mode),
-        ),
-        setattr(
-            self,
-            "_handle",
-            json.loads(
-                _ish_core.ish_invoke_json_py(
-                    "permissions.create",
-                    json.dumps(
-                        {
-                            "rules": [
-                                {
-                                    "paths": rule.paths,
-                                    "operations": rule.operations,
-                                    "mode": rule.mode,
-                                }
-                                for rule in (rules or [])
-                            ],
-                            "default_mode": default_mode,
-                        },
-                        separators=(",", ":"),
-                    ),
-                )
-            )["data"]["handle"],
-        ),
-        None,
-    )[-1]
+    def __init__(self, rules=None, default_mode=None):
+        self.rules = rules or []
+        self.default_mode = default_mode
+
+        # Rust supplies the portable defaults (no rules and "allow"). Keep
+        # explicit values, but don't send Python's unset/null placeholders.
+        payload = {}
+        if rules is not None:
+            payload["rules"] = [
+                {
+                    "paths": rule.paths,
+                    **({"operations": rule.operations} if rule.operations is not None else {}),
+                    **({"mode": rule.mode} if rule.mode is not None else {}),
+                }
+                for rule in (rules or [])
+            ]
+        if default_mode is not None:
+            payload["default_mode"] = default_mode
+
+        self._handle = json.loads(
+            _ish_core.ish_invoke_json_py(
+                "permissions.create",
+                json.dumps(payload, separators=(",", ":")),
+            )
+        )["data"]["handle"]
 
     def _invoke(self, operation, payload):
         envelope = json.loads(
@@ -78,31 +72,6 @@ class PermissionsManager:
 
     def close(self):
         self._invoke("permissions.remove", {"handle": self._handle})
-
-
-class PermissionsInterceptor(BaseInterceptor):
-    __init__ = lambda self, permissions: (
-        setattr(
-            self,
-            "manager",
-            permissions
-            if isinstance(permissions, PermissionsManager)
-            else PermissionsManager(rules=permissions),
-        ),
-        None,
-    )[-1]
-
-    async def before_tool(self, context: LifecycleContext) -> None:
-        decision = self.manager._invoke(
-            "permissions.check_tool_call",
-            {
-                "handle": self.manager._handle,
-                "tool_name": context.entity_name,
-                "input_payload": context.input_payload or {},
-            },
-        )
-        if not decision["allowed"]:
-            raise PermissionError(decision["message"])
 
 
 class DataPlanePolicyViolationError(PermissionError):
@@ -145,7 +114,12 @@ def _normalize_policy_callback_result(action: str, result: Any) -> dict[str, Any
         response = json.loads(
             _ish_core.ish_invoke_json_py(
                 "data_policy.normalize_callback_result",
-                json.dumps({"action": action, "result": result}),
+                json.dumps(
+                    {
+                        "action": action,
+                        "result": result,
+                    }
+                ),
             )
         )
     except Exception as exc:
@@ -196,19 +170,19 @@ class DataPlanePolicy(_BaseTypeMixin):
         target_tool: Optional[str] = None,
     ) -> bool:
         if self.policy_engine is not None:
-            try:
-                result = self.policy_engine(
-                    {
-                        "calling_agent": calling_agent,
-                        "source_tool": source_tool,
-                        "target_tool": target_tool,
-                        "payload_length": _policy_payload_length(payload),
-                    }
-                )
-                return _normalize_policy_callback_result("authorize", result)["allowed"]
-            except Exception:
-                return False
-        return bool(target_tool) and self.to_native().check_access_with_target(
+            result = self.policy_engine(
+                {
+                    "calling_agent": calling_agent,
+                    "source_tool": source_tool,
+                    "target_tool": target_tool,
+                    "payload_length": _policy_payload_length(payload),
+                }
+            )
+            return _normalize_policy_callback_result("authorize", result)["allowed"]
+        native_policy = self.to_native()
+        if target_tool is None:
+            return native_policy.check_access(calling_agent, source_tool)
+        return native_policy.check_access_with_target(
             calling_agent, target_tool, source_tool
         )
 
@@ -219,23 +193,16 @@ class DataPlanePolicy(_BaseTypeMixin):
         source_tool: Optional[str] = None,
         target_tool: Optional[str] = None,
     ) -> str:
-        if not isinstance(payload, str) or not payload:
-            return payload
         if self.policy_engine is not None:
-            try:
-                result = self.policy_engine(
-                    {
-                        "action": "sanitize",
-                        "calling_agent": calling_agent,
-                        "source_tool": source_tool,
-                        "target_tool": target_tool,
-                        "payload": payload,
-                    }
-                )
-            except Exception as exc:
-                raise DataPlanePolicyError(
-                    "Custom sanitization callback failed"
-                ) from exc
+            result = self.policy_engine(
+                {
+                    "action": "sanitize",
+                    "calling_agent": calling_agent,
+                    "source_tool": source_tool,
+                    "target_tool": target_tool,
+                    "payload": payload,
+                }
+            )
             decision = _normalize_policy_callback_result("sanitize", result)
             if not decision["allowed"]:
                 raise DataPlanePolicyViolationError(
@@ -287,57 +254,20 @@ class DataPlanePolicy(_BaseTypeMixin):
         return _ish_core.NativeDataPlanePolicy(rules, self.default_mode, *options)
 
 
-class NetworkPolicy:
-    __init__ = lambda self, allowed_domains=None, default_action="deny": (
-        (
-            setattr(self, "allowed_domains", list(allowed_domains or [])),
-            setattr(self, "default_action", default_action),
-        ),
-        None,
-    )[-1]
-    def is_allowed(self, host_or_url):
-        envelope = json.loads(
-            _ish_core.ish_invoke_json_py(
-                "security.check_domain",
-                json.dumps(
-                    {
-                        "url": host_or_url,
-                        "allowed_domains": self.allowed_domains,
-                        "default_allow": self.default_action == "allow",
-                    },
-                    separators=(",", ":"),
-                ),
-            )
-        )
-        if not envelope.get("ok"):
-            raise RuntimeError(envelope.get("error", "security.check_domain failed"))
-        return envelope["data"]["allowed"]
-
-
 class SecretMasker:
-    __init__ = (
-        lambda self, known_secrets=None, session_id=None, tenant_id=None, default_ttl_secs=3600.0: (
-            (
-                setattr(
-                    self,
-                    "_native",
-                    _ish_core.NativeSecretMasker(
-                        list(known_secrets or []),
-                        session_id=session_id,
-                        tenant_id=tenant_id,
-                        # Keep the public 3600-second default intact, but let
-                        # Rust's CoreSecretMasker::new supply it when omitted.
-                        **(
-                            {}
-                            if default_ttl_secs == 3600.0
-                            else {"default_ttl_secs": default_ttl_secs}
-                        ),
-                    ),
-                ),
-                None,
-            )[-1]
+    def __init__(
+        self,
+        known_secrets=None,
+        session_id=None,
+        tenant_id=None,
+        default_ttl_secs=None,
+    ):
+        options = {"session_id": session_id, "tenant_id": tenant_id}
+        if default_ttl_secs is not None:
+            options["default_ttl_secs"] = default_ttl_secs
+        self._native = _ish_core.NativeSecretMasker(
+            list(known_secrets or []), **options
         )
-    )
     session_id = property(lambda self: self._native.session_id)
     tenant_id = property(lambda self: self._native.tenant_id)
     default_ttl_secs = property(lambda self: self._native.default_ttl_secs)

@@ -1,0 +1,531 @@
+{
+  "version": 1,
+  "description": "Exact contract-level exemptions for unavoidable host-runtime glue. New entries require a concrete host-boundary reason; this file must not whitelist portable policy or state behavior.",
+  "categories": {
+    "ffi_lifecycle": "FFI/C-ABI marshaling, native resource ownership, and close/dispose lifecycle.",
+    "async_callback": "Invoking host callbacks and bridging host async runtimes or cancellation when Rust requests a callback.",
+    "http_server": "Native HTTP listener/framing adapter; route decisions and response policy remain Rust-owned.",
+    "storage_connector": "Host StorageConnector interface and callback bridge; storage policy and WAL state remain Rust-owned."
+  },
+  "contracts": [
+    {
+      "id": "host.client-handle-lifecycle-adapters",
+      "category": "ffi_lifecycle",
+      "reason": "Owns language-native client handles and C-ABI resource marshaling."
+    },
+    {
+      "id": "host.agent-approved-action-adapter",
+      "category": "async_callback",
+      "reason": "Invokes the host approval continuation selected by Rust."
+    },
+    {
+      "id": "host.lifecycle-callback-adapters",
+      "category": "async_callback",
+      "reason": "Bridges Rust lifecycle notifications to host callbacks."
+    },
+    {
+      "id": "host.metrics-lifecycle-adapters",
+      "category": "async_callback",
+      "reason": "Bridges Rust metrics lifecycle callbacks to host code."
+    },
+    {
+      "id": "host.event-bus-dto-adapters",
+      "category": "async_callback",
+      "reason": "Invokes host subscribers selected by Rust EventBus delivery operations."
+    },
+    {
+      "id": "host.model-provider-callbacks",
+      "category": "async_callback",
+      "reason": "Invokes host-supplied model providers requested by the Rust runner."
+    },
+    {
+      "id": "host.protocol-callback-adapters",
+      "category": "async_callback",
+      "reason": "Invokes host protocol handlers while Rust owns protocol decisions and envelopes."
+    },
+    {
+      "id": "host.subagent-callbacks",
+      "category": "async_callback",
+      "reason": "Invokes host child-agent callbacks planned by Rust."
+    },
+    {
+      "id": "host.workflow-durable-step-adapters",
+      "category": "async_callback",
+      "reason": "Runs caller-supplied workflow callbacks and bridges their result to Rust-owned durable steps."
+    },
+    {
+      "id": "host.persistence-store-lifecycle",
+      "category": "storage_connector",
+      "reason": "Bridges host StorageConnector callbacks and releases their native callback state."
+    },
+    {
+      "id": "host.persistence-adapter-operations",
+      "category": "storage_connector",
+      "reason": "Bridges the host StorageConnector interface to Rust-owned persistence operations."
+    },
+    {
+      "id": "http-sse-server",
+      "category": "http_server",
+      "reason": "Owns the host socket/listener and wire I/O only; request and response decisions are delegated to Rust."
+    }
+  ],
+  "dto_contracts": [
+    "host.dto-and-builder-bindings",
+    "host.event-bus-dto-adapters"
+  ],
+  "symbols": [
+    {
+      "sdk": "csharp",
+      "public_path": "Ish.Harness.DataPlanePolicy.EvaluateHostCallback",
+      "path": "sdks/csharp/Security.cs",
+      "category": "async_callback",
+      "reason": "Invokes the caller policy callback only when the Rust runner requests a host policy decision."
+    },
+    {
+      "sdk": "csharp",
+      "public_path": "Ish.Harness.DataPlanePolicy.WithAsyncPolicy",
+      "path": "sdks/csharp/Security.cs",
+      "category": "async_callback",
+      "reason": "Registers a caller-provided asynchronous policy callback for Rust to invoke."
+    },
+    {
+      "sdk": "csharp",
+      "public_path": "Ish.Harness.McpServer.HandleRequestAsync",
+      "path": "sdks/csharp/McpServer.cs",
+      "category": "async_callback",
+      "reason": "Invokes host tool/resource callbacks selected by the Rust MCP dispatcher."
+    },
+    {
+      "sdk": "go",
+      "public_path": "ish.DurableWorkflow.RunHostStep",
+      "path": "sdks/go/persistence_workflow.go",
+      "category": "async_callback",
+      "reason": "Bridges a caller workflow callback into the Rust-owned durable step lifecycle and cancellation."
+    },
+    {
+      "sdk": "go",
+      "public_path": "ish.McpServer.HandleRequest",
+      "path": "sdks/go/security_protocols.go",
+      "category": "async_callback",
+      "reason": "Invokes host MCP callbacks selected by the Rust protocol dispatcher."
+    },
+    {
+      "sdk": "go",
+      "public_path": "ish.TransactionalSideEffectSupport.Execute",
+      "path": "sdks/go/persistence_workflow.go",
+      "category": "async_callback",
+      "reason": "Bridges a caller side-effect callback through Rust-owned transactional intent and completion operations."
+    },
+    {
+      "sdk": "java",
+      "public_path": "io.github.ishharness.DataPlanePolicy.evaluateHostCallback",
+      "path": "sdks/java/src/main/java/io/github/ishharness/DataPlanePolicy.java",
+      "category": "async_callback",
+      "reason": "Invokes the caller policy callback only when the Rust runner requests a host policy decision."
+    },
+    {
+      "sdk": "java",
+      "public_path": "io.github.ishharness.DataPlanePolicy.withAsyncPolicy",
+      "path": "sdks/java/src/main/java/io/github/ishharness/DataPlanePolicy.java",
+      "category": "async_callback",
+      "reason": "Registers a caller-provided asynchronous policy callback for Rust to invoke."
+    },
+    {
+      "sdk": "java",
+      "public_path": "io.github.ishharness.McpServer.handleRequest",
+      "path": "sdks/java/src/main/java/io/github/ishharness/McpServer.java",
+      "category": "async_callback",
+      "reason": "Invokes host MCP callbacks selected by the Rust protocol dispatcher."
+    },
+    {
+      "sdk": "typescript",
+      "public_path": "ish.Agent.run",
+      "path": "sdks/typescript/src/index.ts",
+      "category": "async_callback",
+      "reason": "Bridges the host asynchronous model/tool callbacks into the Rust-owned agent loop."
+    },
+    {
+      "sdk": "typescript",
+      "public_path": "ish.Agent.stream",
+      "path": "sdks/typescript/src/index.ts",
+      "category": "async_callback",
+      "reason": "Bridges Rust stream events and host asynchronous callbacks without owning agent policy."
+    },
+    {
+      "sdk": "typescript",
+      "public_path": "ish.DurableWorkflow.runHostStep",
+      "path": "sdks/typescript/src/index.ts",
+      "category": "async_callback",
+      "reason": "Bridges a caller workflow callback into the Rust-owned durable step lifecycle."
+    },
+    {
+      "sdk": "typescript",
+      "public_path": "ish.McpServer.handleRequest",
+      "path": "sdks/typescript/src/index.ts",
+      "category": "async_callback",
+      "reason": "Invokes host MCP callbacks selected by the Rust protocol dispatcher."
+    },
+    {
+      "sdk": "go",
+      "public_path": "ish.ContextStore.Handle",
+      "path": "sdks/go/context_data.go",
+      "category": "ffi_lifecycle",
+      "reason": "Returns the cached Rust handle used by subsequent direct ABI operations."
+    },
+    {
+      "sdk": "go",
+      "public_path": "ish.SkillCatalog.Handle",
+      "path": "sdks/go/context_data.go",
+      "category": "ffi_lifecycle",
+      "reason": "Returns the cached Rust handle used by subsequent direct ABI operations."
+    },
+    {
+      "sdk": "csharp",
+      "public_path": "Ish.Harness.McpProtocol.ServerDispatch",
+      "path": "sdks/csharp/McpProtocol.cs",
+      "category": "ffi_lifecycle",
+      "reason": "Serializes optional protocol DTO fields and forwards the request to the Rust MCP dispatcher."
+    },
+    {
+      "sdk": "java",
+      "public_path": "io.github.ishharness.HttpServerPolicy.planRoute",
+      "path": "sdks/java/src/main/java/io/github/ishharness/HttpServerPolicy.java",
+      "category": "ffi_lifecycle",
+      "reason": "Marshals HTTP request fields and converts the Rust route plan into a Java DTO."
+    },
+    {
+      "sdk": "java",
+      "public_path": "io.github.ishharness.NativeUtilities.buildOtlpSpan",
+      "path": "sdks/java/src/main/java/io/github/ishharness/NativeUtilities.java",
+      "category": "ffi_lifecycle",
+      "reason": "Serializes OTLP span options and forwards construction to Rust."
+    },
+    {
+      "sdk": "typescript",
+      "public_path": "ish.buildOtlpSpan",
+      "path": "sdks/typescript/src/index.ts",
+      "category": "ffi_lifecycle",
+      "reason": "Serializes optional span fields and forwards span construction to Rust."
+    },
+    {
+      "sdk": "typescript",
+      "public_path": "ish.DurableWorkflow.decideStep",
+      "path": "sdks/typescript/src/index.ts",
+      "category": "ffi_lifecycle",
+      "reason": "Serializes optional step state and forwards the decision to Rust."
+    },
+    {
+      "sdk": "typescript",
+      "public_path": "ish.EvaluationClient.finishRun",
+      "path": "sdks/typescript/src/index.ts",
+      "category": "ffi_lifecycle",
+      "reason": "Serializes evaluation finish options and forwards lifecycle transition to Rust."
+    },
+    {
+      "sdk": "typescript",
+      "public_path": "ish.EvaluationClient.prepareRun",
+      "path": "sdks/typescript/src/index.ts",
+      "category": "ffi_lifecycle",
+      "reason": "Serializes evaluation prepare options and forwards validation and run creation to Rust."
+    },
+    {
+      "sdk": "typescript",
+      "public_path": "ish.HttpServerPolicy.validateRequest",
+      "path": "sdks/typescript/src/index.ts",
+      "category": "ffi_lifecycle",
+      "reason": "Serializes HTTP request metadata and returns Rust validation results."
+    },
+    {
+      "sdk": "typescript",
+      "public_path": "ish.McpProtocol.completeResult",
+      "path": "sdks/typescript/src/index.ts",
+      "category": "ffi_lifecycle",
+      "reason": "Serializes MCP result options and forwards envelope construction to Rust."
+    },
+    {
+      "sdk": "typescript",
+      "public_path": "ish.McpProtocol.serverDispatch",
+      "path": "sdks/typescript/src/index.ts",
+      "category": "ffi_lifecycle",
+      "reason": "Serializes MCP request resources and forwards dispatch to Rust."
+    },
+    {
+      "sdk": "typescript",
+      "public_path": "ish.PersistenceStore.saveStep",
+      "path": "sdks/typescript/src/index.ts",
+      "category": "ffi_lifecycle",
+      "reason": "Marshals workflow step fields into the Rust persistence operation."
+    },
+    {
+      "sdk": "typescript",
+      "public_path": "ish.PromptAssembler.assemble",
+      "path": "sdks/typescript/src/index.ts",
+      "category": "ffi_lifecycle",
+      "reason": "Marshals prompt components and returns the Rust-assembled prompt."
+    },
+    {
+      "sdk": "typescript",
+      "public_path": "ish.SecretMasker.registerCapability",
+      "path": "sdks/typescript/src/index.ts",
+      "category": "ffi_lifecycle",
+      "reason": "Serializes capability options for Rust-owned secret policy."
+    },
+    {
+      "sdk": "typescript",
+      "public_path": "ish.SecretMasker.unmaskNested",
+      "path": "sdks/typescript/src/index.ts",
+      "category": "ffi_lifecycle",
+      "reason": "Serializes unmask options and forwards nested traversal to Rust."
+    },
+    {
+      "sdk": "typescript",
+      "public_path": "ish.SkillCatalog.formatActivation",
+      "path": "sdks/typescript/src/index.ts",
+      "category": "ffi_lifecycle",
+      "reason": "Forwards activation formatting to the Rust skills operation."
+    },
+    {
+      "sdk": "go",
+      "public_path": "ish.McpProtocol.CompleteResult",
+      "path": "sdks/go/security_protocols.go",
+      "category": "ffi_lifecycle",
+      "reason": "Serializes optional result fields and forwards response envelope construction to Rust."
+    },
+    {
+      "sdk": "go",
+      "public_path": "ish.SecretMasker.ResolveSecretReference",
+      "path": "sdks/go/security_protocols.go",
+      "category": "ffi_lifecycle",
+      "reason": "Serializes optional capability selectors and forwards secret resolution to Rust."
+    },
+    {
+      "sdk": "go",
+      "public_path": "ish.SecretMasker.UnmaskNested",
+      "path": "sdks/go/security_protocols.go",
+      "category": "ffi_lifecycle",
+      "reason": "Serializes options and delegates nested unmasking to Rust."
+    },
+    {
+      "sdk": "java",
+      "public_path": "io.github.ishharness.SecretMasker.registerCapability",
+      "path": "sdks/java/src/main/java/io/github/ishharness/SecretMasker.java",
+      "category": "ffi_lifecycle",
+      "reason": "Serializes capability options into the Rust-owned secret operation."
+    },
+    {
+      "sdk": "java",
+      "public_path": "io.github.ishharness.SecretMasker.unmaskNested",
+      "path": "sdks/java/src/main/java/io/github/ishharness/SecretMasker.java",
+      "category": "ffi_lifecycle",
+      "reason": "Serializes options and delegates nested secret processing to Rust."
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.context.document.create_document_tool",
+      "path": "sdks/python/src/ish/context/document.py",
+      "category": "async_callback",
+      "reason": "Adapts the Rust-provided document tool descriptors to host callbacks that call the Rust operations."
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.primitives.agent.Agent.attach_context",
+      "path": "sdks/python/src/ish/primitives/agent.py",
+      "category": "async_callback",
+      "reason": "Attaches Rust-backed context tool callbacks to the host Agent adapter."
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.primitives.runner.Runner.stream",
+      "path": "sdks/python/src/ish/primitives/runner.py",
+      "category": "async_callback",
+      "reason": "Bridges Rust stream events and user callbacks into the Python async iterator."
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.integrations.sandbox.Sandbox.read_file",
+      "path": "sdks/python/src/ish/integrations/sandbox.py",
+      "category": "async_callback",
+      "reason": "Typing Protocol method only; the concrete sandbox adapter delegates execution to the PyO3 Rust type."
+    },
+    {
+      "sdk": "typescript",
+      "public_path": "ish.DataPlanePolicy.evaluateHostCallback",
+      "path": "sdks/typescript/src/index.ts",
+      "category": "async_callback",
+      "reason": "Invokes the caller-provided policy callback only when Rust requests a host policy decision."
+    },
+    {
+      "sdk": "csharp",
+      "public_path": "Ish.Harness.HttpServerPolicy.PlanRoute",
+      "path": "sdks/csharp/HttpServerPolicy.cs",
+      "category": "ffi_lifecycle",
+      "reason": "Marshals route request DTO fields and unpacks the Rust route plan; route selection remains Rust-owned."
+    },
+    {
+      "sdk": "typescript",
+      "public_path": "ish.fetchPage",
+      "path": "sdks/typescript/src/index.ts",
+      "category": "ffi_lifecycle",
+      "reason": "Marshals optional web-fetch parameters and forwards the operation to Rust."
+    },
+    {
+      "sdk": "typescript",
+      "public_path": "ish.ContextStore.set",
+      "path": "sdks/typescript/src/index.ts",
+      "category": "ffi_lifecycle",
+      "reason": "Marshals a ContextStore value and forwards the write and revision transition to Rust."
+    },
+    {
+      "sdk": "typescript",
+      "public_path": "ish.DurableWorkflow.runStep",
+      "path": "sdks/typescript/src/index.ts",
+      "category": "ffi_lifecycle",
+      "reason": "Marshals optional step options and forwards replay, retry, and persistence decisions to Rust."
+    },
+    {
+      "sdk": "typescript",
+      "public_path": "ish.McpProtocol.clientRequest",
+      "path": "sdks/typescript/src/index.ts",
+      "category": "ffi_lifecycle",
+      "reason": "Marshals MCP request fields and delegates protocol envelope construction to Rust."
+    },
+    {
+      "sdk": "typescript",
+      "public_path": "ish.McpProtocol.completeToolResult",
+      "path": "sdks/typescript/src/index.ts",
+      "category": "ffi_lifecycle",
+      "reason": "Marshals MCP result options and delegates result envelope construction to Rust."
+    },
+    {
+      "sdk": "typescript",
+      "public_path": "ish.McpProtocol.completeToolValue",
+      "path": "sdks/typescript/src/index.ts",
+      "category": "ffi_lifecycle",
+      "reason": "Marshals MCP tool values and delegates canonical result conversion to Rust."
+    },
+    {
+      "sdk": "typescript",
+      "public_path": "ish.McpTransportClient.http",
+      "path": "sdks/typescript/src/index.ts",
+      "category": "ffi_lifecycle",
+      "reason": "Marshals HTTP transport options into Rust-owned MCP transport operations."
+    },
+    {
+      "sdk": "typescript",
+      "public_path": "ish.McpTransportClient.stdio",
+      "path": "sdks/typescript/src/index.ts",
+      "category": "ffi_lifecycle",
+      "reason": "Marshals stdio transport options into Rust-owned MCP transport operations."
+    },
+    {
+      "sdk": "typescript",
+      "public_path": "ish.PersistenceStore.saveSessionMessage",
+      "path": "sdks/typescript/src/index.ts",
+      "category": "ffi_lifecycle",
+      "reason": "Marshals session message fields into the Rust persistence operation."
+    },
+    {
+      "sdk": "typescript",
+      "public_path": "ish.Sandbox.executeKernelProcess",
+      "path": "sdks/typescript/src/index.ts",
+      "category": "ffi_lifecycle",
+      "reason": "Marshals kernel-process options into the Rust sandbox operation."
+    },
+    {
+      "sdk": "typescript",
+      "public_path": "ish.Sandbox.runWasiModule",
+      "path": "sdks/typescript/src/index.ts",
+      "category": "ffi_lifecycle",
+      "reason": "Encodes binary inputs and marshals WASI options into the Rust sandbox operation."
+    },
+    {
+      "sdk": "typescript",
+      "public_path": "ish.SecretMasker.resolveSecretReference",
+      "path": "sdks/typescript/src/index.ts",
+      "category": "ffi_lifecycle",
+      "reason": "Marshals optional secret selectors and delegates authorization and resolution to Rust."
+    }
+  ],
+  "module_state": [],
+  "dto_types": [
+    {
+      "sdk": "java",
+      "type": "EvalCase",
+      "reason": "Immutable case DTO; Rust owns evaluation and validation semantics."
+    },
+    {
+      "sdk": "java",
+      "type": "EvalArtifactCase",
+      "reason": "Artifact request DTO; Rust validates and persists the artifact."
+    },
+    {
+      "sdk": "java",
+      "type": "AgentToolOptions",
+      "reason": "Declarative options builder serialized into the Rust AgentRequest."
+    },
+    {
+      "sdk": "java",
+      "type": "Options",
+      "reason": "Declarative unmask options serialized into the Rust operation."
+    },
+    {
+      "sdk": "python",
+      "type": "Sandbox",
+      "reason": "Typing Protocol that declares the host-facing sandbox methods; runtime behavior is provided by the Rust-backed LocalSandbox implementation."
+    }
+  ],
+  "dto_symbols": [
+    {
+      "sdk": "go",
+      "public_path": "ish.VerifyEnvironmentIntegrity",
+      "reason": "Converts the Rust environment verification result into the Go SDK result DTO; integrity calculation is Rust-owned."
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.skills.SkillCatalog.get",
+      "reason": "Converts the Rust skill record into the Python Skill DTO."
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.skills.SkillCatalog.list_skills",
+      "reason": "Converts Rust skill records into Python Skill DTOs."
+    }
+  ],
+  "mutable_state": [
+    {
+      "sdk": "typescript",
+      "path": "sdks/typescript/src/index.ts",
+      "name": "storageCallbacks",
+      "category": "storage_connector",
+      "reason": "Weakly keyed callback registry bridges synchronous Rust StorageConnector callbacks to host functions and is released with the PersistenceStore handle."
+    },
+    {
+      "sdk": "typescript",
+      "path": "sdks/typescript/src/index.ts",
+      "name": "contextStoreHandles",
+      "category": "ffi_lifecycle",
+      "reason": "Weak-key handle association prevents wrapper metadata from extending native ContextStore lifetime."
+    },
+    {
+      "sdk": "typescript",
+      "path": "sdks/typescript/src/index.ts",
+      "name": "contextStoreAgentMetadata",
+      "category": "ffi_lifecycle",
+      "reason": "Weak-key host metadata adapter keeps Rust-owned ContextStore handles associated with their invocation payload."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "name": "STORAGE_CONNECTORS",
+      "category": "storage_connector",
+      "reason": "Native user-data handle registry needed to dispatch Rust StorageConnector callbacks and release callback state."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "name": "LOADED_LIBRARIES",
+      "category": "ffi_lifecycle",
+      "reason": "Caches loaded native library symbol lookups for the lifetime of Java FFM bindings."
+    }
+  ]
+}

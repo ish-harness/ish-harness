@@ -109,7 +109,6 @@ public final class BoundedMailbox implements AutoCloseable {
   }
 
   public long send(String topic, JsonNode payload, String messageClass) {
-    ensureOpen();
     return invoke(
             "events.mailbox.send",
             Map.of(
@@ -126,22 +125,23 @@ public final class BoundedMailbox implements AutoCloseable {
   }
 
   public long send(String topic, JsonNode payload) {
-    return send(topic, payload, "BestEffortTelemetry");
+    return invoke(
+            "events.mailbox.send",
+            Map.of("handle", handle, "topic", topic, "payload", payload))
+        .path("sequence")
+        .asLong();
   }
 
   public JsonNode pop() {
-    ensureOpen();
     JsonNode message = invoke("events.mailbox.pop", Map.of("handle", handle)).get("message");
     return message == null || message.isNull() ? null : message.deepCopy();
   }
 
   public JsonNode stats() {
-    ensureOpen();
     return invoke("events.mailbox.stats", Map.of("handle", handle));
   }
 
   public java.util.List<JsonNode> drainDeliveryGaps() {
-    ensureOpen();
     java.util.ArrayList<JsonNode> gaps = new java.util.ArrayList<>();
     invoke("events.mailbox.delivery_gaps", Map.of("handle", handle))
         .path("delivery_gaps")
@@ -150,7 +150,6 @@ public final class BoundedMailbox implements AutoCloseable {
   }
 
   public Map<String, String> staticTelemetryTags(String messageClass, String status) {
-    ensureOpen();
     JsonNode tags =
         invoke(
                 "events.mailbox.telemetry_tags",
@@ -171,7 +170,5 @@ public final class BoundedMailbox implements AutoCloseable {
     return client.invoke(operation, JSON.valueToTree(payload));
   }
 
-  private void ensureOpen() {
-    if (closed) throw new IllegalStateException("BoundedMailbox is closed");
-  }
+
 }
