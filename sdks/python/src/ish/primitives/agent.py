@@ -572,19 +572,7 @@ class Agent:
     def __exit__(self, exc_type: Any, exc: Any, traceback: Any) -> None:
         self.close()
 
-    model = property(
-        lambda self: self._model,
-        lambda self, value: (
-            setattr(
-                self,
-                "_model",
-                resolve_model(value) if isinstance(value, str) else value,
-            ),
-            getattr(self, "runner", None) is not None
-            and setattr(self.runner, "model", self._model),
-            None,
-        )[-1],
-    )
+    model = property(lambda self: self._model)
 
 
     @contextlib.asynccontextmanager

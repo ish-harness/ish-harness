@@ -15,7 +15,7 @@ from ish import (
     tool,
     mark_prompt_cacheable,
 )
-from ish.context.document import ProgressiveContext, create_document_tool
+from ish.context.document import ProgressiveContext
 
 
 def test_bm25_metadata_is_owned_and_returned_by_rust_index():
@@ -1010,7 +1010,9 @@ async def test_progressive_document_tool_uses_shared_rust_schema_and_actions():
     }
     ctx = Context()
     ctx.set("source", "# Runbook\nRestart the catalog service.")
-    tool = create_document_tool(ctx, key="source", agent_name="reviewer")
+    tool = ctx.get_tools(
+        agent_name="reviewer", blackboard_only=True, default_key="source"
+    )[0]
 
     assert tool.parameters_schema == json.loads(
         ctx._native.blackboard_tool_schema_json()

@@ -2640,13 +2640,13 @@
     "note": "This inventory covers SDK-owned Python, TypeScript, C#, Java, and Go declarations. Inherited declarations owned by non-SDK language runtimes or dependencies are excluded; Rust declarations are inventoried separately under rust_public_api_inventory. Do not interpret this field alone as complete six-language surface parity.",
     "public_type_count": 548,
     "public_member_count": 4814,
-    "top_level_declaration_count": 315,
-    "api_item_count": 5677,
+    "top_level_declaration_count": 305,
+    "api_item_count": 5667,
     "unmapped_api_item_count": 0,
     "mapping_file": "public-api-map.json",
     "unclassified_item_count": 0,
-    "parameterized_api_item_count": 4617,
-    "parameter_count": 7798,
+    "parameterized_api_item_count": 4607,
+    "parameter_count": 7759,
     "structured_parameter_inventory_complete": true,
     "required_unmapped_count": 0
   },
@@ -2660,7 +2660,7 @@
     "mapped_item_count": 2330,
     "unmapped_item_count": 0,
     "note": "Rust is the behavioral authority, but its own exported workspace surface must also be mapped to portable capability contracts or explicitly Rust-specific APIs before claiming complete cross-language surface parity.",
-    "surface_fingerprint": "26a2f3b8b18333f16f322a58ddc601d387c8f4b021f27d738a70408618472b84"
+    "surface_fingerprint": "1b1f14e21079168a895cdbc54b0725e2c317992bb5994cf9e068a744a5442a2f"
   },
   "abi_version": "1.99",
   "case_inventory": []

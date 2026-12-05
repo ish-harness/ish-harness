@@ -5177,16 +5177,6 @@
       "side_effects": "Reads or writes durable workflow step/snapshot state; completed steps replay stored output, and callbacks execute only when a Rust claim permits them.",
       "host_contract_ids": []
     },
-    "1955db6ac094649e67830a8733abffd1bea8ca7b123f3fdd5f832241d99b6894": {
-      "classification": "host-specific",
-      "contract_ids": [],
-      "error_behavior": "Recognized SQLite/memory/path forms normalize to a path; malformed values may fail during host string/path handling.",
-      "host_contract_ids": [
-        "host.persistence-store-lifecycle"
-      ],
-      "reason": "Python `_sqlite_dsn_path` helper normalizes SQLite and memory DSN strings before store creation.",
-      "side_effects": "Returns a normalized path value; does not create a database itself."
-    },
     "1955e4be3c12b7666513d6109aec703f575c678154c5466b093f816381789848": {
       "classification": "host-specific",
       "contract_ids": [],
@@ -11753,16 +11743,6 @@
       "reason": "This declaration constructs, exposes, or adapts host-language value state and does not implement a shared Rust decision or transition.",
       "side_effects": "Host DTO/adapter state only; no Rust operation is invoked by this declaration."
     },
-    "375e839907a776644894c7ef1c9cb2b6308ed1efbb6bf6119e4d90a2e23ddd32": {
-      "classification": "host-specific",
-      "contract_ids": [],
-      "error_behavior": "Standard language host exceptions propagate.",
-      "host_contract_ids": [
-        "host.skill-and-context-convenience-adapters"
-      ],
-      "reason": "python idiomatic convenience, type descriptor, or host integration helper for ish.context.",
-      "side_effects": "Executes host-language adapter logic."
-    },
     "376000bc815cce82515c5c22a9dae45d29c49136092b88aabcf41f77fb9ac319": {
       "classification": "portable",
       "contract_ids": [
@@ -12558,16 +12538,6 @@
       "rust_capability": "persistence.create",
       "side_effects": "Directly queries or mutates Rust SQLite WAL persistence log, spans, sessions, or workflow claims.",
       "host_contract_ids": []
-    },
-    "3b90f294d25f956be159c4fa5d863e7208acabc05dc25b106830cf6dc09a5173": {
-      "classification": "host-specific",
-      "contract_ids": [],
-      "error_behavior": "Standard language host exceptions propagate.",
-      "host_contract_ids": [
-        "host.client-handle-lifecycle-adapters"
-      ],
-      "reason": "python idiomatic convenience, type descriptor, or host integration helper for ish.",
-      "side_effects": "Executes host-language adapter logic."
     },
     "3bbdfcb44922e37e362271182279c2f17980fe5a38e4e7a88b64729b68899a67": {
       "classification": "host-specific",
@@ -17595,16 +17565,6 @@
       "rust_capability": "context.clear",
       "side_effects": "Clears all entries and cached document indexes.",
       "host_contract_ids": []
-    },
-    "52e4436f946a9ed9fa6f184f0548f0842d0b41d3138a710db669fd9f52d6a628": {
-      "classification": "host-specific",
-      "contract_ids": [],
-      "error_behavior": "Standard language host exceptions propagate.",
-      "host_contract_ids": [
-        "host.skill-and-context-convenience-adapters"
-      ],
-      "reason": "python idiomatic convenience, type descriptor, or host integration helper for ish.skills.",
-      "side_effects": "Executes host-language adapter logic."
     },
     "52f0c2b66100ffacbfce703e3d710696e3c1b4d29ec2c27f396cd9793bd02acc": {
       "classification": "portable",
@@ -25768,16 +25728,6 @@
         "host.protocol-callback-adapters"
       ],
       "reason": "python idiomatic convenience, type descriptor, or host integration helper for ish.",
-      "side_effects": "Executes host-language adapter logic."
-    },
-    "79273e6b68e9b6999a95d5096e00f58e59caec9d00345cd744a5ccd9458cf4c8": {
-      "classification": "host-specific",
-      "contract_ids": [],
-      "error_behavior": "Standard language host exceptions propagate.",
-      "host_contract_ids": [
-        "host.client-handle-lifecycle-adapters"
-      ],
-      "reason": "python idiomatic convenience, type descriptor, or host integration helper for ish.integrations.server.",
       "side_effects": "Executes host-language adapter logic."
     },
     "7955256026bed9950ebe63f63d2e185b9f875c03b330f65d91321ce5946d3261": {
@@ -56661,16 +56611,6 @@
       "side_effects": "Creates/converts host data or retains a host callback; no independent Rust policy/state transition.",
       "reason": "This declaration is a host callback adapter or declarative DTO. It stores host functions/configuration or exposes a type; it does not itself perform the shared Rust state transition."
     },
-    "2312e086bd4d7bdf237fd0b8a2f4a8a256de609d229f80fa4e0422ec5b31cdc1": {
-      "classification": "host-specific",
-      "contract_ids": [],
-      "error_behavior": "Signature/type-hint inspection and callback failures follow Python behavior.",
-      "host_contract_ids": [
-        "host.client-handle-lifecycle-adapters"
-      ],
-      "reason": "Python tool/primitive adapter implemented with Python reflection, type-hint inspection, decorators, and callback objects; it has no one-to-one Rust operation.",
-      "side_effects": "Allocates Python tool metadata/callback objects; invocation may run user Python code."
-    },
     "c8a1d34752a87d14415c396ab3e0e892f80440d73dd974429651347f989de3c2": {
       "classification": "portable",
       "contract_ids": [
@@ -56753,16 +56693,6 @@
       "reason": "Python tool/primitive adapter implemented with Python reflection, type-hint inspection, decorators, and callback objects; it has no one-to-one Rust operation.",
       "side_effects": "Allocates Python tool metadata/callback objects; invocation may run user Python code."
     },
-    "c1df1f7352ea8976ceedf5bac256de7a3d5bd5790af2f71aa963274a45b550f3": {
-      "classification": "host-specific",
-      "contract_ids": [],
-      "error_behavior": "Python reflection/schema errors follow the relevant Python model library.",
-      "host_contract_ids": [
-        "host.client-handle-lifecycle-adapters"
-      ],
-      "reason": "Python type-schema reflection helper exposed as a lambda in the generated surface; it inspects Python annotations and dataclass schemas.",
-      "side_effects": "Pure schema construction; no external effects."
-    },
     "1e1eb6d2eec47b28e118474767c064f8700054f5e961aaea9f4a7843e5c8a573": {
       "classification": "host-specific",
       "contract_ids": [],
@@ -56835,16 +56765,6 @@
       "reason": "Configures Python remote-agent endpoint and request client.",
       "side_effects": "Allocates Python client state."
     },
-    "504d1e69e4363566afdf4b0b07e778eda136e4f3bee84b7ce72bfaf93e68ff32": {
-      "classification": "host-specific",
-      "contract_ids": [],
-      "error_behavior": "Standard language host exceptions propagate.",
-      "host_contract_ids": [
-        "host.workflow-durable-step-adapters"
-      ],
-      "reason": "python idiomatic convenience, type descriptor, or host integration helper for ish.primitives.workflows.",
-      "side_effects": "Executes host-language adapter logic."
-    },
     "2a461c921a4ab3de6652097e6d3276f559b1a4401e501ec0c005d4b3af205a4f": {
       "classification": "host-specific",
       "contract_ids": [],
@@ -56866,16 +56786,6 @@
       "reason": "python idiomatic convenience, type descriptor, or host integration helper for ish.",
       "side_effects": "Executes host-language adapter logic."
     },
-    "f533a644291dc88517c2d12db3b8565be5c813f449221b3048717058def87c2b": {
-      "classification": "host-specific",
-      "contract_ids": [],
-      "error_behavior": "Standard language host exceptions propagate.",
-      "host_contract_ids": [
-        "host.skill-and-context-convenience-adapters"
-      ],
-      "reason": "python idiomatic convenience, type descriptor, or host integration helper for ish.",
-      "side_effects": "Executes host-language adapter logic."
-    },
     "8983e790bb159dbdf651438dd2738bcc9c60f285fd1498d06f9ff2764a0697d8": {
       "classification": "portable",
       "contract_ids": [
@@ -56885,16 +56795,6 @@
       "rust_capability": "context.agent_tools",
       "side_effects": "Returns Rust-defined context/blackboard tool specifications for this handle.",
       "host_contract_ids": []
-    },
-    "6da8c5d8edf90fad637988b02388b499efe567bc6c22a2fed730d37cb12fd502": {
-      "classification": "host-specific",
-      "contract_ids": [],
-      "error_behavior": "Python argument, coroutine, and closure invocation failures follow Python host semantics; calls made by the closure delegate to the Rust context tool operations and return their Rust-derived results.",
-      "host_contract_ids": [
-        "host.skill-and-context-convenience-adapters"
-      ],
-      "reason": "Python helper creates a host-language asynchronous blackboard tool closure and captures a Python Context/key/agent name; no matching Rust operation defines this callable object API.",
-      "side_effects": "Constructs a Python tool definition/closure; invocation may call Rust context blackboard operations."
     },
     "a878743ab1786caa327ef0e2c8daf54311ceadc2629e08aca56c3f399f5c938c": {
       "classification": "portable",

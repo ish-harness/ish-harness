@@ -124,7 +124,9 @@ for module in modules:
                                     "kind": "property" if isinstance(member, property) else "method",
                                     "parameters": parameter_rows(callable_value)})
             rows[key] = {"module": key[0], "type": key[1], "members": members}
-        elif inspect.isfunction(value) and getattr(value, "__module__", "").startswith("ish"):
+        elif (inspect.isfunction(value)
+              and value.__name__ != "<lambda>"
+              and getattr(value, "__module__", "").startswith("ish")):
             try: signature = stable_signature(value)
             except Exception as exc: signature = "<signature-error: " + repr(exc) + ">"
             key = (value.__module__, value.__qualname__)
@@ -435,9 +437,9 @@ def main() -> None:
         ]
         raise RuntimeError(f"public API stable IDs are not unique: {examples}")
     callable_kinds = {
-        "python": {"function", "constructor", "method"},
+        "python": {"function", "constructor", "method", "property"},
         "typescript": {"FunctionDeclaration", "Constructor", "MethodDeclaration", "MethodSignature", "IndexSignature", "CallSignature"},
-        "csharp": {"method", "constructor"},
+        "csharp": {"method", "constructor", "property"},
         "java": {"method", "constructor"},
         "go": {"function", "method"},
     }

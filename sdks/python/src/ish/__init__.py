@@ -184,7 +184,7 @@ NativeAcpSessionManager, NativePlan = (
 
 
 
-from .context.document import ProgressiveContext, create_document_tool
+from .context.document import ProgressiveContext
 from .crypto import crypto_info, sha256
 from .abi import abi_invoke, abi_schema, abi_validate
 from .integrations import RunnerCheckpointStore

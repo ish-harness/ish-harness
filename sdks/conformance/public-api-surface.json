@@ -1,5 +1,5 @@
 {
-  "api_item_count": 5677,
+  "api_item_count": 5667,
   "api_items": [
     {
       "id": "1794342a40a1100f9da8cfe751f26509c368aeefb413c73f9825364442e76796",
@@ -104548,38 +104548,6 @@
       "type_identity": "WorkflowStepCancellationToken"
     },
     {
-      "id": "3b90f294d25f956be159c4fa5d863e7208acabc05dc25b106830cf6dc09a5173",
-      "kind": "function",
-      "legacy_id": "3b90f294d25f956be159c4fa5d863e7208acabc05dc25b106830cf6dc09a5173",
-      "mapping": {
-        "classification": "host-specific",
-        "contract_ids": [],
-        "error_behavior": "Standard language host exceptions propagate.",
-        "host_contract_ids": [
-          "host.client-handle-lifecycle-adapters"
-        ],
-        "reason": "python idiomatic convenience, type descriptor, or host integration helper for ish.",
-        "side_effects": "Executes host-language adapter logic."
-      },
-      "module": "ish",
-      "name": "<lambda>",
-      "parameters": [
-        {
-          "annotation": null,
-          "default": null,
-          "kind": "POSITIONAL_OR_KEYWORD",
-          "name": "model",
-          "required": true
-        }
-      ],
-      "public_path": "ish.<lambda>",
-      "sdk": "python",
-      "signature": "(model)",
-      "target": null,
-      "type": null,
-      "type_identity": ""
-    },
-    {
       "id": "b5829ffa8220b785dd80cf616da881228d6f783cd07374854b96e8c4302cc86e",
       "kind": "type-export",
       "legacy_id": "b5829ffa8220b785dd80cf616da881228d6f783cd07374854b96e8c4302cc86e",
@@ -107829,52 +107797,6 @@
       "type_identity": ""
     },
     {
-      "id": "f533a644291dc88517c2d12db3b8565be5c813f449221b3048717058def87c2b",
-      "kind": "function-export",
-      "legacy_id": "f533a644291dc88517c2d12db3b8565be5c813f449221b3048717058def87c2b",
-      "mapping": {
-        "classification": "host-specific",
-        "contract_ids": [],
-        "error_behavior": "Standard language host exceptions propagate.",
-        "host_contract_ids": [
-          "host.skill-and-context-convenience-adapters"
-        ],
-        "reason": "python idiomatic convenience, type descriptor, or host integration helper for ish.",
-        "side_effects": "Executes host-language adapter logic."
-      },
-      "module": "ish",
-      "name": "create_document_tool",
-      "parameters": [
-        {
-          "annotation": "Context",
-          "default": null,
-          "kind": "POSITIONAL_OR_KEYWORD",
-          "name": "context",
-          "required": true
-        },
-        {
-          "annotation": "str | None",
-          "default": "None",
-          "kind": "POSITIONAL_OR_KEYWORD",
-          "name": "key",
-          "required": false
-        },
-        {
-          "annotation": "str | None",
-          "default": "None",
-          "kind": "POSITIONAL_OR_KEYWORD",
-          "name": "agent_name",
-          "required": false
-        }
-      ],
-      "public_path": "ish.create_document_tool",
-      "sdk": "python",
-      "signature": "(context: 'Context', key: 'str | None' = None, agent_name: 'str | None' = None) -> 'Any'",
-      "target": "ish.context.document.create_document_tool",
-      "type": null,
-      "type_identity": ""
-    },
-    {
       "id": "0b0339b2d5776b84a090f1d6b0f50dd902f03e12fb000fb03cd7fbbef845623d",
       "kind": "module-export",
       "legacy_id": "0b0339b2d5776b84a090f1d6b0f50dd902f03e12fb000fb03cd7fbbef845623d",
@@ -108005,7 +107927,7 @@
       "public_path": "ish.eval_code",
       "sdk": "python",
       "signature": "ish.primitives.base.Tool",
-      "target": "<ish.primitives.base.Tool object at 0x1036c6b90>",
+      "target": "<ish.primitives.base.Tool object at 0x1035deb90>",
       "type": null,
       "type_identity": ""
     },
@@ -108116,7 +108038,7 @@
       "public_path": "ish.fetch_page",
       "sdk": "python",
       "signature": "ish.primitives.base.Tool",
-      "target": "<ish.primitives.base.Tool object at 0x1086a6f10>",
+      "target": "<ish.primitives.base.Tool object at 0x10858af50>",
       "type": null,
       "type_identity": ""
     },
@@ -117845,38 +117767,6 @@
       "type_identity": ""
     },
     {
-      "id": "375e839907a776644894c7ef1c9cb2b6308ed1efbb6bf6119e4d90a2e23ddd32",
-      "kind": "function",
-      "legacy_id": "375e839907a776644894c7ef1c9cb2b6308ed1efbb6bf6119e4d90a2e23ddd32",
-      "mapping": {
-        "classification": "host-specific",
-        "contract_ids": [],
-        "error_behavior": "Standard language host exceptions propagate.",
-        "host_contract_ids": [
-          "host.skill-and-context-convenience-adapters"
-        ],
-        "reason": "python idiomatic convenience, type descriptor, or host integration helper for ish.context.",
-        "side_effects": "Executes host-language adapter logic."
-      },
-      "module": "ish.context",
-      "name": "<lambda>",
-      "parameters": [
-        {
-          "annotation": null,
-          "default": null,
-          "kind": "POSITIONAL_OR_KEYWORD",
-          "name": "content",
-          "required": true
-        }
-      ],
-      "public_path": "ish.context.<lambda>",
-      "sdk": "python",
-      "signature": "(content)",
-      "target": null,
-      "type": null,
-      "type_identity": ""
-    },
-    {
       "id": "acbb489c6ae6b8acaea06d303f805558fca8bae21edcdf96f4b56fa3cf1fb52a",
       "kind": "type",
       "legacy_id": "acbb489c6ae6b8acaea06d303f805558fca8bae21edcdf96f4b56fa3cf1fb52a",
@@ -120595,52 +120485,6 @@
       "signature": "(self, key: str, value: Any, timestamp: Optional[float] = None) -> None",
       "type": "SharedScratchpad",
       "type_identity": "SharedScratchpad"
-    },
-    {
-      "id": "6da8c5d8edf90fad637988b02388b499efe567bc6c22a2fed730d37cb12fd502",
-      "kind": "function",
-      "legacy_id": "6da8c5d8edf90fad637988b02388b499efe567bc6c22a2fed730d37cb12fd502",
-      "mapping": {
-        "classification": "host-specific",
-        "contract_ids": [],
-        "error_behavior": "Python argument, coroutine, and closure invocation failures follow Python host semantics; calls made by the closure delegate to the Rust context tool operations and return their Rust-derived results.",
-        "host_contract_ids": [
-          "host.skill-and-context-convenience-adapters"
-        ],
-        "reason": "Python helper creates a host-language asynchronous blackboard tool closure and captures a Python Context/key/agent name; no matching Rust operation defines this callable object API.",
-        "side_effects": "Constructs a Python tool definition/closure; invocation may call Rust context blackboard operations."
-      },
-      "module": "ish.context.document",
-      "name": "create_document_tool",
-      "parameters": [
-        {
-          "annotation": "Context",
-          "default": null,
-          "kind": "POSITIONAL_OR_KEYWORD",
-          "name": "context",
-          "required": true
-        },
-        {
-          "annotation": "str | None",
-          "default": "None",
-          "kind": "POSITIONAL_OR_KEYWORD",
-          "name": "key",
-          "required": false
-        },
-        {
-          "annotation": "str | None",
-          "default": "None",
-          "kind": "POSITIONAL_OR_KEYWORD",
-          "name": "agent_name",
-          "required": false
-        }
-      ],
-      "public_path": "ish.context.document.create_document_tool",
-      "sdk": "python",
-      "signature": "(context: 'Context', key: 'str | None' = None, agent_name: 'str | None' = None) -> 'Any'",
-      "target": null,
-      "type": null,
-      "type_identity": ""
     },
     {
       "id": "73eb44776e52c4eb79f05df23ea540273801f2b1099d14c6ffb33cdedeb1456c",
@@ -127042,45 +126886,6 @@
       "signature": "(self, response)",
       "type": "OpenAIResponsesModel",
       "type_identity": "OpenAIResponsesModel"
-    },
-    {
-      "id": "1955db6ac094649e67830a8733abffd1bea8ca7b123f3fdd5f832241d99b6894",
-      "kind": "function",
-      "legacy_id": "1955db6ac094649e67830a8733abffd1bea8ca7b123f3fdd5f832241d99b6894",
-      "mapping": {
-        "classification": "host-specific",
-        "contract_ids": [],
-        "error_behavior": "Recognized SQLite/memory/path forms normalize to a path; malformed values may fail during host string/path handling.",
-        "host_contract_ids": [
-          "host.persistence-store-lifecycle"
-        ],
-        "reason": "Python `_sqlite_dsn_path` helper normalizes SQLite and memory DSN strings before store creation.",
-        "side_effects": "Returns a normalized path value; does not create a database itself."
-      },
-      "module": "ish.integrations.persistence",
-      "name": "<lambda>",
-      "parameters": [
-        {
-          "annotation": null,
-          "default": null,
-          "kind": "POSITIONAL_OR_KEYWORD",
-          "name": "fingerprint",
-          "required": true
-        },
-        {
-          "annotation": null,
-          "default": "None",
-          "kind": "POSITIONAL_OR_KEYWORD",
-          "name": "base_dir",
-          "required": false
-        }
-      ],
-      "public_path": "ish.integrations.persistence.<lambda>",
-      "sdk": "python",
-      "signature": "(fingerprint, base_dir=None)",
-      "target": null,
-      "type": null,
-      "type_identity": ""
     },
     {
       "id": "25623f2894fa03a7998e48542a503b751df5a4e070c8cf1659adaade92841424",
@@ -139042,59 +138847,6 @@
       "type_identity": "Sandbox"
     },
     {
-      "id": "79273e6b68e9b6999a95d5096e00f58e59caec9d00345cd744a5ccd9458cf4c8",
-      "kind": "function",
-      "legacy_id": "79273e6b68e9b6999a95d5096e00f58e59caec9d00345cd744a5ccd9458cf4c8",
-      "mapping": {
-        "classification": "host-specific",
-        "contract_ids": [],
-        "error_behavior": "Standard language host exceptions propagate.",
-        "host_contract_ids": [
-          "host.client-handle-lifecycle-adapters"
-        ],
-        "reason": "python idiomatic convenience, type descriptor, or host integration helper for ish.integrations.server.",
-        "side_effects": "Executes host-language adapter logic."
-      },
-      "module": "ish.integrations.server",
-      "name": "<lambda>",
-      "parameters": [
-        {
-          "annotation": null,
-          "default": null,
-          "kind": "POSITIONAL_OR_KEYWORD",
-          "name": "agent",
-          "required": true
-        },
-        {
-          "annotation": null,
-          "default": "'127.0.0.1'",
-          "kind": "POSITIONAL_OR_KEYWORD",
-          "name": "host",
-          "required": false
-        },
-        {
-          "annotation": null,
-          "default": "8000",
-          "kind": "POSITIONAL_OR_KEYWORD",
-          "name": "port",
-          "required": false
-        },
-        {
-          "annotation": null,
-          "default": null,
-          "kind": "VAR_KEYWORD",
-          "name": "kwargs",
-          "required": true
-        }
-      ],
-      "public_path": "ish.integrations.server.<lambda>",
-      "sdk": "python",
-      "signature": "(agent, host='127.0.0.1', port=8000, **kwargs)",
-      "target": null,
-      "type": null,
-      "type_identity": ""
-    },
-    {
       "id": "0d226f8a8629b737c81f9d1479ae81813b74a26a7a716a18d67a6fdb3064456f",
       "kind": "type",
       "legacy_id": "0d226f8a8629b737c81f9d1479ae81813b74a26a7a716a18d67a6fdb3064456f",
@@ -142731,129 +142483,6 @@
       "signature": "(self, job_id: str, worker_id: str, claim_token: str, message: str) -> dict[str, typing.Any]",
       "type": "AsyncJobStore",
       "type_identity": "AsyncJobStore"
-    },
-    {
-      "id": "2312e086bd4d7bdf237fd0b8a2f4a8a256de609d229f80fa4e0422ec5b31cdc1",
-      "kind": "function",
-      "legacy_id": "2312e086bd4d7bdf237fd0b8a2f4a8a256de609d229f80fa4e0422ec5b31cdc1",
-      "mapping": {
-        "classification": "host-specific",
-        "contract_ids": [],
-        "error_behavior": "Signature/type-hint inspection and callback failures follow Python behavior.",
-        "host_contract_ids": [
-          "host.client-handle-lifecycle-adapters"
-        ],
-        "reason": "Python tool/primitive adapter implemented with Python reflection, type-hint inspection, decorators, and callback objects; it has no one-to-one Rust operation.",
-        "side_effects": "Allocates Python tool metadata/callback objects; invocation may run user Python code."
-      },
-      "module": "ish.primitives.base",
-      "name": "<lambda>",
-      "parameters": [
-        {
-          "annotation": null,
-          "default": "None",
-          "kind": "POSITIONAL_OR_KEYWORD",
-          "name": "func",
-          "required": false
-        },
-        {
-          "annotation": null,
-          "default": "None",
-          "kind": "KEYWORD_ONLY",
-          "name": "name",
-          "required": false
-        },
-        {
-          "annotation": null,
-          "default": "None",
-          "kind": "KEYWORD_ONLY",
-          "name": "description",
-          "required": false
-        },
-        {
-          "annotation": null,
-          "default": "False",
-          "kind": "KEYWORD_ONLY",
-          "name": "requires_approval",
-          "required": false
-        },
-        {
-          "annotation": null,
-          "default": "None",
-          "kind": "KEYWORD_ONLY",
-          "name": "read_only",
-          "required": false
-        },
-        {
-          "annotation": null,
-          "default": "False",
-          "kind": "KEYWORD_ONLY",
-          "name": "return_direct",
-          "required": false
-        },
-        {
-          "annotation": null,
-          "default": "False",
-          "kind": "KEYWORD_ONLY",
-          "name": "raw_handles",
-          "required": false
-        },
-        {
-          "annotation": null,
-          "default": "None",
-          "kind": "KEYWORD_ONLY",
-          "name": "secret_inputs",
-          "required": false
-        },
-        {
-          "annotation": null,
-          "default": "False",
-          "kind": "KEYWORD_ONLY",
-          "name": "unfoldable",
-          "required": false
-        },
-        {
-          "annotation": null,
-          "default": "None",
-          "kind": "KEYWORD_ONLY",
-          "name": "unfold_strategy",
-          "required": false
-        },
-        {
-          "annotation": null,
-          "default": "None",
-          "kind": "KEYWORD_ONLY",
-          "name": "output_schema",
-          "required": false
-        },
-        {
-          "annotation": null,
-          "default": "None",
-          "kind": "KEYWORD_ONLY",
-          "name": "mutates",
-          "required": false
-        },
-        {
-          "annotation": null,
-          "default": "None",
-          "kind": "KEYWORD_ONLY",
-          "name": "parallel_safe",
-          "required": false
-        },
-        {
-          "annotation": null,
-          "default": "None",
-          "kind": "KEYWORD_ONLY",
-          "name": "parameters_schema",
-          "required": false
-        }
-      ],
-      "public_path": "ish.primitives.base.<lambda>",
-      "sdk": "python",
-      "signature": "(func=None, *, name=None, description=None, requires_approval=False, read_only=None, return_direct=False, raw_handles=False, secret_inputs=None, unfoldable=False, unfold_strategy=None, output_schema=None, mutates=None, parallel_safe=None, parameters_schema=None)",
-      "target": null,
-      "type": null,
-      "type_identity": ""
     },
     {
       "id": "ce6e7977e8577e5c93ddade43479ac500c754e89e3c92ac6e3161fd7a584d291",
@@ -148876,52 +148505,6 @@
       "type_identity": "Runner"
     },
     {
-      "id": "c1df1f7352ea8976ceedf5bac256de7a3d5bd5790af2f71aa963274a45b550f3",
-      "kind": "function",
-      "legacy_id": "c1df1f7352ea8976ceedf5bac256de7a3d5bd5790af2f71aa963274a45b550f3",
-      "mapping": {
-        "classification": "host-specific",
-        "contract_ids": [],
-        "error_behavior": "Python reflection/schema errors follow the relevant Python model library.",
-        "host_contract_ids": [
-          "host.client-handle-lifecycle-adapters"
-        ],
-        "reason": "Python type-schema reflection helper exposed as a lambda in the generated surface; it inspects Python annotations and dataclass schemas.",
-        "side_effects": "Pure schema construction; no external effects."
-      },
-      "module": "ish.primitives.types",
-      "name": "<lambda>",
-      "parameters": [
-        {
-          "annotation": null,
-          "default": null,
-          "kind": "POSITIONAL_OR_KEYWORD",
-          "name": "traceparent",
-          "required": true
-        },
-        {
-          "annotation": null,
-          "default": null,
-          "kind": "POSITIONAL_OR_KEYWORD",
-          "name": "child_span_id",
-          "required": true
-        },
-        {
-          "annotation": null,
-          "default": "None",
-          "kind": "POSITIONAL_OR_KEYWORD",
-          "name": "tracestate",
-          "required": false
-        }
-      ],
-      "public_path": "ish.primitives.types.<lambda>",
-      "sdk": "python",
-      "signature": "(traceparent, child_span_id, tracestate=None)",
-      "target": null,
-      "type": null,
-      "type_identity": ""
-    },
-    {
       "id": "d591a7b2d294aff7bfd81a798c61f069a87806588c64b838cc8a4c2844bb293f",
       "kind": "type",
       "legacy_id": "d591a7b2d294aff7bfd81a798c61f069a87806588c64b838cc8a4c2844bb293f",
@@ -152505,80 +152088,6 @@
       "type_identity": "ToolCall"
     },
     {
-      "id": "504d1e69e4363566afdf4b0b07e778eda136e4f3bee84b7ce72bfaf93e68ff32",
-      "kind": "function",
-      "legacy_id": "504d1e69e4363566afdf4b0b07e778eda136e4f3bee84b7ce72bfaf93e68ff32",
-      "mapping": {
-        "classification": "host-specific",
-        "contract_ids": [],
-        "error_behavior": "Standard language host exceptions propagate.",
-        "host_contract_ids": [
-          "host.workflow-durable-step-adapters"
-        ],
-        "reason": "python idiomatic convenience, type descriptor, or host integration helper for ish.primitives.workflows.",
-        "side_effects": "Executes host-language adapter logic."
-      },
-      "module": "ish.primitives.workflows",
-      "name": "<lambda>",
-      "parameters": [
-        {
-          "annotation": null,
-          "default": "None",
-          "kind": "POSITIONAL_OR_KEYWORD",
-          "name": "func",
-          "required": false
-        },
-        {
-          "annotation": null,
-          "default": "None",
-          "kind": "KEYWORD_ONLY",
-          "name": "name",
-          "required": false
-        },
-        {
-          "annotation": null,
-          "default": "None",
-          "kind": "KEYWORD_ONLY",
-          "name": "description",
-          "required": false
-        },
-        {
-          "annotation": null,
-          "default": "None",
-          "kind": "KEYWORD_ONLY",
-          "name": "requires_approval",
-          "required": false
-        },
-        {
-          "annotation": null,
-          "default": "None",
-          "kind": "KEYWORD_ONLY",
-          "name": "retries",
-          "required": false
-        },
-        {
-          "annotation": null,
-          "default": "None",
-          "kind": "KEYWORD_ONLY",
-          "name": "backoff_seconds",
-          "required": false
-        },
-        {
-          "annotation": null,
-          "default": "None",
-          "kind": "KEYWORD_ONLY",
-          "name": "backoff_factor",
-          "required": false
-        }
-      ],
-      "public_path": "ish.primitives.workflows.<lambda>",
-      "sdk": "python",
-      "signature": "(func=None, *, name=None, description=None, requires_approval=None, retries=None, backoff_seconds=None, backoff_factor=None)",
-      "target": null,
-      "type": null,
-      "type_identity": ""
-    },
-    {
       "id": "1185f7a2f15a0497ccae11c5d0b9b89067ddd6a4ca78a2b5411abfd710c2969c",
       "kind": "function",
       "legacy_id": "1185f7a2f15a0497ccae11c5d0b9b89067ddd6a4ca78a2b5411abfd710c2969c",
@@ -154465,38 +153974,6 @@
       "public_path": "ish.prompts.assemble_system_prompt",
       "sdk": "python",
       "signature": "(base_instructions: Optional[str] = None, subagents: Optional[Sequence[tuple[str, str]]] = None, context_projections: Optional[Sequence[tuple[str, str]]] = None, context_block: Optional[str] = None) -> str",
-      "target": null,
-      "type": null,
-      "type_identity": ""
-    },
-    {
-      "id": "52e4436f946a9ed9fa6f184f0548f0842d0b41d3138a710db669fd9f52d6a628",
-      "kind": "function",
-      "legacy_id": "52e4436f946a9ed9fa6f184f0548f0842d0b41d3138a710db669fd9f52d6a628",
-      "mapping": {
-        "classification": "host-specific",
-        "contract_ids": [],
-        "error_behavior": "Standard language host exceptions propagate.",
-        "host_contract_ids": [
-          "host.skill-and-context-convenience-adapters"
-        ],
-        "reason": "python idiomatic convenience, type descriptor, or host integration helper for ish.skills.",
-        "side_effects": "Executes host-language adapter logic."
-      },
-      "module": "ish.skills",
-      "name": "<lambda>",
-      "parameters": [
-        {
-          "annotation": null,
-          "default": null,
-          "kind": "POSITIONAL_OR_KEYWORD",
-          "name": "content",
-          "required": true
-        }
-      ],
-      "public_path": "ish.skills.<lambda>",
-      "sdk": "python",
-      "signature": "(content)",
       "target": null,
       "type": null,
       "type_identity": ""
@@ -216472,6 +215949,23 @@
               "name": "startLine",
               "name_present": true,
               "type": "java.lang.Integer"
+            }
+          ],
+          "signature": "public com.fasterxml.jackson.databind.JsonNode io.github.ishharness.ContextStore.readLines(java.lang.String,java.lang.Integer)"
+        },
+        {
+          "kind": "method",
+          "name": "readLines",
+          "parameters": [
+            {
+              "name": "key",
+              "name_present": true,
+              "type": "java.lang.String"
+            },
+            {
+              "name": "startLine",
+              "name_present": true,
+              "type": "java.lang.Integer"
             },
             {
               "name": "endLine",
@@ -216495,20 +215989,9 @@
         },
         {
           "kind": "method",
-          "name": "readLines",
-          "parameters": [
-            {
-              "name": "key",
-              "name_present": true,
-              "type": "java.lang.String"
-            },
-            {
-              "name": "startLine",
-              "name_present": true,
-              "type": "java.lang.Integer"
-            }
-          ],
-          "signature": "public com.fasterxml.jackson.databind.JsonNode io.github.ishharness.ContextStore.readLines(java.lang.String,java.lang.Integer)"
+          "name": "agentTools",
+          "parameters": [],
+          "signature": "public java.util.List<com.fasterxml.jackson.databind.JsonNode> io.github.ishharness.ContextStore.agentTools()"
         },
         {
           "kind": "method",
@@ -216538,12 +216021,6 @@
             }
           ],
           "signature": "public java.util.List<com.fasterxml.jackson.databind.JsonNode> io.github.ishharness.ContextStore.agentTools(java.lang.String,java.lang.String)"
-        },
-        {
-          "kind": "method",
-          "name": "agentTools",
-          "parameters": [],
-          "signature": "public java.util.List<com.fasterxml.jackson.databind.JsonNode> io.github.ishharness.ContextStore.agentTools()"
         },
         {
           "kind": "method",
@@ -216600,9 +216077,19 @@
               "name": "replacement",
               "name_present": true,
               "type": "java.lang.String"
+            },
+            {
+              "name": "author",
+              "name_present": true,
+              "type": "java.lang.String"
+            },
+            {
+              "name": "expectedRevision",
+              "name_present": true,
+              "type": "java.lang.Long"
             }
           ],
-          "signature": "public long io.github.ishharness.ContextStore.replaceLines(java.lang.String,int,int,java.lang.String)"
+          "signature": "public long io.github.ishharness.ContextStore.replaceLines(java.lang.String,int,int,java.lang.String,java.lang.String,java.lang.Long)"
         },
         {
           "kind": "method",
@@ -216627,19 +216114,9 @@
               "name": "replacement",
               "name_present": true,
               "type": "java.lang.String"
-            },
-            {
-              "name": "author",
-              "name_present": true,
-              "type": "java.lang.String"
-            },
-            {
-              "name": "expectedRevision",
-              "name_present": true,
-              "type": "java.lang.Long"
             }
           ],
-          "signature": "public long io.github.ishharness.ContextStore.replaceLines(java.lang.String,int,int,java.lang.String,java.lang.String,java.lang.Long)"
+          "signature": "public long io.github.ishharness.ContextStore.replaceLines(java.lang.String,int,int,java.lang.String)"
         },
         {
           "kind": "method",
@@ -216666,9 +216143,14 @@
               "name": "query",
               "name_present": true,
               "type": "java.lang.String"
+            },
+            {
+              "name": "limit",
+              "name_present": true,
+              "type": "int"
             }
           ],
-          "signature": "public java.lang.String io.github.ishharness.ContextStore.searchDocument(java.lang.String,java.lang.String)"
+          "signature": "public java.lang.String io.github.ishharness.ContextStore.searchDocument(java.lang.String,java.lang.String,int)"
         },
         {
           "kind": "method",
@@ -216683,31 +216165,9 @@
               "name": "query",
               "name_present": true,
               "type": "java.lang.String"
-            },
-            {
-              "name": "limit",
-              "name_present": true,
-              "type": "int"
             }
           ],
-          "signature": "public java.lang.String io.github.ishharness.ContextStore.searchDocument(java.lang.String,java.lang.String,int)"
-        },
-        {
-          "kind": "method",
-          "name": "compareDocument",
-          "parameters": [
-            {
-              "name": "key",
-              "name_present": true,
-              "type": "java.lang.String"
-            },
-            {
-              "name": "queries",
-              "name_present": true,
-              "type": "java.util.List<java.util.Map<java.lang.String, java.lang.String>>"
-            }
-          ],
-          "signature": "public java.lang.String io.github.ishharness.ContextStore.compareDocument(java.lang.String,java.util.List<java.util.Map<java.lang.String, java.lang.String>>)"
+          "signature": "public java.lang.String io.github.ishharness.ContextStore.searchDocument(java.lang.String,java.lang.String)"
         },
         {
           "kind": "method",
@@ -216733,7 +216193,7 @@
         },
         {
           "kind": "method",
-          "name": "readDocument",
+          "name": "compareDocument",
           "parameters": [
             {
               "name": "key",
@@ -216741,17 +216201,12 @@
               "type": "java.lang.String"
             },
             {
-              "name": "startLine",
+              "name": "queries",
               "name_present": true,
-              "type": "int"
-            },
-            {
-              "name": "endLine",
-              "name_present": true,
-              "type": "java.lang.Integer"
+              "type": "java.util.List<java.util.Map<java.lang.String, java.lang.String>>"
             }
           ],
-          "signature": "public java.lang.String io.github.ishharness.ContextStore.readDocument(java.lang.String,int,java.lang.Integer)"
+          "signature": "public java.lang.String io.github.ishharness.ContextStore.compareDocument(java.lang.String,java.util.List<java.util.Map<java.lang.String, java.lang.String>>)"
         },
         {
           "kind": "method",
@@ -216793,9 +216248,26 @@
               "name": "startLine",
               "name_present": true,
               "type": "int"
+            },
+            {
+              "name": "endLine",
+              "name_present": true,
+              "type": "java.lang.Integer"
             }
           ],
-          "signature": "public java.lang.String io.github.ishharness.ContextStore.readDocument(java.lang.String,int)"
+          "signature": "public java.lang.String io.github.ishharness.ContextStore.readDocument(java.lang.String,int,java.lang.Integer)"
+        },
+        {
+          "kind": "method",
+          "name": "readDocument",
+          "parameters": [
+            {
+              "name": "key",
+              "name_present": true,
+              "type": "java.lang.String"
+            }
+          ],
+          "signature": "public java.lang.String io.github.ishharness.ContextStore.readDocument(java.lang.String)"
         },
         {
           "kind": "method",
@@ -216837,9 +216309,14 @@
               "name": "key",
               "name_present": true,
               "type": "java.lang.String"
+            },
+            {
+              "name": "startLine",
+              "name_present": true,
+              "type": "int"
             }
           ],
-          "signature": "public java.lang.String io.github.ishharness.ContextStore.readDocument(java.lang.String)"
+          "signature": "public java.lang.String io.github.ishharness.ContextStore.readDocument(java.lang.String,int)"
         },
         {
           "kind": "method",
@@ -223742,18 +223219,6 @@
               "name": "client",
               "name_present": true,
               "type": "io.github.ishharness.IshClient"
-            }
-          ],
-          "signature": "public static java.lang.String io.github.ishharness.NativeUtilities.generateId(io.github.ishharness.IshClient)"
-        },
-        {
-          "kind": "method",
-          "name": "generateId",
-          "parameters": [
-            {
-              "name": "client",
-              "name_present": true,
-              "type": "io.github.ishharness.IshClient"
             },
             {
               "name": "prefix",
@@ -223767,6 +223232,35 @@
             }
           ],
           "signature": "public static java.lang.String io.github.ishharness.NativeUtilities.generateId(io.github.ishharness.IshClient,java.lang.String,int)"
+        },
+        {
+          "kind": "method",
+          "name": "generateId",
+          "parameters": [
+            {
+              "name": "client",
+              "name_present": true,
+              "type": "io.github.ishharness.IshClient"
+            }
+          ],
+          "signature": "public static java.lang.String io.github.ishharness.NativeUtilities.generateId(io.github.ishharness.IshClient)"
+        },
+        {
+          "kind": "method",
+          "name": "parseTraceContext",
+          "parameters": [
+            {
+              "name": "client",
+              "name_present": true,
+              "type": "io.github.ishharness.IshClient"
+            },
+            {
+              "name": "traceparent",
+              "name_present": true,
+              "type": "java.lang.String"
+            }
+          ],
+          "signature": "public static com.fasterxml.jackson.databind.JsonNode io.github.ishharness.NativeUtilities.parseTraceContext(io.github.ishharness.IshClient,java.lang.String)"
         },
         {
           "kind": "method",
@@ -223792,7 +223286,7 @@
         },
         {
           "kind": "method",
-          "name": "parseTraceContext",
+          "name": "acceptsSecretPath",
           "parameters": [
             {
               "name": "client",
@@ -223800,12 +223294,110 @@
               "type": "io.github.ishharness.IshClient"
             },
             {
-              "name": "traceparent",
+              "name": "secretInputPaths",
+              "name_present": true,
+              "type": "java.util.List<java.lang.String>"
+            },
+            {
+              "name": "schema",
+              "name_present": true,
+              "type": "com.fasterxml.jackson.databind.JsonNode"
+            },
+            {
+              "name": "path",
               "name_present": true,
               "type": "java.lang.String"
             }
           ],
-          "signature": "public static com.fasterxml.jackson.databind.JsonNode io.github.ishharness.NativeUtilities.parseTraceContext(io.github.ishharness.IshClient,java.lang.String)"
+          "signature": "public static boolean io.github.ishharness.NativeUtilities.acceptsSecretPath(io.github.ishharness.IshClient,java.util.List<java.lang.String>,com.fasterxml.jackson.databind.JsonNode,java.lang.String)"
+        },
+        {
+          "kind": "method",
+          "name": "formatTraceparent",
+          "parameters": [
+            {
+              "name": "client",
+              "name_present": true,
+              "type": "io.github.ishharness.IshClient"
+            },
+            {
+              "name": "traceId",
+              "name_present": true,
+              "type": "java.lang.String"
+            },
+            {
+              "name": "parentId",
+              "name_present": true,
+              "type": "java.lang.String"
+            },
+            {
+              "name": "traceFlags",
+              "name_present": true,
+              "type": "java.lang.String"
+            }
+          ],
+          "signature": "public static java.lang.String io.github.ishharness.NativeUtilities.formatTraceparent(io.github.ishharness.IshClient,java.lang.String,java.lang.String,java.lang.String)"
+        },
+        {
+          "kind": "method",
+          "name": "formatTraceparent",
+          "parameters": [
+            {
+              "name": "client",
+              "name_present": true,
+              "type": "io.github.ishharness.IshClient"
+            },
+            {
+              "name": "traceId",
+              "name_present": true,
+              "type": "java.lang.String"
+            },
+            {
+              "name": "parentId",
+              "name_present": true,
+              "type": "java.lang.String"
+            }
+          ],
+          "signature": "public static java.lang.String io.github.ishharness.NativeUtilities.formatTraceparent(io.github.ishharness.IshClient,java.lang.String,java.lang.String)"
+        },
+        {
+          "kind": "method",
+          "name": "projectOtelValue",
+          "parameters": [
+            {
+              "name": "client",
+              "name_present": true,
+              "type": "io.github.ishharness.IshClient"
+            },
+            {
+              "name": "value",
+              "name_present": true,
+              "type": "com.fasterxml.jackson.databind.JsonNode"
+            },
+            {
+              "name": "mode",
+              "name_present": true,
+              "type": "java.lang.String"
+            }
+          ],
+          "signature": "public static com.fasterxml.jackson.databind.JsonNode io.github.ishharness.NativeUtilities.projectOtelValue(io.github.ishharness.IshClient,com.fasterxml.jackson.databind.JsonNode,java.lang.String)"
+        },
+        {
+          "kind": "method",
+          "name": "buildOtlpSpan",
+          "parameters": [
+            {
+              "name": "client",
+              "name_present": true,
+              "type": "io.github.ishharness.IshClient"
+            },
+            {
+              "name": "options",
+              "name_present": true,
+              "type": "io.github.ishharness.NativeUtilities$OtlpSpanOptions"
+            }
+          ],
+          "signature": "public static com.fasterxml.jackson.databind.JsonNode io.github.ishharness.NativeUtilities.buildOtlpSpan(io.github.ishharness.IshClient,io.github.ishharness.NativeUtilities$OtlpSpanOptions)"
         },
         {
           "kind": "method",
@@ -223898,9 +223490,14 @@
               "name": "childSpanId",
               "name_present": true,
               "type": "java.lang.String"
+            },
+            {
+              "name": "tracestate",
+              "name_present": true,
+              "type": "java.lang.String"
             }
           ],
-          "signature": "public static com.fasterxml.jackson.databind.JsonNode io.github.ishharness.NativeUtilities.deriveChildTraceContext(io.github.ishharness.IshClient,java.lang.String,java.lang.String)"
+          "signature": "public static com.fasterxml.jackson.databind.JsonNode io.github.ishharness.NativeUtilities.deriveChildTraceContext(io.github.ishharness.IshClient,java.lang.String,java.lang.String,java.lang.String)"
         },
         {
           "kind": "method",
@@ -223920,14 +223517,9 @@
               "name": "childSpanId",
               "name_present": true,
               "type": "java.lang.String"
-            },
-            {
-              "name": "tracestate",
-              "name_present": true,
-              "type": "java.lang.String"
             }
           ],
-          "signature": "public static com.fasterxml.jackson.databind.JsonNode io.github.ishharness.NativeUtilities.deriveChildTraceContext(io.github.ishharness.IshClient,java.lang.String,java.lang.String,java.lang.String)"
+          "signature": "public static com.fasterxml.jackson.databind.JsonNode io.github.ishharness.NativeUtilities.deriveChildTraceContext(io.github.ishharness.IshClient,java.lang.String,java.lang.String)"
         },
         {
           "kind": "method",
@@ -223945,121 +223537,6 @@
             }
           ],
           "signature": "public static boolean io.github.ishharness.NativeUtilities.modelSupportsTemperature(io.github.ishharness.IshClient,java.lang.String)"
-        },
-        {
-          "kind": "method",
-          "name": "acceptsSecretPath",
-          "parameters": [
-            {
-              "name": "client",
-              "name_present": true,
-              "type": "io.github.ishharness.IshClient"
-            },
-            {
-              "name": "secretInputPaths",
-              "name_present": true,
-              "type": "java.util.List<java.lang.String>"
-            },
-            {
-              "name": "schema",
-              "name_present": true,
-              "type": "com.fasterxml.jackson.databind.JsonNode"
-            },
-            {
-              "name": "path",
-              "name_present": true,
-              "type": "java.lang.String"
-            }
-          ],
-          "signature": "public static boolean io.github.ishharness.NativeUtilities.acceptsSecretPath(io.github.ishharness.IshClient,java.util.List<java.lang.String>,com.fasterxml.jackson.databind.JsonNode,java.lang.String)"
-        },
-        {
-          "kind": "method",
-          "name": "formatTraceparent",
-          "parameters": [
-            {
-              "name": "client",
-              "name_present": true,
-              "type": "io.github.ishharness.IshClient"
-            },
-            {
-              "name": "traceId",
-              "name_present": true,
-              "type": "java.lang.String"
-            },
-            {
-              "name": "parentId",
-              "name_present": true,
-              "type": "java.lang.String"
-            }
-          ],
-          "signature": "public static java.lang.String io.github.ishharness.NativeUtilities.formatTraceparent(io.github.ishharness.IshClient,java.lang.String,java.lang.String)"
-        },
-        {
-          "kind": "method",
-          "name": "formatTraceparent",
-          "parameters": [
-            {
-              "name": "client",
-              "name_present": true,
-              "type": "io.github.ishharness.IshClient"
-            },
-            {
-              "name": "traceId",
-              "name_present": true,
-              "type": "java.lang.String"
-            },
-            {
-              "name": "parentId",
-              "name_present": true,
-              "type": "java.lang.String"
-            },
-            {
-              "name": "traceFlags",
-              "name_present": true,
-              "type": "java.lang.String"
-            }
-          ],
-          "signature": "public static java.lang.String io.github.ishharness.NativeUtilities.formatTraceparent(io.github.ishharness.IshClient,java.lang.String,java.lang.String,java.lang.String)"
-        },
-        {
-          "kind": "method",
-          "name": "projectOtelValue",
-          "parameters": [
-            {
-              "name": "client",
-              "name_present": true,
-              "type": "io.github.ishharness.IshClient"
-            },
-            {
-              "name": "value",
-              "name_present": true,
-              "type": "com.fasterxml.jackson.databind.JsonNode"
-            },
-            {
-              "name": "mode",
-              "name_present": true,
-              "type": "java.lang.String"
-            }
-          ],
-          "signature": "public static com.fasterxml.jackson.databind.JsonNode io.github.ishharness.NativeUtilities.projectOtelValue(io.github.ishharness.IshClient,com.fasterxml.jackson.databind.JsonNode,java.lang.String)"
-        },
-        {
-          "kind": "method",
-          "name": "buildOtlpSpan",
-          "parameters": [
-            {
-              "name": "client",
-              "name_present": true,
-              "type": "io.github.ishharness.IshClient"
-            },
-            {
-              "name": "options",
-              "name_present": true,
-              "type": "io.github.ishharness.NativeUtilities$OtlpSpanOptions"
-            }
-          ],
-          "signature": "public static com.fasterxml.jackson.databind.JsonNode io.github.ishharness.NativeUtilities.buildOtlpSpan(io.github.ishharness.IshClient,io.github.ishharness.NativeUtilities$OtlpSpanOptions)"
         }
       ],
       "module": "io.github.ishharness",
@@ -231206,26 +230683,6 @@
       "type": "WorkflowStepCancellationToken",
       "type_identity": "WorkflowStepCancellationToken",
       "type_public_path": "io.github.ishharness.WorkflowStepCancellationToken"
-    },
-    {
-      "classification": null,
-      "contract_ids": [],
-      "kind": "function",
-      "module": "ish",
-      "name": "<lambda>",
-      "parameters": [
-        {
-          "annotation": null,
-          "default": null,
-          "kind": "POSITIONAL_OR_KEYWORD",
-          "name": "model",
-          "required": true
-        }
-      ],
-      "rust_capability": null,
-      "sdk": "python",
-      "signature": "(model)",
-      "type": null
     },
     {
       "classification": null,
@@ -238566,42 +238023,6 @@
     {
       "classification": null,
       "contract_ids": [],
-      "kind": "function-export",
-      "module": "ish",
-      "name": "create_document_tool",
-      "parameters": [
-        {
-          "annotation": "Context",
-          "default": null,
-          "kind": "POSITIONAL_OR_KEYWORD",
-          "name": "context",
-          "required": true
-        },
-        {
-          "annotation": "str | None",
-          "default": "None",
-          "kind": "POSITIONAL_OR_KEYWORD",
-          "name": "key",
-          "required": false
-        },
-        {
-          "annotation": "str | None",
-          "default": "None",
-          "kind": "POSITIONAL_OR_KEYWORD",
-          "name": "agent_name",
-          "required": false
-        }
-      ],
-      "public_path": "ish.create_document_tool",
-      "rust_capability": null,
-      "sdk": "python",
-      "signature": "(context: 'Context', key: 'str | None' = None, agent_name: 'str | None' = None) -> 'Any'",
-      "target": "ish.context.document.create_document_tool",
-      "type": null
-    },
-    {
-      "classification": null,
-      "contract_ids": [],
       "kind": "module-export",
       "module": "ish",
       "name": "crypto",
@@ -238681,7 +238102,7 @@
       "rust_capability": null,
       "sdk": "python",
       "signature": "ish.primitives.base.Tool",
-      "target": "<ish.primitives.base.Tool object at 0x1036c6b90>",
+      "target": "<ish.primitives.base.Tool object at 0x1035deb90>",
       "type": null
     },
     {
@@ -238752,7 +238173,7 @@
       "rust_capability": null,
       "sdk": "python",
       "signature": "ish.primitives.base.Tool",
-      "target": "<ish.primitives.base.Tool object at 0x1086a6f10>",
+      "target": "<ish.primitives.base.Tool object at 0x10858af50>",
       "type": null
     },
     {
@@ -239557,26 +238978,6 @@
       "rust_capability": null,
       "sdk": "python",
       "signature": "(operation: 'str', payload: 'Any') -> 'dict[str, Any]'",
-      "type": null
-    },
-    {
-      "classification": null,
-      "contract_ids": [],
-      "kind": "function",
-      "module": "ish.context",
-      "name": "<lambda>",
-      "parameters": [
-        {
-          "annotation": null,
-          "default": null,
-          "kind": "POSITIONAL_OR_KEYWORD",
-          "name": "content",
-          "required": true
-        }
-      ],
-      "rust_capability": null,
-      "sdk": "python",
-      "signature": "(content)",
       "type": null
     },
     {
@@ -242061,40 +241462,6 @@
       "rust_capability": null,
       "sdk": "python",
       "type": "ProgressiveContext"
-    },
-    {
-      "classification": null,
-      "contract_ids": [],
-      "kind": "function",
-      "module": "ish.context.document",
-      "name": "create_document_tool",
-      "parameters": [
-        {
-          "annotation": "Context",
-          "default": null,
-          "kind": "POSITIONAL_OR_KEYWORD",
-          "name": "context",
-          "required": true
-        },
-        {
-          "annotation": "str | None",
-          "default": "None",
-          "kind": "POSITIONAL_OR_KEYWORD",
-          "name": "key",
-          "required": false
-        },
-        {
-          "annotation": "str | None",
-          "default": "None",
-          "kind": "POSITIONAL_OR_KEYWORD",
-          "name": "agent_name",
-          "required": false
-        }
-      ],
-      "rust_capability": null,
-      "sdk": "python",
-      "signature": "(context: 'Context', key: 'str | None' = None, agent_name: 'str | None' = None) -> 'Any'",
-      "type": null
     },
     {
       "classification": null,
@@ -244851,33 +244218,6 @@
       "rust_capability": null,
       "sdk": "python",
       "signature": "(model: Any, **kwargs: Any) -> Any",
-      "type": null
-    },
-    {
-      "classification": null,
-      "contract_ids": [],
-      "kind": "function",
-      "module": "ish.integrations.persistence",
-      "name": "<lambda>",
-      "parameters": [
-        {
-          "annotation": null,
-          "default": null,
-          "kind": "POSITIONAL_OR_KEYWORD",
-          "name": "fingerprint",
-          "required": true
-        },
-        {
-          "annotation": null,
-          "default": "None",
-          "kind": "POSITIONAL_OR_KEYWORD",
-          "name": "base_dir",
-          "required": false
-        }
-      ],
-      "rust_capability": null,
-      "sdk": "python",
-      "signature": "(fingerprint, base_dir=None)",
       "type": null
     },
     {
@@ -252035,47 +251375,6 @@
     {
       "classification": null,
       "contract_ids": [],
-      "kind": "function",
-      "module": "ish.integrations.server",
-      "name": "<lambda>",
-      "parameters": [
-        {
-          "annotation": null,
-          "default": null,
-          "kind": "POSITIONAL_OR_KEYWORD",
-          "name": "agent",
-          "required": true
-        },
-        {
-          "annotation": null,
-          "default": "'127.0.0.1'",
-          "kind": "POSITIONAL_OR_KEYWORD",
-          "name": "host",
-          "required": false
-        },
-        {
-          "annotation": null,
-          "default": "8000",
-          "kind": "POSITIONAL_OR_KEYWORD",
-          "name": "port",
-          "required": false
-        },
-        {
-          "annotation": null,
-          "default": null,
-          "kind": "VAR_KEYWORD",
-          "name": "kwargs",
-          "required": true
-        }
-      ],
-      "rust_capability": null,
-      "sdk": "python",
-      "signature": "(agent, host='127.0.0.1', port=8000, **kwargs)",
-      "type": null
-    },
-    {
-      "classification": null,
-      "contract_ids": [],
       "members": [
         {
           "kind": "constructor",
@@ -254421,117 +253720,6 @@
       "rust_capability": null,
       "sdk": "python",
       "type": "AsyncJobStore"
-    },
-    {
-      "classification": null,
-      "contract_ids": [],
-      "kind": "function",
-      "module": "ish.primitives.base",
-      "name": "<lambda>",
-      "parameters": [
-        {
-          "annotation": null,
-          "default": "None",
-          "kind": "POSITIONAL_OR_KEYWORD",
-          "name": "func",
-          "required": false
-        },
-        {
-          "annotation": null,
-          "default": "None",
-          "kind": "KEYWORD_ONLY",
-          "name": "name",
-          "required": false
-        },
-        {
-          "annotation": null,
-          "default": "None",
-          "kind": "KEYWORD_ONLY",
-          "name": "description",
-          "required": false
-        },
-        {
-          "annotation": null,
-          "default": "False",
-          "kind": "KEYWORD_ONLY",
-          "name": "requires_approval",
-          "required": false
-        },
-        {
-          "annotation": null,
-          "default": "None",
-          "kind": "KEYWORD_ONLY",
-          "name": "read_only",
-          "required": false
-        },
-        {
-          "annotation": null,
-          "default": "False",
-          "kind": "KEYWORD_ONLY",
-          "name": "return_direct",
-          "required": false
-        },
-        {
-          "annotation": null,
-          "default": "False",
-          "kind": "KEYWORD_ONLY",
-          "name": "raw_handles",
-          "required": false
-        },
-        {
-          "annotation": null,
-          "default": "None",
-          "kind": "KEYWORD_ONLY",
-          "name": "secret_inputs",
-          "required": false
-        },
-        {
-          "annotation": null,
-          "default": "False",
-          "kind": "KEYWORD_ONLY",
-          "name": "unfoldable",
-          "required": false
-        },
-        {
-          "annotation": null,
-          "default": "None",
-          "kind": "KEYWORD_ONLY",
-          "name": "unfold_strategy",
-          "required": false
-        },
-        {
-          "annotation": null,
-          "default": "None",
-          "kind": "KEYWORD_ONLY",
-          "name": "output_schema",
-          "required": false
-        },
-        {
-          "annotation": null,
-          "default": "None",
-          "kind": "KEYWORD_ONLY",
-          "name": "mutates",
-          "required": false
-        },
-        {
-          "annotation": null,
-          "default": "None",
-          "kind": "KEYWORD_ONLY",
-          "name": "parallel_safe",
-          "required": false
-        },
-        {
-          "annotation": null,
-          "default": "None",
-          "kind": "KEYWORD_ONLY",
-          "name": "parameters_schema",
-          "required": false
-        }
-      ],
-      "rust_capability": null,
-      "sdk": "python",
-      "signature": "(func=None, *, name=None, description=None, requires_approval=False, read_only=None, return_direct=False, raw_handles=False, secret_inputs=None, unfoldable=False, unfold_strategy=None, output_schema=None, mutates=None, parallel_safe=None, parameters_schema=None)",
-      "type": null
     },
     {
       "classification": null,
@@ -258113,40 +257301,6 @@
     {
       "classification": null,
       "contract_ids": [],
-      "kind": "function",
-      "module": "ish.primitives.types",
-      "name": "<lambda>",
-      "parameters": [
-        {
-          "annotation": null,
-          "default": null,
-          "kind": "POSITIONAL_OR_KEYWORD",
-          "name": "traceparent",
-          "required": true
-        },
-        {
-          "annotation": null,
-          "default": null,
-          "kind": "POSITIONAL_OR_KEYWORD",
-          "name": "child_span_id",
-          "required": true
-        },
-        {
-          "annotation": null,
-          "default": "None",
-          "kind": "POSITIONAL_OR_KEYWORD",
-          "name": "tracestate",
-          "required": false
-        }
-      ],
-      "rust_capability": null,
-      "sdk": "python",
-      "signature": "(traceparent, child_span_id, tracestate=None)",
-      "type": null
-    },
-    {
-      "classification": null,
-      "contract_ids": [],
       "members": [
         {
           "kind": "constructor",
@@ -259948,68 +259102,6 @@
     {
       "classification": null,
       "contract_ids": [],
-      "kind": "function",
-      "module": "ish.primitives.workflows",
-      "name": "<lambda>",
-      "parameters": [
-        {
-          "annotation": null,
-          "default": "None",
-          "kind": "POSITIONAL_OR_KEYWORD",
-          "name": "func",
-          "required": false
-        },
-        {
-          "annotation": null,
-          "default": "None",
-          "kind": "KEYWORD_ONLY",
-          "name": "name",
-          "required": false
-        },
-        {
-          "annotation": null,
-          "default": "None",
-          "kind": "KEYWORD_ONLY",
-          "name": "description",
-          "required": false
-        },
-        {
-          "annotation": null,
-          "default": "None",
-          "kind": "KEYWORD_ONLY",
-          "name": "requires_approval",
-          "required": false
-        },
-        {
-          "annotation": null,
-          "default": "None",
-          "kind": "KEYWORD_ONLY",
-          "name": "retries",
-          "required": false
-        },
-        {
-          "annotation": null,
-          "default": "None",
-          "kind": "KEYWORD_ONLY",
-          "name": "backoff_seconds",
-          "required": false
-        },
-        {
-          "annotation": null,
-          "default": "None",
-          "kind": "KEYWORD_ONLY",
-          "name": "backoff_factor",
-          "required": false
-        }
-      ],
-      "rust_capability": null,
-      "sdk": "python",
-      "signature": "(func=None, *, name=None, description=None, requires_approval=None, retries=None, backoff_seconds=None, backoff_factor=None)",
-      "type": null
-    },
-    {
-      "classification": null,
-      "contract_ids": [],
       "members": [
         {
           "kind": "constructor",
@@ -261142,26 +260234,6 @@
       "rust_capability": null,
       "sdk": "python",
       "signature": "(base_instructions: Optional[str] = None, subagents: Optional[Sequence[tuple[str, str]]] = None, context_projections: Optional[Sequence[tuple[str, str]]] = None, context_block: Optional[str] = None) -> str",
-      "type": null
-    },
-    {
-      "classification": null,
-      "contract_ids": [],
-      "kind": "function",
-      "module": "ish.skills",
-      "name": "<lambda>",
-      "parameters": [
-        {
-          "annotation": null,
-          "default": null,
-          "kind": "POSITIONAL_OR_KEYWORD",
-          "name": "content",
-          "required": true
-        }
-      ],
-      "rust_capability": null,
-      "sdk": "python",
-      "signature": "(content)",
       "type": null
     },
     {
@@ -273399,8 +272471,8 @@
       "type": null
     }
   ],
-  "parameter_count": 7798,
-  "parameterized_api_item_count": 4617,
+  "parameter_count": 7759,
+  "parameterized_api_item_count": 4607,
   "public_member_count": 4814,
   "public_type_count": 548,
   "schema_version": 1,
@@ -273408,11 +272480,11 @@
     "csharp": 1203,
     "go": 845,
     "java": 1395,
-    "python": 1309,
+    "python": 1299,
     "typescript": 925
   },
   "structured_parameter_inventory_complete": true,
-  "top_level_declaration_count": 315,
+  "top_level_declaration_count": 305,
   "unclassified_item_count": 0,
   "unmapped_api_item_count": 0
 }

@@ -557,4 +557,4 @@ mark_prompt_cacheable = lambda content: json.loads(
     _ish_core.mark_prompt_cacheable_py(content)
 )
 
-from .document import ProgressiveContext, create_document_tool
+from .document import ProgressiveContext
