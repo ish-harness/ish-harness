@@ -86,7 +86,7 @@ def main() -> None:
             "throw new Exception(\"Installed NuGet package returned an invalid Rust digest.\");\n"
             "var adapter = new HttpAgentAdapter { Name = \"package-smoke\", "
             "RunAsync = (_, _) => ValueTask.FromResult<JsonNode?>(JsonValue.Create(\"ok\")) };\n"
-            "await using var server = new AgentHttpServer(client, adapter, port: 0);\n"
+            "await using var server = new AgentHttpServer(client, adapter, host: \"127.0.0.1\", port: 0);\n"
             "var address = await server.StartAsync();\n"
             "using var http = new HttpClient();\n"
             "var health = await http.GetFromJsonAsync<JsonNode>(new Uri(address, \"health\"));\n"
