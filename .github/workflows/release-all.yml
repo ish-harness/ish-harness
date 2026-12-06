@@ -662,12 +662,39 @@ jobs:
           name: ish-prepared-release
           path: dist/prepared
       - name: Upgrade npm for trusted publishing
-        run: npm install --global npm@latest
+        run: |
+          npm install --global npm@latest
+          node --version
+          npm --version
+      - name: Check npm OIDC prerequisites
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" || -z "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]]; then
+            echo 'GitHub did not provide the OIDC token request environment; check id-token: write.' >&2
+            exit 1
+          fi
+          npmrc="${NPM_CONFIG_USERCONFIG:-$HOME/.npmrc}"
+          if [[ -f "$npmrc" ]] && grep -qiE '(_authToken|_password)' "$npmrc"; then
+            echo 'Removing stale npm auth entries so npm can use OIDC.'
+            sed -i -E '/(_authToken|_password)/Id' "$npmrc"
+          fi
+          node --input-type=module <<'NODE'
+          const url = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
+          url.searchParams.set('audience', 'npm:registry.npmjs.org');
+          const response = await fetch(url, {
+            headers: { authorization: `Bearer ${process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN}` },
+          });
+          if (!response.ok) throw new Error(`GitHub OIDC request failed: HTTP ${response.status}`);
+          const { value } = await response.json();
+          const payload = JSON.parse(Buffer.from(value.split('.')[1], 'base64url').toString());
+          console.log(JSON.stringify(Object.fromEntries(
+            ['aud', 'repository', 'workflow_ref', 'environment', 'event_name']
+              .map((key) => [key, payload[key] ?? null]),
+          ), null, 2));
+          NODE
       - name: Publish tested tarball with provenance
-        # Do not set setup-node's registry-url here: it writes an
-        # _authToken=${NODE_AUTH_TOKEN} entry that can shadow npm OIDC trusted
-        # publishing. npm defaults to registry.npmjs.org; make that explicit.
-        run: npm publish "dist/prepared/npm/${{ needs.inspect-npm.outputs.tarball }}" --registry=https://registry.npmjs.org/ --provenance --access public
+        run: npm publish "dist/prepared/npm/${{ needs.inspect-npm.outputs.tarball }}" --registry=https://registry.npmjs.org/ --provenance --access public --loglevel verbose
 
   publish-go-tag:
     name: Create Go module version tag
