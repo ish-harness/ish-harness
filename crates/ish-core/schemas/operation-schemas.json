@@ -9409,6 +9409,10 @@
             "type": "number",
             "exclusiveMinimum": 0,
             "default": 30
+          },
+          "network": {
+            "type": "boolean",
+            "default": false
           }
         },
         "additionalProperties": false

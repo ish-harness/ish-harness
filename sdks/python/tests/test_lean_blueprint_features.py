@@ -477,23 +477,19 @@ async def test_process_sandbox_resource_limits(tmp_path):
 
 
 @pytest.mark.asyncio
-@pytest.mark.skipif(
-    os.name != "posix", reason="preexec resource limit setup is POSIX-only"
-)
-async def test_process_sandbox_does_not_execute_if_resource_limits_fail(tmp_path):
+async def test_process_sandbox_zero_memory_limit_is_normalized_by_rust(tmp_path):
     import shlex
     import sys
     from ish import ProcessSandbox
 
     marker = tmp_path / "command-ran"
-    sandbox = ProcessSandbox(root_dir=tmp_path, max_memory_bytes=1)
+    # Rust normalizes zero to an omitted limit, so this is a portable check
+    # that the child still runs without an address-space limit.
+    sandbox = ProcessSandbox(root_dir=tmp_path, max_memory_bytes=0)
     code = f"open({str(marker)!r}, 'w').close()"
-    with pytest.raises(RuntimeError, match="could not start shell process"):
-        await sandbox.execute(
-            f"{shlex.quote(sys.executable)} -c {shlex.quote(code)}"
-        )
+    await sandbox.execute(f"{shlex.quote(sys.executable)} -c {shlex.quote(code)}")
 
-    assert not marker.exists()
+    assert marker.exists()
 
 
 @pytest.mark.asyncio

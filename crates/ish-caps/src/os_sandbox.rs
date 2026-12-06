@@ -967,6 +967,11 @@ pub(crate) fn configure_child_environment(process: &mut tokio::process::Command)
     for key in [
         "PATH",
         "PATHEXT",
+        // Runtime roots are installation paths, not credentials. Some managed
+        // runtimes (notably dotnet on macOS runners) need them after env_clear.
+        "DOTNET_ROOT",
+        "DOTNET_ROOT_X64",
+        "DOTNET_ROOT_ARM64",
         "SystemRoot",
         "WINDIR",
         "TEMP",
