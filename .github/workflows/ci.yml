@@ -150,7 +150,9 @@ jobs:
         run: python3 sdks/c/scripts/check_abi_manifest.py
       - name: Check README quickstarts against SDK APIs
         if: matrix.platform == 'linux-x86_64'
-        run: python3 sdks/conformance/check_readme_quickstarts.py
+        run: |
+          npm ci --prefix sdks/typescript
+          python3 sdks/conformance/check_readme_quickstarts.py
       - name: Check Rust formatting
         if: matrix.platform == 'linux-x86_64'
         run: |
@@ -473,7 +475,7 @@ jobs:
           find . -maxdepth 4 \( -name 'hs_err_pid*.log' -o -name '*.dump*' \) -print -exec head -n 80 {} +
       - name: Export Java package and POM for clean-consumer smoke test
         run: |
-          python -c "import pathlib, shutil; src=pathlib.Path.home()/'.m2/repository/io/github/ish-harness/ish-harness/0.1.1'; dst=pathlib.Path('dist/java-package'); dst.mkdir(parents=True, exist_ok=True); [shutil.copy2(src/name, dst/name) for name in ('ish-harness-0.1.1.jar', 'ish-harness-0.1.1.pom')]"
+          python -c "import pathlib, shutil; src=pathlib.Path.home()/'.m2/repository/io/github/ish-harness/ish-harness/0.1.2'; dst=pathlib.Path('dist/java-package'); dst.mkdir(parents=True, exist_ok=True); [shutil.copy2(src/name, dst/name) for name in ('ish-harness-0.1.2.jar', 'ish-harness-0.1.2.pom')]"
       - uses: actions/upload-artifact@v6
         with:
           name: ish-java-package-${{ matrix.platform }}
@@ -586,6 +588,6 @@ jobs:
           name: ish-managed-sdk-packages-${{ matrix.platform }}
           path: |
             dist/nuget/*.nupkg
-            dist/java-package/ish-harness-0.1.1.jar
+            dist/java-package/ish-harness-0.1.2.jar
           if-no-files-found: error
           retention-days: 7

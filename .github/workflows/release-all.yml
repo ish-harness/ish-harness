@@ -273,7 +273,7 @@ jobs:
           from pathlib import Path
           from zipfile import ZipFile
 
-          jars = list(Path("sdks/java/target").glob("ish-harness-0.1.1.jar"))
+          jars = list(Path("sdks/java/target").glob("ish-harness-0.1.2.jar"))
           if len(jars) != 1:
               raise SystemExit(f"Expected one Java SDK jar, found {jars}")
           expected = {
@@ -289,10 +289,10 @@ jobs:
           print(f"Verified all {len(expected)} Rust runtime assets in {jars[0]}")
           PY
           mkdir -p dist/prepared/java
-          cp sdks/java/target/ish-harness-0.1.1.jar dist/prepared/java/
-          cp sdks/java/target/ish-harness-0.1.1-sources.jar dist/prepared/java/
-          cp sdks/java/target/ish-harness-0.1.1-javadoc.jar dist/prepared/java/
-          cp sdks/java/pom.xml dist/prepared/java/ish-harness-0.1.1.pom
+          cp sdks/java/target/ish-harness-0.1.2.jar dist/prepared/java/
+          cp sdks/java/target/ish-harness-0.1.2-sources.jar dist/prepared/java/
+          cp sdks/java/target/ish-harness-0.1.2-javadoc.jar dist/prepared/java/
+          cp sdks/java/pom.xml dist/prepared/java/ish-harness-0.1.2.pom
 
       - name: Verify prepared release set and write provenance manifest
         env:
