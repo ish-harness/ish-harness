@@ -163,6 +163,9 @@ The [conformance guide](sdks/conformance/README.md) describes the checked contra
 
 ## Rust headless task runner
 
+For the interactive coding-agent CLI, see [ish-code](https://github.com/ish-harness/ish-code),
+a separate project built on the ISH Rust runtime.
+
 The `ish` binary runs one task through the Rust agent API; it is separate from
 `ish-server`, which serves the Control Plane and its SQLite inspection APIs.
 Build it from this source checkout:
