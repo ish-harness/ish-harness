@@ -657,7 +657,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-          registry-url: https://registry.npmjs.org
       - uses: actions/download-artifact@v7
         with:
           name: ish-prepared-release
@@ -665,7 +664,10 @@ jobs:
       - name: Upgrade npm for trusted publishing
         run: npm install --global npm@latest
       - name: Publish tested tarball with provenance
-        run: npm publish "dist/prepared/npm/${{ needs.inspect-npm.outputs.tarball }}" --provenance --access public
+        # Do not set setup-node's registry-url here: it writes an
+        # _authToken=${NODE_AUTH_TOKEN} entry that can shadow npm OIDC trusted
+        # publishing. npm defaults to registry.npmjs.org; make that explicit.
+        run: npm publish "dist/prepared/npm/${{ needs.inspect-npm.outputs.tarball }}" --registry=https://registry.npmjs.org/ --provenance --access public
 
   publish-go-tag:
     name: Create Go module version tag
