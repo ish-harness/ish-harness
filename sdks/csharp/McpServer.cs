@@ -41,6 +41,7 @@ public sealed class McpServer
     private readonly IReadOnlyList<McpServerResourceTemplate> _templates;
     private readonly IReadOnlyList<McpServerPrompt> _prompts;
     private readonly Func<JsonElement, JsonElement, JsonElement, CancellationToken, ValueTask<object?>>? _completion;
+    private readonly Dictionary<string, Func<JsonElement, CancellationToken, ValueTask<JsonElement>>> _callbacks;
 
     public McpServer(IshClient client, IEnumerable<McpServerTool>? tools = null,
         IEnumerable<McpServerResource>? resources = null,
@@ -58,6 +59,17 @@ public sealed class McpServer
         _templates = resourceTemplates?.ToArray() ?? [];
         _prompts = prompts?.ToArray() ?? [];
         _completion = completionHandler;
+        _callbacks = new Dictionary<string, Func<JsonElement, CancellationToken, ValueTask<JsonElement>>>();
+        foreach (var tool in _tools)
+            _callbacks.TryAdd($"tool:{tool.Name}", async (action, token) => Serialize(await tool.Handler(action.GetProperty("arguments"), token).ConfigureAwait(false)));
+        foreach (var resource in _resources)
+            _callbacks.TryAdd($"resource:{resource.Uri}", async (action, token) => EncodeResource(await resource.Read(resource.Uri, token).ConfigureAwait(false), resource.MimeType));
+        foreach (var template in _templates)
+            _callbacks.TryAdd($"template:{template.UriTemplate}", async (action, token) => EncodeResource(await template.Read(action.GetProperty("arguments"), token).ConfigureAwait(false), template.MimeType));
+        foreach (var prompt in _prompts)
+            _callbacks.TryAdd($"prompt:{prompt.Name}", async (action, token) => Serialize(await prompt.Handler(action.GetProperty("arguments"), token).ConfigureAwait(false)));
+        if (_completion is not null)
+            _callbacks.TryAdd("completion", async (action, token) => Serialize(await _completion(action.GetProperty("reference"), action.GetProperty("argument"), action.GetProperty("context"), token).ConfigureAwait(false)));
     }
 
     public async ValueTask<JsonElement?> HandleRequestAsync(JsonElement request, CancellationToken cancellationToken = default)
@@ -94,86 +106,27 @@ public sealed class McpServer
             }).ToArray(), _instructions, _name, _version);
 
         var actionName = action.GetProperty("action").GetString();
-        if (actionName == "ignore") return null;
-        if (actionName == "respond") return action.GetProperty("response").Clone();
-        var id = action.GetProperty("id");
-        bool? modern = action.TryGetProperty("modern", out var modernValue) ? modernValue.GetBoolean() : null;
-        if (actionName == "complete")
-        {
-            if (_completion is null) return _protocol.CallbackError(id, "completion");
-            JsonElement result;
-            try
-            {
-                result = Serialize(await _completion(action.GetProperty("reference"), action.GetProperty("argument"),
-                    action.GetProperty("context"), cancellationToken).ConfigureAwait(false));
-            }
-            catch
-            {
-                return _protocol.CallbackError(id, "completion");
-            }
-            return CompleteCallbackResult(id, result, "completion", modern);
-        }
-        if (actionName is "read_resource" or "get_prompt")
-        {
-            if (actionName == "read_resource")
-            {
-                var uri = action.GetProperty("uri").GetString()!;
-                var templateUri = action.TryGetProperty("template_uri", out var templateValue) ? templateValue.GetString() : null;
-                object? resourceValue;
-                string? mimeType;
-                var template = templateUri is null ? null : _templates.FirstOrDefault(item => item.UriTemplate == templateUri);
-                var resource = _resources.FirstOrDefault(item => item.Uri == uri);
-                if (template is not null)
-                {
-                    try { resourceValue = await template.Read(action.GetProperty("arguments"), cancellationToken).ConfigureAwait(false); }
-                    catch { return _protocol.CallbackError(id, "resource"); }
-                    mimeType = template.MimeType;
-                }
-                else if (resource is not null)
-                {
-                    try { resourceValue = await resource.Read(uri, cancellationToken).ConfigureAwait(false); }
-                    catch { return _protocol.CallbackError(id, "resource"); }
-                    mimeType = resource.MimeType;
-                }
-                else return _protocol.CallbackError(id, "resource");
-
-                var result = resourceValue is byte[] bytes
-                    ? Serialize(new { bytes = bytes.Select(item => (int)item).ToArray(), mime_type = mimeType })
-                    : Serialize(resourceValue);
-                return CompleteCallbackResult(id, result, "resource", modern, resourceUri: uri);
-            }
-            var promptName = action.GetProperty("name").GetString()!;
-            var prompt = _prompts.FirstOrDefault(item => item.Name == promptName);
-            if (prompt is null) return _protocol.CallbackError(id, "prompt");
-            JsonElement promptResult;
-            try { promptResult = Serialize(await prompt.Handler(action.GetProperty("arguments"), cancellationToken).ConfigureAwait(false)); }
-            catch { return _protocol.CallbackError(id, "prompt"); }
-            return CompleteCallbackResult(id, promptResult, "prompt", modern,
-                promptDescription: prompt.Description);
-        }
-
-        if (actionName != "call_tool") throw new IshException($"Rust returned unsupported MCP callback action '{actionName}'.");
-        var toolName = action.GetProperty("name").GetString()!;
-        var tool = _tools.FirstOrDefault(item => item.Name == toolName);
-        var outputSchema = action.TryGetProperty("output_schema", out var schema) ? schema : (JsonElement?)null;
-        if (tool is null)
-            return _protocol.CompleteToolError(id, "unknown_tool", toolName, outputSchema, modern, _name, _version);
-        JsonElement value;
-        try { value = Serialize(await tool.Handler(action.GetProperty("arguments"), cancellationToken).ConfigureAwait(false)); }
-        catch (Exception error)
-        {
-            return _protocol.CompleteToolError(id, "execution", error.Message, outputSchema, modern, _name, _version);
-        }
-        return _protocol.CompleteToolValue(id, value, outputSchema,
-            modern: modern, serverName: _name, serverVersion: _version);
+        if (actionName is "ignore" or "respond")
+            return actionName == "ignore" ? null : action.GetProperty("response").Clone();
+        if (!_callbacks.TryGetValue(action.GetProperty("callback_id").GetString() ?? "", out var callback))
+            return _protocol.CompleteCallback(action, Serialize<object?>(null), true, "host callback is not registered", _name, _version);
+        var (result, error) = await InvokeCallback(callback, action, cancellationToken).ConfigureAwait(false);
+        return _protocol.CompleteCallback(action, result, error is not null, error ?? "", _name, _version);
     }
 
-    private JsonElement CompleteCallbackResult(JsonElement id, JsonElement result, string kind,
-        bool? modern, string? resourceUri = null, string? promptDescription = null)
+    private static async ValueTask<(JsonElement Result, string? Error)> InvokeCallback(
+        Func<JsonElement, CancellationToken, ValueTask<JsonElement>> callback,
+        JsonElement action,
+        CancellationToken cancellationToken)
     {
-        return _protocol.CompleteResult(id, result, kind, modern, resourceUri: resourceUri,
-            promptDescription: promptDescription, serverName: _name, serverVersion: _version);
+        try { return (await callback(action, cancellationToken).ConfigureAwait(false), null); }
+        catch (Exception error) { return (Serialize<object?>(null), error.Message); }
     }
+
+    private static JsonElement EncodeResource(object? value, string? mimeType) =>
+        value is byte[] bytes
+            ? Serialize(new { bytes = bytes.Select(item => (int)item).ToArray(), mime_type = mimeType })
+            : Serialize(value);
 
     public async Task RunStdioAsync(Stream input, Stream output, CancellationToken cancellationToken = default)
     {

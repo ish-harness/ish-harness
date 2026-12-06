@@ -2722,7 +2722,7 @@ if (kind == "http_server_policy")
             ndjson = route.Ndjson,
             topic = route.Topic,
             snapshot_id = route.SnapshotId,
-            approved = route.Approved,
+            approved = route.Approved ?? false,
             feedback,
             path = route.Path,
         };

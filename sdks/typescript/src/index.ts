@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { Buffer } from "node:buffer";
 import { createInterface } from "node:readline";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Readable, Writable } from "node:stream";
 import { delimiter, join } from "node:path";
 
@@ -15,10 +16,19 @@ export type JsonValue =
   | { [key: string]: JsonValue };
 export type JsonObject = { [key: string]: JsonValue };
 
+function omitUndefinedFields(value: Record<string, unknown>): JsonObject {
+  return Object.fromEntries(
+    Object.entries(value).filter(([, item]) => item !== undefined),
+  ) as JsonObject;
+}
+
 /** Exact JSON integer forms used by StorageConnector for Rust u64/usize values. */
 export type StorageInteger = number | bigint | string;
 export type StorageJsonValue = JsonPrimitive | bigint | StorageJsonValue[] | { [key: string]: StorageJsonValue };
-export type StorageJsonObject = { [key: string]: StorageJsonValue };
+// JSON serialization omits undefined object members. Allowing that directly in
+// the ABI object type keeps wrappers focused on field mapping; Rust owns the
+// defaults and validation for omitted fields.
+export type StorageJsonObject = { [key: string]: StorageJsonValue | undefined };
 
 function parseStorageJson(text: string): unknown {
   type ParseWithSource = (text: string, reviver?: (this: unknown, key: string, value: unknown, context?: { source?: string }) => unknown) => unknown;
@@ -1199,6 +1209,54 @@ function hostSubagentTaskCallback(
   };
 }
 
+function omitUndefined(obj: Record<string, unknown>): JsonObject {
+  const out: JsonObject = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (v !== undefined) out[k] = v as JsonValue;
+  }
+  return out;
+}
+
+function assertNotAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw (
+      signal.reason ??
+      new DOMException("The operation was aborted", "AbortError")
+    );
+  }
+}
+
+function buildLifecycleDispatcher(
+  lifecycle?: (request: LifecycleRequest) => void | LifecycleContext | Promise<void | LifecycleContext>,
+): ((json: string) => Promise<string>) | undefined {
+  if (!lifecycle) return undefined;
+  return async (json: string) => {
+    const request = JSON.parse(json) as LifecycleRequest;
+    try {
+      const changed = await lifecycle(request);
+      return changed == null ? "null" : JSON.stringify(changed);
+    } catch (error) {
+      if (request.event === "model_chunk") return "null";
+      throw error;
+    }
+  };
+}
+
+function buildPolicyDispatcher(
+  policyEngine: AgentOptions["policy_engine"],
+  signal?: AbortSignal,
+): ((json: string) => Promise<string>) | undefined {
+  if (!policyEngine) return undefined;
+  return async (json: string) => {
+    const decision = await awaitPolicyCallback(
+      policyEngine,
+      JSON.parse(json) as JsonObject,
+      signal,
+    );
+    return JSON.stringify(decision) ?? "null";
+  };
+}
+
 export class Agent {
   private addon?: NativeAgentAddon;
 
@@ -1209,67 +1267,29 @@ export class Agent {
     options: AgentOptions = {},
     signal?: AbortSignal,
   ): Promise<AgentResult> {
-    if (signal?.aborted)
-      throw (
-        signal.reason ??
-        new DOMException("The operation was aborted", "AbortError")
-      );
-    const planned = planAgentRequest(prompt, options);
-    const { request, tools, hostModel } = planned;
+    assertNotAborted(signal);
+    const { request, tools, hostModel } = planAgentRequest(prompt, options);
     const addon = this.getAddon();
-    const lifecycle = options.lifecycle;
-    const policyEngine = options.policy_engine;
-    const lifecycleDispatcher = lifecycle
-      ? async (json: string) => {
-          const request = JSON.parse(json) as LifecycleRequest;
-          let changed: void | LifecycleContext;
-          try {
-            changed = await lifecycle(request);
-          } catch (error) {
-            // Rust treats streamed model chunks as best-effort notifications.
-            // Consume rejected promises at the JS/FFI boundary as well.
-            if (request.event === "model_chunk") return "null";
-            throw error;
-          }
-          return changed == null ? "null" : JSON.stringify(changed);
-        }
-      : undefined;
-    const policyDispatcher = policyEngine
-      ? async (json: string) => {
-          const decision = await awaitPolicyCallback(
-            policyEngine,
-            JSON.parse(json) as JsonObject,
-            signal,
-          );
-          return JSON.stringify(decision) ?? "null";
-        }
-      : undefined;
-    const modelDispatcher = hostModel
-      ? createHostModelDispatcher(hostModel)
-      : undefined;
-    const resultJson =
-      modelDispatcher
-        ? await addon.runAgentJsonWithModelCallback(
-            encodeAbiJson(request),
-            modelDispatcher,
-            tools.size === 0 ? undefined : createToolDispatcher(tools, signal),
-            policyDispatcher,
-            lifecycleDispatcher,
-            signal,
-          )
-        : lifecycleDispatcher || policyDispatcher
-        ? await addon.runAgentJsonWithCallbacks(
-            encodeAbiJson(request),
-            createToolDispatcher(tools, signal),
-            policyDispatcher,
-            lifecycleDispatcher,
-            signal,
-          )
-        : await addon.runAgentJson(
-            encodeAbiJson(request),
-            createToolDispatcher(tools, signal),
-            signal,
-          );
+    const lifecycleDispatcher = buildLifecycleDispatcher(options.lifecycle);
+    const policyDispatcher = buildPolicyDispatcher(options.policy_engine, signal);
+    const modelDispatcher = hostModel ? createHostModelDispatcher(hostModel) : undefined;
+    const toolDispatcher = createToolDispatcher(tools, signal);
+    const resultJson = modelDispatcher
+      ? await addon.runAgentJsonWithModelCallback(
+          encodeAbiJson(request),
+          modelDispatcher,
+          tools.size === 0 ? undefined : toolDispatcher,
+          policyDispatcher,
+          lifecycleDispatcher,
+          signal,
+        )
+      : await addon.runAgentJsonWithCallbacks(
+          encodeAbiJson(request),
+          toolDispatcher,
+          policyDispatcher,
+          lifecycleDispatcher,
+          signal,
+        );
     return JSON.parse(resultJson) as AgentResult;
   }
 
@@ -1279,91 +1299,49 @@ export class Agent {
     options: AgentOptions = {},
     signal?: AbortSignal,
   ): AsyncIterable<StreamEvent> {
-    if (signal?.aborted) {
-      const cancelledQueue = new AsyncEventQueue<StreamEvent>();
-      cancelledQueue.fail(
-        signal.reason ??
-          new DOMException("The operation was aborted", "AbortError"),
-      );
-      return cancelledQueue;
-    }
-    const planned = planAgentRequest(prompt, options);
-    const { request, tools, hostModel } = planned;
     const queue = new AsyncEventQueue<StreamEvent>();
     if (signal?.aborted) {
       queue.fail(
         signal.reason ??
           new DOMException("The operation was aborted", "AbortError"),
       );
-    } else {
-      const addon = this.getAddon();
-      const lifecycle = options.lifecycle;
-      const policyEngine = options.policy_engine;
-      const onEvent = (eventJson: string) => {
-        try {
-          queue.push(JSON.parse(eventJson) as StreamEvent);
-        } catch (error) {
-          queue.fail(error);
-        }
-      };
-      const lifecycleDispatcher = lifecycle
-        ? async (json: string) => {
-            const request = JSON.parse(json) as LifecycleRequest;
-            let changed: void | LifecycleContext;
-            try {
-              changed = await lifecycle(request);
-            } catch (error) {
-              // Rust treats streamed model chunks as best-effort notifications.
-              // Consume rejected promises at the JS/FFI boundary as well.
-              if (request.event === "model_chunk") return "null";
-              throw error;
-            }
-            return changed == null ? "null" : JSON.stringify(changed);
-          }
-        : undefined;
-      const policyDispatcher = policyEngine
-        ? async (json: string) => {
-            const decision = await awaitPolicyCallback(
-              policyEngine,
-              JSON.parse(json) as JsonObject,
-              signal,
-            );
-            return JSON.stringify(decision) ?? "null";
-          }
-        : undefined;
-      const modelDispatcher = hostModel
-        ? createHostModelDispatcher(hostModel)
-        : undefined;
-      const running = modelDispatcher
-        ? addon.streamAgentJsonWithModelCallback(
-            encodeAbiJson(request),
-            modelDispatcher,
-            tools.size === 0 ? undefined : createToolDispatcher(tools, signal),
-            onEvent,
-            policyDispatcher,
-            lifecycleDispatcher,
-            signal,
-          )
-        : lifecycleDispatcher || policyDispatcher
-          ? addon.streamAgentJsonWithCallbacks(
-              encodeAbiJson(request),
-              createToolDispatcher(tools, signal),
-              onEvent,
-              policyDispatcher,
-              lifecycleDispatcher,
-              signal,
-            )
-          : addon.streamAgentJson(
-              encodeAbiJson(request),
-              createToolDispatcher(tools, signal),
-              onEvent,
-              signal,
-            );
-      void running.then(
-        () => queue.close(),
-        (error: unknown) => queue.fail(error),
-      );
+      return queue;
     }
+    const { request, tools, hostModel } = planAgentRequest(prompt, options);
+    const addon = this.getAddon();
+    const onEvent = (eventJson: string) => {
+      try {
+        queue.push(JSON.parse(eventJson) as StreamEvent);
+      } catch (error) {
+        queue.fail(error);
+      }
+    };
+    const lifecycleDispatcher = buildLifecycleDispatcher(options.lifecycle);
+    const policyDispatcher = buildPolicyDispatcher(options.policy_engine, signal);
+    const modelDispatcher = hostModel ? createHostModelDispatcher(hostModel) : undefined;
+    const toolDispatcher = createToolDispatcher(tools, signal);
+    const running = modelDispatcher
+      ? addon.streamAgentJsonWithModelCallback(
+          encodeAbiJson(request),
+          modelDispatcher,
+          tools.size === 0 ? undefined : toolDispatcher,
+          onEvent,
+          policyDispatcher,
+          lifecycleDispatcher,
+          signal,
+        )
+      : addon.streamAgentJsonWithCallbacks(
+          encodeAbiJson(request),
+          toolDispatcher,
+          onEvent,
+          policyDispatcher,
+          lifecycleDispatcher,
+          signal,
+        );
+    void running.then(
+      () => queue.close(),
+      (error: unknown) => queue.fail(error),
+    );
     return queue;
   }
 
@@ -1422,6 +1400,35 @@ export class ApprovalResumeSupport {
         : { expected_revision: options.expectedRevision }),
       ...(options.approved === undefined ? {} : { approved: options.approved }),
       ...(options.feedback === undefined ? {} : { feedback: options.feedback }),
+    });
+  }
+
+  history(history: JsonValue[], actionResults: JsonObject[], warning?: string, actions?: JsonObject[]): JsonObject {
+    return this.client.invoke("approval.resume.history", {
+      history,
+      action_results: actionResults,
+      ...(warning === undefined ? {} : { warning }),
+      ...(actions === undefined ? {} : { actions }),
+    });
+  }
+
+  inspect(snapshotId: string, options: { verifyEnvironment?: boolean; onDrift?: "warn" | "ignore" | "raise"; baseDir?: string } = {}): JsonObject {
+    return this.client.invoke("approval.resume.inspect", {
+      handle: this.persistenceHandle,
+      snapshot_id: snapshotId,
+      ...(options.verifyEnvironment === undefined ? {} : { verify_environment: options.verifyEnvironment }),
+      ...(options.onDrift === undefined ? {} : { on_drift: options.onDrift }),
+      ...(options.baseDir === undefined ? {} : { base_dir: options.baseDir }),
+    });
+  }
+
+  settle(snapshotId: string, claimToken: string, outcome: "completed" | "failed" | "approval_required", details: JsonObject = {}): JsonObject {
+    return this.client.invoke("approval.resume.settle", {
+      handle: this.persistenceHandle,
+      snapshot_id: snapshotId,
+      claim_token: claimToken,
+      outcome,
+      ...details,
     });
   }
 
@@ -1577,15 +1584,15 @@ export class SkillCatalog {
     return this.client.invoke<{ skills: string[] }>("skills.search", {
       handle: this.handle,
       query,
-      ...(limit === undefined ? {} : { limit }),
+      limit,
     }).skills;
   }
 
   catalogPrompt(maxItems?: number, catalogFormat?: string): string {
     return this.client.invoke<{ prompt: string }>("skills.prompt", {
       handle: this.handle,
-      ...(maxItems === undefined ? {} : { max_items: maxItems }),
-      ...(catalogFormat === undefined ? {} : { catalog_format: catalogFormat }),
+      max_items: maxItems,
+      catalog_format: catalogFormat,
     }).prompt;
   }
 
@@ -1594,7 +1601,7 @@ export class SkillCatalog {
       this.client,
       this.client.invoke<{ tools: ToolDefinition[] }>("skills.agent_tools", {
         handle: this.handle,
-        ...(options.maxActive === undefined ? {} : { max_active: options.maxActive }),
+        max_active: options.maxActive,
       }).tools,
     );
   }
@@ -1613,7 +1620,7 @@ export class SkillCatalog {
     return this.client.invoke("skills.activate", {
       handle: this.handle,
       name,
-      ...(maxActive === undefined ? {} : { max_active: maxActive }),
+      max_active: maxActive,
     });
   }
 
@@ -1644,8 +1651,8 @@ export class SkillCatalog {
     return this.client.invoke("skills.activation.transition", {
       active_skills: activeSkills,
       skill_name: skillName,
-      ...(options.action === undefined ? {} : { action: options.action }),
-      ...(options.maxActive === undefined ? {} : { max_active: options.maxActive }),
+      action: options.action,
+      max_active: options.maxActive,
     });
   }
 
@@ -1659,7 +1666,7 @@ export class SkillCatalog {
       handle: this.handle,
       name,
       active_skills: activeSkills,
-      ...(maxActive === undefined ? {} : { max_active: maxActive }),
+      max_active: maxActive,
     });
   }
 
@@ -1667,10 +1674,10 @@ export class SkillCatalog {
     return this.client.invoke("skills.activation.format", {
       name,
       content,
-      ...(options.includeContent === undefined ? {} : { include_content: options.includeContent }),
-      ...(options.tools === undefined ? {} : { tools: options.tools }),
-      ...(options.subagents === undefined ? {} : { subagents: options.subagents }),
-      ...(options.memory === undefined ? {} : { memory: options.memory }),
+      include_content: options.includeContent,
+      tools: options.tools,
+      subagents: options.subagents,
+      memory: options.memory,
     });
   }
 
@@ -1867,16 +1874,10 @@ export class ContextStore {
       handle: this.handle,
       key,
       value,
-      ...(options.author === undefined ? {} : { author: options.author }),
-      ...(options.description === undefined
-        ? {}
-        : { description: options.description }),
-      ...(options.timestamp === undefined
-        ? {}
-        : { timestamp: options.timestamp }),
-      ...(options.expectedRev === undefined
-        ? {}
-        : { expected_rev: options.expectedRev }),
+      author: options.author,
+      description: options.description,
+      timestamp: options.timestamp,
+      expected_rev: options.expectedRev,
     }).revision;
   }
 
@@ -2315,10 +2316,10 @@ export class PromptAssembler {
     contextBlock?: string | null,
   ): string {
     return this.client.invoke<{ prompt: string }>("prompt.assemble", {
-      ...(baseInstructions === undefined ? {} : { base_instructions: baseInstructions }),
-      ...(subagents === undefined ? {} : { subagents }),
-      ...(contextProjections === undefined ? {} : { context_projections: contextProjections }),
-      ...(contextBlock === undefined ? {} : { context_block: contextBlock }),
+      base_instructions: baseInstructions,
+      subagents,
+      context_projections: contextProjections,
+      context_block: contextBlock,
     }).prompt;
   }
 }
@@ -3395,24 +3396,27 @@ export class DurableWorkflow {
       handle: this.persistenceHandle,
       workflow_id: this.workflowId,
       step_name: options.stepName,
-      ...(options.position === undefined ? {} : { position: options.position }),
-      ...(options.stepKey === undefined ? {} : { step_key: options.stepKey }),
+      position: options.position,
+      step_key: options.stepKey,
       operation: options.operation,
       input: options.input,
-      ...(options.basePayload === undefined
-        ? {}
-        : { base_payload: options.basePayload }),
-      ...(options.requiresApproval === undefined
-        ? {}
-        : { requires_approval: options.requiresApproval }),
-      ...(options.retries === undefined ? {} : { retries: options.retries }),
-      ...(options.backoffSeconds === undefined
-        ? {}
-        : { backoff_seconds: options.backoffSeconds }),
-      ...(options.backoffFactor === undefined
-        ? {}
-        : { backoff_factor: options.backoffFactor }),
+      base_payload: options.basePayload,
+      requires_approval: options.requiresApproval,
+      retries: options.retries,
+      backoff_seconds: options.backoffSeconds,
+      backoff_factor: options.backoffFactor,
     });
+  }
+
+  private resolveHostStepKey(
+    stepName: string,
+    input: JsonValue,
+    options: HostDurableStepOptions,
+  ): string | undefined {
+    if (options.stepKey === undefined && options.position !== undefined) {
+      return this.stepKey(stepName, options.position, input);
+    }
+    return options.stepKey;
   }
 
   /** Execute a language callback under the same Rust replay, approval, retry, and persistence rules. */
@@ -3426,43 +3430,35 @@ export class DurableWorkflow {
     options: HostDurableStepOptions = {},
   ): Promise<JsonObject> {
     if (options.signal?.aborted) throw this.hostStepAbortError(options.signal);
-    let stepKey = options.stepKey;
-    if (stepKey === undefined && options.position !== undefined) {
-      stepKey = this.stepKey(stepName, options.position, input);
-    }
     const request = {
       handle: this.persistenceHandle,
       workflow_id: this.workflowId,
       step_name: stepName,
-      step_key: stepKey,
+      step_key: this.resolveHostStepKey(stepName, input, options),
       input,
       requires_approval: options.requiresApproval,
       retries: options.retries,
       backoff_seconds: options.backoffSeconds,
       backoff_factor: options.backoffFactor,
     };
-    let raw: string;
-    try {
-      raw = await loadNativeAgentAddon().runWorkflowCallbackStepJson(
-        encodeAbiJson(request),
-        async (invocationJson) => {
-          const invocation = JSON.parse(invocationJson) as { name: string; arguments: JsonValue };
-          if (options.signal?.aborted) throw this.hostStepAbortError(options.signal);
-          return JSON.stringify(
-            (await this.awaitHostStepCallback(
-              execute,
-              invocation.arguments,
-              options.signal,
-            )) ?? null,
-          );
-        },
-        options.signal,
-      );
-    } catch (error) {
-      if (options.signal?.aborted)
-        throw this.hostStepAbortError(options.signal);
+    const raw = await loadNativeAgentAddon().runWorkflowCallbackStepJson(
+      encodeAbiJson(request),
+      async (invocationJson) => {
+        const invocation = JSON.parse(invocationJson) as { name: string; arguments: JsonValue };
+        if (options.signal?.aborted) throw this.hostStepAbortError(options.signal);
+        return JSON.stringify(
+          (await this.awaitHostStepCallback(
+            execute,
+            invocation.arguments,
+            options.signal,
+          )) ?? null,
+        );
+      },
+      options.signal,
+    ).catch((error: unknown) => {
+      if (options.signal?.aborted) throw this.hostStepAbortError(options.signal);
       throw error;
-    }
+    });
     return JSON.parse(raw) as JsonObject;
   }
 
@@ -3518,13 +3514,13 @@ export class DurableWorkflow {
     input: JsonValue,
     requiresApproval?: boolean,
   ): JsonObject {
-    return this.client.invoke("workflow.step_decision", {
-      ...(status === undefined ? {} : { status }),
-      ...(storedInput === undefined ? {} : { stored_input: storedInput }),
-      ...(storedOutput === undefined ? {} : { stored_output: storedOutput }),
+    return this.client.invoke("workflow.step_decision", omitUndefinedFields({
+      status,
+      stored_input: storedInput,
+      stored_output: storedOutput,
       input,
-      ...(requiresApproval === undefined ? {} : { requires_approval: requiresApproval }),
-    });
+      requires_approval: requiresApproval,
+    }));
   }
 
   retryPolicy(
@@ -3533,12 +3529,12 @@ export class DurableWorkflow {
     backoffFactor?: number,
     failedAttempt?: number,
   ): JsonObject {
-    return this.client.invoke("workflow.retry_policy", {
+    return this.client.invoke("workflow.retry_policy", omitUndefinedFields({
       retries,
-      ...(backoffSeconds === undefined ? {} : { backoff_seconds: backoffSeconds }),
-      ...(backoffFactor === undefined ? {} : { backoff_factor: backoffFactor }),
-      ...(failedAttempt === undefined ? {} : { failed_attempt: failedAttempt }),
-    });
+      backoff_seconds: backoffSeconds,
+      backoff_factor: backoffFactor,
+      failed_attempt: failedAttempt,
+    }));
   }
 
   approve(snapshotId: string): void {
@@ -3552,7 +3548,7 @@ export class DurableWorkflow {
     this.client.invoke("workflow.reject", {
       handle: this.persistenceHandle,
       snapshot_id: snapshotId,
-      ...(feedback === undefined ? {} : { feedback }),
+      feedback,
     });
   }
 
@@ -3703,8 +3699,8 @@ export class EvaluationClient {
     return this.client.invoke("eval.suite", {
       cases: cases as unknown as JsonValue[], captures: captures as unknown as JsonValue[],
       capture_artifact: captureArtifact, capture_inputs: captureInputs,
-      ...(handle === undefined ? {} : { handle }),
-      ...(runId === undefined ? {} : { run_id: runId }),
+      handle,
+      run_id: runId,
     });
   }
 
@@ -3720,11 +3716,11 @@ export class EvaluationClient {
   ): JsonObject {
     return this.client.invoke("eval.run.prepare", {
       cases: cases as unknown as JsonValue[],
-      ...(options.concurrency === undefined ? {} : { concurrency: options.concurrency }),
-      ...(options.captureArtifact === undefined ? {} : { capture_artifact: options.captureArtifact }),
-      ...(options.captureInputs === undefined ? {} : { capture_inputs: options.captureInputs }),
-      ...(options.handle === undefined ? {} : { handle: options.handle }),
-      ...(options.runId === undefined ? {} : { run_id: options.runId }),
+      concurrency: options.concurrency,
+      capture_artifact: options.captureArtifact,
+      capture_inputs: options.captureInputs,
+      handle: options.handle,
+      run_id: options.runId,
     });
   }
 
@@ -3750,13 +3746,13 @@ export class EvaluationClient {
     runId?: string;
   }): JsonObject {
     return this.client.invoke("eval.run.finish", {
-      ...(options.status === undefined ? {} : { status: options.status }),
-      ...(options.cases === undefined ? {} : { cases: options.cases as unknown as JsonValue[] }),
-      ...(options.captures === undefined ? {} : { captures: options.captures as unknown as JsonValue[] }),
-      ...(options.captureArtifact === undefined ? {} : { capture_artifact: options.captureArtifact }),
-      ...(options.captureInputs === undefined ? {} : { capture_inputs: options.captureInputs }),
-      ...(options.handle === undefined ? {} : { handle: options.handle }),
-      ...(options.runId === undefined ? {} : { run_id: options.runId }),
+      status: options.status,
+      cases: options.cases as unknown as JsonValue[] | undefined,
+      captures: options.captures as unknown as JsonValue[] | undefined,
+      capture_artifact: options.captureArtifact,
+      capture_inputs: options.captureInputs,
+      handle: options.handle,
+      run_id: options.runId,
     });
   }
 
@@ -4350,17 +4346,11 @@ export class PersistenceStore {
       handle: this.handle,
       session_id: sessionId,
       role,
-      ...(content === undefined ? {} : { content }),
-      ...(options.toolCalls === undefined
-        ? {}
-        : { tool_calls: options.toolCalls }),
-      ...(options.toolCallId === undefined
-        ? {}
-        : { tool_call_id: options.toolCallId }),
-      ...(options.name === undefined ? {} : { name: options.name }),
-      ...(options.createdAt === undefined
-        ? {}
-        : { created_at: options.createdAt }),
+      content,
+      tool_calls: options.toolCalls,
+      tool_call_id: options.toolCallId,
+      name: options.name,
+      created_at: options.createdAt,
     });
   }
   getSessionMessages(sessionId: string): JsonObject[] {
@@ -4384,17 +4374,15 @@ export class PersistenceStore {
       "persistence.step.save",
       {
         handle: this.handle,
-        ...(step.snapshotId ? { snapshot_id: step.snapshotId } : {}),
+        snapshot_id: step.snapshotId || undefined,
         workflow_id: step.workflowId,
         step_name: step.stepName,
-        ...(step.stepKey === undefined ? {} : { step_key: step.stepKey }),
-        ...(step.status === undefined ? {} : { status: step.status }),
-        ...(step.input === undefined ? {} : { input: step.input }),
-        ...(step.output === undefined ? {} : { output: step.output }),
-        ...(step.error === undefined ? {} : { error: step.error }),
-        ...(step.durationMs === undefined
-          ? {}
-          : { duration_ms: step.durationMs }),
+        step_key: step.stepKey,
+        status: step.status,
+        input: step.input,
+        output: step.output,
+        error: step.error,
+        duration_ms: step.durationMs,
       },
     ).snapshot_id;
   }
@@ -4766,12 +4754,12 @@ export class HttpServerPolicy {
     return this.client.invoke<HttpRequestValidation>(
       "server.validate_request",
       {
-        ...(authorization === undefined ? {} : { authorization }),
-        ...(authToken === undefined ? {} : { auth_token: authToken }),
-        ...(contentLength === undefined ? {} : { content_length: contentLength }),
-        ...(maxBodyBytes === undefined ? {} : { max_body_bytes: maxBodyBytes }),
-        ...(transferEncoding === undefined ? {} : { transfer_encoding: transferEncoding }),
-        ...(hasContentLength === undefined ? {} : { has_content_length: hasContentLength }),
+        authorization,
+        auth_token: authToken,
+        content_length: contentLength,
+        max_body_bytes: maxBodyBytes,
+        transfer_encoding: transferEncoding,
+        has_content_length: hasContentLength,
       },
     );
   }
@@ -4788,6 +4776,245 @@ export class HttpServerPolicy {
       ...(body === undefined ? {} : { body }),
       ...(accept === undefined ? {} : { accept }),
     });
+  }
+}
+
+export interface HttpAgentAdapter {
+  name: string;
+  run(prompt: string, signal: AbortSignal): Promise<JsonValue>;
+  stream?(prompt: string, signal: AbortSignal): AsyncIterable<JsonValue>;
+  events?(topic: string, signal: AbortSignal): AsyncIterable<JsonValue>;
+  lookupApproval?(snapshotId: string, signal: AbortSignal): Promise<JsonValue>;
+  resume?(snapshotId: string, approved: boolean, feedback: JsonValue | undefined, signal: AbortSignal): Promise<JsonValue>;
+}
+
+export interface AgentHttpServerOptions {
+  host?: string;
+  port?: number;
+  authToken?: string;
+  maxBodyBytes?: number;
+  requestTimeoutSeconds?: number;
+  webhookUrl?: string;
+  publicBaseUrl?: string;
+  webhookTimeoutSeconds?: number;
+}
+
+class RequestBodyTooLarge extends Error {
+  constructor(readonly observedLength: number) {
+    super("Request body exceeded the Rust-configured limit.");
+  }
+}
+
+/** Node HTTP transport adapter. Rust owns request validation, routing, and response/stream plans. */
+export class AgentHttpServer {
+  private readonly policy: HttpServerPolicy;
+  private readonly host: string;
+  private readonly port: number;
+  private readonly authToken: string | undefined;
+  private readonly maxBodyBytes: number;
+  private readonly requestTimeoutSeconds: number;
+  private readonly webhookUrl: string | undefined;
+  private readonly publicBaseUrl: string | undefined;
+  private readonly webhookTimeoutSeconds: number | undefined;
+  private server: Server | undefined;
+
+  constructor(
+    private readonly client: IshClient,
+    private readonly agent: HttpAgentAdapter,
+    options: AgentHttpServerOptions = {},
+  ) {
+    this.policy = new HttpServerPolicy(client);
+    this.host = options.host ?? "127.0.0.1";
+    this.port = options.port ?? 8000;
+    this.authToken = options.authToken;
+    this.webhookUrl = options.webhookUrl;
+    this.publicBaseUrl = options.publicBaseUrl;
+    this.webhookTimeoutSeconds = options.webhookTimeoutSeconds;
+    const bind = client.invoke<{ max_body_bytes: number; request_timeout_seconds: number }>("server.validate_bind", {
+      host: this.host,
+      has_auth_token: this.authToken !== undefined,
+      ...(options.requestTimeoutSeconds === undefined ? {} : { request_timeout_seconds: options.requestTimeoutSeconds }),
+    });
+    this.maxBodyBytes = options.maxBodyBytes ?? bind.max_body_bytes;
+    this.requestTimeoutSeconds = bind.request_timeout_seconds;
+  }
+
+  get address(): { host: string; port: number } | undefined {
+    const address = this.server?.address();
+    return address && typeof address !== "string" ? { host: address.address, port: address.port } : undefined;
+  }
+
+  async start(): Promise<{ host: string; port: number }> {
+    if (this.server) throw new Error("HTTP server has already started.");
+    const server = createServer((request, response) => {
+      void this.handle(request, response);
+    });
+    server.requestTimeout = this.requestTimeoutSeconds * 1000;
+    this.server = server;
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(this.port, this.host, () => {
+        server.removeListener("error", reject);
+        resolve();
+      });
+    });
+    return this.address!;
+  }
+
+  async stop(): Promise<void> {
+    const server = this.server;
+    if (!server) return;
+    this.server = undefined;
+    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+
+  private async handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    const controller = new AbortController();
+    request.once("aborted", () => controller.abort());
+    response.once("close", () => {
+      if (!response.writableEnded) controller.abort();
+    });
+    try {
+      const contentLength = Number(request.headers["content-length"] ?? 0);
+      const validation = this.policy.validateRequest(
+        request.headers.authorization,
+        this.authToken,
+        Number.isFinite(contentLength) ? contentLength : 0,
+        this.maxBodyBytes,
+        request.headers["transfer-encoding"],
+        request.headers["content-length"] !== undefined,
+      );
+      if (!validation.allowed) {
+        this.sendPlan(response, this.client.invoke("server.response_plan", {
+          status: validation.status, data: { error: validation.error ?? "Request rejected" },
+        }));
+        return;
+      }
+      const body = await this.readBody(request);
+      const route = this.policy.planRoute(
+        request.method ?? "GET", request.url ?? "/", body,
+        typeof request.headers.accept === "string" ? request.headers.accept : "",
+      );
+      switch (route.action) {
+        case "health": this.sendOutcome(response, "health"); return;
+        case "run": this.sendOutcome(response, "ok", await this.agent.run(route.prompt!, controller.signal)); return;
+        case "stream": await this.stream(response, route.prompt!, route.ndjson ?? false, controller.signal); return;
+        case "events": await this.events(response, route.topic!, controller.signal); return;
+        case "approval_lookup":
+          if (!this.agent.lookupApproval) throw new Error("Rust routed to an unregistered approval lookup callback.");
+          this.sendOutcome(response, "ok", await this.agent.lookupApproval(route.snapshot_id!, controller.signal)); return;
+        case "approval_resume":
+          if (!this.agent.resume) throw new Error("Rust routed to an unregistered approval resume callback.");
+          this.sendOutcome(response, "ok", await this.agent.resume(route.snapshot_id!, route.approved!, route.feedback, controller.signal)); return;
+        case "not_found": this.sendOutcome(response, "not_found", undefined, route.path === undefined ? {} : { path: route.path }); return;
+      }
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      if (error instanceof ApprovalRequiredError) {
+        const address = this.address;
+        const approval = {
+          ...(error.snapshotId === undefined ? {} : { snapshot_id: error.snapshotId }),
+          reason: error.reason,
+          action: error.action,
+          ...(this.publicBaseUrl === undefined ? {} : { public_base_url: this.publicBaseUrl }),
+        };
+        if (this.webhookUrl) {
+          this.client.invoke("server.notify_webhook", {
+            url: this.webhookUrl,
+            host: address?.host ?? this.host,
+            port: address?.port ?? this.port,
+            ...approval,
+            ...(this.webhookTimeoutSeconds === undefined ? {} : { timeout_seconds: this.webhookTimeoutSeconds }),
+          });
+        }
+        this.sendPlan(response, this.client.invoke("server.response_plan", {
+          outcome: "approval_required",
+          ...approval,
+        }));
+        return;
+      }
+      if (error instanceof RequestBodyTooLarge) {
+        const validation = this.policy.validateRequest(
+          request.headers.authorization,
+          this.authToken,
+          error.observedLength,
+          this.maxBodyBytes,
+          request.headers["transfer-encoding"],
+          request.headers["content-length"] !== undefined,
+        );
+        this.sendPlan(response, this.client.invoke("server.response_plan", {
+          status: validation.status,
+          data: { error: validation.error ?? "Request body too large" },
+        }));
+        return;
+      }
+      if (!response.headersSent) {
+        this.sendPlan(response, this.client.invoke("server.response_plan", {
+          outcome: "server_error", error: errorMessage(error),
+        }));
+      } else {
+        response.destroy(error instanceof Error ? error : new Error(String(error)));
+      }
+    }
+  }
+
+  private async readBody(request: IncomingMessage): Promise<string> {
+    const chunks: Buffer[] = [];
+    let length = 0;
+    for await (const chunk of request) {
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      length += buffer.length;
+      if (length > this.maxBodyBytes) {
+        throw new RequestBodyTooLarge(length);
+      }
+      chunks.push(buffer);
+    }
+    return Buffer.concat(chunks).toString("utf8");
+  }
+
+  private async stream(response: ServerResponse, prompt: string, ndjson: boolean, signal: AbortSignal): Promise<void> {
+    if (!this.agent.stream) throw new Error("Rust routed to an unregistered stream callback.");
+    this.setStreamPlan(response, ndjson ? "ndjson" : "sse");
+    for await (const item of this.agent.stream(prompt, signal)) {
+      const record = this.client.invoke<{ record: string }>("server.stream_record", {
+        format: ndjson ? "ndjson" : "sse", event_source: ndjson ? null : "agent", data: item,
+      });
+      response.write(record.record);
+    }
+    response.end();
+  }
+
+  private async events(response: ServerResponse, topic: string, signal: AbortSignal): Promise<void> {
+    if (!this.agent.events) throw new Error("Rust routed to an unregistered event callback.");
+    this.setStreamPlan(response, "sse");
+    for await (const item of this.agent.events(topic, signal)) {
+      const record = this.client.invoke<{ record: string }>("server.stream_record", {
+        format: "sse", event_source: "bus", data: item,
+      });
+      response.write(record.record);
+    }
+    response.end();
+  }
+
+  private setStreamPlan(response: ServerResponse, format: string): void {
+    const plan = this.client.invoke<{ status: number; content_type: string; cache_control: string; connection: string }>("server.stream_plan", { format });
+    response.statusCode = plan.status;
+    response.setHeader("Content-Type", plan.content_type);
+    response.setHeader("Cache-Control", plan.cache_control);
+    response.setHeader("Connection", plan.connection);
+  }
+
+  private sendOutcome(response: ServerResponse, outcome: string, data?: JsonValue, extra: JsonObject = {}): void {
+    this.sendPlan(response, this.client.invoke("server.response_plan", {
+      outcome, ...(data === undefined ? {} : { data }), ...extra,
+    }));
+  }
+
+  private sendPlan(response: ServerResponse, plan: JsonObject): void {
+    response.statusCode = Number(plan.status ?? 500);
+    response.setHeader("Content-Type", String(plan.content_type ?? "application/json"));
+    if (plan.connection !== undefined) response.setHeader("Connection", String(plan.connection));
+    response.end(String(plan.body ?? "{}"));
   }
 }
 
@@ -4896,13 +5123,9 @@ export class Sandbox {
     return this.client.invoke<ProcessExecution>("sandbox.process.execute", {
       handle: this.handle,
       command,
-      ...(options.timeoutMs === undefined ? {} : { timeout_ms: options.timeoutMs }),
-      ...(options.cpuTimeSeconds === undefined
-        ? {}
-        : { cpu_time_seconds: options.cpuTimeSeconds }),
-      ...(options.memoryBytes === undefined
-        ? {}
-        : { memory_bytes: options.memoryBytes }),
+      timeout_ms: options.timeoutMs,
+      cpu_time_seconds: options.cpuTimeSeconds,
+      memory_bytes: options.memoryBytes,
     });
   }
   executeProcessSandbox(
@@ -4916,14 +5139,10 @@ export class Sandbox {
     return this.client.invoke<ProcessExecution>("sandbox.process.execute", {
       handle: this.handle,
       command,
-      ...(options.timeoutMs === undefined ? {} : { timeout_ms: options.timeoutMs }),
+      timeout_ms: options.timeoutMs,
       process_sandbox: true,
-      ...(options.cpuTimeSeconds === undefined
-        ? {}
-        : { cpu_time_seconds: options.cpuTimeSeconds }),
-      ...(options.memoryBytes === undefined
-        ? {}
-        : { memory_bytes: options.memoryBytes }),
+      cpu_time_seconds: options.cpuTimeSeconds,
+      memory_bytes: options.memoryBytes,
     });
   }
   executeKernelProcess(
@@ -4939,18 +5158,12 @@ export class Sandbox {
     return this.client.invoke<ProcessExecution>("sandbox.process.execute", {
       handle: this.handle,
       command,
-      ...(options.timeoutMs === undefined ? {} : { timeout_ms: options.timeoutMs }),
+      timeout_ms: options.timeoutMs,
       kernel_isolation: true,
-      ...(options.network === undefined ? {} : { network: options.network }),
-      ...(options.processSandbox === undefined
-        ? {}
-        : { process_sandbox: options.processSandbox }),
-      ...(options.cpuTimeSeconds === undefined
-        ? {}
-        : { cpu_time_seconds: options.cpuTimeSeconds }),
-      ...(options.memoryBytes === undefined
-        ? {}
-        : { memory_bytes: options.memoryBytes }),
+      network: options.network,
+      process_sandbox: options.processSandbox,
+      cpu_time_seconds: options.cpuTimeSeconds,
+      memory_bytes: options.memoryBytes,
     });
   }
   assessProfile(profile: JsonValue, capabilities: JsonValue): JsonObject {
@@ -5012,8 +5225,8 @@ export class RemoteAgent {
   async run(prompt: string): Promise<AgentResult> {
     const response = this.client.invoke<{ result: AgentResult }>("remote_agent.run", {
       url: this.url, prompt,
-      ...(this.apiKey === undefined ? {} : { api_key: this.apiKey }),
-      ...(this.timeout === undefined ? {} : { timeout: this.timeout }),
+      api_key: this.apiKey,
+      timeout: this.timeout,
     });
     return response.result;
   }
@@ -5033,17 +5246,11 @@ export function fetchPage(
 ): string {
   return client.invoke<{ output: string }>("web.fetch_page", {
     url,
-    ...(maxChars === undefined ? {} : { max_chars: maxChars }),
-    ...(options.timeoutSeconds === undefined
-      ? {}
-      : { timeout_seconds: options.timeoutSeconds }),
-    ...(options.maxRedirects === undefined
-      ? {}
-      : { max_redirects: options.maxRedirects }),
-    ...(options.userAgent === undefined ? {} : { user_agent: options.userAgent }),
-    ...(options.maxResponseBytes === undefined
-      ? {}
-      : { max_response_bytes: options.maxResponseBytes }),
+    max_chars: maxChars,
+    timeout_seconds: options.timeoutSeconds,
+    max_redirects: options.maxRedirects,
+    user_agent: options.userAgent,
+    max_response_bytes: options.maxResponseBytes,
   }).output;
 }
 
@@ -5261,11 +5468,11 @@ export class SecretMasker {
       {
         handle: this.handle,
         secret,
-        ...(options.provenance === undefined ? {} : { provenance: options.provenance }),
-        ...(options.callingPrincipal === undefined ? {} : { calling_principal: options.callingPrincipal }),
-        ...(options.allowedTargets === undefined ? {} : { allowed_targets: options.allowedTargets }),
-        ...(options.allowedArgumentPaths === undefined ? {} : { allowed_argument_paths: options.allowedArgumentPaths }),
-        ...(options.ttlSecs === undefined ? {} : { ttl_secs: options.ttlSecs }),
+        provenance: options.provenance,
+        calling_principal: options.callingPrincipal,
+        allowed_targets: options.allowedTargets,
+        allowed_argument_paths: options.allowedArgumentPaths,
+        ttl_secs: options.ttlSecs,
       },
     ).reference;
   }
@@ -5306,12 +5513,10 @@ export class SecretMasker {
     return this.client.invoke<{ secret: string }>("security.masker.resolve", {
       handle: this.handle,
       token,
-      ...(options.principal === undefined ? {} : { principal: options.principal }),
-      ...(options.targetTool === undefined ? {} : { target_tool: options.targetTool }),
-      ...(options.argumentPath === undefined ? {} : { argument_path: options.argumentPath }),
-      ...(options.policyHandle === undefined
-        ? {}
-        : { policy_handle: options.policyHandle }),
+      principal: options.principal,
+      target_tool: options.targetTool,
+      argument_path: options.argumentPath,
+      policy_handle: options.policyHandle,
     }).secret;
   }
   unmaskNested(
@@ -5327,13 +5532,11 @@ export class SecretMasker {
     return this.client.invoke<JsonValue>("security.masker.unmask_nested", {
       handle: this.handle,
       value,
-      ...(options.principal === undefined ? {} : { principal: options.principal }),
-      ...(options.targetTool === undefined ? {} : { target_tool: options.targetTool }),
-      ...(options.argumentPath === undefined ? {} : { argument_path: options.argumentPath }),
-      ...(options.failClosed === undefined ? {} : { fail_closed: options.failClosed }),
-      ...(options.policyHandle === undefined
-        ? {}
-        : { policy_handle: options.policyHandle }),
+      principal: options.principal,
+      target_tool: options.targetTool,
+      argument_path: options.argumentPath,
+      fail_closed: options.failClosed,
+      policy_handle: options.policyHandle,
     });
   }
   revoke(token: string): boolean {
@@ -5354,8 +5557,8 @@ export class SecurityClient {
   sanitize(payload: string, maskSecrets?: boolean, maskPii?: boolean): string {
     return this.client.invoke<{ sanitized: string }>("security.sanitize", {
       payload,
-      ...(maskSecrets === undefined ? {} : { mask_secrets: maskSecrets }),
-      ...(maskPii === undefined ? {} : { mask_pii: maskPii }),
+      mask_secrets: maskSecrets,
+      mask_pii: maskPii,
     }).sanitized;
   }
   checkDomain(
@@ -5365,8 +5568,8 @@ export class SecurityClient {
   ): boolean {
     return this.client.invoke<{ allowed: boolean }>("security.check_domain", {
       url,
-      ...(allowedDomains === undefined ? {} : { allowed_domains: allowedDomains }),
-      ...(defaultAllow === undefined ? {} : { default_allow: defaultAllow }),
+      allowed_domains: allowedDomains,
+      default_allow: defaultAllow,
     }).allowed;
   }
 }
@@ -5387,26 +5590,22 @@ export class McpProtocol {
     return this.client.invoke("mcp.client.request", {
       id,
       method,
-      ...(params === undefined ? {} : { params }),
-      ...(options.protocolVersion === undefined
-        ? {}
-        : { protocol_version: options.protocolVersion }),
-      ...(options.clientName === undefined ? {} : { client_name: options.clientName }),
-      ...(options.clientVersion === undefined
-        ? {}
-        : { client_version: options.clientVersion }),
+      params,
+      protocol_version: options.protocolVersion,
+      client_name: options.clientName,
+      client_version: options.clientVersion,
     });
   }
   clientNotification(method: string, params?: JsonObject): JsonObject {
     return this.client.invoke("mcp.client.notification", {
       method,
-      ...(params === undefined ? {} : { params }),
+      params,
     });
   }
   clientResult(response: JsonValue, expectedId?: JsonValue): JsonObject {
     return this.client.invoke("mcp.client.result", {
       response,
-      ...(expectedId === undefined ? {} : { expected_id: expectedId }),
+      expected_id: expectedId,
     });
   }
   routeResponse(responseJson: string): JsonObject {
@@ -5464,19 +5663,13 @@ export class McpProtocol {
   ): JsonObject {
     return this.client.invoke("mcp.server.dispatch", {
       request,
-      ...(options.serverName === undefined ? {} : { server_name: options.serverName }),
-      ...(options.serverVersion === undefined
-        ? {}
-        : { server_version: options.serverVersion }),
-      ...(options.tools === undefined ? {} : { tools: options.tools }),
-      ...(options.resources === undefined ? {} : { resources: options.resources }),
-      ...(options.resourceTemplates === undefined
-        ? {}
-        : { resource_templates: options.resourceTemplates }),
-      ...(options.prompts === undefined ? {} : { prompts: options.prompts }),
-      ...(options.instructions === undefined
-        ? {}
-        : { instructions: options.instructions }),
+      server_name: options.serverName,
+      server_version: options.serverVersion,
+      tools: options.tools,
+      resources: options.resources,
+      resource_templates: options.resourceTemplates,
+      prompts: options.prompts,
+      instructions: options.instructions,
     });
   }
   completeTool(
@@ -5506,15 +5699,11 @@ export class McpProtocol {
     return this.client.invoke("mcp.server.complete_tool", {
       id,
       tool_result: toolResult,
-      ...(options.outputSchema === undefined
-        ? {}
-        : { output_schema: options.outputSchema }),
-      ...(options.isError === undefined ? {} : { is_error: options.isError }),
-      ...(options.modern === undefined ? {} : { modern: options.modern }),
-      ...(options.serverName === undefined ? {} : { server_name: options.serverName }),
-      ...(options.serverVersion === undefined
-        ? {}
-        : { server_version: options.serverVersion }),
+      output_schema: options.outputSchema,
+      is_error: options.isError,
+      modern: options.modern,
+      server_name: options.serverName,
+      server_version: options.serverVersion,
     });
   }
   completeToolValue(
@@ -5531,15 +5720,11 @@ export class McpProtocol {
     return this.client.invoke("mcp.server.complete_tool", {
       id,
       tool_value: toolValue,
-      ...(options.outputSchema === undefined
-        ? {}
-        : { output_schema: options.outputSchema }),
-      ...(options.isError === undefined ? {} : { is_error: options.isError }),
-      ...(options.modern === undefined ? {} : { modern: options.modern }),
-      ...(options.serverName === undefined ? {} : { server_name: options.serverName }),
-      ...(options.serverVersion === undefined
-        ? {}
-        : { server_version: options.serverVersion }),
+      output_schema: options.outputSchema,
+      is_error: options.isError,
+      modern: options.modern,
+      server_name: options.serverName,
+      server_version: options.serverVersion,
     });
   }
   completeResult(
@@ -5558,19 +5743,31 @@ export class McpProtocol {
     return this.client.invoke("mcp.server.complete_result", {
       id,
       result,
-      ...(kind === undefined ? {} : { kind }),
-      ...(modern === undefined ? {} : { modern }),
-      ...(options.cacheable === undefined ? {} : { cacheable: options.cacheable }),
-      ...(options.serverName === undefined ? {} : { server_name: options.serverName }),
-      ...(options.resourceUri === undefined
-        ? {}
-        : { resource_uri: options.resourceUri }),
-      ...(options.promptDescription === undefined
-        ? {}
-        : { prompt_description: options.promptDescription }),
-      ...(options.serverVersion === undefined
-        ? {}
-        : { server_version: options.serverVersion }),
+      kind,
+      modern,
+      cacheable: options.cacheable,
+      server_name: options.serverName,
+      resource_uri: options.resourceUri,
+      prompt_description: options.promptDescription,
+      server_version: options.serverVersion,
+    });
+  }
+  completeCallback(
+    action: JsonObject,
+    result: JsonValue,
+    callbackError = false,
+    callbackErrorMessage = "",
+    serverName?: string,
+    serverVersion?: string,
+  ): JsonObject {
+    return this.client.invoke("mcp.server.complete_result", {
+      id: action.id,
+      result,
+      action,
+      callback_error: callbackError,
+      callback_error_message: callbackErrorMessage,
+      server_name: serverName,
+      server_version: serverVersion,
     });
   }
   serverError(id: JsonValue, code: number, message: string): JsonObject {
@@ -5629,181 +5826,85 @@ export class McpServer {
   private readonly client: IshClient;
   private readonly protocol: McpProtocol;
   private readonly options: McpServerOptions;
-  private readonly toolByName: Map<string, McpServerTool>;
-  private readonly resourceByUri: Map<string, McpServerResource>;
-  private readonly templateByUri: Map<string, McpServerResourceTemplate>;
-  private readonly promptByName: Map<string, McpServerPrompt>;
+  private readonly callbacks: Map<string, (action: JsonObject) => Promise<JsonValue>>;
 
   constructor(client: IshClient, options: McpServerOptions) {
     this.client = client;
     this.protocol = new McpProtocol(client);
     this.options = options;
-    this.toolByName = new Map();
-    for (const tool of options.tools ?? []) {
-      if (!this.toolByName.has(tool.name)) this.toolByName.set(tool.name, tool);
-    }
-    this.resourceByUri = new Map();
-    for (const resource of options.resources ?? []) {
-      if (!this.resourceByUri.has(resource.uri))
-        this.resourceByUri.set(resource.uri, resource);
-    }
-    this.templateByUri = new Map();
-    for (const resource of options.resourceTemplates ?? []) {
-      if (!this.templateByUri.has(resource.uriTemplate))
-        this.templateByUri.set(resource.uriTemplate, resource);
-    }
-    this.promptByName = new Map();
-    for (const prompt of options.prompts ?? []) {
-      if (!this.promptByName.has(prompt.name))
-        this.promptByName.set(prompt.name, prompt);
-    }
+    this.callbacks = new Map([
+      ...(options.tools ?? []).map((tool) => [
+        `tool:${tool.name}`,
+        async (action: JsonObject) => tool.handler(action.arguments as JsonObject),
+      ] as const),
+      ...(options.resources ?? []).map((resource) => [
+        `resource:${resource.uri}`,
+        async (action: JsonObject) => {
+          const value = await resource.read(resource.uri);
+          return value instanceof Uint8Array
+            ? { bytes: Array.from(value), ...(resource.mimeType === undefined ? {} : { mime_type: resource.mimeType }) }
+            : value;
+        },
+      ] as const),
+      ...(options.resourceTemplates ?? []).map((template) => [
+        `template:${template.uriTemplate}`,
+        async (action: JsonObject) => {
+          const value = await template.read(action.arguments as JsonObject);
+          return value instanceof Uint8Array
+            ? { bytes: Array.from(value), ...(template.mimeType === undefined ? {} : { mime_type: template.mimeType }) }
+            : value;
+        },
+      ] as const),
+      ...(options.prompts ?? []).map((prompt) => [
+        `prompt:${prompt.name}`,
+        async (action: JsonObject) => prompt.handler(action.arguments as JsonObject),
+      ] as const),
+      ...(options.completionHandler === undefined ? [] : [[
+        "completion",
+        async (action: JsonObject) => options.completionHandler!({
+          reference: action.reference as JsonObject,
+          argument: action.argument as JsonObject,
+          context: action.context as JsonObject,
+        }),
+      ] as const]),
+    ]);
   }
 
   async handleRequest(request: JsonValue): Promise<JsonObject | null> {
     const action = this.protocol.serverDispatch(request, {
-      ...(this.options.name === undefined ? {} : { serverName: this.options.name }),
-      ...(this.options.version === undefined ? {} : { serverVersion: this.options.version }),
-      ...(this.options.instructions === undefined
-        ? {}
-        : { instructions: this.options.instructions }),
-      ...(this.options.tools === undefined ? {} : { tools: this.options.tools.map(
-        ({ handler: _handler, ...tool }) => ({
-          name: tool.name,
-          ...(tool.description === undefined ? {} : { description: tool.description }),
-          ...(tool.inputSchema === undefined ? {} : { inputSchema: tool.inputSchema }),
-          ...(tool.outputSchema === undefined
-            ? {}
-            : { outputSchema: tool.outputSchema }),
-        }),
-      ) }),
-      ...(this.options.resources === undefined ? {} : { resources: this.options.resources.map(
-        ({ read: _read, ...resource }) => ({
-          uri: resource.uri,
-          name: resource.name,
-          ...(resource.description === undefined
-            ? {}
-            : { description: resource.description }),
-          ...(resource.mimeType === undefined
-            ? {}
-            : { mimeType: resource.mimeType }),
-        }),
-      ) }),
-      ...(this.options.resourceTemplates === undefined ? {} : { resourceTemplates: this.options.resourceTemplates.map(
-        ({ read: _read, ...resource }) => ({
-          uriTemplate: resource.uriTemplate,
-          name: resource.name,
-          ...(resource.description === undefined
-            ? {}
-            : { description: resource.description }),
-          ...(resource.mimeType === undefined
-            ? {}
-            : { mimeType: resource.mimeType }),
-        }),
-      ) }),
-      ...(this.options.prompts === undefined ? {} : { prompts: this.options.prompts.map(
-        ({ handler: _handler, ...prompt }) => ({
-          name: prompt.name,
-          ...(prompt.arguments === undefined ? {} : { arguments: prompt.arguments }),
-          ...(prompt.description === undefined
-            ? {}
-            : { description: prompt.description }),
-        }),
-      ) }),
-    });
-    const actionName = action.action;
-    if (actionName === "ignore") return null;
-    if (actionName === "respond") return action.response as JsonObject;
-    const id = action.id as JsonValue;
-    const modern = action.modern === true;
-    const serverName = this.options.name;
-    const serverNameOption = serverName === undefined ? {} : { serverName };
-    const serverNamePayload = serverName === undefined ? {} : { server_name: serverName };
-    const serverVersion = this.options.version;
-    const serverVersionOption = serverVersion === undefined ? {} : { serverVersion };
-    const serverVersionPayload = serverVersion === undefined ? {} : { server_version: serverVersion };
-    if (actionName === "complete") {
-      try {
-        if (!this.options.completionHandler) throw new Error("No completion handler is registered");
-        const result = await this.options.completionHandler({
-          reference: action.reference as JsonObject,
-          argument: action.argument as JsonObject,
-          context: action.context as JsonObject,
-        });
-        return this.protocol.completeResult(id, result, "completion", modern, {
-          ...serverNameOption,
-          ...serverVersionOption,
-        });
-      } catch {
-        return this.client.invoke("mcp.server.error", {
-          id, failure_kind: "completion",
-        });
-      }
+      serverName: this.options.name,
+      serverVersion: this.options.version,
+      tools: this.options.tools as unknown as JsonValue[],
+      resources: this.options.resources as unknown as JsonValue[],
+      resourceTemplates: this.options.resourceTemplates as unknown as JsonValue[],
+      prompts: this.options.prompts as unknown as JsonValue[],
+      instructions: this.options.instructions,
+    } as Parameters<McpProtocol["serverDispatch"]>[1]);
+    if (action.action === "ignore") return null;
+    if (action.action === "respond") return action.response as JsonObject;
+    const callback = this.callbacks.get(String(action.callback_id));
+    if (callback === undefined) {
+      return this.protocol.completeCallback(action, null, true, "host callback is not registered", this.options.name, this.options.version);
     }
-    if (actionName === "read_resource" || actionName === "get_prompt") {
-      try {
-        if (actionName === "read_resource") {
-          const uri = String(action.uri);
-          const templateUri =
-            typeof action.template_uri === "string"
-              ? action.template_uri
-              : undefined;
-          let value: JsonValue | Uint8Array;
-          let mimeType: string | undefined;
-          if (templateUri !== undefined) {
-            const template = this.templateByUri.get(templateUri)!;
-            value = await template.read(action.arguments as JsonObject);
-            mimeType = template.mimeType;
-          } else {
-            const resource = this.resourceByUri.get(uri)!;
-            value = await resource.read(uri);
-            mimeType = resource.mimeType;
-          }
-          const result: JsonValue =
-            value instanceof Uint8Array
-              ? { bytes: Array.from(value), ...(mimeType === undefined ? {} : { mime_type: mimeType }) }
-              : value;
-          return this.protocol.completeResult(id, result, "resource", modern, {
-            resourceUri: uri,
-            ...serverNameOption,
-            ...serverVersionOption,
-          });
-        }
-        const name = String(action.name);
-        const prompt = this.promptByName.get(name)!;
-        const result = await prompt.handler(action.arguments as JsonObject);
-        return this.protocol.completeResult(id, result, "prompt", modern, {
-          ...(prompt.description === undefined
-            ? {}
-            : { promptDescription: prompt.description }),
-          ...serverNameOption,
-          ...serverVersionOption,
-        });
-      } catch {
-        return this.client.invoke("mcp.server.error", {
-          id,
-          failure_kind: actionName === "read_resource" ? "resource" : "prompt",
-        });
-      }
-    }
-    const tool = this.toolByName.get(String(action.name))!;
+    return this.invokeCallback(action, callback);
+  }
+
+  private async invokeCallback(
+    action: JsonObject,
+    callback: (action: JsonObject) => Promise<JsonValue>,
+  ): Promise<JsonObject> {
     try {
-      const result = await tool.handler(action.arguments as JsonObject);
-      const schema = action.output_schema as JsonObject | null;
-      return this.protocol.completeToolValue(id, result, {
-        ...(schema === null ? {} : { outputSchema: schema }),
-        modern,
-        ...serverNameOption,
-        ...serverVersionOption,
-      });
+      const result = await callback(action);
+      return this.protocol.completeCallback(action, result, false, "", this.options.name, this.options.version);
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      return this.client.invoke("mcp.server.complete_tool", {
-        id,
-        tool_error: { kind: "execution", message },
-        modern,
-        ...serverNamePayload,
-        ...serverVersionPayload,
-      });
+      return this.protocol.completeCallback(
+        action,
+        null,
+        true,
+        error instanceof Error ? error.message : String(error),
+        this.options.name,
+        this.options.version,
+      );
     }
   }
 
@@ -5844,14 +5945,14 @@ export class McpTransportClient {
   ): McpTransportClient {
     const handle = client.invoke<{ handle: string }>(
       "mcp.transport.start_stdio",
-      {
+      omitUndefined({
         command,
-        ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
-        ...(options.env === undefined ? {} : { env: options.env }),
-        ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
-        ...(options.clientName === undefined ? {} : { client_name: options.clientName }),
-        ...(options.clientVersion === undefined ? {} : { client_version: options.clientVersion }),
-      },
+        cwd: options.cwd,
+        env: options.env,
+        timeout: options.timeout,
+        client_name: options.clientName,
+        client_version: options.clientVersion,
+      }),
     ).handle;
     return new McpTransportClient(client, handle);
   }
@@ -5868,13 +5969,13 @@ export class McpTransportClient {
   ): McpTransportClient {
     const handle = client.invoke<{ handle: string }>(
       "mcp.transport.start_http",
-      {
+      omitUndefined({
         url,
-        ...(options.headers === undefined ? {} : { headers: options.headers }),
-        ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
-        ...(options.clientName === undefined ? {} : { client_name: options.clientName }),
-        ...(options.clientVersion === undefined ? {} : { client_version: options.clientVersion }),
-      },
+        headers: options.headers,
+        timeout: options.timeout,
+        client_name: options.clientName,
+        client_version: options.clientVersion,
+      }),
     ).handle;
     return new McpTransportClient(client, handle);
   }
@@ -5971,6 +6072,14 @@ export class A2ARouter {
     this.client.invoke("a2a.endpoint.register", { handle: this.handle, name });
     this.endpoints.set(name, handler);
   }
+  unregisterEndpoint(name: string): boolean {
+    const result = this.client.invoke<{ removed: boolean }>("a2a.endpoint.unregister", {
+      handle: this.handle,
+      name,
+    });
+    this.endpoints.delete(name);
+    return result.removed;
+  }
   createMessage(
     sender: string,
     recipient: string,
@@ -5986,6 +6095,12 @@ export class A2ARouter {
       payload,
       ...(correlationId === undefined ? {} : { correlation_id: correlationId }),
     }).message;
+  }
+  appendMessage(message: A2AMessage): boolean {
+    return this.client.invoke<{ appended: boolean }>("a2a.message.append", {
+      handle: this.handle,
+      message,
+    }).appended;
   }
   async send(message: A2AMessage): Promise<unknown> {
     const handler = this.endpoints.get(message.recipient);
@@ -6266,19 +6381,20 @@ export function buildOtlpSpan(
     nowNs?: number;
   },
 ): JsonValue {
-  return client.invoke<JsonValue>("otel.build_span", {
-    ...(options.serviceName === undefined ? {} : { service_name: options.serviceName }),
-    ...(options.mode === undefined ? {} : { mode: options.mode }),
+  const payload: StorageJsonObject = {
+    service_name: options.serviceName,
+    mode: options.mode,
     trace_id: options.traceId,
     span_id: options.spanId,
-    ...(options.parentSpanId === undefined ? {} : { parent_span_id: options.parentSpanId }),
-    ...(options.entityType === undefined ? {} : { entity_type: options.entityType }),
-    ...(options.entityName === undefined ? {} : { entity_name: options.entityName }),
-    ...(options.durationMs === undefined ? {} : { duration_ms: options.durationMs }),
-    ...(options.error === undefined ? {} : { error: options.error }),
-    ...(options.attributes === undefined ? {} : { attributes: options.attributes }),
-    ...(options.nowNs === undefined ? {} : { now_ns: options.nowNs }),
-  });
+    parent_span_id: options.parentSpanId,
+    entity_type: options.entityType,
+    entity_name: options.entityName,
+    duration_ms: options.durationMs,
+    error: options.error,
+    attributes: options.attributes,
+    now_ns: options.nowNs,
+  };
+  return client.invoke<JsonValue>("otel.build_span", payload as JsonObject);
 }
 
 export interface OTelInterceptorOptions {
@@ -6309,17 +6425,17 @@ export class OTelInterceptor {
     const resolved = client.invoke<{ handle: string; endpoint: string; headers: Record<string, string> }>(
       "otel.exporter.create",
       {
-        ...(options.preset === undefined ? {} : { preset: options.preset }),
-        ...(options.endpoint === undefined ? {} : { endpoint: options.endpoint }),
-        ...(options.headers === undefined ? {} : { headers: options.headers }),
-        ...(options.apiKey === undefined ? {} : { api_key: options.apiKey }),
-        ...(options.secretKey === undefined ? {} : { secret_key: options.secretKey }),
-        ...(options.serviceName === undefined ? {} : { service_name: options.serviceName }),
-        ...(options.traceExportData === undefined ? {} : { trace_export_data: options.traceExportData }),
-        ...(options.exportToMemory === undefined ? {} : { export_to_memory: options.exportToMemory }),
-        ...(options.disabled === undefined ? {} : { disabled: options.disabled }),
-        ...(options.exportTimeoutMs === undefined ? {} : { export_timeout: options.exportTimeoutMs / 1000 }),
-        ...(options.genai === undefined ? {} : { genai: options.genai }),
+        preset: options.preset,
+        endpoint: options.endpoint,
+        headers: options.headers,
+        api_key: options.apiKey,
+        secret_key: options.secretKey,
+        service_name: options.serviceName,
+        trace_export_data: options.traceExportData,
+        export_to_memory: options.exportToMemory,
+        disabled: options.disabled,
+        export_timeout_ms: options.exportTimeoutMs,
+        genai: options.genai,
       },
     );
     this.exporterHandle = resolved.handle;

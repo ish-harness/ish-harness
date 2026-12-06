@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Ish.Harness;
 
@@ -35,39 +36,36 @@ public sealed class HttpServerPolicy
         long? contentLength = null, long? maxBodyBytes = null,
         string? transferEncoding = null, bool? hasContentLength = null)
     {
-        var request = new Dictionary<string, object?>();
-        if (authorization is not null) request["authorization"] = authorization;
-        if (authToken is not null) request["auth_token"] = authToken;
-        if (contentLength.HasValue) request["content_length"] = contentLength.Value;
-        if (maxBodyBytes.HasValue) request["max_body_bytes"] = maxBodyBytes.Value;
-        if (transferEncoding is not null) request["transfer_encoding"] = transferEncoding;
-        if (hasContentLength.HasValue) request["has_content_length"] = hasContentLength.Value;
-        var result = _client.Call("server.validate_request", request);
-        return new HttpRequestValidation(
-            result.GetProperty("allowed").GetBoolean(),
-            result.GetProperty("status").GetInt32(),
-            result.TryGetProperty("error", out var error) ? error.GetString() : null);
+        return Call<HttpRequestValidation>("server.validate_request", new
+        {
+            authorization,
+            auth_token = authToken,
+            content_length = contentLength,
+            max_body_bytes = maxBodyBytes,
+            transfer_encoding = transferEncoding,
+            has_content_length = hasContentLength,
+        });
     }
 
     public HttpRoutePlan PlanRoute(string method, string target, string? body = null, string? accept = null)
     {
-        var request = new Dictionary<string, object?> { ["method"] = method, ["target"] = target };
-        if (body is not null) request["body"] = body;
-        if (accept is not null) request["accept"] = accept;
-        var result = _client.Call("server.route", request);
-        return new HttpRoutePlan(
-            result.GetProperty("action").GetString()!,
-            result.TryGetProperty("prompt", out var prompt) ? prompt.GetString() : null,
-            result.TryGetProperty("ndjson", out var ndjson) && ndjson.GetBoolean(),
-            result.TryGetProperty("topic", out var topic) ? topic.GetString() : null,
-            result.TryGetProperty("snapshot_id", out var snapshotId) ? snapshotId.GetString() : null,
-            result.TryGetProperty("approved", out var approved) ? approved.GetBoolean() : false,
-            result.TryGetProperty("feedback", out var feedback) ? feedback.Clone() : null,
-            result.TryGetProperty("path", out var path) ? path.GetString() : null);
+        return Call<HttpRoutePlan>("server.route", new { method, target, body, accept });
     }
 
+    private T Call<T>(string operation, object payload) =>
+        JsonSerializer.Deserialize<T>(_client.Call(operation, payload).GetRawText(), IshClient.JsonDefaults.Options)!;
 }
 
-public sealed record HttpRequestValidation(bool Allowed, int Status, string? Error);
-public sealed record HttpRoutePlan(string Action, string? Prompt, bool Ndjson, string? Topic,
-    string? SnapshotId, bool? Approved, JsonElement? Feedback, string? Path);
+public sealed record HttpRequestValidation(
+    [property: JsonPropertyName("allowed")] bool Allowed,
+    [property: JsonPropertyName("status")] int Status,
+    [property: JsonPropertyName("error")] string? Error);
+public sealed record HttpRoutePlan(
+    [property: JsonPropertyName("action")] string Action,
+    [property: JsonPropertyName("prompt")] string? Prompt,
+    [property: JsonPropertyName("ndjson")] bool Ndjson,
+    [property: JsonPropertyName("topic")] string? Topic,
+    [property: JsonPropertyName("snapshot_id")] string? SnapshotId,
+    [property: JsonPropertyName("approved")] bool? Approved,
+    [property: JsonPropertyName("feedback")] JsonElement? Feedback,
+    [property: JsonPropertyName("path")] string? Path);

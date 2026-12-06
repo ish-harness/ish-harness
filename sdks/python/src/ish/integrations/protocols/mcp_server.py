@@ -1,6 +1,7 @@
 """MCP server; Rust owns dispatch and Python invokes registered callbacks."""
 
 import asyncio, inspect, json, sys
+from functools import partial
 from typing import Any, Callable, Optional, Union
 from ish import _ish_core
 from ish.primitives.base import Tool
@@ -11,25 +12,64 @@ from .mcp import (
 )
 
 
-def _callback_failure_response(
-    request_id: Any, failure_kind: Optional[str] = None
-) -> dict[str, Any]:
+def _mcp_operation(operation: str, **payload: Any) -> Any:
     envelope = json.loads(
         _ish_core.ish_invoke_json_py(
-            "mcp.server.error",
-            json.dumps(
-                {
-                    "id": request_id,
-                    **({"failure_kind": failure_kind} if failure_kind is not None else {}),
-                },
-                ensure_ascii=False,
-                separators=(",", ":"),
-            ),
+            operation,
+            json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
         )
     )
     if not envelope.get("ok"):
-        raise RuntimeError(envelope.get("error", "Rust MCP callback failure mapping failed"))
+        raise RuntimeError(envelope.get("error", f"Rust MCP operation '{operation}' failed"))
     return envelope["data"]
+
+
+async def _await_host_value(value: Any) -> Any:
+    return await value if inspect.isawaitable(value) else value
+
+
+def _tool_callback(handler: Callable[..., Any], action: dict[str, Any]) -> Any:
+    return handler(**action.get("arguments", {}))
+
+
+async def _resource_callback(
+    handler: Callable[..., Any], mime_type: Optional[str], action: dict[str, Any]
+) -> Any:
+    value = await _await_host_value(handler(action["uri"]))
+    return _resource_value(value, mime_type)
+
+
+async def _template_callback(
+    handler: Callable[..., Any], mime_type: Optional[str], action: dict[str, Any]
+) -> Any:
+    value = await _await_host_value(handler(**action.get("arguments", {})))
+    return _resource_value(value, mime_type)
+
+
+def _prompt_callback(handler: Callable[..., Any], action: dict[str, Any]) -> Any:
+    return handler(**action.get("arguments", {}))
+
+
+def _completion_callback(
+    handler: Optional[Callable[..., Any]], action: dict[str, Any]
+) -> Any:
+    return handler(
+        reference=action["reference"],
+        argument=action["argument"],
+        context=action["context"],
+    )
+
+
+def _resource_value(value: Any, mime_type: Optional[str]) -> Any:
+    return {"bytes": list(value), "mime_type": mime_type} if isinstance(value, bytes) else value
+
+
+def _json_value(value: Any) -> Any:
+    return value.model_dump(mode="json") if hasattr(value, "model_dump") else value
+
+
+async def _invoke_mcp_callback(callback: Callable[[dict[str, Any]], Any], action: dict[str, Any]) -> Any:
+    return _json_value(await _await_host_value(callback(action)))
 
 
 class MCPServer:
@@ -63,154 +103,74 @@ class MCPServer:
                     if callable(item)
                     else None
                 )
-            ) and self.tools.__setitem__(wrapped.name, wrapped)
-    _tool_definitions = lambda self: [
-        {
-            "name": i.name,
-            **({"description": i.description} if i.description else {}),
-            **({"inputSchema": getattr(i, "parameters_schema")} if getattr(i, "parameters_schema", None) is not None else {}),
-            **(
-                {"outputSchema": i.output_schema}
-                if getattr(i, "output_schema", None) is not None
-                else {}
-            ),
+            )
+            if wrapped is not None:
+                self.tools[wrapped.name] = wrapped
+        self._callbacks = {
+            **{
+                f"tool:{name}": partial(_tool_callback, tool)
+                for name, tool in self.tools.items()
+            },
+            **{
+                f"resource:{uri}": partial(_resource_callback, item.read, item.mimeType)
+                for uri, item in self.resources.items()
+            },
+            **{
+                f"template:{uri}": partial(_template_callback, item.read, item.mimeType)
+                for uri, item in self.resource_templates.items()
+            },
+            **{
+                f"prompt:{name}": partial(_prompt_callback, prompt.handler)
+                for name, prompt in self.prompts.items()
+            },
+            "completion": partial(_completion_callback, self.completion_handler),
         }
-        for i in self.tools.values()
-    ]
-    _resource_definitions = lambda self: [
-        {
-            "uri": r.uri,
-            "name": r.name,
-            **({"description": r.description} if r.description is not None else {}),
-            **({"mimeType": r.mimeType} if r.mimeType is not None else {}),
-        }
-        for r in self.resources.values()
-    ]
-    _prompt_definitions = lambda self: [
-        {
-            "name": p.name,
-            "arguments": p.arguments,
-            **({"description": p.description} if p.description is not None else {}),
-        }
-        for p in self.prompts.values()
-    ]
-    _resource_template_definitions = lambda self: [
-        {
-            "uriTemplate": t.uriTemplate,
-            "name": t.name,
-            **({"description": t.description} if t.description is not None else {}),
-            **({"mimeType": t.mimeType} if t.mimeType is not None else {}),
-        }
-        for t in self.resource_templates.values()
-    ]
+    def _tool_definitions(self):
+        return [{'name': i.name, **({'description': i.description} if i.description else {}), **({'inputSchema': getattr(i, 'parameters_schema')} if getattr(i, 'parameters_schema', None) is not None else {}), **({'outputSchema': i.output_schema} if getattr(i, 'output_schema', None) is not None else {})} for i in self.tools.values()]
+    def _resource_definitions(self):
+        return [{'uri': r.uri, 'name': r.name, **({'description': r.description} if r.description is not None else {}), **({'mimeType': r.mimeType} if r.mimeType is not None else {})} for r in self.resources.values()]
+    def _prompt_definitions(self):
+        return [{'name': p.name, 'arguments': p.arguments, **({'description': p.description} if p.description is not None else {})} for p in self.prompts.values()]
+    def _resource_template_definitions(self):
+        return [{'uriTemplate': t.uriTemplate, 'name': t.name, **({'description': t.description} if t.description is not None else {}), **({'mimeType': t.mimeType} if t.mimeType is not None else {})} for t in self.resource_templates.values()]
 
     async def _handle_request_json(self, request_json: str) -> Optional[dict[str, Any]]:
-        action = json.loads(
-            _ish_core.mcp_server_dispatch_py(
-                request_json,
-                self.name or "",
-                self.version or "",
-                json.dumps(self._tool_definitions()),
-                self.instructions,
-                json.dumps(self._resource_definitions()),
-                json.dumps(self._prompt_definitions()),
-                json.dumps(self._resource_template_definitions()),
-            )
+        action = _mcp_operation(
+            "mcp.server.dispatch",
+            request=request_json,
+            server_name=self.name,
+            server_version=self.version,
+            tools=self._tool_definitions(),
+            instructions=self.instructions,
+            resources=self._resource_definitions(),
+            prompts=self._prompt_definitions(),
+            resource_templates=self._resource_template_definitions(),
         )
-        if action["action"] == "ignore":
-            return None
-        if action["action"] == "respond":
-            return action["response"]
-        if action["action"] == "complete":
-            try:
-                res = self.completion_handler(
-                    reference=action["reference"],
-                    argument=action["argument"],
-                    context=action["context"],
-                )
-                if inspect.isawaitable(res):
-                    res = await res
-                return json.loads(
-                    _ish_core.mcp_server_complete_result_py(
-                        json.dumps(action["id"]),
-                        json.dumps(res),
-                        "completion",
-                        None,
-                        None,
-                        action["modern"],
-                        False,
-                        self.name or "",
-                        self.version or "",
-                    )
-                )
-            except Exception:
-                return _callback_failure_response(action["id"], "completion")
-        if action["action"] in ("read_resource", "get_prompt"):
-            try:
-                if action["action"] == "read_resource":
-                    resource = (
-                        self.resource_templates[action["template_uri"]]
-                        if action.get("template_uri")
-                        else self.resources[action["uri"]]
-                    )
-                    res = (
-                        resource.read(**action.get("arguments", {}))
-                        if action.get("template_uri")
-                        else resource.read(action["uri"])
-                    )
-                    if inspect.isawaitable(res):
-                        res = await res
-                    if isinstance(res, bytes):
-                        res = {"bytes": list(res), "mime_type": resource.mimeType}
-                else:
-                    res = self.prompts[action["name"]].handler(**action["arguments"])
-                    if inspect.isawaitable(res):
-                        res = await res
-                return json.loads(
-                    _ish_core.mcp_server_complete_result_py(
-                        json.dumps(action["id"]),
-                        json.dumps(res),
-                        "resource" if action["action"] == "read_resource" else "prompt",
-                        action.get("uri"),
-                        self.prompts[action["name"]].description
-                        if action["action"] == "get_prompt"
-                        else None,
-                        action["modern"],
-                        action["action"] == "read_resource",
-                        self.name or "",
-                        self.version or "",
-                    )
-                )
-            except Exception:
-                return _callback_failure_response(
-                    action["id"],
-                    "resource" if action["action"] == "read_resource" else "prompt",
-                )
+        if action["action"] in ("ignore", "respond"):
+            return None if action["action"] == "ignore" else action["response"]
+        return await self._complete_callback(action)
+
+    async def _complete_callback(self, action: dict[str, Any]) -> dict[str, Any]:
+        callback_error = False
+        error_message = ""
+        result = None
         try:
-            tool = self.tools[action["name"]]
-            tool_value = await tool(**action["arguments"])
-            if hasattr(tool_value, "model_dump"):
-                tool_value = tool_value.model_dump(mode="json")
-        except Exception:
-            return _callback_failure_response(action["id"])
-        completion = {
-            "id": action["id"],
-            "modern": action["modern"],
-            **({"server_name": self.name} if self.name is not None else {}),
-            **({"server_version": self.version} if self.version is not None else {}),
-        }
-        completion["tool_value"] = tool_value
-        if action.get("output_schema") is not None:
-            completion["output_schema"] = action["output_schema"]
-        envelope = json.loads(
-            _ish_core.ish_invoke_json_py(
-                "mcp.server.complete_tool",
-                json.dumps(completion, separators=(",", ":")),
+            result = await _invoke_mcp_callback(
+                self._callbacks[action["callback_id"]], action
             )
+        except Exception as error:
+            callback_error = True
+            error_message = str(error)
+        return _mcp_operation(
+            "mcp.server.complete_result",
+            id=action["id"],
+            result=result,
+            action=action,
+            callback_error=callback_error,
+            callback_error_message=error_message,
+            server_name=self.name or "",
+            server_version=self.version or "",
         )
-        if not envelope.get("ok"):
-            raise RuntimeError(envelope.get("error", "Rust MCP tool completion failed"))
-        return envelope["data"]
 
     async def handle_request(self, request: dict[str, Any]) -> Optional[dict[str, Any]]:
         return await self._handle_request_json(json.dumps(request))
@@ -237,4 +197,5 @@ class MCPServer:
                     sys.stdout.write(output)
                     sys.stdout.flush()
 
-    serve_stdio = lambda self: (asyncio.run(self.run_stdio()), None)[-1]
+    def serve_stdio(self):
+        asyncio.run(self.run_stdio())

@@ -148,6 +148,9 @@ jobs:
       - name: Validate ABI manifest
         if: matrix.platform == 'linux-x86_64'
         run: python3 sdks/c/scripts/check_abi_manifest.py
+      - name: Check README quickstarts against SDK APIs
+        if: matrix.platform == 'linux-x86_64'
+        run: python3 sdks/conformance/check_readme_quickstarts.py
       - name: Check Rust formatting
         if: matrix.platform == 'linux-x86_64'
         run: |
@@ -286,6 +289,7 @@ jobs:
         run: |
           python3 sdks/conformance/check_source_ownership.py
           python3 sdks/conformance/check_wrapper_only.py
+          python3 sdks/conformance/check_portable_abi_parity.py
       - name: Test cross-SDK API inventory and mapping gates
         if: matrix.platform == 'linux-x86_64'
         run: uv run --no-sync --python 3.12 pytest ../../sdks/conformance/tests -q

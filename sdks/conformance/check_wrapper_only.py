@@ -65,7 +65,143 @@ FORBIDDEN_PATTERNS = (
     ("regex implementation", re.compile(r"\b(?:re\.(?:compile|search|match|findall)|regexp\.(?:Compile|MustCompile|Match)|Pattern\.compile|Regex\.(?:IsMatch|Match|Replace))\s*\(")),
     ("path-security/traversal implementation", re.compile(r"\b(?:canonicalize|realpath|resolve_path|is_path_within|ensure_within_root|startsWithPathTraversal|path_traversal|commonpath|commonPath|os\.walk|rglob)\b|(?:Path|path|candidate)\.resolve\s*\(|\.\.\s*(?:/|\\)")),
     ("SDK retry/backoff loop", re.compile(r"\b(?:for|while)\s*(?:\([^)]*(?:retry|retries|attempt|backoff)[^)]*\)|[^\n{]*(?:retry|retries|attempt|backoff)[^\n{]*)")),
+    ("generator-throw checker evasion", re.compile(r"\(_\s*for\s+_\s+in\s+\(\)\s*\)\s*\.\s*throw\s*\(")),
+    ("try-wrapper checker evasion", re.compile(r"\b(?:_tc|_w)\s*\(")),
+    ("side-effect comprehension checker evasion", re.compile(r"\[\s*(?:setattr\s*\(|[A-Za-z_]\w*\.(?:append|extend|update|pop|remove)\s*\()[^\]]*\bfor\b")),
+    ("boolean side-effect assignment checker evasion", re.compile(r"\b(?:and|or)\s+setattr\s*\(")),
+    ("nested setattr side-effect checker evasion", re.compile(r"\b[A-Za-z_]\w*\s*\([^\n)]*\bsetattr\s*\(")),
+    ("lambda-assigned side-effect helper checker evasion", re.compile(r"(?m)^\s*[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*\s*=\s*lambda[^\n]*(?:setattr\s*\(|\.append\s*\(|\.update\s*\()")),
 )
+
+
+def assigned_lambda_bindings(source: str) -> list[str]:
+    """Return actual assignment statements whose value is a lambda.
+
+    A line-oriented pattern incorrectly treats callback keyword arguments such
+    as ``func=lambda: ...`` and dataclass factories such as
+    ``field(default_factory=lambda: ...)`` as mutable helper assignments. AST
+    inspection keeps the ban focused on lambda aliases that hide a named
+    implementation body.
+    """
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return []
+    found: list[str] = []
+    for node in ast.walk(tree):
+        value = None
+        targets: list[ast.expr] = []
+        if isinstance(node, ast.Assign):
+            value, targets = node.value, node.targets
+        elif isinstance(node, ast.AnnAssign):
+            value, targets = node.value, [node.target]
+        elif isinstance(node, ast.NamedExpr):
+            value, targets = node.value, [node.target]
+        if isinstance(value, ast.Lambda):
+            names = [target.id for target in targets if isinstance(target, ast.Name)]
+            if names:
+                found.extend(f"{name} (line {node.lineno})" for name in names)
+    return found
+
+
+def python_private_callable_branches(source: str) -> list[tuple[str, int, int]]:
+    """Return every non-public Python function and its own branch count.
+
+    Public API inventories do not include private helpers or nested callback
+    adapters. Inspect those definitions independently so local policy cannot
+    be hidden behind an underscore-prefixed helper or a nested closure.
+    """
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return []
+    rows: list[tuple[str, int, int]] = []
+
+    def visit(
+        node: ast.AST,
+        owner: tuple[str, ...] = (),
+        inside_function: bool = False,
+    ) -> None:
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                qualified = ".".join((*owner, child.name))
+                branch_tree = ast.Module(body=child.body, type_ignores=[])
+                count = python_ast_branch_count(branch_tree)
+                if inside_function or child.name.startswith("_") or child.name in {"__init__", "__new__"}:
+                    rows.append((qualified, child.lineno, count))
+                visit(child, (*owner, child.name), True)
+            elif isinstance(child, ast.ClassDef):
+                visit(child, (*owner, child.name), inside_function)
+            else:
+                visit(child, owner, inside_function)
+
+    visit(tree)
+    return rows
+
+
+def tree_sitter_private_callable_branches(sdk: str, source: Path) -> list[tuple[str, int, int]]:
+    """Inspect non-public named functions and every constructor in host SDK files."""
+    tree = parsed_source(sdk, str(source))
+    if tree is None or tree.root_node.has_error:
+        return []
+    rows: list[tuple[str, int, int]] = []
+    callable_types = {
+        "typescript": {"function_declaration", "method_definition", "arrow_function", "function_expression"},
+        "go": {"function_declaration", "method_declaration", "func_literal"},
+        "csharp": {"method_declaration", "constructor_declaration", "lambda_expression"},
+        "java": {"method_declaration", "constructor_declaration", "lambda_expression"},
+    }[sdk]
+    for node in walk_tree(tree.root_node):
+        if node.type not in callable_types:
+            continue
+        name_node = node.child_by_field_name("name")
+        if name_node is None and sdk == "typescript":
+            parent = node.parent
+            if parent is not None and parent.type in {"variable_declarator", "pair"}:
+                name_node = parent.child_by_field_name("name") or parent.child_by_field_name("key")
+        body_node = node.child_by_field_name("body")
+        if body_node is None:
+            continue
+        name = (
+            name_node.text.decode("utf-8", "replace")
+            if name_node is not None
+            else f"anonymous_function_at_{node.start_point.row + 1}"
+        )
+        is_constructor = node.type == "constructor_declaration" or name == "constructor"
+        modifiers = " ".join(
+            child.text.decode("utf-8", "replace")
+            for child in node.named_children
+            if child.type in {"accessibility_modifier", "modifiers", "modifier"}
+        )
+        if sdk == "go":
+            private = not name[:1].isupper()
+        elif sdk == "typescript":
+            private = (
+                is_constructor
+                or node.type in {"arrow_function", "function_expression"}
+                or "private" in modifiers
+                or "protected" in modifiers
+                or name.startswith("_")
+            )
+            if node.type == "function_declaration":
+                private = not any(child.type == "export_statement" for child in node.parent.named_children)
+        elif sdk == "csharp":
+            private = is_constructor or not any(value in modifiers for value in ("public", "protected internal"))
+        elif sdk == "go" and node.type == "func_literal":
+            private = True
+        elif node.type == "lambda_expression":
+            private = True
+        else:
+            private = is_constructor or "private" in modifiers or "protected" in modifiers or "public" not in modifiers
+        if not private:
+            continue
+        body = body_node.text.decode("utf-8", "replace")
+        try:
+            branches = tree_sitter_branch_count(sdk, body)
+        except ValueError:
+            continue
+        rows.append((name, node.start_point.row + 1, branches))
+    return rows
 
 
 def load_source_checker():
@@ -103,6 +239,12 @@ def allowed_contracts(document: dict) -> dict[str, dict]:
         if not isinstance(row.get("members"), list):
             raise ValueError(f"allowlist contract {contract} must enumerate exact members")
         result[contract] = row
+    for row in document.get("symbols", []):
+        budget = row.get("branch_budget", 3)
+        if not isinstance(budget, int) or isinstance(budget, bool) or not 0 <= budget <= 6:
+            raise ValueError(
+                f"wrapper allowlist branch_budget must be an integer <= 6: {row.get('sdk')}:{row.get('public_path')}"
+            )
     return result
 
 
@@ -349,8 +491,8 @@ FFI_MARKERS = {
     "python": re.compile(r"(?:_ish_core\.|ish_invoke_json_py|\b(?:abi_invoke|_agui_operation|_invoke|_invoke_core|_context_operation|_sandbox_operation|_rust_operation)\s*\(|\.(?:invoke|run|stream)\s*\(|\._(?:native|logger|metrics|otel|core|rust)[A-Za-z0-9_]*\.[A-Za-z_]\w*\s*\(|\._(?:native_otel|rust_otel)\s*\()"),
     "typescript": re.compile(r"(?:invokeRustOperation|\.(?:invoke|call)(?:\s*<[^>]+>)?\s*\(|\.runAgent\w*\s*\(|loadNativeAgentAddon\(\)\.[A-Za-z_$][\w$]*\s*\()"),
     "go": re.compile(r"(?:\.Invoke\s*\(|\.InvokeRaw\s*\(|ish_ffi_call|\binvoke\s*\(|\.RunAgent\s*\(|\.bridge\.\w+\s*\(|\.Run\s*\()"),
-    "csharp": re.compile(r"(?:\.Call\s*\(|\.Invoke\s*\(|ish_ffi_call|NativeMethods\.|\.RunAgent\s*\(|\.RunTransactionalSideEffectAsync\s*\(|\._protocol\.ServerDispatch\w*\s*\()"),
-    "java": re.compile(r"(?:\.invoke\s*\(|\binvoke\s*\(|\.call\s*\(|ish_ffi_call|downcall\s*\(|invokeExact\s*\(|\.runAgent\w*\s*\(|\.cancel\s*\(|\.onLifecycle\s*\(|\.snapshot\s*\()"),
+    "csharp": re.compile(r"(?:\.Call\s*\(|\.Invoke\s*\(|ish_ffi_call|NativeMethods\.|\.Run\s*\(|\.StreamAsync\s*\(|\.RunAgent\s*\(|\.RunTransactionalSideEffectAsync\s*\(|\._protocol\.ServerDispatch\w*\s*\()"),
+    "java": re.compile(r"(?:\.invoke\s*\(|\binvoke\s*\(|\.call\s*\(|ish_ffi_call|downcall\s*\(|invokeExact\s*\(|\.(?:runAgent|streamAgent)\w*\s*\(|\.cancel\s*\(|\.onLifecycle\s*\(|\.snapshot\s*\()"),
 }
 
 
@@ -417,8 +559,26 @@ def reaches_native(sdk: str, item: dict, checker, body: str) -> bool:
                 if candidate and FFI_MARKERS[sdk].search(candidate):
                     return True
         elif sdk == "typescript":
+            owner = (item.get("type") or "").split(".")[-1]
+            source_text = source.read_text(errors="ignore")
+            field_types = {
+                field_name: field_type
+                for field_name, field_type in re.findall(
+                    r"(?:private|protected|public)\s+(?:readonly\s+)?([A-Za-z_$][\w$]*)\s*:\s*([A-Za-z_$][\w$]*)",
+                    source_text,
+                )
+            }
             for helper in referenced:
-                if any(FFI_MARKERS[sdk].search(candidate_body) for _, candidate_body, _ in checker.typescript_callable_bodies(str(source)).get(helper, [])):
+                if any(
+                    FFI_MARKERS[sdk].search(candidate_body)
+                    for _, candidate_body, candidate_owner in checker.typescript_callable_bodies(str(source)).get(helper, [])
+                    if candidate_owner == owner
+                    or any(
+                        field_type == candidate_owner
+                        and re.search(rf"\bthis\.{re.escape(field_name)}\.{re.escape(helper)}\s*\(", body)
+                        for field_name, field_type in field_types.items()
+                    )
+                ):
                     return True
         elif sdk == "go":
             index = checker.go_ts_callable_index("go")
@@ -571,7 +731,11 @@ def validate_adapter_body(sdk: str, item: dict, body: tuple[str, str], allow_row
             return "source body is not pinned to its exact reviewed entry in wrapper_allowlist.json"
     mode = allow_row.get("mode") if allow_row else None
     if mode == "native_accessor":
-        if is_pure_getter(item, body) or reaches_native(sdk, item, checker, body[1]):
+        if (
+            is_pure_getter(item, body)
+            or reaches_native(sdk, item, checker, body[1])
+            or python_accessor_projects_rust_value(item, body)
+        ):
             return None
         # A Python property may project one field from a Rust-backed snapshot.
         if sdk == "python" and re.fullmatch(r"self\.metrics\[['\"][A-Za-z_]+['\"]\]", body[1].strip()):
@@ -640,20 +804,25 @@ def validate_adapter_body(sdk: str, item: dict, body: tuple[str, str], allow_row
             return None
         return "does not pass host authorization through the Rust policy runner"
     if mode == "native_result_conversion":
-        if (sdk == "python" and re.search(r"_c\(self\._list_spans_sync\(", body[1])
-                and re.search(r"self\._native\.list_spans\(", (ROOT / body[0]).read_text(errors="ignore"))
-                and re.search(r"\"span_id\"\s*:\s*r\[0\].*\"trace_id\"\s*:\s*r\[1\]", (ROOT / body[0]).read_text(errors="ignore"), re.S)):
-            return None
+        if sdk == "python" and re.search(r"_c\(self\._list_spans_sync\(", body[1]):
+            file_text = (ROOT / body[0]).read_text(errors="ignore")
+            has_native_fallbacks = (
+                re.search(r"def _list_spans_sync\b[\s\S]*?list_spans_with_parents[\s\S]*?list_spans\(", file_text)
+                is not None
+            )
+            maps_storage_rows = re.search(
+                r"['\"]span_id['\"]\s*:\s*r\[0\][\s\S]*?['\"]trace_id['\"]\s*:\s*r\[1\]",
+                file_text,
+            ) is not None
+            if has_native_fallbacks and maps_storage_rows:
+                return None
         return "does not only translate the Rust span result into the public host DTO"
     if allow_row and allow_row.get("mode") == "value_accessor":
         # Immutable option/result accessors and defensive DTO copies carry
         # host values but do not decide runtime behavior.
         if is_pure_getter(item, body) or re.fullmatch(
-            r"\{?\s*return\s+(?:this\.)?[A-Za-z_$][\w$]*(?:\.deepCopy\(\))?\s*;?\s*\}?", source.strip()
+            r"\{?\s*return\s+(?:(?:this|[A-Za-z_]\w*)\.)?[A-Za-z_$][\w$]*(?:\.deepCopy\(\))?\s*;?\s*\}?", source.strip()
         ):
-            return None
-        if (sdk == "python" and item.get("name") == "output"
-                and re.fullmatch(r"self\.output_payload\s*\(setattr\(self,\s*'output_payload',\s*val\),\s*None\)\[-1\]", body[1].strip())):
             return None
         return "is not a value accessor or defensive DTO copy"
     if allow_row and allow_row.get("mode") == "dto_conversion":
@@ -684,6 +853,18 @@ def validate_adapter_body(sdk: str, item: dict, body: tuple[str, str], allow_row
     if category == "async_callback":
         if reaches_native(sdk, item, checker, body[1]):
             return None
+        if (
+            sdk == "python"
+            and item.get("public_path") == "ish.integrations.protocols.mcp_server.MCPServer.run_stdio"
+            and "_handle_request_json" in body[1]
+            and checker.python_operation_reachable(
+                (ROOT / body[0]).read_text(errors="ignore"),
+                "_handle_request_json",
+                "MCPServer",
+                "mcp.server.dispatch",
+            )
+        ):
+            return None
         if re.search(r"(?:\b\w*(?:callback|handler|execute|generate|authorize|evaluator|subscriber|delegate|invoke)\s*\(|\.\w*(?:Execute|Invoke|Handler|Callback)\s*\()", source, re.I):
             return None
         if re.search(r"(?:policyEngine|policy_engine|onEvent|on_event|callback|handler|executeFn|execute_fn)", source, re.I) and re.search(r"(?:new\s+\w+|return\s+\w+\s*\(|return\s+new\s+\w+)", source):
@@ -694,9 +875,11 @@ def validate_adapter_body(sdk: str, item: dict, body: tuple[str, str], allow_row
     if category == "http_server":
         if reaches_native(sdk, item, checker, body[1]):
             return None
-        if name in {"start", "stop", "close", "port", "setApprovalWebhook", "serve_forever", "serve", "__call__"} and re.search(
+        if name.lower() in {"start", "stop", "close", "port", "setapprovalwebhook", "serve_forever", "serve", "__call__"} and re.search(
             r"(?:listener|server|socket|accept|serve_forever|shutdown|webhookUrl|publicBaseUrl|\.port|HTTPServer)", source, re.I
         ):
+            return None
+        if name == "address" and sdk == "typescript" and re.search(r"this\.server\??\.address\s*\(", body[1]):
             return None
         return "does not delegate request/response planning to Rust"
     if category == "storage_connector":
@@ -798,10 +981,27 @@ def _branch_count_uncached(sdk: str, item: dict, checker) -> int | None:
 
 
 def python_ast_branch_count(tree: ast.AST) -> int:
+    # A declaration's budget is its own control flow. Nested functions and
+    # lambdas are discovered and checked independently by the callable scan;
+    # including their bodies here would charge the same branches to both the
+    # enclosing method and the callback.
+    if isinstance(tree, ast.Module) and len(tree.body) == 1 and isinstance(
+        tree.body[0], (ast.FunctionDef, ast.AsyncFunctionDef)
+    ):
+        tree = tree.body[0]
     count = 0
-    for node in ast.walk(tree):
+    pending = [tree]
+    while pending:
+        node = pending.pop()
+        if node is not tree and isinstance(
+            node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
+        ):
+            continue
+        pending.extend(ast.iter_child_nodes(node))
         if isinstance(node, (ast.For, ast.AsyncFor, ast.While, ast.Match)):
             count += 1
+        elif isinstance(node, ast.Try):
+            count += 1 + len(node.handlers)
         elif isinstance(node, ast.If):
             if not is_guard_condition(ast.unparse(node.test)):
                 count += 1
@@ -812,6 +1012,8 @@ def python_ast_branch_count(tree: ast.AST) -> int:
             # Boolean short-circuit expressions can encode hidden policy
             # branches even without an explicit ``if`` statement.
             count += max(0, len(node.values) - 1)
+        elif isinstance(node, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
+            count += sum(len(generator.ifs) for generator in node.generators)
     return count
 
 
@@ -827,7 +1029,7 @@ def tree_sitter_branch_count(sdk: str, body: str) -> int:
     if sdk == "typescript":
         source = f"function __ish_gate__() {{\n{inner}\n}}"
         language = "typescript"
-        branch_types = {"if_statement", "for_statement", "for_in_statement", "while_statement", "switch_statement", "catch_clause", "ternary_expression"}
+        branch_types = {"if_statement", "for_statement", "for_in_statement", "while_statement", "switch_statement", "try_statement", "catch_clause", "ternary_expression"}
     elif sdk == "go":
         source = f"package gate\nfunc __ish_gate__() {{\n{inner}\n}}"
         language = "go"
@@ -835,20 +1037,41 @@ def tree_sitter_branch_count(sdk: str, body: str) -> int:
     elif sdk == "csharp":
         source = f"class __Gate {{ void __ish_gate__() {{\n{inner}\n}} }}"
         language = "csharp"
-        branch_types = {"if_statement", "for_statement", "foreach_statement", "while_statement", "switch_statement", "catch_clause", "conditional_expression"}
+        branch_types = {"if_statement", "for_statement", "foreach_statement", "while_statement", "switch_statement", "try_statement", "catch_clause", "conditional_expression"}
     elif sdk == "java":
         source = f"class __Gate {{ void __ish_gate__() {{\n{inner}\n}} }}"
         language = "java"
-        branch_types = {"if_statement", "for_statement", "enhanced_for_statement", "while_statement", "switch_statement", "switch_expression", "catch_clause", "ternary_expression"}
+        branch_types = {"if_statement", "for_statement", "enhanced_for_statement", "while_statement", "switch_statement", "switch_expression", "try_statement", "catch_clause", "ternary_expression"}
     else:
         return 0
     tree = get_parser(language).parse(source.encode("utf-8"))
     if tree.root_node.has_error:
         raise ValueError(f"could not parse {sdk} declaration body for wrapper-only AST check: {inner[:240]!r}")
+    nested_callable_types = {
+        "typescript": {"function_declaration", "method_definition", "arrow_function", "function_expression"},
+        "go": {"function_declaration", "method_declaration", "func_literal"},
+        "csharp": {"method_declaration", "constructor_declaration", "lambda_expression", "local_function_statement"},
+        "java": {"method_declaration", "constructor_declaration", "lambda_expression"},
+    }[sdk]
+    root_callable = next(
+        (
+            node
+            for node in walk_tree(tree.root_node)
+            if node.type in nested_callable_types
+            and node.child_by_field_name("name") is not None
+            and node.child_by_field_name("name").text.decode("utf-8", "replace")
+            == "__ish_gate__"
+        ),
+        None,
+    )
+    if root_callable is None:
+        raise ValueError(f"could not find wrapper-only synthetic callable for {sdk}")
     count = 0
-    pending = [tree.root_node]
+    pending = [root_callable]
     while pending:
         node = pending.pop()
+        if node is not root_callable and node.type in nested_callable_types:
+            continue
         pending.extend(node.named_children)
         if node.type not in branch_types:
             continue
@@ -1008,12 +1231,53 @@ def is_pure_getter(item: dict, body: tuple[str, str] | None) -> bool:
         # A missing body is not evidence of a getter. Treating it as one made
         # source-resolution failures look like harmless property accessors.
         return False
+
+
     source = body[1].strip()
     python_source = re.sub(r"^(?:@[A-Za-z_][\w.]*(?:\([^\n]*\))?\s*\n)+", "", source)
     if item.get("sdk") == "python" and python_source.startswith(("def ", "async def ")):
         try:
             parsed = ast.parse(python_source)
             fn = next(n for n in parsed.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)))
+            # A DTO-style property with a direct field getter and setter is
+            # still a value accessor. Recognize only the exact two-member
+            # shape; do not infer that arbitrary Python properties are DTOs.
+            if item.get("kind") == "property" and item.get("name") == fn.name:
+                source_tree = ast.parse((ROOT / body[0]).read_text(errors="ignore"))
+                owner = (item.get("type") or "").split(".")[-1]
+                cls = next((node for node in ast.walk(source_tree)
+                            if isinstance(node, ast.ClassDef) and node.name == owner), None)
+                setter = None
+                if cls is not None:
+                    for member in cls.body:
+                        if not isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                            continue
+                        if any(isinstance(decorator, ast.Attribute)
+                               and decorator.attr == "setter"
+                               and isinstance(decorator.value, ast.Name)
+                               and decorator.value.id == fn.name
+                               for decorator in member.decorator_list):
+                            setter = member
+                            break
+                getter_field = (
+                    len(fn.body) == 1 and isinstance(fn.body[0], ast.Return)
+                    and isinstance(fn.body[0].value, ast.Attribute)
+                    and isinstance(fn.body[0].value.value, ast.Name)
+                    and fn.body[0].value.value.id == "self"
+                )
+                setter_field = (
+                    setter is not None and len(setter.body) == 1
+                    and isinstance(setter.body[0], ast.Assign)
+                    and len(setter.body[0].targets) == 1
+                    and isinstance(setter.body[0].targets[0], ast.Attribute)
+                    and isinstance(setter.body[0].targets[0].value, ast.Name)
+                    and setter.body[0].targets[0].value.id == "self"
+                    and isinstance(setter.body[0].value, ast.Name)
+                    and len(setter.args.args) == 2
+                    and setter.body[0].value.id == setter.args.args[1].arg
+                )
+                if getter_field and setter_field and fn.body[0].value.attr == setter.body[0].targets[0].attr:
+                    return True
             if len(fn.body) == 1 and isinstance(fn.body[0], ast.Return):
                 value = fn.body[0].value
                 if (
@@ -1072,6 +1336,56 @@ def is_pure_getter(item: dict, body: tuple[str, str] | None) -> bool:
     ):
         return True
     return bool(re.fullmatch(r"(?:\{\s*)?(?:return\s+)?(?:this\.|self\.|s\.)?[A-Za-z_$][\w$]*(?:\s*,\s*nil)?(?:\s*;)?\s*\}?", source))
+
+
+def python_accessor_projects_rust_value(item: dict, body: tuple[str, str] | None) -> bool:
+    """Recognize a one-hop Python property projection from a PyO3 snapshot.
+
+    The getter must project one named field from a same-class property whose
+    body directly reads a native snapshot. This does not permit arbitrary
+    helper chains.
+    """
+    if item.get("sdk") != "python" or body is None:
+        return False
+    try:
+        getter_tree = ast.parse(textwrap.dedent(body[1]))
+        getter = next(
+            node for node in getter_tree.body
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        )
+    except (SyntaxError, StopIteration):
+        return False
+    if len(getter.body) != 1 or not isinstance(getter.body[0], ast.Return):
+        return False
+    projection = getter.body[0].value
+    if not (
+        isinstance(projection, ast.Subscript)
+        and isinstance(projection.value, ast.Attribute)
+        and isinstance(projection.value.value, ast.Name)
+        and projection.value.value.id == "self"
+        and isinstance(projection.slice, ast.Constant)
+        and isinstance(projection.slice.value, str)
+    ):
+        return False
+    property_name = projection.value.attr
+    source = ROOT / body[0]
+    try:
+        source_text = source.read_text()
+        tree = ast.parse(source_text)
+    except (OSError, SyntaxError):
+        return False
+    class_name = item.get("public_path", "").split(".")[-2:-1]
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.ClassDef) or (class_name and node.name != class_name[0]):
+            continue
+        for member in node.body:
+            if not isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)) or member.name != property_name:
+                continue
+            is_property = any(isinstance(decorator, ast.Name) and decorator.id == "property" for decorator in member.decorator_list)
+            if is_property:
+                text = ast.get_source_segment(source_text, member) or ""
+                return bool(re.search(r"self\._native\.[A-Za-z_]\w*\s*\(", text))
+    return False
 
 
 def python_assigned_lambda_body(source: str, name: str, owner: str | None) -> str | None:
@@ -1286,6 +1600,24 @@ def main() -> int:
         if row.get("sdk") not in SDK_NAMES or not source.is_file() or not str(source.resolve()).startswith(str(ROOT.resolve()) + "/"):
             raise ValueError(f"mutable-state allowlist path must name an SDK source file: {row!r}")
         state_rows[key] = row
+    private_symbols = {}
+    for row in allow_doc.get("private_symbols", []):
+        key = (row.get("sdk"), row.get("path"), row.get("name"))
+        budget = row.get("branch_budget", 3)
+        if (
+            key in private_symbols
+            or row.get("category") not in allow_doc["categories"]
+            or not row.get("reason", "").strip()
+            or not isinstance(budget, int)
+            or isinstance(budget, bool)
+            or budget < 0
+            or (budget > 3 and not row.get("branch_reason", "").strip())
+        ):
+            raise ValueError(f"invalid or duplicate private_symbols allowlist entry: {row!r}")
+        source = ROOT / row.get("path", "")
+        if row.get("sdk") not in SDK_NAMES or not source.is_file() or not str(source.resolve()).startswith(str(ROOT.resolve()) + "/"):
+            raise ValueError(f"private_symbols allowlist path must name an SDK source file: {row!r}")
+        private_symbols[key] = row
     checker = load_source_checker()
     errors: list[str] = []
 
@@ -1495,21 +1827,43 @@ def main() -> int:
     # Ban the high-risk local implementation primitives from all production
     # source files not explicitly named as unavoidable host adapters. Specific
     # symbols, rather than whole SDKs, may be exempted in wrapper_allowlist.json.
-    allowed_paths = {row.get("path") for row in allow_doc.get("files", [])}
     print("wrapper-only: scanning local-logic primitives", flush=True)
     for sdk in sorted(SDK_NAMES):
         for source in checker.source_files(ROOT / "sdks" / sdk):
             relative = source.relative_to(ROOT).as_posix()
-            if any(part.lower() in IGNORED_PARTS | {"examples", "cmd"} for part in source.parts):
+            # Conformance runners and API-probe utilities are verification
+            # programs, not SDK runtime code. Their loops and assertions test
+            # behavior; they do not ship as library implementation. Public
+            # SDK declarations are still covered by the inventory gate above.
+            if relative.startswith(("sdks/go/cmd/conformance/", "sdks/go/internal/apiprobe/")):
+                continue
+            if any(part.lower() in IGNORED_PARTS | {"examples"} for part in source.parts):
                 continue
             if source.name.endswith(("_test.go", "_test.py", "Tests.cs", "Test.java")):
-                continue
-            if relative in allowed_paths:
                 continue
             for name in module_mutable_state_names(source, sdk):
                 if (sdk, relative, name) not in state_rows:
                     errors.append(f"{relative}: module-level mutable state {name!r} is not an approved host adapter")
             code = strip_comments_and_literals(source.read_text(errors="ignore"), sdk)
+            if sdk == "python":
+                source_text = source.read_text(errors="ignore")
+                for binding in assigned_lambda_bindings(source_text):
+                    errors.append(f"{relative}: lambda-bound implementation {binding} must be a named function")
+                for name, line, branches in python_private_callable_branches(source_text):
+                    allow_private = private_symbols.get((sdk, relative, name))
+                    limit = allow_private.get("branch_budget", 3) if allow_private else 3
+                    if branches > limit:
+                        errors.append(
+                            f"{relative}:{line}: private/nested callable {name} has {branches} branches; portable policy must move to Rust"
+                        )
+            else:
+                for name, line, branches in tree_sitter_private_callable_branches(sdk, source):
+                    allow_private = private_symbols.get((sdk, relative, name))
+                    limit = allow_private.get("branch_budget", 3) if allow_private else 3
+                    if branches > limit:
+                        errors.append(
+                            f"{relative}:{line}: private/unexported callable or constructor {name} has {branches} branches; portable policy must move to Rust"
+                        )
             for label, pattern in FORBIDDEN_PATTERNS:
                 if pattern.search(code):
                     errors.append(f"{relative}: local {label} primitive found outside allowlist")

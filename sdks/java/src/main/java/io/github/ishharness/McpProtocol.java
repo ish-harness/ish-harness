@@ -214,6 +214,19 @@ public final class McpProtocol {
     return call("mcp.server.complete_result", request);
   }
 
+  JsonNode completeCallback(
+      JsonNode action, JsonNode result, String callbackError, String serverName, String serverVersion) {
+    Map<String, Object> request = new LinkedHashMap<>();
+    request.put("id", action.path("id"));
+    request.put("result", result);
+    request.put("action", action);
+    request.put("callback_error", callbackError != null);
+    request.put("callback_error_message", callbackError == null ? "" : callbackError);
+    if (serverName != null) request.put("server_name", serverName);
+    if (serverVersion != null) request.put("server_version", serverVersion);
+    return call("mcp.server.complete_result", request);
+  }
+
   public JsonNode serverError(JsonNode id, int code, String message) {
     return call("mcp.server.error", Map.of("id", id, "code", code, "message", message));
   }

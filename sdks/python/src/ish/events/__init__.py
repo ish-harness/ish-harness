@@ -1,13 +1,6 @@
 import json
 
 
-def _tc(fn, hdl=lambda _e: None, exc=BaseException):
-    try:
-        return fn()
-    except exc as e:
-        return hdl(e)
-
-
 async def _c(_v=None):
     return _v
 
@@ -192,13 +185,14 @@ class EventBus:
     def __del__(self):
         handle = getattr(self, "_handle", None)
         if handle:
-            _tc(lambda: _invoke_event("handle.close", {"handle": handle}))
+            try:
+                _invoke_event("handle.close", {"handle": handle})
+            except Exception:
+                pass
 
-    _events = property(
-        lambda self: [
-            self._decode_event(item) for item in _invoke_event("events.history", {"handle": self._handle})["events"]
-        ]
-    )
+    @property
+    def _events(self):
+        return [self._decode_event(item) for item in _invoke_event('events.history', {'handle': self._handle})['events']]
 
     @staticmethod
     def _decode_event(item: dict[str, Any]) -> ChannelEvent:
@@ -223,25 +217,17 @@ class EventBus:
     def unsubscribe(self, subscription: str) -> bool:
         return bool(_invoke_event("events.unsubscribe", {"subscription": subscription})["unsubscribed"])
 
-    publish_sync = lambda self, topic, payload, source=None: self._decode_event(
-        _invoke_event("events.publish", {"handle": self._handle, "topic": topic, "source": source, "payload": payload})["event"]
-    )
-    publish_batch = lambda self, events, source=None: [
-        self._decode_event(item)
-        for item in _invoke_event("events.publish_batch", {"handle": self._handle, "source": source, "events": [{"topic": t, "payload": p} for t, p in events]})["events"]
-    ]
-    publish = lambda self, topic, payload, source=None: _c(
-        self.publish_sync(topic, payload, source=source)
-    )
+    def publish_sync(self, topic, payload, source=None):
+        return self._decode_event(_invoke_event('events.publish', {'handle': self._handle, 'topic': topic, 'source': source, 'payload': payload})['event'])
+    def publish_batch(self, events, source=None):
+        return [self._decode_event(item) for item in _invoke_event('events.publish_batch', {'handle': self._handle, 'source': source, 'events': [{'topic': t, 'payload': p} for (t, p) in events]})['events']]
+    def publish(self, topic, payload, source=None):
+        return _c(self.publish_sync(topic, payload, source=source))
 
-    get_inbox_messages = lambda self, agent_name, since_timestamp=0.0: [
-        self._decode_event(item)
-        for item in _invoke_event("events.inbox", {"handle": self._handle, "agent": agent_name, "since_timestamp": since_timestamp})["events"]
-    ]
-    poll_inbox = lambda self, agent_name, unread_only=None: [
-        self._decode_event(item)
-        for item in _invoke_event("events.inbox", {"handle": self._handle, "agent": agent_name, "unread_only": unread_only})["events"]
-    ]
+    def get_inbox_messages(self, agent_name, since_timestamp=0.0):
+        return [self._decode_event(item) for item in _invoke_event('events.inbox', {'handle': self._handle, 'agent': agent_name, 'since_timestamp': since_timestamp})['events']]
+    def poll_inbox(self, agent_name, unread_only=None):
+        return [self._decode_event(item) for item in _invoke_event('events.inbox', {'handle': self._handle, 'agent': agent_name, 'unread_only': unread_only})['events']]
 
     def get_tools(self, agent_name: Optional[str] = None) -> list[Tool]:
         descriptors = _invoke_event("events.agent_tools", {"agent_name": agent_name})["tools"]

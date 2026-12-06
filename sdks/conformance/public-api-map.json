@@ -22,6 +22,16 @@
       "rust_capability": "synchronous-subagents",
       "side_effects": "Normalizes or prepares a delegation, configures a Rust-owned child run, projects source data through shared context, and may record child trace/span state."
     },
+    "0007f3f93b4dc08085f7f52537bd7e80312458bb7d9d09b39336a036941f8779": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or transport behavior is governed by the host adapter contract; Rust owns shared route and response decisions.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Host transport adapter, callback interface, type carrier, or disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host transport or resource bridge only; portable decisions are delegated to Rust operations."
+    },
     "00096950688dad7756fd15a7ba4aac000254ee56416bdec8e9476a5179216242": {
       "classification": "portable",
       "contract_ids": [
@@ -535,6 +545,16 @@
       ],
       "reason": "This declaration adapts host-language state or runtime execution into a Rust-owned request and contains no shared policy/state transition itself.",
       "side_effects": "Host-side request/configuration or callback adapter state; Rust receives the normalized request at the named operation boundary."
+    },
+    "02699b89ecbdf3098e471730893e868246692c038073385f1f90cb6ed52386f2": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates and executes the shared operation; the SDK maps the standard ABI error envelope.",
+      "host_contract_ids": [],
+      "rust_capability": "a2a.endpoint.unregister",
+      "side_effects": "Delegates the operation to the shared Rust implementation."
     },
     "026dd61301ccb2620ecf09c851afbca69309810ecbc879f9dd6ce94a3b0253dd": {
       "classification": "portable",
@@ -1579,6 +1599,16 @@
       "host_contract_ids": [],
       "rust_capability": "workflow.reconcile_claim",
       "side_effects": "Reads or writes durable workflow step/snapshot state; completed steps replay stored output, and callbacks execute only when a Rust claim permits them."
+    },
+    "0738b349118821e07abe29578cc7985e5c4850def886c92b6fa104743d9a358e": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or transport behavior is governed by the host adapter contract; Rust owns shared route and response decisions.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Host transport adapter, callback interface, type carrier, or disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host transport or resource bridge only; portable decisions are delegated to Rust operations."
     },
     "076daf28e2c0c66ebfa15c732ac798a1017970ac43b648052d25cfa17d21ef7a": {
       "classification": "portable",
@@ -3157,6 +3187,17 @@
       "rust_capability": "document_index.inspect",
       "side_effects": "Reads the Rust-owned index without changing indexed source data."
     },
+    "0d9f7f0cf4c01a9746870f21e6df1a9fcb973ce43bd6b5fee9042706c645c3ba": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Constructor stores caller-owned host references; Rust operation errors occur when methods are invoked.",
+      "host_contract_ids": [
+        "host.dto-and-builder-bindings"
+      ],
+      "reason": "The constructor only stores host handles and does not validate portable state.",
+      "rust_capability": "context.agent_tools",
+      "side_effects": "Allocates a host-language facade without mutating runtime state."
+    },
     "0dacc734cc86d51f2f073094e458ea3b45105b857d4ef21f37d95c0002b32851": {
       "classification": "portable",
       "contract_ids": [
@@ -4121,6 +4162,16 @@
       "reason": "Python module re-export declaration; importing the type does not itself invoke a Rust operation, and runtime behavior is on the owning members.",
       "side_effects": "Exposes a Python type object; no harness state mutation."
     },
+    "11eb38e4be1d5f15eb49ef83d3ae2a743885d1d77cec616a64e530fba3e480c2": {
+      "classification": "portable",
+      "contract_ids": [
+        "workflow.host-callback-approval-resume"
+      ],
+      "error_behavior": "Rust rejects invalid or stale claim settlement requests.",
+      "host_contract_ids": [],
+      "rust_capability": "approval.resume.settle",
+      "side_effects": "Rust updates the claimed approval outcome and persisted snapshot."
+    },
     "11f14226ffc650cf1a80360a1d2f1388bfffdb3e7426c17a506662ed6c216666": {
       "classification": "portable",
       "contract_ids": [
@@ -4775,6 +4826,16 @@
       "rust_capability": "otel.project",
       "side_effects": "Delegates the operation to Rust; no Go-owned policy or state transition."
     },
+    "14fabe0d79431b12cbfd6a0153b417001dba93bbcb2defad3d9b77977a624f76": {
+      "classification": "portable",
+      "contract_ids": [
+        "security.permissions-and-data-policy"
+      ],
+      "error_behavior": "Rust request parsing applies the sovereign default and secret-masking policy.",
+      "host_contract_ids": [],
+      "rust_capability": "agent.run",
+      "side_effects": "Rust operation owns the observable state transition; C# maps its result through the documented wrapper."
+    },
     "14fe04c0723828ee1a85bbe7e809a44ad6d8d95828d095e5d5cf129ac7737d3e": {
       "classification": "host-specific",
       "contract_ids": [],
@@ -4853,7 +4914,7 @@
       ],
       "error_behavior": "Invalid request handling follows Rust dispatch; callback failures are returned using MCP JSON-RPC error/result envelopes as implemented by the Python server adapter.",
       "host_contract_ids": [],
-      "rust_capability": "mcp.server.complete_tool",
+      "rust_capability": "mcp.server.complete_result",
       "side_effects": "Rust dispatches MCP actions and Python tool/resource/prompt callbacks execute as configured."
     },
     "15ae6aa599b0e250a39ce1538886050bc11af22aef2a7e5a193cde16b50c645f": {
@@ -5085,6 +5146,16 @@
       ],
       "reason": "Language host runtime lifecycle, object equality, string formatting, or context manager protocol (typescript).",
       "side_effects": "None or releases host-managed wrapper resources."
+    },
+    "16658f5b1250601f2e18811ed543bb9096339f0547d908a834d2445f713fc83f": {
+      "classification": "portable",
+      "contract_ids": [
+        "workflow.host-callback-approval-resume"
+      ],
+      "error_behavior": "Rust ABI schema and handler errors propagate; local closed-handle guards remain TypeScript errors.",
+      "host_contract_ids": [],
+      "rust_capability": "approval.resume.begin",
+      "side_effects": "Delegates to Rust ABI operation `approval.resume.begin`; portable behavior is governed by contract `workflow.host-callback-approval-resume`."
     },
     "167087b70131307098bfbe7d8994da27a75caf9eabcf39d2dd2a56ff4b730e4c": {
       "classification": "host-specific",
@@ -6239,6 +6310,16 @@
       "reason": "This declaration adapts host-language state or runtime execution into a Rust-owned request and contains no shared policy/state transition itself.",
       "side_effects": "Host-side request/configuration or callback adapter state; Rust receives the normalized request at the named operation boundary."
     },
+    "1b90b30e9ee75cf3bcb96ccbee1dbacbcdf23d4b634c21de877157088e4ea6a3": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or transport behavior is governed by the host adapter contract; Rust owns shared route and response decisions.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Host transport adapter, callback interface, type carrier, or disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host transport or resource bridge only; portable decisions are delegated to Rust operations."
+    },
     "1bb85ca390207ad9f9856bf337a237086a228f2520c93dec522be0e7ccd4f793": {
       "classification": "host-specific",
       "contract_ids": [],
@@ -7021,6 +7102,16 @@
       "rust_capability": "handle.close",
       "side_effects": "Delegates to Rust ABI operation `handle.close`; portable behavior is governed by contract `context.blob-and-lww-scratchpad`."
     },
+    "1f2edb45821d1b945aa137d69c6bba918b146492063e02bc804569b9ece4a820": {
+      "classification": "portable",
+      "contract_ids": [
+        "protocols.mcp-acp-a2a-agui-core"
+      ],
+      "error_behavior": "Rust validates and executes the operation; binding errors use the shared operation envelope.",
+      "host_contract_ids": [],
+      "rust_capability": "a2a.endpoint.register",
+      "side_effects": "Delegates the portable state transition or computation to the shared Rust implementation."
+    },
     "1f3cbc716664cbd780455e1899d2bda292b0af29e2c09e77e09110f42e02216f": {
       "classification": "portable",
       "contract_ids": [
@@ -7222,6 +7313,16 @@
       "rust_capability": "skills.activate",
       "side_effects": "Delegates to Rust ABI operation `skills.activate`; portable behavior is governed by contract `skills.catalog-and-activation`."
     },
+    "201a185ee10868278d2af4af1215bf2dc43b4a4eb380546cb00ebc43913f5d37": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or transport behavior is governed by the host adapter contract; Rust owns shared route and response decisions.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Host transport adapter, callback interface, type carrier, or disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host transport or resource bridge only; portable decisions are delegated to Rust operations."
+    },
     "20213446f068f18d0072640a9c2e1664b04d879274ad14f7cbcd67bbc840295f": {
       "classification": "host-specific",
       "contract_ids": [],
@@ -7262,15 +7363,15 @@
       "reason": "Compiler-generated .NET record/value member (equality, hash, deconstruction, clone, or formatting); this language-runtime behavior has no distinct Rust capability.",
       "side_effects": "No Rust state or external side effect; the member compares, hashes, copies, or formats the managed value."
     },
-    "203b86fb77ace2a4a35699238f9ac6be69e0d7afea6c46888ccb08cf30a19050": {
-      "classification": "host-specific",
-      "contract_ids": [],
-      "error_behavior": "Standard language host object protocol; no external side effects or Rust operational boundary.",
-      "host_contract_ids": [
-        "host.protocol-callback-adapters"
+    "203f5716a042f04ee13fbeb6218a4f5cbd8a17558aad3650e9054b017f367535": {
+      "classification": "portable",
+      "contract_ids": [
+        "workflow.host-callback-approval-resume"
       ],
-      "reason": "Language host runtime lifecycle, object equality, string formatting, or context manager protocol (python).",
-      "side_effects": "None or releases host-managed wrapper resources."
+      "error_behavior": "Rust revision/claim conflict results are surfaced as an IshException by the C# wrapper.",
+      "host_contract_ids": [],
+      "rust_capability": "approval.resume.save_progress",
+      "side_effects": "Rust operation owns the observable state transition; C# maps its result through the documented wrapper."
     },
     "203fe485262f78906d6d5258e45b0b7dc51ac7b01800c4e137e5a8e4412324fe": {
       "classification": "host-specific",
@@ -7432,6 +7533,16 @@
       ],
       "reason": "C# adapter construction and callback orchestration container; individual Rust-backed operations are mapped on their own rows.",
       "side_effects": "No independent Rust state transition."
+    },
+    "20e1d1789c5ead5fff6093b84115ce8b14e1d2277a814598a257ac8ed86bd3a7": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust handle lifecycle errors are returned through the standard ABI error mapping.",
+      "host_contract_ids": [],
+      "rust_capability": "handle.close",
+      "side_effects": "Releases the Rust-owned handle."
     },
     "20f59109ab5019da9e0954aa3102c90c92ea39e41ad374e974de6ef39c046f07": {
       "classification": "host-specific",
@@ -8487,6 +8598,16 @@
       "reason": "This declaration adapts host-language state or runtime execution into a Rust-owned request and contains no shared policy/state transition itself.",
       "side_effects": "Host-side request/configuration or callback adapter state; Rust receives the normalized request at the named operation boundary."
     },
+    "25208d648c6f3ade7de03c65599a1777be91aca138b106bdb0aea0117e5053f1": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback/transport errors propagate through the binding; Rust owns portable execution decisions.",
+      "host_contract_ids": [
+        "host.http-server-adapters"
+      ],
+      "reason": "Creates the Python HTTP transport adapter; request and response decisions are delegated to Rust.",
+      "side_effects": "Host adapter construction or callback registration only."
+    },
     "2520c991eeac858b5441928f2803c67e634a82d360228facb4e2fcb0fd34cdff": {
       "classification": "host-specific",
       "contract_ids": [],
@@ -8847,16 +8968,6 @@
       "reason": "This declaration constructs, exposes, or adapts host-language value state and does not implement a shared Rust decision or transition.",
       "side_effects": "Host DTO/adapter state only; no Rust operation is invoked by this declaration."
     },
-    "2679b68a8d90c8ef8dba47804471ba3c3e5e8f266ccf0c6bec129534da7a3178": {
-      "classification": "portable",
-      "contract_ids": [
-        "persistence.data-roundtrip"
-      ],
-      "error_behavior": "Connector limit and revision values are range-checked without silent narrowing; unsupported legacy host connector ranges fail explicitly.",
-      "host_contract_ids": [],
-      "rust_capability": "persistence-adapters",
-      "side_effects": "Invokes host StorageConnector callbacks for Rust-owned persistence records."
-    },
     "267f79137ca23473f822be4d8948b41865b3c41c4544e5ebd3924b086fe35ca1": {
       "classification": "portable",
       "contract_ids": [
@@ -9207,6 +9318,16 @@
       "rust_capability": "mcp.client.catalog",
       "side_effects": "Dispatches or serializes protocol messages/events through the shared Rust protocol engine."
     },
+    "27cb87ac678369811e9b6397bd97ac7714f509205319e79e36fb8216767d81db": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust handle lifecycle errors are returned through the standard ABI error mapping.",
+      "host_contract_ids": [],
+      "rust_capability": "handle.close",
+      "side_effects": "Releases the Rust-owned handle."
+    },
     "27d0d30d6c007e4ecca5658fa0f15beaffacc27cfd5092a4d0a5d89fe5bfbef0": {
       "classification": "portable",
       "contract_ids": [
@@ -9541,6 +9662,16 @@
       "reason": "java idiomatic convenience, type descriptor, or host integration helper for IshClient.",
       "side_effects": "Executes host-language adapter logic."
     },
+    "292ea3ef80a660a6275b2308086b822ccef3f816770f9443a803cad2f4dd7939": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates and executes the shared operation; the SDK maps the standard ABI error envelope.",
+      "host_contract_ids": [],
+      "rust_capability": "a2a.endpoint.unregister",
+      "side_effects": "Delegates the operation to the shared Rust implementation."
+    },
     "294369fc4d5ecb1a560750c4c70a126f89e5d7001b0f63a4d2cd6f7397806171": {
       "classification": "host-specific",
       "contract_ids": [],
@@ -9823,6 +9954,16 @@
       "reason": "Compiler-generated .NET record/value member (equality, hash, deconstruction, clone, or formatting); this language-runtime behavior has no distinct Rust capability.",
       "side_effects": "No Rust state or external side effect; the member compares, hashes, copies, or formats the managed value."
     },
+    "2abcc407dff764c5fc750a11d7f0fe75461b66fe6600a73a868a19b84155931c": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or resource-lifecycle behavior remains specific to the host language.",
+      "host_contract_ids": [
+        "host.dto-and-builder-bindings"
+      ],
+      "reason": "Host callback/type carrier or documented disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host value or resource adapter only."
+    },
     "2ac70ce0b7a978388f40caa4399756ea0bc47c6241c31b3202e684a24ddd8b32": {
       "classification": "host-specific",
       "contract_ids": [],
@@ -9993,6 +10134,16 @@
       "reason": "typescript idiomatic convenience, type descriptor, or host integration helper for ish.",
       "side_effects": "Executes host-language adapter logic."
     },
+    "2b32bdbdde894e17d61094dfb94129c20c1de00c53e0ea4bdfd50d3ec3b4c038": {
+      "classification": "portable",
+      "contract_ids": [
+        "context.agent-tools"
+      ],
+      "error_behavior": "Rust returns canonical context/Blackboard tool descriptors and schemas for the requested options.",
+      "host_contract_ids": [],
+      "rust_capability": "context.agent_tools",
+      "side_effects": "Returns canonical Rust-owned context tool descriptors."
+    },
     "2b3f3206f317a2abc76cd5eeca0345a47da7bc1cb910a7e0a99b4f2a514fc645": {
       "classification": "portable",
       "contract_ids": [
@@ -10124,6 +10275,16 @@
       "host_contract_ids": [],
       "rust_capability": "workflow.graph.validate",
       "side_effects": "Builds or validates a declarative workflow specification; execution and persistence effects are owned by the shared Rust workflow engine."
+    },
+    "2be316c3d60653e4ebfcf4437a586ba8bcb7e018394d01d842ea96564278bc9e": {
+      "classification": "portable",
+      "contract_ids": [
+        "agent.context-compaction"
+      ],
+      "error_behavior": "Python JSON serialization rejects unsupported/non-finite message values; Rust compaction errors surface through the binding.",
+      "host_contract_ids": [],
+      "rust_capability": "context.compact_messages",
+      "side_effects": "Calls the shared Rust message-compaction operation and returns reconstructed Python ChatMessage values; no persistence or I/O."
     },
     "2bf83e900bf0cd4f006cb3693e3f345f3508f7e59d72b069bb2fe94fffe3d47a": {
       "classification": "portable",
@@ -10677,6 +10838,16 @@
       "rust_capability": "tool-contracts-array-fanout",
       "side_effects": "Provides the JSON parameter schema used for model tool requests and Rust argument validation."
     },
+    "2e06b60c18e3ce207660dbd7b0d81a12aec48d900a3ba31233366f62d38e0edc": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or transport behavior is governed by the host adapter contract; Rust owns shared route and response decisions.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Host transport adapter, callback interface, type carrier, or disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host transport or resource bridge only; portable decisions are delegated to Rust operations."
+    },
     "2e0f0d94657341dc586059afbfe17956740a44be3238aa6ce228b153428c9480": {
       "classification": "host-specific",
       "contract_ids": [],
@@ -10786,6 +10957,16 @@
       "host_contract_ids": [],
       "rust_capability": "tool-contracts-array-fanout",
       "side_effects": "Sets read-only eligibility for tool scheduling; false excludes the tool from the read-only batch path."
+    },
+    "2e9e833889ed844b4559f75272a7011a729722eafe8aa1e1a18fe6b13ba7a74b": {
+      "classification": "portable",
+      "contract_ids": [
+        "portable.rust-helper-operations"
+      ],
+      "error_behavior": "The PyO3 binding maps serialization failures to the standard Python error; schema minification behavior is implemented by ish-core.",
+      "host_contract_ids": [],
+      "rust_capability": "portable-rust-helper-operations",
+      "side_effects": "Returns a minified JSON Schema using the shared Rust schema helper."
     },
     "2eb06df6b1cea0d6f8a1d191d37263ef7d7640839f0d3979a9cd8265f915cee7": {
       "classification": "portable",
@@ -11260,6 +11441,16 @@
       "reason": "csharp idiomatic convenience, type descriptor, or host integration helper for MemorySearchResult.",
       "side_effects": "Executes host-language adapter logic."
     },
+    "3112a86fb548b9b6d739bf7f5130a21026693a8b59ed850f5b773c5c52f6ea02": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or transport behavior is governed by the host adapter contract; Rust owns shared route and response decisions.",
+      "host_contract_ids": [
+        "host.dto-and-builder-bindings"
+      ],
+      "reason": "Host transport adapter, callback interface, type carrier, or disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host transport or resource bridge only; portable decisions are delegated to Rust operations."
+    },
     "3117fcb6540cb1f1abd203235e6fd6b319be579f368305a3346db74431fd3703": {
       "classification": "host-specific",
       "contract_ids": [],
@@ -11502,6 +11693,16 @@
       "reason": "Host-language event or delivery-diagnostic DTO shape for typescript; event state and matching are provided by Rust operations, and this declaration does not perform local callback delivery.",
       "side_effects": "No effect from declaration or data access alone. Callback registration stores a host callable; publishing a matching event invokes it and may update the wrapper-owned bounded failure buffer. Event creation and topic matching are Rust-backed."
     },
+    "322862554822243e3a5b27b7954cf01ffc38070ed46a5d0e40764bc078619640": {
+      "classification": "portable",
+      "contract_ids": [
+        "agent.model-provider"
+      ],
+      "error_behavior": "Rust operation or binding errors are returned through the standard Python exception mapping.",
+      "host_contract_ids": [],
+      "rust_capability": "model.supports_temperature",
+      "side_effects": "Rust determines whether the selected model accepts a temperature parameter."
+    },
     "322e7f13509f3d7e3059d4ce21afaf47ba35643c16e56d2bb49a9748e84d9edb": {
       "classification": "host-specific",
       "contract_ids": [],
@@ -11611,6 +11812,16 @@
       ],
       "reason": "Executes or queries a local filesystem, process, kernel isolation backend, or WASI runtime; behavior depends on host and configured backend.",
       "side_effects": "May access or modify files under the configured root, launch a process, or execute guest code and consume host resources."
+    },
+    "327ccc5a235ab073089ea746c932822bdf565c54990e3adf0f8142f697343567": {
+      "classification": "portable",
+      "contract_ids": [
+        "protocols.mcp-acp-a2a-agui-core"
+      ],
+      "error_behavior": "Invalid construction parameters surface through PyO3.",
+      "host_contract_ids": [],
+      "rust_capability": "acp.create",
+      "side_effects": "Creates Rust ACP session-manager state."
     },
     "327e18e7cae0581e0953969ac09e1ebaa8161ab43968c2f55acab180a1e2b3ef": {
       "classification": "portable",
@@ -12284,6 +12495,16 @@
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Dispatches or configures agent execution and tool invocations via the Rust runner."
+    },
+    "34ecf3f593655e701ca7f2bdab71377a338e901460035b4e3f686a17ba5984d1": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or transport behavior is governed by the host adapter contract; Rust owns shared route and response decisions.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Host transport adapter, callback interface, type carrier, or disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host transport or resource bridge only; portable decisions are delegated to Rust operations."
     },
     "34f56992c6882c331c9846557d6b68975829d6c21c70113fdb2f1955b5916477": {
       "classification": "portable",
@@ -13610,6 +13831,16 @@
       "rust_capability": "data.blob.clear",
       "side_effects": "Uses the shared Rust BlobTable: creates/releases its handle, reads/writes/deletes content-addressed blobs, or updates/query cache and metadata state as defined by the operation."
     },
+    "3ad9de7597544504b1ea2cb1ab5a619fca0776a8e375ed4db1d984f1c7f96566": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or transport behavior is governed by the host adapter contract; Rust owns shared route and response decisions.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Host transport adapter, callback interface, type carrier, or disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host transport or resource bridge only; portable decisions are delegated to Rust operations."
+    },
     "3ae932ea334d3b80ffdb8559a80ba5645d1a34a7bfb75a4df9fa690520270264": {
       "classification": "host-specific",
       "contract_ids": [],
@@ -13772,6 +14003,16 @@
       "host_contract_ids": [],
       "rust_capability": "data_policy.sanitize",
       "side_effects": "Returns a sanitized payload; does not mutate the registered policy."
+    },
+    "3bd7db928013db9cd307eab786be0e8e9136902031992f03d72adff3b7c43a1a": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or resource-lifecycle behavior remains specific to the host language.",
+      "host_contract_ids": [
+        "host.dto-and-builder-bindings"
+      ],
+      "reason": "Host callback/type carrier or documented disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host value or resource adapter only."
     },
     "3bfc2c3f7d328d8c32567819f33f397e3b09e50507be2d9086629e6fc7193f4a": {
       "classification": "host-specific",
@@ -14047,6 +14288,16 @@
       "reason": "java idiomatic convenience, type descriptor, or host integration helper for SkillCatalog.",
       "rust_capability": "skills-progressive-activation",
       "side_effects": "Executes host-language adapter logic."
+    },
+    "3d00362e251695de3e5d4a1fbf59cbe2fcd251c32ba71a72c5ea4e2583608b58": {
+      "classification": "portable",
+      "contract_ids": [
+        "security.permissions-and-data-policy"
+      ],
+      "error_behavior": "Rust request parsing applies the sovereign default and secret-masking policy.",
+      "host_contract_ids": [],
+      "rust_capability": "agent.run",
+      "side_effects": "Rust operation owns the observable state transition; C# maps its result through the documented wrapper."
     },
     "3d04525a22f22e732d25cb50814fa85949dac0372220fee4c5e0b00a5d7db2b8": {
       "classification": "portable",
@@ -14470,6 +14721,16 @@
       "host_contract_ids": [],
       "rust_capability": "data_policy.check",
       "side_effects": "Enforces data plane masking or permissions verification in Rust."
+    },
+    "3ec1841338b7d23048c9d949e1a7d4bcb7254ded1d6e3d103e2b007349a44295": {
+      "classification": "portable",
+      "contract_ids": [
+        "workflow.host-callback-approval-resume"
+      ],
+      "error_behavior": "Rust reports missing snapshots, claim conflicts, or environment verification failures.",
+      "host_contract_ids": [],
+      "rust_capability": "approval.resume.inspect",
+      "side_effects": "Reads the snapshot and returns Rust-planned resume state."
     },
     "3ec90e0afd784720134dbfec98045f7f5525a0880e3c1bcbadec3f02fc3c26a4": {
       "classification": "portable",
@@ -15929,7 +16190,7 @@
       ],
       "error_behavior": "Rust returns MCP JSON-RPC validation/dispatch errors with protocol error codes; adapter binding/transport errors remain host errors.",
       "host_contract_ids": [],
-      "rust_capability": "mcp.server.dispatch",
+      "rust_capability": "mcp.server.complete_result",
       "side_effects": "Builds or dispatches MCP JSON-RPC messages/catalogues/results through the Rust MCP capability; caller handlers may add host effects."
     },
     "448136d091b872218982ef94c5bf0bbf9a1de63c951f19707544bcbd8f19af4f": {
@@ -16211,6 +16472,16 @@
       ],
       "reason": "The wrapper owns host object disposal while Rust owns exporter state and handle cleanup.",
       "side_effects": "Calls handle.close to cancel pending Rust exporter work and release the exporter handle."
+    },
+    "45b3e74ad1618680e26628ec364038178b786cd706325f6f3d1ba039d0b55969": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or transport behavior is governed by the host adapter contract; Rust owns shared route and response decisions.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Host transport adapter, callback interface, type carrier, or disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host transport or resource bridge only; portable decisions are delegated to Rust operations."
     },
     "45c058523ffd21604e278f99db1b36c1c04ca67003a281b98f9661f3cdbb3217": {
       "classification": "portable",
@@ -17872,6 +18143,16 @@
       ],
       "reason": "This declaration adapts host-language state or runtime execution into a Rust-owned request and contains no shared policy/state transition itself.",
       "side_effects": "Host-side request/configuration or callback adapter state; Rust receives the normalized request at the named operation boundary."
+    },
+    "4d0036e940d5ccbe975ba98f73b17c535d383038fc20094122d1cdcae7d814ba": {
+      "classification": "portable",
+      "contract_ids": [
+        "workflow.host-callback-approval-resume"
+      ],
+      "error_behavior": "Rust rejects invalid or stale claim settlement requests.",
+      "host_contract_ids": [],
+      "rust_capability": "approval.resume.settle",
+      "side_effects": "Rust updates the claimed approval outcome and persisted snapshot."
     },
     "4d054797e407a78906f048d404adadb864af2ca31a9b86e0d46e6c3ac2e4c169": {
       "classification": "portable",
@@ -20189,14 +20470,14 @@
       "side_effects": "Reads the host-side value only; no Rust call or mutation."
     },
     "565ca1bce0da41cce2aa6895519700f1e3044f7edbba9bc667ef86485d154705": {
-      "classification": "portable",
-      "contract_ids": [
-        "workflow.host-callback-approval-resume"
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Python callable metadata errors are raised before a Rust callback can be registered.",
+      "host_contract_ids": [
+        "host.workflow-durable-step-adapters"
       ],
-      "error_behavior": "Rust rejects missing/stale snapshots, invalid step claims, and unsupported reconciliation resolutions; approval-required is represented as persisted workflow state.",
-      "host_contract_ids": [],
-      "rust_capability": "workflows-checkpoints-approval-resume",
-      "side_effects": "Reads or writes durable workflow step/snapshot state; completed steps replay stored output, and callbacks execute only when a Rust claim permits them."
+      "reason": "Python decorator syntax binds a host callable to a Workflow DTO; Rust owns workflow state and invokes the callback only when requested.",
+      "side_effects": "Creates a host callback descriptor only."
     },
     "565df356a4093f51ea0f11c44baf142aeb9c6a26522b8162cc5c384091f13be0": {
       "classification": "host-specific",
@@ -21164,6 +21445,16 @@
       "host_contract_ids": [],
       "rust_capability": "data_policy.check",
       "side_effects": "Enforces data plane masking or permissions verification in Rust."
+    },
+    "5a287519758a8dc85b1f286f75bbf0bf7ce4df69f4de0be8ec5ea0f6ee05317a": {
+      "classification": "portable",
+      "contract_ids": [
+        "environment.integrity-fingerprint"
+      ],
+      "error_behavior": "Rust operation or binding errors are returned through the standard Python exception mapping.",
+      "host_contract_ids": [],
+      "rust_capability": "env.verify",
+      "side_effects": "Rust compares the supplied fingerprint against the current environment and returns drift details."
     },
     "5a35531cc5138760edc130904c4ebdbabab385cf6050c711917c8c0b6440de80": {
       "classification": "portable",
@@ -22249,6 +22540,16 @@
       "rust_capability": "context.agent_tools",
       "side_effects": "Returns Rust-owned Blackboard tool descriptors."
     },
+    "5f08e5657da53ced04996a56cb08568a1f3b118f19404d6dd088af3525789b78": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or transport behavior is governed by the host adapter contract; Rust owns shared route and response decisions.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Host transport adapter, callback interface, type carrier, or disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host transport or resource bridge only; portable decisions are delegated to Rust operations."
+    },
     "5f0a203fbe0d1e2112e54b76354aaf218519c5cd9cb21921a49a9f765e2cd12d": {
       "classification": "portable",
       "contract_ids": [
@@ -22563,6 +22864,16 @@
       ],
       "reason": "This declaration constructs, exposes, or adapts host-language value state and does not implement a shared Rust decision or transition.",
       "side_effects": "Host DTO/adapter state only; no Rust operation is invoked by this declaration."
+    },
+    "60efd52481fa0ba37930b9314fdf9b40f4281788bd54fd141741ff4cf7ade44d": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or transport behavior is governed by the host adapter contract; Rust owns shared route and response decisions.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Host transport adapter, callback interface, type carrier, or disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host transport or resource bridge only; portable decisions are delegated to Rust operations."
     },
     "60f73086902848c85241b5f37f2a2af5fb917d9eaf1e01a0b13a9ffd3e0c9a2d": {
       "classification": "host-specific",
@@ -23667,6 +23978,17 @@
       "reason": "Compiler-generated .NET record/value member (equality, hash, deconstruction, clone, or formatting); this language-runtime behavior has no distinct Rust capability.",
       "side_effects": "No Rust state or external side effect; the member compares, hashes, copies, or formats the managed value."
     },
+    "658e9859c0e167edd53b4c82693d7cd07f05148865c0a1d131ecb9760d8ba40a": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Constructor stores caller-owned host references; Rust operation errors occur when methods are invoked.",
+      "host_contract_ids": [
+        "host.dto-and-builder-bindings"
+      ],
+      "reason": "The constructor only stores host handles and does not validate portable state.",
+      "rust_capability": "approval.resume.inspect",
+      "side_effects": "Allocates a host-language facade without mutating runtime state."
+    },
     "65a417ed9a7fa8d511b8deec3f97bef945c991429a1eeda925ab3cc39fcd9d4a": {
       "classification": "portable",
       "contract_ids": [
@@ -23756,6 +24078,16 @@
       "host_contract_ids": [],
       "rust_capability": "bm25.search",
       "side_effects": "Reads or updates a Rust-owned BM25 index through the shared ABI; close releases its handle."
+    },
+    "66066205f5f6ee82fc36c743a402b800fc87b3282603759c9a3def0fbd30c92d": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or transport behavior is governed by the host adapter contract; Rust owns shared route and response decisions.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Host transport adapter, callback interface, type carrier, or disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host transport or resource bridge only; portable decisions are delegated to Rust operations."
     },
     "660de0cbcc12964dabf2e4afc936d5ab40e191a9d8d2f80a9e449b94f3b9b9f9": {
       "classification": "portable",
@@ -24612,6 +24944,16 @@
       "host_contract_ids": [],
       "rust_capability": "context.delete",
       "side_effects": "Returns Rust-defined context/blackboard tool specifications for this handle."
+    },
+    "6a17d739f1d0292bf83b7b02ef7b6b92a80703ec08f4bf17eee57df0470584fa": {
+      "classification": "portable",
+      "contract_ids": [
+        "workflow.host-callback-approval-resume"
+      ],
+      "error_behavior": "Rust revision/claim conflict results are surfaced as an IshException by the C# wrapper.",
+      "host_contract_ids": [],
+      "rust_capability": "approval.resume.save_progress",
+      "side_effects": "Rust operation owns the observable state transition; C# maps its result through the documented wrapper."
     },
     "6a1d0a3e92263d4985a336dfe03440f515ff87f20e67e6314dd35fb675e8f729": {
       "classification": "portable",
@@ -25871,6 +26213,16 @@
       "reason": "This method supplies a JavaScript authorization callback through the Node native addon; the callback execution and serialization boundary are host-specific.",
       "side_effects": "Invokes user supplied JavaScript policy callbacks during native agent execution."
     },
+    "6eafc5da8171150dad52286852831385a613fc9e472c1ce85775bfe5f5672060": {
+      "classification": "portable",
+      "contract_ids": [
+        "observability.w3c-trace-context"
+      ],
+      "error_behavior": "Rust validates the operation and returns the shared result/error; Go maps it to idiomatic Go values and errors.",
+      "host_contract_ids": [],
+      "rust_capability": "trace.context.parse",
+      "side_effects": "Delegates the operation to Rust; no Go-owned policy or state transition."
+    },
     "6eb6db7c079b5527e4ddc9c0d56172811356f291cb85e8d7c01c4912111011b3": {
       "classification": "portable",
       "contract_ids": [
@@ -25961,6 +26313,16 @@
       "reason": "Python async-generator facade over the Agent streaming lifecycle and event conversion.",
       "side_effects": "Invokes Rust runner and Python lifecycle callbacks while yielding Python StreamEvent objects."
     },
+    "6f1b77731ef1edac6b008f9574082706a54288fac53aba5661aac5f5edd2b0f3": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates and executes the shared operation; the SDK maps the standard ABI error envelope.",
+      "host_contract_ids": [],
+      "rust_capability": "a2a.message.append",
+      "side_effects": "Delegates the operation to the shared Rust implementation."
+    },
     "6f26bdb0c7f0321899965d8c6fb080bdc0800399199e7503ae1b9991b3779006": {
       "classification": "portable",
       "contract_ids": [
@@ -25980,6 +26342,16 @@
       "host_contract_ids": [],
       "rust_capability": "agent.run",
       "side_effects": "Dispatches or configures agent execution and tool invocations via the Rust runner."
+    },
+    "6f44e300372db771ef4319512d6a93bb2bebe3779ef6fd25f6c1eb610fffa908": {
+      "classification": "portable",
+      "contract_ids": [
+        "workflow.host-callback-approval-resume"
+      ],
+      "error_behavior": "Rust rejects malformed history or action input and returns the shared binding error.",
+      "host_contract_ids": [],
+      "rust_capability": "approval.resume.history",
+      "side_effects": "Rust constructs the canonical approval history value; C# converts the result DTO."
     },
     "6f7121c470e64e0f5f26ba53592998fe6b8f319f7699c7a6b3365bb553f800d2": {
       "classification": "portable",
@@ -26481,16 +26853,6 @@
       ],
       "reason": "This declaration constructs, exposes, or adapts host-language value state and does not implement a shared Rust decision or transition.",
       "side_effects": "Host DTO/adapter state only; no Rust operation is invoked by this declaration."
-    },
-    "71d733ad4a8e45153c1089e71efa8fb22fa1f7acddd7c512a5f2313295404a1d": {
-      "classification": "host-specific",
-      "contract_ids": [],
-      "error_behavior": "Host language runtime, callback, or resource-lifecycle behavior.",
-      "host_contract_ids": [
-        "host.dto-and-builder-bindings"
-      ],
-      "reason": "Python compatibility_noop surface: host runtime/callback/resource/DTO glue; shared behavior remains Rust-owned.",
-      "side_effects": "Host adapter behavior only; portable decisions execute in Rust when Rust invokes the callback or consumes the normalized request."
     },
     "71daa65615eec9960bf43484617931bab62026b78f480f998d3753e9c79b4f39": {
       "classification": "host-specific",
@@ -28029,6 +28391,16 @@
       "rust_capability": "workflows-checkpoints-approval-resume",
       "side_effects": "Reads or writes durable workflow step/snapshot state; completed steps replay stored output, and callbacks execute only when a Rust claim permits them."
     },
+    "79007b7b4e336bb71e952ea77a35656be99339a2a53ffa9ccf7aee2f67c49502": {
+      "classification": "portable",
+      "contract_ids": [
+        "workflow.host-callback-approval-resume"
+      ],
+      "error_behavior": "Rust rejects invalid or stale claim settlement requests.",
+      "host_contract_ids": [],
+      "rust_capability": "approval.resume.settle",
+      "side_effects": "Rust updates the claimed approval outcome and persisted snapshot."
+    },
     "7905b6538da1c1c0cb68b2414b06233f6fa2529ecf77f46b2e510bbb61b0ab96": {
       "classification": "portable",
       "contract_ids": [
@@ -28733,6 +29105,16 @@
       ],
       "reason": "The API accesses the configured host filesystem or launches a process/WASI runtime; outcomes depend on filesystem contents, OS, permissions, and available isolation backend.",
       "side_effects": "Reads metadata or file contents under the configured root without an intended filesystem mutation."
+    },
+    "7c21d4444ff46f38d3e41d58f489aecc235a380689a8a57dc67555be6d428734": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or transport behavior is governed by the host adapter contract; Rust owns shared route and response decisions.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Host transport adapter, callback interface, type carrier, or disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host transport or resource bridge only; portable decisions are delegated to Rust operations."
     },
     "7c2671dbf0b92f7163acfebbfa3bf468e3612865c85959ea29a24c2474f2c50f": {
       "classification": "host-specific",
@@ -29480,16 +29862,6 @@
       "rust_capability": "metrics.on_lifecycle",
       "side_effects": "Updates the Rust-owned metrics accumulator for lifecycle events."
     },
-    "7f48f0d9a33ee65945606f23041ab6ccfbf63eaaa459df07947c10e68cdf84c5": {
-      "classification": "host-specific",
-      "contract_ids": [],
-      "error_behavior": "Host language runtime, callback, or resource-lifecycle behavior.",
-      "host_contract_ids": [
-        "host.dto-and-builder-bindings"
-      ],
-      "reason": "Python compatibility_noop surface: host runtime/callback/resource/DTO glue; shared behavior remains Rust-owned.",
-      "side_effects": "Host adapter behavior only; portable decisions execute in Rust when Rust invokes the callback or consumes the normalized request."
-    },
     "7f57f3648f64b4da808d11a81f97246f826b32798cf70219962165c0bfc73a2d": {
       "classification": "host-specific",
       "contract_ids": [],
@@ -29883,6 +30255,17 @@
       "rust_capability": "events.create",
       "side_effects": "Delegates events.create to Rust; no C# policy or shared state transition."
     },
+    "814a941c63722d4f07d830993dfd8eadc37670697044bca773383fdf41e20637": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Constructor stores caller-owned host references; Rust operation errors occur when methods are invoked.",
+      "host_contract_ids": [
+        "host.dto-and-builder-bindings"
+      ],
+      "reason": "The constructor only stores host handles and does not validate portable state.",
+      "rust_capability": "approval.resume.inspect",
+      "side_effects": "Allocates a host-language facade without mutating runtime state."
+    },
     "814dc6b81fee9faaf14936398298885b7d5a55c9e01d8402732069a1180b4257": {
       "classification": "host-specific",
       "contract_ids": [],
@@ -30188,6 +30571,16 @@
       "reason": "This declaration constructs, exposes, or adapts host-language value state and does not implement a shared Rust decision or transition.",
       "side_effects": "Host DTO/adapter state only; no Rust operation is invoked by this declaration."
     },
+    "82c8454669f3c7fa5bf36e1fa1ae29d0c262b08f9bd03abea1d614ef0fd269e4": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or transport behavior is governed by the host adapter contract; Rust owns shared route and response decisions.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Host transport adapter, callback interface, type carrier, or disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host transport or resource bridge only; portable decisions are delegated to Rust operations."
+    },
     "82cb48d09049e7a2c05e98429079e2b91d447bbf4b4dc0b82c2bb1c8dfa2a023": {
       "classification": "portable",
       "contract_ids": [
@@ -30297,6 +30690,16 @@
       ],
       "reason": "Builds JSON declarative workflow configuration for later Rust validation/execution; the builder itself performs no scheduling, predicate evaluation, reducer, replay, or state transition.",
       "side_effects": "Host-side request/configuration or callback adapter state; Rust receives the normalized request at the named operation boundary."
+    },
+    "833eb1b849f517b45bcd46ab3c65233fe043a50e29fafd18047187df70965743": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback/transport errors propagate through the binding; Rust owns portable execution decisions.",
+      "host_contract_ids": [
+        "host.protocol-callback-adapters"
+      ],
+      "reason": "Builds a Python callable descriptor that the Rust runtime invokes through the callback bridge.",
+      "side_effects": "Host adapter construction or callback registration only."
     },
     "8343c1535c0ee719b4a34e233234aa96b8cb5183476639b43bc4674149c63369": {
       "classification": "host-specific",
@@ -30971,6 +31374,16 @@
       "reason": "typescript public symbol (ish.ProcessExecution).",
       "side_effects": "None or operates on host runtime objects."
     },
+    "865208643df08e5b56bf10b93a240db24bfecc848dff7dd7103a0aaf1eaeb816": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates and executes the shared operation; the SDK maps the standard ABI error envelope.",
+      "host_contract_ids": [],
+      "rust_capability": "a2a.message.append",
+      "side_effects": "Delegates the operation to the shared Rust implementation."
+    },
     "8659bc68846ac2f17e3fec6390143da1239d037651f3031d3350d481ac5ae3a8": {
       "classification": "portable",
       "contract_ids": [
@@ -31631,9 +32044,7 @@
         "agent.subagent.nested-context-scope"
       ],
       "error_behavior": "Rust rejects missing/duplicate child names, unknown child targets, malformed task arguments, invalid recursion limits, and invalid source-data references.",
-      "host_contract_ids": [
-        "host.subagent-callbacks"
-      ],
+      "host_contract_ids": [],
       "rust_capability": "schema.provider.normalize",
       "side_effects": "Normalizes or prepares a delegation, configures a Rust-owned child run, projects source data through shared context, and may record child trace/span state."
     },
@@ -31917,6 +32328,16 @@
       ],
       "reason": "Accesses typed model-provider DTO fields that Rust validates and normalizes.",
       "side_effects": "Binding glue only; shared ISH policy and state transitions remain in Rust."
+    },
+    "8a33d1fb8bf338237cb607d9beadc3e977f58da66c5c00b5cf8c8d12e08225a0": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or transport behavior is governed by the host adapter contract; Rust owns shared route and response decisions.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Host transport adapter, callback interface, type carrier, or disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host transport or resource bridge only; portable decisions are delegated to Rust operations."
     },
     "8a34e87dec0b1d72618b0b00fd775be78e6654fb9ff2d0474d82d8423b7e52d1": {
       "classification": "host-specific",
@@ -32268,6 +32689,16 @@
       "reason": "Builds JSON declarative workflow configuration for later Rust validation/execution; the builder itself performs no scheduling, predicate evaluation, reducer, replay, or state transition.",
       "side_effects": "Host-side request/configuration or callback adapter state; Rust receives the normalized request at the named operation boundary."
     },
+    "8b6e444151276fdc51b50e05f24529632921bc82ef58eaa5ac3dfef37ced1006": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or transport behavior is governed by the host adapter contract; Rust owns shared route and response decisions.",
+      "host_contract_ids": [
+        "host.dto-and-builder-bindings"
+      ],
+      "reason": "Host transport adapter, callback interface, type carrier, or disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host transport or resource bridge only; portable decisions are delegated to Rust operations."
+    },
     "8b78fb2397c6a3861838f3defe7ecb2fd5e66fd4ee0b3d85d2cc6303008dd0d0": {
       "classification": "portable",
       "contract_ids": [
@@ -32307,6 +32738,16 @@
       ],
       "reason": "Executes or queries a local filesystem, process, kernel isolation backend, or WASI runtime; behavior depends on host and configured backend.",
       "side_effects": "May access or modify files under the configured root, launch a process, or execute guest code and consume host resources."
+    },
+    "8b93f117ff2baa69852fdcc0df6ee856ea5cf33b030aadf5c89ce399f2fb8cf1": {
+      "classification": "portable",
+      "contract_ids": [
+        "workflow.host-callback-approval-resume"
+      ],
+      "error_behavior": "Rust validates and records approval completion; the SDK forwards the result.",
+      "host_contract_ids": [],
+      "rust_capability": "approval.resume.finish",
+      "side_effects": "Finishes the shared approval resume session in Rust."
     },
     "8b99b95303b249725c10c7c0f7fe737c14d0b72e510491c9f0c7ae102b9a401c": {
       "classification": "portable",
@@ -32397,6 +32838,16 @@
       ],
       "reason": "io.github.ishharness.PersistenceStore.handle is implemented as Java-local configuration, request serialization, constant, or state access in the Java SDK. Its observable behavior is determined by Java object/Jackson/JVM semantics and it does not dispatch a Rust operation.",
       "side_effects": "Reads or mutates Java-local builder/object state or returns a Java constant; no Rust state changes."
+    },
+    "8bd963a97633cdde9e64f08f7cc12d9849cd29ad24fc4a059201eef714d112c5": {
+      "classification": "portable",
+      "contract_ids": [
+        "protocols.mcp-acp-a2a-agui-core"
+      ],
+      "error_behavior": "Rust returns ACP JSON-RPC parse/envelope/method/session errors; generated session IDs are runtime values.",
+      "host_contract_ids": [],
+      "rust_capability": "acp.handle_rpc",
+      "side_effects": "Parses/dispatches an ACP JSON-RPC message or reads/updates Rust ACP session state."
     },
     "8bd9d359c816221add95463c322974185c80976f5cc949df9e8551b0656977d2": {
       "classification": "portable",
@@ -33564,6 +34015,16 @@
       "reason": "csharp idiomatic convenience, type descriptor, or host integration helper for IrreversibleIntentClaim.",
       "side_effects": "Executes host-language adapter logic."
     },
+    "919d71f3ffcfb9181a89d6eacf6d85ea523155dc62d2e8fa8c5bdcd1918548b0": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or transport behavior is governed by the host adapter contract; Rust owns shared route and response decisions.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Host transport adapter, callback interface, type carrier, or disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host transport or resource bridge only; portable decisions are delegated to Rust operations."
+    },
     "91ad6ab69114fadcfd4d97327fd8736c377c783248b2f562d1d7b4f2c3c7e9df": {
       "classification": "host-specific",
       "contract_ids": [],
@@ -33573,6 +34034,16 @@
       ],
       "reason": "Builds JSON declarative workflow configuration for later Rust validation/execution; the builder itself performs no scheduling, predicate evaluation, reducer, replay, or state transition.",
       "side_effects": "Host-side request/configuration or callback adapter state; Rust receives the normalized request at the named operation boundary."
+    },
+    "91bb7c7b8335157d4feea821247f17623aa3136c4c87a951d65cf4a4483d47b9": {
+      "classification": "portable",
+      "contract_ids": [
+        "observability.w3c-trace-context"
+      ],
+      "error_behavior": "Rust validates the operation and returns the shared result/error; Go maps it to idiomatic Go values and errors.",
+      "host_contract_ids": [],
+      "rust_capability": "trace.context.child",
+      "side_effects": "Delegates the operation to Rust; no Go-owned policy or state transition."
     },
     "91ce7a6973a5d9c407e308c47f103a9f80f779a7abdb3ad8571a8a1a571f9a9b": {
       "classification": "portable",
@@ -33673,6 +34144,16 @@
       "host_contract_ids": [],
       "rust_capability": "workflow.graph.validate",
       "side_effects": "Builds or validates a declarative workflow specification; execution and persistence effects are owned by the shared Rust workflow engine."
+    },
+    "923d44bcfcbe4e5d94d6c93d228ae2b76c8c541b2fad4bdeafb96d3f3d44b378": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or resource-lifecycle behavior remains specific to the host language.",
+      "host_contract_ids": [
+        "host.dto-and-builder-bindings"
+      ],
+      "reason": "Host callback/type carrier or documented disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host value or resource adapter only."
     },
     "923dfa661407fda423e3f50f6cb1b8574eeac9ec00c31dec26c89ae36fceb898": {
       "classification": "portable",
@@ -35304,6 +35785,16 @@
       "reason": "This declaration constructs, exposes, or adapts host-language value state and does not implement a shared Rust decision or transition.",
       "side_effects": "Host DTO/adapter state only; no Rust operation is invoked by this declaration."
     },
+    "98ff59c51b4bfa9bcdf7f508490eb346e246d887b1396330a3e0ca573c7c9d57": {
+      "classification": "portable",
+      "contract_ids": [
+        "workflow.host-callback-approval-resume"
+      ],
+      "error_behavior": "Rust rejects malformed history or action input and returns the shared binding error.",
+      "host_contract_ids": [],
+      "rust_capability": "approval.resume.history",
+      "side_effects": "Rust constructs the canonical approval history value; C# converts the result DTO."
+    },
     "99239c5fbc18c3f90e1a5aa3164cbf4275bc7a84e99fb9c6e8118467c9151514": {
       "classification": "portable",
       "contract_ids": [
@@ -35647,6 +36138,16 @@
       "reason": "Generated or explicit value-carrier construction/access/conversion. It marshals or exposes DTO data for a later Rust call and owns no portable decision or state transition.",
       "side_effects": "Reads or creates host-language DTO state only; no Rust operation is invoked."
     },
+    "9ad4563b8e24981dc124fcad8309c9e6c74059fcd1ee132dbae3d26618f32710": {
+      "classification": "portable",
+      "contract_ids": [
+        "protocols.mcp-acp-a2a-agui-core"
+      ],
+      "error_behavior": "Unknown session IDs return None; binding errors surface through PyO3.",
+      "host_contract_ids": [],
+      "rust_capability": "acp.session_status",
+      "side_effects": "Read-only Rust session status lookup."
+    },
     "9ad5d5cd7ba66882e0efaf45487a3f6fda77701ced729291b7a1fdcb612797eb": {
       "classification": "host-specific",
       "contract_ids": [],
@@ -35797,6 +36298,16 @@
       "reason": "Language host runtime lifecycle, object equality, string formatting, or context manager protocol (typescript).",
       "side_effects": "None or releases host-managed wrapper resources."
     },
+    "9b6054213fbc61362d6c8ef614b3c36cfa9a2dc961924d3f63f2cec643747e94": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates and executes the shared operation; the SDK maps the standard ABI error envelope.",
+      "host_contract_ids": [],
+      "rust_capability": "a2a.message.append",
+      "side_effects": "Delegates the operation to the shared Rust implementation."
+    },
     "9b6f7af505bff907416634c14616e28197b5eb956af64653388c3e5359f1846e": {
       "classification": "host-specific",
       "contract_ids": [],
@@ -35846,6 +36357,16 @@
       "host_contract_ids": [],
       "rust_capability": "otel.exporter.create",
       "side_effects": "Creates or operates a Rust exporter handle and may buffer or send projected spans."
+    },
+    "9b88c0c5f6b5d47ca706f9efa0ad8a30c8ab782ce9d24a686c87e55d691c0cba": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or transport behavior is governed by the host adapter contract; Rust owns shared route and response decisions.",
+      "host_contract_ids": [
+        "host.dto-and-builder-bindings"
+      ],
+      "reason": "Host transport adapter, callback interface, type carrier, or disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host transport or resource bridge only; portable decisions are delegated to Rust operations."
     },
     "9b8bafdb0d63fbf0d89718dbdd62efe2603a5c60fffdedeecb62d5142a5012e7": {
       "classification": "host-specific",
@@ -35959,6 +36480,16 @@
       "reason": "The API accesses the configured host filesystem or launches a process/WASI runtime; outcomes depend on filesystem contents, OS, permissions, and available isolation backend.",
       "side_effects": "Reads metadata or file contents under the configured root without an intended filesystem mutation."
     },
+    "9bfa6ddf08bd0609fb7be781ad0d6136463cfc4791d990f0a274c7e569000fe5": {
+      "classification": "portable",
+      "contract_ids": [
+        "protocols.a2a-limit-validation"
+      ],
+      "error_behavior": "Rejects negative or non-integer capacity values with the shared Rust-derived field error; omitted values use defaults and zero is accepted.",
+      "host_contract_ids": [],
+      "rust_capability": "a2a.create",
+      "side_effects": "Creates a Rust-owned A2A message log with configured retention capacity."
+    },
     "9bfeb7aac2f704e22d313900b9d0da78fa06e7749ee3eea5abf107222a203bc7": {
       "classification": "portable",
       "contract_ids": [
@@ -36008,6 +36539,26 @@
       ],
       "reason": "typescript public symbol (ish.ApprovalRequiredError).",
       "side_effects": "None or operates on host runtime objects."
+    },
+    "9c2534ad4b70cb24a6524a0a60673e12393b878e34909c3463ad3276b9475cf2": {
+      "classification": "portable",
+      "contract_ids": [
+        "security.permissions-and-data-policy"
+      ],
+      "error_behavior": "Rust request parsing applies the sovereign default and secret-masking policy.",
+      "host_contract_ids": [],
+      "rust_capability": "agent.run",
+      "side_effects": "Rust operation owns the observable state transition; C# maps its result through the documented wrapper."
+    },
+    "9c392b5fe30ccbfd93271db3cc76600228dda1f96d69950abdac3882733582f9": {
+      "classification": "portable",
+      "contract_ids": [
+        "protocols.mcp-acp-a2a-agui-core"
+      ],
+      "error_behavior": "Invalid construction parameters surface through PyO3.",
+      "host_contract_ids": [],
+      "rust_capability": "acp.create",
+      "side_effects": "Creates Rust ACP session-manager state."
     },
     "9c52c08434ee16d5c044a6e2f3c5dbf0d45a0aec353b96a49402f071a4755004": {
       "classification": "host-specific",
@@ -36226,7 +36777,7 @@
       ],
       "error_behavior": "Protocol framing, routing, or validation errors are surfaced according to shared protocol specifications.",
       "host_contract_ids": [],
-      "rust_capability": "mcp.server.dispatch",
+      "rust_capability": "mcp.server.complete_result",
       "side_effects": "Routes MCP server requests through the Rust protocol dispatcher and invokes the selected host callback."
     },
     "9dbe2d5323f2006b59982a3209d17db2c4700f7470451703a8faf213449c3dad": {
@@ -36308,6 +36859,16 @@
       ],
       "reason": "This declaration adapts host-language state or runtime execution into a Rust-owned request and contains no shared policy/state transition itself.",
       "side_effects": "Host-side request/configuration or callback adapter state; Rust receives the normalized request at the named operation boundary."
+    },
+    "9e1916e93d13635735ef6b99ab320ca5526f5978bc200a3bfc22cf8b7eb5eeca": {
+      "classification": "portable",
+      "contract_ids": [
+        "prompt.assembly-and-cache"
+      ],
+      "error_behavior": "Rust operation or binding errors are returned through the standard Python exception mapping.",
+      "host_contract_ids": [],
+      "rust_capability": "model.cacheable_text",
+      "side_effects": "Rust constructs the provider cacheable text block."
     },
     "9e1a412dce326f0b05eae028c490149c1ff99c792f920bf09345041964f944cb": {
       "classification": "host-specific",
@@ -36429,6 +36990,16 @@
       "host_contract_ids": [],
       "rust_capability": "events.mailbox.create",
       "side_effects": "Creates, reads, or mutates Rust mailbox and event bus state."
+    },
+    "9e9e6388081e846606ed68c681209865241275d09b7c9956b2e29307eac947ab": {
+      "classification": "portable",
+      "contract_ids": [
+        "protocols.mcp-acp-a2a-agui-core"
+      ],
+      "error_behavior": "Rust validates and executes the operation; binding errors use the shared operation envelope.",
+      "host_contract_ids": [],
+      "rust_capability": "a2a.clear",
+      "side_effects": "Delegates the portable state transition or computation to the shared Rust implementation."
     },
     "9e9f42685b01ef3cfbd8306610bed42b04971e6f061dcc4e26ffabaa0fc69ccf": {
       "classification": "host-specific",
@@ -37653,16 +38224,6 @@
       "reason": "This declaration constructs, exposes, or adapts host-language value state and does not implement a shared Rust decision or transition.",
       "side_effects": "Host DTO/adapter state only; no Rust operation is invoked by this declaration."
     },
-    "a4136e8b480cfd74b0c0236ebd963f17f8d9143f30261819268957a2cb114124": {
-      "classification": "host-specific",
-      "contract_ids": [],
-      "error_behavior": "Standard language host exceptions propagate.",
-      "host_contract_ids": [
-        "host.client-handle-lifecycle-adapters"
-      ],
-      "reason": "python idiomatic convenience, type descriptor, or host integration helper for ish.",
-      "side_effects": "Executes host-language adapter logic."
-    },
     "a41bede661a75480f731a4fca57df61c7e89a1669b9d84ad41c13c8a67ca5388": {
       "classification": "portable",
       "contract_ids": [
@@ -37814,6 +38375,16 @@
       "rust_capability": "plan.steps",
       "side_effects": "Rust operation owns the observable state transition; Go maps its result through the documented wrapper."
     },
+    "a4f22cc401c4ad3eaecb8729b6d52d973210ed9ac52eeb8e209a69249093dfd0": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or resource-lifecycle behavior remains specific to the host language.",
+      "host_contract_ids": [
+        "host.dto-and-builder-bindings"
+      ],
+      "reason": "Host callback/type carrier or documented disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host value or resource adapter only."
+    },
     "a50632a8dac495747abdc6b41fd7301f14663730dae38e6274a0fe1a441f83d9": {
       "classification": "host-specific",
       "contract_ids": [],
@@ -37884,6 +38455,16 @@
       ],
       "reason": "Host-specific Java helper/request builder; no direct Rust ABI operation in this member body.",
       "side_effects": "JVM local value/state effect; no direct Rust side effect found in this member."
+    },
+    "a53e54e924b63ce172e969f4d940242ef2f35fb5edd89085b99b1c66f95fac5b": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or resource-lifecycle behavior remains specific to the host language.",
+      "host_contract_ids": [
+        "host.dto-and-builder-bindings"
+      ],
+      "reason": "Host callback/type carrier or documented disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host value or resource adapter only."
     },
     "a54be0f96ac430b06c8ad29013bd910d6ab602f15a0d55d145081232194a5f0c": {
       "classification": "host-specific",
@@ -38385,6 +38966,16 @@
       ],
       "reason": "The API accesses the configured host filesystem or launches a process/WASI runtime; outcomes depend on filesystem contents, OS, permissions, and available isolation backend.",
       "side_effects": "Reads metadata or file contents under the configured root without an intended filesystem mutation."
+    },
+    "a72826d0238dc993c255631fb7ac785e31d1f26110c784e78c62e4617cccf2b7": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or transport behavior is governed by the host adapter contract; Rust owns shared route and response decisions.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Host transport adapter, callback interface, type carrier, or disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host transport or resource bridge only; portable decisions are delegated to Rust operations."
     },
     "a7295c38b55bcbc7ed12de632cafaad323e26bc3e229698a918de0219b429ab6": {
       "classification": "host-specific",
@@ -39179,6 +39770,16 @@
       "rust_capability": "mcp.client.catalog",
       "side_effects": "Dispatches or serializes protocol messages/events through the shared Rust protocol engine."
     },
+    "aa7e132072381dc3cefb5015f0e0b9a824dd2a5a0e635c88b3097cbda6e6b625": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or transport behavior is governed by the host adapter contract; Rust owns shared route and response decisions.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Host transport adapter, callback interface, type carrier, or disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host transport or resource bridge only; portable decisions are delegated to Rust operations."
+    },
     "aa99ab864b80461a833776984cb48f6222fdb1cf20fb3e8db3fdc6badbfdc394": {
       "classification": "portable",
       "contract_ids": [
@@ -39208,6 +39809,16 @@
       ],
       "reason": "Builds a JSON predicate DTO; Rust owns predicate validation and evaluation when the workflow is validated or run.",
       "side_effects": "Binding glue only; shared ISH policy and state transitions remain in Rust."
+    },
+    "aaae528425bd0cff3e9bf4af36002da9f221801c30703917aecb7c89913ad6aa": {
+      "classification": "portable",
+      "contract_ids": [
+        "protocols.mcp-acp-a2a-agui-core"
+      ],
+      "error_behavior": "Rust validates and executes the operation; binding errors use the shared operation envelope.",
+      "host_contract_ids": [],
+      "rust_capability": "a2a.message.route",
+      "side_effects": "Delegates the portable state transition or computation to the shared Rust implementation."
     },
     "aac4d719a5b3a3aa57f6b2af985f8c530d66cfefbca0e62ebdc4e826387b8d95": {
       "classification": "portable",
@@ -39471,6 +40082,16 @@
       "rust_capability": "handle.close",
       "side_effects": "Rust operation owns the observable state transition; C# maps its result through the documented wrapper."
     },
+    "abfae4e2e395201e6e095866e0d24983facc273d5ca11fdd28fa525bd4a3cdd6": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or resource-lifecycle behavior remains specific to the host language.",
+      "host_contract_ids": [
+        "host.dto-and-builder-bindings"
+      ],
+      "reason": "Host callback/type carrier or documented disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host value or resource adapter only."
+    },
     "ac07e7455bc8e22d87b24deaba6aa3d3b7b1c984e953888b70be05745c6c2c98": {
       "classification": "portable",
       "contract_ids": [
@@ -39571,6 +40192,16 @@
       "rust_capability": "persistence.workflow.list",
       "side_effects": "Reads or creates a Rust-owned persistence store; invalid create capacity is rejected before handle allocation."
     },
+    "ac649ce678b24ccc39427dd92b65625c76544f4b26d20b6a5e3b5c9e021c724a": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or transport behavior is governed by the host adapter contract; Rust owns shared route and response decisions.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Host transport adapter, callback interface, type carrier, or disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host transport or resource bridge only; portable decisions are delegated to Rust operations."
+    },
     "ac67db3ee37b4138faf38015b42d674d9315ba51f14b9abe3980fedafe380d07": {
       "classification": "host-specific",
       "contract_ids": [],
@@ -39650,6 +40281,16 @@
       ],
       "reason": "Closes the Python HTTP listener and active connection resources.",
       "side_effects": "Closes network resources."
+    },
+    "ac7d21b1fc4df8f3495778c11effd56204ca112ff02c6a2ad108722ecbc7f647": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or transport behavior is governed by the host adapter contract; Rust owns shared route and response decisions.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Host transport adapter, callback interface, type carrier, or disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host transport or resource bridge only; portable decisions are delegated to Rust operations."
     },
     "ac7d3619e1fbec081cb10e2e1eed6c44db4305c538d991da752d27feb18477d0": {
       "classification": "host-specific",
@@ -40294,6 +40935,16 @@
       "rust_capability": "agent.run",
       "side_effects": "The `blob_table_handle` option is passed in the agent request and consumed by Rust under `context.blob-and-lww-scratchpad`."
     },
+    "aef15283336b6cced4f88766b79fff8e9a146ba1d73058bfc7524dc8216361e5": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or transport behavior is governed by the host adapter contract; Rust owns shared route and response decisions.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Host transport adapter, callback interface, type carrier, or disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host transport or resource bridge only; portable decisions are delegated to Rust operations."
+    },
     "af14c6836773ac7ff9552c809bb1606033e662fc6793f3653e6c8c3691690b27": {
       "classification": "host-specific",
       "contract_ids": [],
@@ -40624,6 +41275,16 @@
       "host_contract_ids": [],
       "rust_capability": "cycle_detector.create",
       "side_effects": "Rust operation owns the observable state transition; C# maps its result through the documented wrapper."
+    },
+    "b08443f416ee125105630fdf3001f91b0f20fc52d9f71bf81e6a22314edeb1c6": {
+      "classification": "portable",
+      "contract_ids": [
+        "workflow.host-callback-approval-resume"
+      ],
+      "error_behavior": "Rust reports missing snapshots, claim conflicts, or environment verification failures.",
+      "host_contract_ids": [],
+      "rust_capability": "approval.resume.inspect",
+      "side_effects": "Reads the snapshot and returns Rust-planned resume state."
     },
     "b08cb2a858ca0cda1739f24ba8d1a930edcc13b078f5e1f44670c447260ecfb2": {
       "classification": "host-specific",
@@ -41148,14 +41809,14 @@
       "side_effects": "Directly queries or mutates Rust SQLite WAL persistence log, spans, sessions, or workflow claims."
     },
     "b36210c8a59374475bb0c002b823231503f00716bfaeb90e38b6bbf8fa3a579a": {
-      "classification": "host-specific",
-      "contract_ids": [],
-      "error_behavior": "Standard language host exceptions propagate.",
-      "host_contract_ids": [
-        "host.client-handle-lifecycle-adapters"
+      "classification": "portable",
+      "contract_ids": [
+        "agent.model-provider"
       ],
-      "reason": "python idiomatic convenience, type descriptor, or host integration helper for ish.",
-      "side_effects": "Executes host-language adapter logic."
+      "error_behavior": "Rust operation or binding errors are returned through the standard Python exception mapping.",
+      "host_contract_ids": [],
+      "rust_capability": "model.supports_temperature",
+      "side_effects": "Rust determines whether the selected model accepts a temperature parameter."
     },
     "b381ef42d97df06fdf5ae17aec9e8bb75e9dca038c4b8599a5d160fbefa3bea1": {
       "classification": "host-specific",
@@ -41427,7 +42088,7 @@
       ],
       "error_behavior": "Protocol framing, routing, or validation errors are surfaced according to shared protocol specifications.",
       "host_contract_ids": [],
-      "rust_capability": "mcp-acp-a2a-agui",
+      "rust_capability": "mcp.server.dispatch",
       "side_effects": "Dispatches or serializes protocol messages/events through the shared Rust protocol engine."
     },
     "b445cf8b37a98fdb97a2535c1f5390946b857a3730b6ca9b3a91fc6663836a69": {
@@ -42255,6 +42916,16 @@
       "rust_capability": "document_index.compare",
       "side_effects": "Reads the Rust-owned index and may update Rust-owned query statistics."
     },
+    "b7e998bdb6958c654a0bbc51385cd72cc6477481ccc8d068f466d389985f2a16": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or transport behavior is governed by the host adapter contract; Rust owns shared route and response decisions.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Host transport adapter, callback interface, type carrier, or disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host transport or resource bridge only; portable decisions are delegated to Rust operations."
+    },
     "b800feb621f44f7a342ddbd5930e334f4660b119c93b15b0a522a56d7df11b1a": {
       "classification": "host-specific",
       "contract_ids": [],
@@ -42466,16 +43137,6 @@
       "reason": "Go public type declaration for SkillCatalog carries Go-facing value/DTO shape; behavior is owned by its callable members and mapped separately.",
       "rust_capability": "skills-progressive-activation",
       "side_effects": "None or operates on host runtime objects."
-    },
-    "b8dd28d2e75b7939e230c1d9c1d413190e884f98aa4afb6d69c065a5cf526f31": {
-      "classification": "host-specific",
-      "contract_ids": [],
-      "error_behavior": "Host language runtime, callback, or resource-lifecycle behavior.",
-      "host_contract_ids": [
-        "host.dto-and-builder-bindings"
-      ],
-      "reason": "Python compatibility_noop surface: host runtime/callback/resource/DTO glue; shared behavior remains Rust-owned.",
-      "side_effects": "Host adapter behavior only; portable decisions execute in Rust when Rust invokes the callback or consumes the normalized request."
     },
     "b8ddd73bdb9875c7e39be4c05f5b5d09bcb7106407887bff3bbd406e8232f546": {
       "classification": "host-specific",
@@ -43232,6 +43893,16 @@
       "reason": "python public symbol (ish.integrations.sandbox.ProcessSandbox).",
       "side_effects": "None or operates on host runtime objects."
     },
+    "bbcc91c2ba2a593672033697d12e8ff1f77e0cef6601eda7d6cb06f02993c228": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or transport behavior is governed by the host adapter contract; Rust owns shared route and response decisions.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Host transport adapter, callback interface, type carrier, or disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host transport or resource bridge only; portable decisions are delegated to Rust operations."
+    },
     "bbcdb836d9692f33a400023862f80671f9c7b4f833173c6ea786e7f4dbb3ac99": {
       "classification": "portable",
       "contract_ids": [
@@ -43465,6 +44136,16 @@
       "reason": "typescript public symbol (ish.OTelInterceptor).",
       "side_effects": "None or operates on host runtime objects."
     },
+    "bc9b4ef7af1b57d1ab863136667e040af6e7ef9a5f79908d694eebae198cb9f4": {
+      "classification": "portable",
+      "contract_ids": [
+        "skills.catalog-and-activation"
+      ],
+      "error_behavior": "Rust operation or binding errors are returned through the standard Python exception mapping.",
+      "host_contract_ids": [],
+      "rust_capability": "skills.parse_markdown",
+      "side_effects": "Rust parses skill frontmatter and body."
+    },
     "bca240883205b27d29873afa58fc82583c4dba952692fc9ea14b49228f964230": {
       "classification": "portable",
       "contract_ids": [
@@ -43626,6 +44307,16 @@
       "rust_capability": "persistence.side_effect.prepare",
       "side_effects": "Delegates to Rust ABI operation `persistence.side_effect.prepare`; portable behavior is governed by contract `persistence.irreversible-intent-claim`."
     },
+    "bd55f784dd14605402f7602cc337c71e7f35b2dab05ee0d13209ba2f68f1d6a7": {
+      "classification": "portable",
+      "contract_ids": [
+        "workflow.host-callback-approval-resume"
+      ],
+      "error_behavior": "Rust reports missing snapshots, claim conflicts, or environment verification failures.",
+      "host_contract_ids": [],
+      "rust_capability": "approval.resume.inspect",
+      "side_effects": "Reads the snapshot and returns Rust-planned resume state."
+    },
     "bd5c046584ece883a0a6f3c293f2422b34f88d5717ba96025c1fd49131cd44c1": {
       "classification": "host-specific",
       "contract_ids": [],
@@ -43666,6 +44357,16 @@
       ],
       "reason": "typescript idiomatic convenience, type descriptor, or host integration helper for EvalCase.",
       "side_effects": "Executes host-language adapter logic."
+    },
+    "bd8d88eeb9d42f40e230f03d4f2a8f098a727ecd3156f4ccdc86b39de0d2f98b": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or transport behavior is governed by the host adapter contract; Rust owns shared route and response decisions.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Host transport adapter, callback interface, type carrier, or disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host transport or resource bridge only; portable decisions are delegated to Rust operations."
     },
     "bd8f239aa88c1a59dc28c212b684ba23869de7371271142277e561b157997d90": {
       "classification": "host-specific",
@@ -44147,6 +44848,16 @@
       "reason": "SDK-local DTO accessor for a host-language value returned or constructed by the wrapper; this member reads the wrapper value and has no independent Rust ABI operation.",
       "side_effects": "Reads the host-side value only; no Rust call or mutation."
     },
+    "bf63627241222dca0922579c5d04a639cd5f3197375190d56b0119a090e545cd": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or transport behavior is governed by the host adapter contract; Rust owns shared route and response decisions.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Host transport adapter, callback interface, type carrier, or disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host transport or resource bridge only; portable decisions are delegated to Rust operations."
+    },
     "bf6de5fd2726a45068b86d5849ac24b17b5aabc6918b870f5065b55ef35fecc8": {
       "classification": "host-specific",
       "contract_ids": [],
@@ -44379,6 +45090,16 @@
       "reason": "csharp idiomatic convenience, type descriptor, or host integration helper for RingBufferStats.",
       "side_effects": "Executes host-language adapter logic."
     },
+    "c06bbf50cb2a369b0696ee3820c8c1871e7e3392bb6795edb536c9f6e99c62b4": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or transport behavior is governed by the host adapter contract; Rust owns shared route and response decisions.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Host transport adapter, callback interface, type carrier, or disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host transport or resource bridge only; portable decisions are delegated to Rust operations."
+    },
     "c06e1cbdc416b433113144df8195689f6252420fcd9be0fe869ad2097a7ddf4b": {
       "classification": "host-specific",
       "contract_ids": [],
@@ -44548,6 +45269,16 @@
       ],
       "reason": "python public symbol (ish.integrations.protocols.A2AMessage).",
       "side_effects": "None or operates on host runtime objects."
+    },
+    "c12972682a071fed0d1b81e19471c7e42d4648762e037d70f7a97f6de333a98d": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or transport behavior is governed by the host adapter contract; Rust owns shared route and response decisions.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Host transport adapter, callback interface, type carrier, or disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host transport or resource bridge only; portable decisions are delegated to Rust operations."
     },
     "c12af670ba7ede26167214a4bc2cec834d047cf4724e8ecf62dcf1820ea833ea": {
       "classification": "portable",
@@ -45230,6 +45961,16 @@
       ],
       "reason": "java public symbol (io.github.ishharness.SecurityClient).",
       "side_effects": "None or operates on host runtime objects."
+    },
+    "c45766eb450d2aa901f9fbc23f7a550b40802fde4078facc1bea5539dc307428": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates and executes the shared operation; the SDK maps the standard ABI error envelope.",
+      "host_contract_ids": [],
+      "rust_capability": "a2a.endpoint.unregister",
+      "side_effects": "Delegates the operation to the shared Rust implementation."
     },
     "c45f44fed96fd934e0c5a34908f74dd00ee976029d2e76d4dbef094b590414a3": {
       "classification": "portable",
@@ -45986,6 +46727,16 @@
       "rust_capability": "mcp.transport.start_http",
       "side_effects": "Delegates mcp.transport.start_http to Rust; no C# policy or shared state transition."
     },
+    "c7ab3b3de50b21c68917022eed58644327ecf3f5fe0af5a6ca581df0390f8944": {
+      "classification": "portable",
+      "contract_ids": [
+        "workflow.host-callback-approval-resume"
+      ],
+      "error_behavior": "Rust rejects malformed history or action input and returns the shared binding error.",
+      "host_contract_ids": [],
+      "rust_capability": "approval.resume.history",
+      "side_effects": "Rust constructs the canonical approval history value; C# converts the result DTO."
+    },
     "c7ba53e31167675fc91e53ed6f8d54082528dfb9a4b3df65b6b71bbbe991429f": {
       "classification": "host-specific",
       "contract_ids": [],
@@ -46127,6 +46878,16 @@
       "reason": "java public symbol (io.github.ishharness.Metrics).",
       "side_effects": "None or operates on host runtime objects."
     },
+    "c851590fe3794cff37983e990bf0ff1cf162be4b30cf17cabe60425ad99b67fa": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or transport behavior is governed by the host adapter contract; Rust owns shared route and response decisions.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Host transport adapter, callback interface, type carrier, or disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host transport or resource bridge only; portable decisions are delegated to Rust operations."
+    },
     "c85531eb0de0f086432f2ff240e5cbb6a2bdd98cf20822f6eede782991fab1db": {
       "classification": "portable",
       "contract_ids": [
@@ -46218,15 +46979,14 @@
       "side_effects": "Host DTO/adapter state only; no Rust operation is invoked by this declaration."
     },
     "c8a1d34752a87d14415c396ab3e0e892f80440d73dd974429651347f989de3c2": {
-      "classification": "portable",
-      "contract_ids": [
-        "agent.subagent.portable-dispatch",
-        "agent.subagent.nested-context-scope"
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Python callable metadata errors are raised before a Rust callback can be registered.",
+      "host_contract_ids": [
+        "host.subagent-callbacks"
       ],
-      "error_behavior": "Rust rejects missing/duplicate child names, unknown child targets, malformed task arguments, invalid recursion limits, and invalid source-data references.",
-      "host_contract_ids": [],
-      "rust_capability": "synchronous-subagents",
-      "side_effects": "Normalizes or prepares a delegation, configures a Rust-owned child run, projects source data through shared context, and may record child trace/span state."
+      "reason": "Python decorator syntax binds a host callable to a Subagent DTO; Rust requests callback execution and owns dispatch policy.",
+      "side_effects": "Creates a host callback descriptor only."
     },
     "c8a2b7520108e29035267c76af102ec5796a0e3ea8df39633f64cff5b0ce8c88": {
       "classification": "portable",
@@ -46658,6 +47418,16 @@
       "reason": "Python package-level module/global export declared by `sdks/python/src/ish/__init__.py`; it exposes Python namespace objects or singleton values rather than a Rust operation.",
       "side_effects": "Import/export lookup only; singleton tools may retain Python callback references."
     },
+    "ca5684c14d1b8f301c41327b17d96157f572c18a97a23f68941255c84bd5de0e": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or resource-lifecycle behavior remains specific to the host language.",
+      "host_contract_ids": [
+        "host.dto-and-builder-bindings"
+      ],
+      "reason": "Host callback/type carrier or documented disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host value or resource adapter only."
+    },
     "ca5b243ca0f1d795c0c01a8841c85634e6e5e4e876a386e16091afbf87492904": {
       "classification": "host-specific",
       "contract_ids": [],
@@ -46719,6 +47489,16 @@
       ],
       "reason": "Python adapter method/property for SQLiteLogger managing diagnostic queues, latency tracking, and file paths.",
       "side_effects": "Interacts with Python logger state and delegates to NativeSqliteWalLogger."
+    },
+    "caa743b7e046cccbb0d3b963717442e48e73aae55114f1b7d458981184842fe9": {
+      "classification": "portable",
+      "contract_ids": [
+        "workflow.host-callback-approval-resume"
+      ],
+      "error_behavior": "Rust ABI schema and handler errors propagate; local closed-handle guards remain TypeScript errors.",
+      "host_contract_ids": [],
+      "rust_capability": "approval.resume.begin",
+      "side_effects": "Delegates to Rust ABI operation `approval.resume.begin`; portable behavior is governed by contract `workflow.host-callback-approval-resume`."
     },
     "caa96b1ff340d40e22dd7009ab0d764122e0076941be72945e96731ed6e1dc10": {
       "classification": "host-specific",
@@ -46919,6 +47699,16 @@
       ],
       "reason": "This declaration adapts host-language state or runtime execution into a Rust-owned request and contains no shared policy/state transition itself.",
       "side_effects": "Host-side request/configuration or callback adapter state; Rust receives the normalized request at the named operation boundary."
+    },
+    "cb23b761d6dc237c65e89db620d3456edd7516c2ca6cd46544af71a28dc0f4a4": {
+      "classification": "portable",
+      "contract_ids": [
+        "observability.w3c-trace-context"
+      ],
+      "error_behavior": "Rust validates the operation and returns the shared result/error; Go maps it to idiomatic Go values and errors.",
+      "host_contract_ids": [],
+      "rust_capability": "trace.context.parse",
+      "side_effects": "Delegates the operation to Rust; no Go-owned policy or state transition."
     },
     "cb282596f3d500c80d40599b338b7ee11cbde35fbd17df12373f430a5213d186": {
       "classification": "host-specific",
@@ -47151,6 +47941,16 @@
       ],
       "reason": "This declaration constructs, exposes, or adapts host-language value state and does not implement a shared Rust decision or transition.",
       "side_effects": "Host DTO/adapter state only; no Rust operation is invoked by this declaration."
+    },
+    "cc4a6d924080cc481812700308fdca516d425d2e008cae9500f729d9d39936ea": {
+      "classification": "portable",
+      "contract_ids": [
+        "observability.w3c-trace-context"
+      ],
+      "error_behavior": "Rust owns the trace.context.format operation and returns the canonical result/error; C# performs only typed request/result adaptation.",
+      "host_contract_ids": [],
+      "rust_capability": "trace.context.format",
+      "side_effects": "Delegates trace.context.format to Rust; no C# policy or shared state transition."
     },
     "cc5ae5169c9c0af92fdd38eb9fb43589711529895049d5a010d0d316fdc1e0ff": {
       "classification": "host-specific",
@@ -47633,6 +48433,16 @@
       "rust_capability": "agui.event.validate",
       "side_effects": "Validates/serializes AG-UI event payload through Rust; event queue ownership, if any, remains host-local."
     },
+    "cebc2a9ebdfffd4a4cf3be2e7da5194525d904197cdddddc7f7112e6a57f925a": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback/transport errors propagate through the binding; Rust owns portable execution decisions.",
+      "host_contract_ids": [
+        "host.workflow-durable-step-adapters"
+      ],
+      "reason": "Builds a Python callable descriptor that the Rust runtime invokes through the callback bridge.",
+      "side_effects": "Host adapter construction or callback registration only."
+    },
     "cec8d2e9b5b88ca0353a5c6ba1f129fabe050261f5bc682e779c5ba4c94c88d1": {
       "classification": "host-specific",
       "contract_ids": [],
@@ -47783,6 +48593,16 @@
       "reason": "Python package-level module/global export declared by `sdks/python/src/ish/__init__.py`; it exposes Python namespace objects or singleton values rather than a Rust operation.",
       "side_effects": "Import/export lookup only; singleton tools may retain Python callback references."
     },
+    "cf82d4bcf5c4a29963f0bcace7e30f9285d9b2cdfd91f2b357d3871780f70126": {
+      "classification": "portable",
+      "contract_ids": [
+        "context.agent-tools"
+      ],
+      "error_behavior": "Rust returns canonical context/Blackboard tool descriptors and schemas for the requested options.",
+      "host_contract_ids": [],
+      "rust_capability": "context.agent_tools",
+      "side_effects": "Returns canonical Rust-owned context tool descriptors."
+    },
     "cfa7ccb3acb04a83ac9dec48876cf7a1cad3a5c529add0910dbbd7413208fab7": {
       "classification": "portable",
       "contract_ids": [
@@ -47873,6 +48693,16 @@
       "reason": "This declaration constructs, stores, or serializes a language-level DTO/builder. It does not itself implement the shared policy or state transition; Rust owns that behavior when the descriptor is consumed.",
       "rust_capability": null,
       "side_effects": "No Rust state transition; creates or converts host-language data for a later Rust call."
+    },
+    "d00a99de2419fa1f5e51184d51fffe77ab926cab40c39002af0a71874c808531": {
+      "classification": "portable",
+      "contract_ids": [
+        "security.permissions-and-data-policy"
+      ],
+      "error_behavior": "Rust request parsing applies the sovereign default and secret-masking policy.",
+      "host_contract_ids": [],
+      "rust_capability": "agent.run",
+      "side_effects": "Rust operation owns the observable state transition; C# maps its result through the documented wrapper."
     },
     "d01cf205e3fb738e4ed8df3558d9e7dc2a67dd1a6fdf41d01967029e5a5ee80a": {
       "classification": "portable",
@@ -48114,16 +48944,6 @@
       "reason": "Java record value containing configuration passed by the SecretMasker wrapper; constructor/accessors are implemented locally and do not call Rust.",
       "side_effects": "Creates or reads the Java options value only; Rust is called by the separate SecretMasker operation."
     },
-    "d11fd8be1eab06f6a87c2d3cc6fdf6ab22f55a2f62b08382edd3bed8bc255977": {
-      "classification": "host-specific",
-      "contract_ids": [],
-      "error_behavior": "Host language runtime, callback, or resource-lifecycle behavior.",
-      "host_contract_ids": [
-        "host.dto-and-builder-bindings"
-      ],
-      "reason": "Python compatibility_noop surface: host runtime/callback/resource/DTO glue; shared behavior remains Rust-owned.",
-      "side_effects": "Host adapter behavior only; portable decisions execute in Rust when Rust invokes the callback or consumes the normalized request."
-    },
     "d122c205e68808dd9371076d395955bb8a74de496044dcb594b9ce6ef04d811e": {
       "classification": "host-specific",
       "contract_ids": [],
@@ -48183,6 +49003,16 @@
       "host_contract_ids": [],
       "rust_capability": "security.masker.resolve",
       "side_effects": "Resolves a registered secret reference subject to Rust capability checks; no policy or masker configuration is changed."
+    },
+    "d16c8866b68a34718c5e2cbab0d2b3cc035cf0c35bd63ae11d84e6f1e59e9491": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or transport behavior is governed by the host adapter contract; Rust owns shared route and response decisions.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Host transport adapter, callback interface, type carrier, or disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host transport or resource bridge only; portable decisions are delegated to Rust operations."
     },
     "d16f5fa06f5d8ea67ab11f2051fee3ef6238428767a99106f15b7fac64976527": {
       "classification": "portable",
@@ -48646,6 +49476,16 @@
       "rust_capability": "agent.run",
       "side_effects": "Dispatches or configures agent execution and tool invocations via the Rust runner."
     },
+    "d3e668e1567cf2b1cfb27f4eaed58d0101f4b750df0d4329fde9af94dda2a477": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or resource-lifecycle behavior remains specific to the host language.",
+      "host_contract_ids": [
+        "host.dto-and-builder-bindings"
+      ],
+      "reason": "Host callback/type carrier or documented disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host value or resource adapter only."
+    },
     "d3e7922687e09748ab947d2b2964c9a1db4e1b2b3f584ab23a386e3e5a15f352": {
       "classification": "portable",
       "contract_ids": [
@@ -48916,6 +49756,16 @@
       "reason": "io.github.ishharness.McpServer.ResourceHandler.read is an abstract Java callback/interface method declared in sdks/java/src/main/java/dev/ishharness/McpServer.java. The JVM consumer supplies its implementation; Rust receives only normalized results through the owning wrapper.",
       "side_effects": "Declares a Java callback contract; invocation executes user-provided JVM code."
     },
+    "d54ee32db6c9db5894d06f87b665374c29e0a187392738d87726c4aabe2ecfd2": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or transport behavior is governed by the host adapter contract; Rust owns shared route and response decisions.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Host transport adapter, callback interface, type carrier, or disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host transport or resource bridge only; portable decisions are delegated to Rust operations."
+    },
     "d56302326563ec805b830ca634133c22e91babaeca22823c1655c5a3dd438382": {
       "classification": "host-specific",
       "contract_ids": [],
@@ -48995,6 +49845,16 @@
       "host_contract_ids": [],
       "rust_capability": "bm25.create",
       "side_effects": "Delegates the portable state transition or computation to the shared Rust implementation."
+    },
+    "d5a31d5514e0f209ddf2a9d13397110d7a5348259bb2c68630bcb6e3e8b01198": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or transport behavior is governed by the host adapter contract; Rust owns shared route and response decisions.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Host transport adapter, callback interface, type carrier, or disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host transport or resource bridge only; portable decisions are delegated to Rust operations."
     },
     "d5b5f80f1de089f7c0f7fb3f87f8856c732876cf8976b607b469bfc117fd9dd5": {
       "classification": "host-specific",
@@ -49146,6 +50006,16 @@
       "reason": "This declaration constructs, exposes, or adapts host-language value state and does not implement a shared Rust decision or transition.",
       "side_effects": "Host DTO/adapter state only; no Rust operation is invoked by this declaration."
     },
+    "d650c7090a60ca459da3e7726b235ad40b0a12b2fdb947fb1fb07e50caea67f2": {
+      "classification": "portable",
+      "contract_ids": [
+        "protocols.a2a-limit-validation"
+      ],
+      "error_behavior": "Rejects negative or non-integer capacity values with the shared Rust-derived field error; omitted values use defaults and zero is accepted.",
+      "host_contract_ids": [],
+      "rust_capability": "a2a.create",
+      "side_effects": "Creates a Rust-owned A2A message log with configured retention capacity."
+    },
     "d652389b284f98c689aac39d374c6e0f2c9639b2ff6329684adaecc92a91c6ba": {
       "classification": "portable",
       "contract_ids": [
@@ -49185,6 +50055,16 @@
       ],
       "reason": "java public symbol (io.github.ishharness.SubagentCancellationToken).",
       "side_effects": "None or operates on host runtime objects."
+    },
+    "d663dbe6a911ce091da1234f8fc962b9961bafdf3bf0731c71d35bbcfd16ab49": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or transport behavior is governed by the host adapter contract; Rust owns shared route and response decisions.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Host transport adapter, callback interface, type carrier, or disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host transport or resource bridge only; portable decisions are delegated to Rust operations."
     },
     "d6651aa89b364f5813ab231da8edab7fe1520482e04a106c86d4fd86eb097cc0": {
       "classification": "portable",
@@ -49346,6 +50226,16 @@
       ],
       "reason": "Go field/constant declaration ish.MemoryEntry.Content exposes a language-level value; it carries data and implements no independent shared policy or state transition.",
       "side_effects": "Executes host-language adapter logic."
+    },
+    "d6d8e1002cbf2e9bace938d8c48fe9eab6f898076396d1656afa4c9356a8e6ba": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or transport behavior is governed by the host adapter contract; Rust owns shared route and response decisions.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Host transport adapter, callback interface, type carrier, or disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host transport or resource bridge only; portable decisions are delegated to Rust operations."
     },
     "d6e7582f4053d24f7d5858b698fe0ffe3ce70d3b44f9c0cc07a50e722e9c4496": {
       "classification": "host-specific",
@@ -49576,6 +50466,26 @@
       ],
       "reason": "Host-specific JVM callback/future/interface; no Rust ABI can invoke Java callback directly.",
       "side_effects": "Executes user Java code/scheduling; Rust observes normalized callback result only."
+    },
+    "d841b557b81d89f887ffe220715c329690129bd56624b5ab1dd389b90a03b80b": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback/transport errors propagate through the binding; Rust owns portable execution decisions.",
+      "host_contract_ids": [
+        "host.workflow-durable-step-adapters"
+      ],
+      "reason": "Registers a Python callback descriptor; Rust owns durable step transitions and invokes the callback when needed.",
+      "side_effects": "Host adapter construction or callback registration only."
+    },
+    "d84637d7a4a6999568dbde90a510872504a347fb16590b40fa8fc22a47e4be94": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Invalid paths, launch failures, timeouts, and isolation/runtime failures surface through the SDK binding; detailed diagnostics and supported controls vary by OS/backend.",
+      "host_contract_ids": [
+        "host.kernel-isolation-adapters"
+      ],
+      "reason": "Executes or queries a local filesystem, process, kernel isolation backend, or WASI runtime; behavior depends on host and configured backend.",
+      "side_effects": "May access or modify files under the configured root, launch a process, or execute guest code and consume host resources."
     },
     "d856754ff4d19ad3b9287ca1155fa40207758b6b6a0b97d05626d531f25dd788": {
       "classification": "portable",
@@ -50170,6 +51080,16 @@
       ],
       "reason": "python public symbol (ish.primitives.permissions.DataPlanePolicy).",
       "side_effects": "None or operates on host runtime objects."
+    },
+    "daa00c0a1a16afc4ec51b7eceee56172664e7a6a3d2ec344990c5538246e6398": {
+      "classification": "portable",
+      "contract_ids": [
+        "protocols.mcp-acp-a2a-agui-core"
+      ],
+      "error_behavior": "Protocol framing, routing, or validation errors are surfaced according to shared protocol specifications.",
+      "host_contract_ids": [],
+      "rust_capability": "a2a.message.create",
+      "side_effects": "Dispatches or serializes protocol messages/events through the shared Rust protocol engine."
     },
     "daa38f891ede16b953ce2670d227931e003dffef7097721f70ff47d5ce3ed9ee": {
       "classification": "portable",
@@ -50948,6 +51868,16 @@
       "rust_capability": null,
       "side_effects": "No Rust state transition; creates or converts host-language data for a later Rust call."
     },
+    "de2a0ae498785473386ac879842bd1658d896c7be29b6d7c26212729eaf8e74d": {
+      "classification": "portable",
+      "contract_ids": [
+        "workflow.host-callback-approval-resume"
+      ],
+      "error_behavior": "Rust rejects malformed history or action input and returns the shared binding error.",
+      "host_contract_ids": [],
+      "rust_capability": "approval.resume.history",
+      "side_effects": "Rust constructs the canonical approval history value; C# converts the result DTO."
+    },
     "de343ce1418ce3756b6c56f0e76facb642938868cd9dcfcc6627b50c59b637d2": {
       "classification": "host-specific",
       "contract_ids": [],
@@ -51270,6 +52200,16 @@
       "rust_capability": "evaluation",
       "side_effects": "Validates cases or computes/replays deterministic evaluation artifacts, scores, tags, diffs, and gates; artifact replay does not invoke a model callback."
     },
+    "df28a6d68b60776100dadafbe843a60718345a8bafc430cf61b1e59608bc37a6": {
+      "classification": "portable",
+      "contract_ids": [
+        "protocols.mcp-acp-a2a-agui-core"
+      ],
+      "error_behavior": "Protocol framing, routing, or validation errors are surfaced according to shared protocol specifications.",
+      "host_contract_ids": [],
+      "rust_capability": "a2a.message.create",
+      "side_effects": "Dispatches or serializes protocol messages/events through the shared Rust protocol engine."
+    },
     "df3330dd0ea9034a34888ab90cc006b0af709bca0e548d8be5d8e68c761994d7": {
       "classification": "host-specific",
       "contract_ids": [],
@@ -51340,6 +52280,16 @@
       ],
       "reason": "Python compatibility_noop surface: host runtime/callback/resource/DTO glue; shared behavior remains Rust-owned.",
       "side_effects": "Host adapter behavior only; portable decisions execute in Rust when Rust invokes the callback or consumes the normalized request."
+    },
+    "df6ecfe7cb445b6126c2a006072a646ed9ce31c5f9b6691ff2a90cc9355990ad": {
+      "classification": "portable",
+      "contract_ids": [
+        "security.permissions-and-data-policy"
+      ],
+      "error_behavior": "Rust request parsing applies the sovereign default and secret-masking policy.",
+      "host_contract_ids": [],
+      "rust_capability": "agent.run",
+      "side_effects": "Rust operation owns the observable state transition; C# maps its result through the documented wrapper."
     },
     "df902d51bcd28c77510a71c319552151b50066b1256a97efd33035a78ad72e59": {
       "classification": "host-specific",
@@ -51480,6 +52430,16 @@
       ],
       "reason": "This declaration constructs, exposes, or adapts host-language value state and does not implement a shared Rust decision or transition.",
       "side_effects": "Host DTO/adapter state only; no Rust operation is invoked by this declaration."
+    },
+    "e000937bf36475433a0df08cb94e3e76bb1de8f565e132b45f52bd7410ea162d": {
+      "classification": "portable",
+      "contract_ids": [
+        "protocols.mcp-acp-a2a-agui-core"
+      ],
+      "error_behavior": "Rust validates and executes the operation; binding errors use the shared operation envelope.",
+      "host_contract_ids": [],
+      "rust_capability": "a2a.history",
+      "side_effects": "Delegates the portable state transition or computation to the shared Rust implementation."
     },
     "e00b37686cbe788eb6b895f643dfb6f8fd489b486e9bf2e811e2cc33a5e712ab": {
       "classification": "portable",
@@ -51983,6 +52943,16 @@
       "reason": "Go SDK wrapper handle/lifecycle field or helper method.",
       "side_effects": "Holds or manages Rust opaque handle identifier."
     },
+    "e21bb7278bcc7535d70cb7a9f6f98a2fce68829e8883981aad4dcaeb44f6d28f": {
+      "classification": "portable",
+      "contract_ids": [
+        "security.permissions-and-data-policy"
+      ],
+      "error_behavior": "Rust request parsing applies the sovereign default and secret-masking policy.",
+      "host_contract_ids": [],
+      "rust_capability": "agent.run",
+      "side_effects": "Rust operation owns the observable state transition; C# maps its result through the documented wrapper."
+    },
     "e225b942b81e454a7c46f3579e9fb4b90112bf7b0c7ee9934fa3ba143079ecfe": {
       "classification": "host-specific",
       "contract_ids": [],
@@ -52276,6 +53246,16 @@
       "rust_capability": "eval.replay_artifact",
       "side_effects": "Parses or formats evaluation artifacts without invoking model callbacks."
     },
+    "e319309b522fbc068d098762e1afcb69968a25834ccbc6989656cb52db2853d9": {
+      "classification": "portable",
+      "contract_ids": [
+        "workflow.host-callback-approval-resume"
+      ],
+      "error_behavior": "Rust reports missing snapshots, claim conflicts, or environment verification failures.",
+      "host_contract_ids": [],
+      "rust_capability": "approval.resume.inspect",
+      "side_effects": "Reads the snapshot and returns Rust-planned resume state."
+    },
     "e31dadc389adf5c91f12a06d02efc7ca06b98f048a7e7d1a310005670dbb1fd1": {
       "classification": "portable",
       "contract_ids": [
@@ -52446,6 +53426,16 @@
       "rust_capability": "workflows-checkpoints-approval-resume",
       "side_effects": "Reads or writes durable workflow step/snapshot state; completed steps replay stored output, and callbacks execute only when a Rust claim permits them."
     },
+    "e3ef4af78b3770a8577238d025e5a99d4af870303686f9a196420c9f0f1f7e1b": {
+      "classification": "portable",
+      "contract_ids": [
+        "workflow.host-callback-approval-resume"
+      ],
+      "error_behavior": "Rust reports missing snapshots, claim conflicts, or environment verification failures.",
+      "host_contract_ids": [],
+      "rust_capability": "approval.resume.inspect",
+      "side_effects": "Reads the snapshot and returns Rust-planned resume state."
+    },
     "e3ff4e781f831b7c63e4237b2b7a036ed5567fdd07b45ffd7852af9715d3552c": {
       "classification": "portable",
       "contract_ids": [
@@ -52525,6 +53515,16 @@
       ],
       "reason": "Language-generated record construction, equality, formatting, or copy support for a DTO; no portable ISH behavior is implemented here.",
       "side_effects": "Binding glue only; shared ISH policy and state transitions remain in Rust."
+    },
+    "e44242a331e77e84fc29d0e913888305ec491ddd97c27bcb47fb706b2151e13e": {
+      "classification": "portable",
+      "contract_ids": [
+        "workflow.host-callback-approval-resume"
+      ],
+      "error_behavior": "Rust reports missing snapshots, claim conflicts, or environment verification failures.",
+      "host_contract_ids": [],
+      "rust_capability": "approval.resume.inspect",
+      "side_effects": "Reads the snapshot and returns Rust-planned resume state."
     },
     "e454d36fb5759dc19133e54d1d2ef8cce4e8551b700e43840a9145e3e3a924c2": {
       "classification": "host-specific",
@@ -52685,6 +53685,16 @@
       ],
       "reason": "Compiler-generated .NET record/value member (equality, hash, deconstruction, clone, or formatting); this language-runtime behavior has no distinct Rust capability.",
       "side_effects": "No Rust state or external side effect; the member compares, hashes, copies, or formats the managed value."
+    },
+    "e513b7466daaf4279bd27ddf447e6ba0b60a7de75719a81fc78d296602dc6418": {
+      "classification": "portable",
+      "contract_ids": [
+        "portable.rust-helper-operations"
+      ],
+      "error_behavior": "Rust releases the stream handle; invalid or already closed handles return the shared operation error.",
+      "host_contract_ids": [],
+      "rust_capability": "handle.close",
+      "side_effects": "Releases the Rust stream handle and discards any unread events."
     },
     "e516181138b97150aedf9bdd2bf3928aa81c95a38cd4a17dc6d1db4eb87dd2d4": {
       "classification": "host-specific",
@@ -52937,6 +53947,16 @@
       "host_contract_ids": [],
       "rust_capability": "async_jobs.renew",
       "side_effects": "Reads or mutates the shared Rust async job store; behavior is durable when a SQLite path is configured."
+    },
+    "e63d6908200bc7095c990c5c155f3ba83dbc754881bb0d4ebefa50cba4bb5b04": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or transport behavior is governed by the host adapter contract; Rust owns shared route and response decisions.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Host transport adapter, callback interface, type carrier, or disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host transport or resource bridge only; portable decisions are delegated to Rust operations."
     },
     "e64f20a583409ae2350c8783337e4dcaeffe0ba89c3b4d133d33f87f6fc3a9d2": {
       "classification": "portable",
@@ -53604,6 +54624,16 @@
       "host_contract_ids": [],
       "rust_capability": "data.blob.metadata",
       "side_effects": "Uses the shared Rust BlobTable: creates/releases its handle, reads/writes/deletes content-addressed blobs, or updates/query cache and metadata state as defined by the operation."
+    },
+    "e91ee1f1c4176fecaf9c1d13702aa5a5100bad3539a2157203112943f08e600a": {
+      "classification": "portable",
+      "contract_ids": [
+        "workflow.host-callback-approval-resume"
+      ],
+      "error_behavior": "Rust rejects invalid or stale claim settlement requests.",
+      "host_contract_ids": [],
+      "rust_capability": "approval.resume.settle",
+      "side_effects": "Rust updates the claimed approval outcome and persisted snapshot."
     },
     "e921f29e3020e19e7f9d2ed9fe603a2a0a3ac13db5e685fcb81257001f001bf0": {
       "classification": "portable",
@@ -54480,6 +55510,16 @@
       "host_contract_ids": [],
       "rust_capability": "cycle_detector.history",
       "side_effects": "Rust operation owns the observable state transition; Go maps its result through the documented wrapper."
+    },
+    "ed22b61194a54a3487787ea8d91037b8ff471e81793d9fc3219baf60b1b7bc4c": {
+      "classification": "portable",
+      "contract_ids": [
+        "workflow.host-callback-approval-resume"
+      ],
+      "error_behavior": "Rust validates and records approval completion; the SDK forwards the result.",
+      "host_contract_ids": [],
+      "rust_capability": "approval.resume.finish",
+      "side_effects": "Finishes the shared approval resume session in Rust."
     },
     "ed247575ead0b70f41dcc503b6a7038f15a1361434a93bbc532a37be49ddc479": {
       "classification": "portable",
@@ -56232,6 +57272,16 @@
       "reason": "Host-model callback adapter declaration in the typescript SDK. It represents the language-specific callable/request type used to exchange the Rust-prepared model request and host response; the SDK tests exercise run, streaming, tool dispatch, and request options.",
       "side_effects": "Invokes application-owned host model code with Rust-prepared messages, tool schemas, output schema, and options; Rust retains agent orchestration and usage accounting."
     },
+    "f4df9c8dbf2171321493358208329565ba850333b98e4f63bb3e51da33532413": {
+      "classification": "portable",
+      "contract_ids": [
+        "agent.context-output-offload"
+      ],
+      "error_behavior": "Rust validates that output is a string and that max_bytes and preview_chars are non-negative integers; the host wrapper converts the Rust error envelope to its native exception/result convention.",
+      "host_contract_ids": [],
+      "rust_capability": "context.offload_output",
+      "side_effects": "Returns null/no value when output is at or below max_bytes; otherwise writes the exact original output to the requested artifact directory and returns a bounded preview with a file reference."
+    },
     "f4e7655d7abe6fedc12b891a58d9c02a7d3388bf3c8986ec86bdf74abd34870c": {
       "classification": "host-specific",
       "contract_ids": [],
@@ -56643,6 +57693,16 @@
       ],
       "reason": "Go field/constant declaration ish.SideEffectStatusPendingIntent exposes a language-level value; it carries data and implements no independent shared policy or state transition.",
       "side_effects": "Executes host-language adapter logic."
+    },
+    "f6e3556902ad38c8f650baf3be2437066bb42163c3e885e3193f0a5eff9dc76c": {
+      "classification": "portable",
+      "contract_ids": [
+        "security.permissions-and-data-policy"
+      ],
+      "error_behavior": "Rust request parsing applies the sovereign default and secret-masking policy.",
+      "host_contract_ids": [],
+      "rust_capability": "agent.run",
+      "side_effects": "Rust operation owns the observable state transition; C# maps its result through the documented wrapper."
     },
     "f6e47a579badff37d42000a40268ced28a94dda64727e1f7c52e686c7c57723f": {
       "classification": "portable",
@@ -57349,6 +58409,16 @@
       "reason": "Accesses typed tool-option DTO fields that are serialized for Rust; contains no independent policy.",
       "side_effects": "Binding glue only; shared ISH policy and state transitions remain in Rust."
     },
+    "f9d89ac67da24cb065b91b0c8cbb9cbddcb2fa88d68c4b187533e06805ad548a": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates and executes the shared operation; the SDK maps the standard ABI error envelope.",
+      "host_contract_ids": [],
+      "rust_capability": "a2a.message.append",
+      "side_effects": "Delegates the operation to the shared Rust implementation."
+    },
     "f9f27260ca7d8594ac0e693385ee1c044e0d8a5d09f14ac911da93ac1fcd351d": {
       "classification": "portable",
       "contract_ids": [
@@ -57368,6 +58438,16 @@
       ],
       "reason": "Executes or queries a local filesystem, process, kernel isolation backend, or WASI runtime; behavior depends on host and configured backend.",
       "side_effects": "May access or modify files under the configured root, launch a process, or execute guest code and consume host resources."
+    },
+    "f9f9d7df68d10eba38596eb14216399e7256e5fa6852717b1313f48134ca8d4f": {
+      "classification": "portable",
+      "contract_ids": [
+        "workflow.host-callback-approval-resume"
+      ],
+      "error_behavior": "Rust reports missing snapshots, claim conflicts, or environment verification failures.",
+      "host_contract_ids": [],
+      "rust_capability": "approval.resume.inspect",
+      "side_effects": "Reads the snapshot and returns Rust-planned resume state."
     },
     "fa3062dbee7f9cdcf2ef41a2a414e65c0ddd19969771efb86141da6fe4e13c99": {
       "classification": "host-specific",
@@ -58087,6 +59167,26 @@
       "reason": "The API accesses the configured host filesystem or launches a process/WASI runtime; outcomes depend on filesystem contents, OS, permissions, and available isolation backend.",
       "side_effects": "Creates a sandbox handle rooted at the supplied host path; no file mutation occurs during construction."
     },
+    "fd9a20126b5216e9d2b948b8dccfde612a37fcd333220fde8692c05e914328b6": {
+      "classification": "portable",
+      "contract_ids": [
+        "abi.generic-operation-invoke"
+      ],
+      "error_behavior": "Rust validates and executes the shared operation; the SDK maps the standard ABI error envelope.",
+      "host_contract_ids": [],
+      "rust_capability": "a2a.endpoint.unregister",
+      "side_effects": "Delegates the operation to the shared Rust implementation."
+    },
+    "fd9d9b91aaed4e0d7a1ea69c813ad6e67032b3df1863e5a06d7c52368f163a24": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or transport behavior is governed by the host adapter contract; Rust owns shared route and response decisions.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Host transport adapter, callback interface, type carrier, or disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host transport or resource bridge only; portable decisions are delegated to Rust operations."
+    },
     "fd9f931bc594ddd38eb86fcded972755d3ed550620b7171d3e9b00e9b52a39c7": {
       "classification": "host-specific",
       "contract_ids": [],
@@ -58246,6 +59346,16 @@
       "host_contract_ids": [],
       "rust_capability": "permissions.explain_file_tool",
       "side_effects": "Reads configured permission rules or releases the Rust-owned manager handle."
+    },
+    "fe47cb5785468911fc5db4e318ae97e640edc5810e75dcc0972dd3c41c7a1f03": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host callback or transport behavior is governed by the host adapter contract; Rust owns shared route and response decisions.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Host transport adapter, callback interface, type carrier, or disposal facade; no portable policy is implemented here.",
+      "side_effects": "Host transport or resource bridge only; portable decisions are delegated to Rust operations."
     },
     "fe4854988dca6df6c82d50aea9a53ae49986490961e187fdb6a35203e3a7dfc9": {
       "classification": "portable",
@@ -58778,15 +59888,194 @@
       "rust_capability": "context.has",
       "side_effects": "Reads the selected Rust-owned entry without mutation."
     },
-    "d84637d7a4a6999568dbde90a510872504a347fb16590b40fa8fc22a47e4be94": {
+    "a15f5881f490cff6c6f7a9e22429b6bb8523c04a1063ffe44cfcb7112e543efe": {
       "classification": "host-specific",
       "contract_ids": [],
-      "error_behavior": "Invalid paths, launch failures, timeouts, and isolation/runtime failures surface through the SDK binding; detailed diagnostics and supported controls vary by OS/backend.",
+      "error_behavior": "Standard language host object protocol; no external side effects or Rust operational boundary.",
       "host_contract_ids": [
-        "host.kernel-isolation-adapters"
+        "host.protocol-callback-adapters"
       ],
-      "reason": "Executes or queries a local filesystem, process, kernel isolation backend, or WASI runtime; behavior depends on host and configured backend.",
-      "side_effects": "May access or modify files under the configured root, launch a process, or execute guest code and consume host resources."
+      "reason": "Language host runtime lifecycle, object equality, string formatting, or context manager protocol (python).",
+      "side_effects": "None or releases host-managed wrapper resources."
+    },
+    "e5f8c29620302ed4b0b16304da2936d62f16ab822b079329589329ce6946877a": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host transport adapter or callback error value; shared routing and response decisions are produced by Rust.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Carries approval signals or webhook configuration across the host HTTP adapter boundary; it contains no portable policy.",
+      "side_effects": "Host HTTP transport configuration or typed approval error data only; response planning and webhook delivery are delegated to Rust."
+    },
+    "ee97397bc369782f45119ddb60211b9496e9335f6a134d4c9d49dec9e40776eb": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host transport adapter or callback error value; shared routing and response decisions are produced by Rust.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Carries approval signals or webhook configuration across the host HTTP adapter boundary; it contains no portable policy.",
+      "side_effects": "Host HTTP transport configuration or typed approval error data only; response planning and webhook delivery are delegated to Rust."
+    },
+    "c67d115994c1ac98fa0a27c541fc85f9ef0668bb0c2d41521ae0e6dc0da04069": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host transport adapter or callback error value; shared routing and response decisions are produced by Rust.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Carries approval signals or webhook configuration across the host HTTP adapter boundary; it contains no portable policy.",
+      "side_effects": "Host HTTP transport configuration or typed approval error data only; response planning and webhook delivery are delegated to Rust."
+    },
+    "694e7a1c12cec43f7430420490ecd9cbd5e2ee8198d50d2a067f826920cc27ae": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host transport adapter or callback error value; shared routing and response decisions are produced by Rust.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Carries approval signals or webhook configuration across the host HTTP adapter boundary; it contains no portable policy.",
+      "side_effects": "Host HTTP transport configuration or typed approval error data only; response planning and webhook delivery are delegated to Rust."
+    },
+    "8cb49c9f1e53e65be786bb3c332ae8676c49736ac2eb5a981efda453bd0e48a4": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host transport adapter or callback error value; shared routing and response decisions are produced by Rust.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Carries approval signals or webhook configuration across the host HTTP adapter boundary; it contains no portable policy.",
+      "side_effects": "Host HTTP transport configuration or typed approval error data only; response planning and webhook delivery are delegated to Rust."
+    },
+    "2a0691b284a462e7d04e53bd53b0a81f20d81260e80b7b6a65c10e2c289bdde4": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host transport adapter or callback error value; shared routing and response decisions are produced by Rust.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Carries approval signals or webhook configuration across the host HTTP adapter boundary; it contains no portable policy.",
+      "side_effects": "Host HTTP transport configuration or typed approval error data only; response planning and webhook delivery are delegated to Rust."
+    },
+    "fef14ee7549d156b484201bd172b1b1f8d72bed3fb483534c7f1cc50f03c8fe9": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host transport adapter or callback error value; shared routing and response decisions are produced by Rust.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Carries approval signals or webhook configuration across the host HTTP adapter boundary; it contains no portable policy.",
+      "side_effects": "Host HTTP transport configuration or typed approval error data only; response planning and webhook delivery are delegated to Rust."
+    },
+    "2b78561ad85806823c02ffcc9f789c6e51dab1c609059e592838eeb0ed26805a": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host transport adapter or callback error value; shared routing and response decisions are produced by Rust.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Carries approval signals or webhook configuration across the host HTTP adapter boundary; it contains no portable policy.",
+      "side_effects": "Host HTTP transport configuration or typed approval error data only; response planning and webhook delivery are delegated to Rust."
+    },
+    "fa1518f8295d3414a32e6574b77c1d8d10f3715cd86963e4eb4ec16387f62489": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host transport adapter or callback error value; shared routing and response decisions are produced by Rust.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Carries approval signals or webhook configuration across the host HTTP adapter boundary; it contains no portable policy.",
+      "side_effects": "Host HTTP transport configuration or typed approval error data only; response planning and webhook delivery are delegated to Rust."
+    },
+    "c824d01d4cbc4ae1e87e211b3b9d53676098e7f4a0a76dff472939abd1aafc20": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host transport adapter or callback error value; shared routing and response decisions are produced by Rust.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Carries approval signals or webhook configuration across the host HTTP adapter boundary; it contains no portable policy.",
+      "side_effects": "Host HTTP transport configuration or typed approval error data only; response planning and webhook delivery are delegated to Rust."
+    },
+    "262f81b9c8211d9908a3c079d2c52fdb5325e48dbcab7162f5274d2e8ee88f41": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host transport adapter or callback error value; shared routing and response decisions are produced by Rust.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Carries approval signals or webhook configuration across the host HTTP adapter boundary; it contains no portable policy.",
+      "side_effects": "Host HTTP transport configuration or typed approval error data only; response planning and webhook delivery are delegated to Rust."
+    },
+    "b903da3eb616d5ccfec5b706b081f1e06e0d84a5c2919dcca4f76b44e1520176": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host transport adapter or callback error value; shared routing and response decisions are produced by Rust.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Carries approval signals or webhook configuration across the host HTTP adapter boundary; it contains no portable policy.",
+      "side_effects": "Host HTTP transport configuration or typed approval error data only; response planning and webhook delivery are delegated to Rust."
+    },
+    "f0e5e133a7ba4e93d2a1f720cb719aa99744f17ee9ba91f17d987f0bf3c14d1e": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host transport adapter or callback error value; shared routing and response decisions are produced by Rust.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Carries approval signals or webhook configuration across the host HTTP adapter boundary; it contains no portable policy.",
+      "side_effects": "Host HTTP transport configuration or typed approval error data only; response planning and webhook delivery are delegated to Rust."
+    },
+    "016e328db09d9794d35373f2d63ccd684579fc06c47432f8bb52cfb485b88ff1": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host transport adapter or callback error value; shared routing and response decisions are produced by Rust.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Carries approval signals or webhook configuration across the host HTTP adapter boundary; it contains no portable policy.",
+      "side_effects": "Host HTTP transport configuration or typed approval error data only; response planning and webhook delivery are delegated to Rust."
+    },
+    "d4db7f7d5904a28df9fec4de360d4fc2b33afb34a2357eb4a67f69af45fc4ff5": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host transport adapter or callback error value; shared routing and response decisions are produced by Rust.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Carries approval signals or webhook configuration across the host HTTP adapter boundary; it contains no portable policy.",
+      "side_effects": "Host HTTP transport configuration or typed approval error data only; response planning and webhook delivery are delegated to Rust."
+    },
+    "66b75c877c265d70d6a2f419f46123a9822c85df7e43a6879ab852338fd6a595": {
+      "classification": "host-specific",
+      "contract_ids": [],
+      "error_behavior": "Host transport adapter or callback error value; shared routing and response decisions are produced by Rust.",
+      "host_contract_ids": [
+        "http-sse-server"
+      ],
+      "reason": "Carries approval signals or webhook configuration across the host HTTP adapter boundary; it contains no portable policy.",
+      "side_effects": "Host HTTP transport configuration or typed approval error data only; response planning and webhook delivery are delegated to Rust."
+    },
+    "786c73d4ae5ec57d742e0afcfbd309722109dd8428334d12e7111c5181ddafaa": {
+      "classification": "portable",
+      "contract_ids": [
+        "persistence.data-roundtrip"
+      ],
+      "error_behavior": "Connector limit and revision values are range-checked without silent narrowing; unsupported legacy host connector ranges fail explicitly.",
+      "host_contract_ids": [],
+      "rust_capability": "persistence-adapters",
+      "side_effects": "Invokes host StorageConnector callbacks for Rust-owned persistence records."
+    },
+    "8497869e39cc9c51324c3c6d8c92656c6bf5cd94dafb95d9a0672e1522e6daad": {
+      "classification": "portable",
+      "contract_ids": [
+        "protocols.mcp-acp-a2a-agui-core"
+      ],
+      "rust_capability": "mcp.server.complete_result",
+      "error_behavior": "Rust normalizes callback results and returns the shared MCP response or error envelope.",
+      "side_effects": "Completes a Rust-planned MCP callback and returns its protocol response."
     }
   }
 }

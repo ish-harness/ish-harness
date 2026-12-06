@@ -267,7 +267,7 @@ def test_source_registers_are_isolated_per_runner():
 
 
 def test_checkpoint_fingerprint_omits_credentials_and_tracks_model_config():
-    from ish.primitives.runner import _checkpoint_execution_fingerprint
+    from ish import _ish_core
 
     class ConfigModel:
         def __init__(self, model, api_key):
@@ -276,11 +276,11 @@ def test_checkpoint_fingerprint_omits_credentials_and_tracks_model_config():
         def _ish_rust_model_config(self):
             return {"provider": "example", "model": self.model, "api_key": self.api_key}
 
-    first = _checkpoint_execution_fingerprint(ConfigModel("model-a", "secret-one"))
-    same_identity = _checkpoint_execution_fingerprint(
+    first = _ish_core.runner_checkpoint_execution_fingerprint_py(ConfigModel("model-a", "secret-one"))
+    same_identity = _ish_core.runner_checkpoint_execution_fingerprint_py(
         ConfigModel("model-a", "secret-two")
     )
-    different_model = _checkpoint_execution_fingerprint(
+    different_model = _ish_core.runner_checkpoint_execution_fingerprint_py(
         ConfigModel("model-b", "secret-one")
     )
     assert first == same_identity
@@ -302,28 +302,36 @@ def test_checkpoint_fingerprint_omits_credentials_and_tracks_model_config():
                 },
             }
 
-    gateway_a = _checkpoint_execution_fingerprint(GatewayModel("secret-a"))
-    gateway_b = _checkpoint_execution_fingerprint(GatewayModel("secret-b"))
+    gateway_a = _ish_core.runner_checkpoint_execution_fingerprint_py(GatewayModel("secret-a"))
+    gateway_b = _ish_core.runner_checkpoint_execution_fingerprint_py(GatewayModel("secret-b"))
     assert gateway_a == gateway_b
 
 
 def test_checkpoint_fingerprint_requires_explicit_value_for_python_model():
-    from ish.primitives.runner import _checkpoint_execution_fingerprint
+    from ish import _ish_core
 
     with pytest.raises(ValueError, match="explicit execution_fingerprint"):
-        _checkpoint_execution_fingerprint(MockModel())
+        _ish_core.runner_checkpoint_execution_fingerprint_py(MockModel())
     assert (
-        len(_checkpoint_execution_fingerprint(MockModel(), "stable-custom-model")) == 64
+        len(_ish_core.runner_checkpoint_execution_fingerprint_py(MockModel(), "stable-custom-model")) == 64
     )
 
 
 @pytest.mark.parametrize("explicit", [" ", "é" * 2049])
 def test_checkpoint_fingerprint_validates_explicit_value_in_utf8_bytes(explicit):
-    from ish.primitives.runner import _checkpoint_execution_fingerprint
+    from ish import _ish_core
 
     with pytest.raises(ValueError, match="at most 4096 bytes"):
-        _checkpoint_execution_fingerprint(MockModel(), explicit)
-    assert len(_checkpoint_execution_fingerprint(MockModel(), "é" * 2048)) == 64
+        _ish_core.runner_checkpoint_execution_fingerprint_py(MockModel(), explicit)
+    assert len(_ish_core.runner_checkpoint_execution_fingerprint_py(MockModel(), "é" * 2048)) == 64
+
+
+def test_runner_cache_identity_is_canonical_rust_json():
+    from ish import _ish_core
+
+    assert _ish_core.runner_cache_identity_py({"z": 1, "a": {"y": 2}}) == (
+        '{"a":{"y":2},"z":1}'
+    )
 
 
 @pytest.mark.asyncio
@@ -531,12 +539,11 @@ def test_native_stream_callback_failure_cancels_before_tool_dispatch():
 
 
 def test_native_runner_cache_tracks_tables_and_stays_bounded():
-    from ish import NativeObjectTable, NativeBlobTable
+    from ish import NativeObjectTable, NativeBlobTable, NativeRunner
     from ish.primitives.runner import Runner
 
     runner = Runner(model=MockModel([ModelResponse(content="ok")]))
     first_native = None
-    first_key = None
     tables = []
     for index in range(6):
         objects, blobs = NativeObjectTable(), NativeBlobTable()
@@ -545,18 +552,13 @@ def test_native_runner_cache_tracks_tables_and_stays_bounded():
         native = runner._build_native_runner(False, [])
         if index == 0:
             first_native = native
-            first_key = next(iter(runner._native_cache))
-        assert len(runner._native_cache) <= 4
-        assert len(runner._native_cache_refs) == len(runner._native_cache)
-        current_key = next(reversed(runner._native_cache))
-        assert runner._native_cache_refs[current_key] == (blobs, objects)
+        assert NativeRunner._cache_size() <= 4
 
-    assert first_key not in runner._native_cache_refs
+    assert runner._build_native_runner(False, []) is native
     runner.object_table, runner.blob_table = tables[0][1], tables[0][0]
     rebuilt_first = runner._build_native_runner(False, [])
     assert rebuilt_first is not first_native
-    assert len(runner._native_cache) == 4
-    assert len(runner._native_cache_refs) == 4
+    assert NativeRunner._cache_size() == 4
 
 
 def test_native_runner_cache_tracks_every_rust_runner_option():

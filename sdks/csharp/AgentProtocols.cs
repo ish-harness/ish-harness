@@ -42,10 +42,20 @@ public sealed class A2ARouter : IDisposable
         _client.Call("a2a.endpoint.register", new { handle = _handle, name });
         _endpoints[name] = handler;
     }
+    public bool UnregisterEndpoint(string name)
+    {
+        var removed = _client.Call("a2a.endpoint.unregister", new { handle = _handle, name })
+            .GetProperty("removed").GetBoolean();
+        _endpoints.TryRemove(name, out _);
+        return removed;
+    }
     public JsonElement CreateMessage(string sender, string recipient, string action, object? payload, string? correlationId = null)
     {
         return _client.Call("a2a.message.create", new { handle = _handle, sender, recipient, action, payload, correlation_id = correlationId }).GetProperty("message").Clone();
     }
+    public bool AppendMessage(JsonElement message) =>
+        _client.Call("a2a.message.append", new { handle = _handle, message })
+            .GetProperty("appended").GetBoolean();
     public async ValueTask<object?> SendAsync(JsonElement message)
     {
         var route = _client.Call("a2a.message.route", new { handle = _handle, message });

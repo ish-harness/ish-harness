@@ -612,6 +612,19 @@ func TestEvalProtocolsHttpServerMetricsAndHostModelAgent(t *testing.T) {
 	if err != nil || !resultOK || !contentsOK || firstContent["blob"] != "AH//Cg==" {
 		t.Fatalf("Rust did not encode MCP resource bytes: response=%v err=%v", binaryResponse, err)
 	}
+	invalidMcp := NewMcpServer(c, "go-test", "1.0.0", nil, []McpServerTool{}, []McpServerResource{{
+		URI: "file://invalid", Name: "invalid",
+		Read: func(context.Context, string) (any, error) {
+			return map[string]any{"contents": []any{map[string]any{"uri": "file://invalid", "text": 4}}}, nil
+		},
+	}}, nil, nil, nil)
+	invalidResponse, err := invalidMcp.HandleRequest(context.Background(), map[string]any{
+		"jsonrpc": "2.0", "id": 3, "method": "resources/read", "params": map[string]any{"uri": "file://invalid"},
+	})
+	invalidError, _ := invalidResponse["error"].(map[string]any)
+	if err != nil || toInt64(invalidError["code"]) != -32603 || invalidError["message"] != "Resource read failed" {
+		t.Fatalf("Rust did not normalize invalid MCP resource callback output: response=%v err=%v", invalidResponse, err)
+	}
 
 	metrics, err := NewMetrics(c)
 	if err != nil {

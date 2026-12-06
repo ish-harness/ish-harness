@@ -4,7 +4,8 @@ from typing import Any, Optional
 from ish import _ish_core
 from .types import EntityType
 
-minify_json_schema = lambda schema: _ish_core.minify_json_schema_py(schema)
+def minify_json_schema(schema):
+    return _ish_core.minify_json_schema_py(schema)
 
 
 def _normalize_tool_execution_metadata(
@@ -125,9 +126,8 @@ class Tool(BasePrimitive):
         self.unfoldable = unfoldable
         self.unfold_strategy = unfold_strategy
 
-    accepts_secret_at_path = lambda self, path: _ish_core.accepts_secret_path_py(
-        json.dumps(self.secret_inputs), json.dumps(self.parameters_schema), path
-    )
+    def accepts_secret_at_path(self, path):
+        return _ish_core.accepts_secret_path_py(json.dumps(self.secret_inputs), json.dumps(self.parameters_schema), path)
 
 
 class Workflow(BasePrimitive):
@@ -254,52 +254,44 @@ class SubagentDefinition(BasePrimitive):
         }
 
 
-tool = (
-    lambda func=None, *, name=None, description=None, requires_approval=False, read_only=None, return_direct=False, raw_handles=False, secret_inputs=None, unfoldable=False, unfold_strategy=None, output_schema=None, mutates=None, parallel_safe=None, parameters_schema=None: (
-        (
-            (
-                dec := (
-                    lambda fn: Tool(
-                        fn,
-                        name=name,
-                        description=description,
-                        requires_approval=requires_approval,
-                        read_only=read_only,
-                        return_direct=return_direct,
-                        raw_handles=raw_handles,
-                        secret_inputs=secret_inputs,
-                        unfoldable=unfoldable,
-                        unfold_strategy=unfold_strategy,
-                        output_schema=output_schema,
-                        mutates=mutates,
-                        parallel_safe=parallel_safe,
-                        parameters_schema=parameters_schema,
-                    )
-                )
-            ),
-            dec if func is None else dec(func),
-        )[-1]
-    )
-)
-workflow = (
-    lambda func=None, *, name=None, description=None, requires_approval=False, return_direct=False, parameters_schema=None: (
-        (
-            (
-                dec := (
-                    lambda fn: Workflow(
-                        fn,
-                        name=name,
-                        description=description,
-                        requires_approval=requires_approval,
-                        return_direct=return_direct,
-                        parameters_schema=parameters_schema,
-                    )
-                )
-            ),
-            dec if func is None else dec(func),
-        )[-1]
-    )
-)
+def tool(func=None, *, name=None, description=None, requires_approval=False, read_only=None, return_direct=False, raw_handles=False, secret_inputs=None, unfoldable=False, unfold_strategy=None, output_schema=None, mutates=None, parallel_safe=None, parameters_schema=None):
+    def decorate(fn):
+        return Tool(
+            fn,
+            name=name,
+            description=description,
+            requires_approval=requires_approval,
+            read_only=read_only,
+            return_direct=return_direct,
+            raw_handles=raw_handles,
+            secret_inputs=secret_inputs,
+            unfoldable=unfoldable,
+            unfold_strategy=unfold_strategy,
+            output_schema=output_schema,
+            mutates=mutates,
+            parallel_safe=parallel_safe,
+            parameters_schema=parameters_schema,
+        )
+
+    if func is None:
+        return decorate
+    return decorate(func)
+
+
+def workflow(func=None, *, name=None, description=None, requires_approval=False, return_direct=False, parameters_schema=None):
+    def decorate(fn):
+        return Workflow(
+            fn,
+            name=name,
+            description=description,
+            requires_approval=requires_approval,
+            return_direct=return_direct,
+            parameters_schema=parameters_schema,
+        )
+
+    if func is None:
+        return decorate
+    return decorate(func)
 
 
 def subagent(
@@ -321,12 +313,6 @@ def subagent(
             return_direct=return_direct,
             parameters_schema=parameters_schema,
         )
-    dec = lambda fn: Subagent(
-        fn,
-        name=name,
-        description=description,
-        requires_approval=requires_approval,
-        return_direct=return_direct,
-        parameters_schema=parameters_schema,
-    )
+    def dec(fn):
+        return Subagent(fn, name=name, description=description, requires_approval=requires_approval, return_direct=return_direct, parameters_schema=parameters_schema)
     return dec if func is None else dec(func)

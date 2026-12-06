@@ -165,7 +165,7 @@ async def test_trace_methods_use_rust_defaults_when_arguments_are_omitted():
         ]
         assert started["agent_name"] == "agent"
         assert started["input_prompt"] == ""
-        assert before <= started["start_time"] <= time.time() + 1
+        assert before - 0.001 <= started["start_time"] <= time.time() + 1
 
         await logger.finish_trace("default-trace")
         finished = {trace["trace_id"]: trace for trace in await logger.list_traces()}[

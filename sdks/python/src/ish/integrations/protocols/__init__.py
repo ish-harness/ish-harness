@@ -53,31 +53,36 @@ class ACPMessage(_BaseTypeMixin):
 
 
 class ACPServer:
-    __init__ = lambda self, agent_runner: (
-        (
-            setattr(self, "agent_runner", agent_runner),
-            setattr(self, "_native", _ish_core.NativeAcpSessionManager()),
-        ),
-        None,
-    )[-1]
+    def __init__(self, agent_runner):
+        self.agent_runner = agent_runner
+        self._handle = _a2a_operation("acp.create")["handle"]
+        self._closed = False
 
     async def handle_message(self, line: str) -> Optional[dict[str, Any]]:
-        needs_agent, resp_or_id, sid, prompt = self._native.handle_rpc(line)
-        if not needs_agent:
-            return json.loads(resp_or_id)
-        res = await self.agent_runner.run(prompt)
-        envelope = json.loads(
-            _ish_core.ish_invoke_json_py(
-                "acp.complete_turn",
-                json.dumps({"id_json": resp_or_id, "response": getattr(res, "content", str(res)), "session_id": sid}),
-            )
+        planned = _a2a_operation(
+            "acp.handle_rpc", handle=self._handle, request=line
         )
-        if not envelope.get("ok"):
-            raise RuntimeError(envelope.get("error", "Rust ACP completion failed"))
-        return envelope["data"]
+        if not planned["needs_agent_prompt"]:
+            return planned["response"]
+        result = await self.agent_runner.run(planned["prompt"])
+        response = getattr(result, "content", str(result))
+        return _a2a_operation(
+            "acp.complete_turn",
+            id_json=json.dumps(planned["id"], separators=(",", ":")),
+            response=response,
+            session_id=planned.get("session_id"),
+        )
 
     def session_status(self, session_id: str) -> Optional[str]:
-        return self._native.get_session_status(session_id)
+        return _a2a_operation(
+            "acp.session_status", handle=self._handle, session_id=session_id
+        )["status"]
+
+    def close(self):
+        if self._closed:
+            return
+        _a2a_operation("handle.close", handle=self._handle)
+        self._closed = True
 
 
 @dataclass(slots=True)
@@ -103,11 +108,12 @@ class A2AMessage(_BaseTypeMixin):
                 self.correlation_id,
             )
         )
-        not self.message_id and setattr(self, "message_id", generated["message_id"])
-        not self.timestamp and setattr(self, "timestamp", generated["timestamp"])
-        self.correlation_id == "" and setattr(
-            self, "correlation_id", generated.get("correlation_id")
-        )
+        if not self.message_id:
+            self.message_id = generated["message_id"]
+        if not self.timestamp:
+            self.timestamp = generated["timestamp"]
+        if self.correlation_id == "":
+            self.correlation_id = generated.get("correlation_id")
 
 
 class A2ARouter:
@@ -123,10 +129,39 @@ class A2ARouter:
         self._handle = _a2a_operation("a2a.create", **options)["handle"]
         self._closed = False
 
-    _message_log = property(lambda self: self.get_history())
+    @property
+    def _message_log(self):
+        return self.get_history()
+
+    def create_message(self, sender, recipient, action, payload, correlation_id=None):
+        message = _a2a_operation(
+            "a2a.message.create",
+            handle=self._handle,
+            sender=sender,
+            recipient=recipient,
+            action=action,
+            payload=payload,
+            correlation_id=correlation_id,
+        )["message"]
+        return A2AMessage(**message)
+
     def register_endpoint(self, agent_name, handler):
         _a2a_operation("a2a.endpoint.register", handle=self._handle, name=agent_name)
         self._endpoints[agent_name] = handler
+
+    def unregister_endpoint(self, agent_name):
+        removed = _a2a_operation(
+            "a2a.endpoint.unregister", handle=self._handle, name=agent_name
+        )["removed"]
+        self._endpoints.pop(agent_name, None)
+        return removed
+
+    def append_message(self, message: A2AMessage):
+        return _a2a_operation(
+            "a2a.message.append",
+            handle=self._handle,
+            message=message.model_dump(),
+        )["appended"]
 
     async def send(self, message: A2AMessage) -> Any:
         handler = self._endpoints.get(message.recipient)
@@ -219,12 +254,8 @@ class AGUIEvent(_BaseTypeMixin):
         )
         self.timestamp = float(normalized["timestamp"])
 
-    to_sse = lambda self: _agui_operation(
-        "agui.event.sse",
-        event_type=self.event_type,
-        data=self.data,
-        timestamp=self.timestamp,
-    )["sse"]
+    def to_sse(self):
+        return _agui_operation('agui.event.sse', event_type=self.event_type, data=self.data, timestamp=self.timestamp)['sse']
 
 
 class AGUIStream:

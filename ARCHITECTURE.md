@@ -58,7 +58,7 @@ transport adapters.
 The synchronized C ABI is version 1.100 with 372 registered operations and 219
 published request schemas. The declared differential suite contains 150 cases
 across six SDKs (900 comparisons). The strict gate also checks the two API
-inventories: 2,333 Rust declarations and 5,847 SDK declarations are mapped
+inventories: 2,334 Rust declarations and 5,976 SDK declarations are mapped
 with zero unmapped items. The StorageConnector case covers connector-backed agent
 traces, spans, session messages, snapshot and approval-resume CAS, runner
 checkpoint digest rejection, and post-close errors; unified durable workflow control flow is also exercised across all six SDKs. API inventories map the public declarations
@@ -71,7 +71,7 @@ runtime environment. See
 
 - `ish-harness`: Rust workspace, language SDKs, C ABI, optional server, and
   conformance suite.
-- `ish-docs`: documentation site at
+- `ish-harness.github.io`: documentation site at
   <https://ish-harness.github.io/>.
 - `ish-examples`: runnable examples for all six SDKs at
   <https://github.com/ish-harness/ish-examples>.

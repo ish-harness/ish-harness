@@ -14,27 +14,56 @@ def condition(op: str, path: str, value: Any = None) -> dict[str, Any]:
 
 class Condition:
     """JSON predicate builders for Rust-owned workflow routing."""
-    eq = staticmethod(lambda path, value: condition("eq", path, value))
-    ne = staticmethod(lambda path, value: condition("ne", path, value))
-    gt = staticmethod(lambda path, value: condition("gt", path, value))
-    gte = staticmethod(lambda path, value: condition("gte", path, value))
-    lt = staticmethod(lambda path, value: condition("lt", path, value))
-    lte = staticmethod(lambda path, value: condition("lte", path, value))
-    contains = staticmethod(lambda path, value: condition("contains", path, value))
-    in_ = staticmethod(lambda path, values: condition("in", path, values))
-    not_in = staticmethod(lambda path, values: condition("not_in", path, values))
-    starts_with = staticmethod(lambda path, value: condition("starts_with", path, value))
-    exists = staticmethod(lambda path: condition("exists", path))
-    is_empty = staticmethod(lambda path: condition("is_empty", path))
-    all = staticmethod(lambda *items: {"all": list(items)})
-    any = staticmethod(lambda *items: {"any": list(items)})
-    not_ = staticmethod(lambda item: {"not": item})
+    @staticmethod
+    def eq(path, value):
+        return condition('eq', path, value)
+    @staticmethod
+    def ne(path, value):
+        return condition('ne', path, value)
+    @staticmethod
+    def gt(path, value):
+        return condition('gt', path, value)
+    @staticmethod
+    def gte(path, value):
+        return condition('gte', path, value)
+    @staticmethod
+    def lt(path, value):
+        return condition('lt', path, value)
+    @staticmethod
+    def lte(path, value):
+        return condition('lte', path, value)
+    @staticmethod
+    def contains(path, value):
+        return condition('contains', path, value)
+    @staticmethod
+    def in_(path, values):
+        return condition('in', path, values)
+    @staticmethod
+    def not_in(path, values):
+        return condition('not_in', path, values)
+    @staticmethod
+    def starts_with(path, value):
+        return condition('starts_with', path, value)
+    @staticmethod
+    def exists(path):
+        return condition('exists', path)
+    @staticmethod
+    def is_empty(path):
+        return condition('is_empty', path)
+    @staticmethod
+    def all(*items):
+        return {'all': list(items)}
+    @staticmethod
+    def any(*items):
+        return {'any': list(items)}
+    @staticmethod
+    def not_(item):
+        return {'not': item}
 
 class Step:
-    __init__ = lambda self, name, fn: (
-        (setattr(self, "name", name), setattr(self, "fn", fn)),
-        None,
-    )[-1]
+    def __init__(self, name, fn):
+        self.name = name
+        self.fn = fn
 
 
 
@@ -68,26 +97,21 @@ class StepPrimitive(Step):
             backoff_factor,
         )
 
-step = (
-    lambda func=None, *, name=None, description=None, requires_approval=None, retries=None, backoff_seconds=None, backoff_factor=None: (
-        (
-            (
-                dec := (
-                    lambda fn: StepPrimitive(
-                        fn,
-                        name=name,
-                        description=description,
-                        requires_approval=requires_approval,
-                        retries=retries,
-                        backoff_seconds=backoff_seconds,
-                        backoff_factor=backoff_factor,
-                    )
-                )
-            ),
-            dec if func is None else dec(func),
-        )[-1]
-    )
-)
+def step(func=None, *, name=None, description=None, requires_approval=None, retries=None, backoff_seconds=None, backoff_factor=None):
+    def decorate(fn):
+        return StepPrimitive(
+            fn,
+            name=name,
+            description=description,
+            requires_approval=requires_approval,
+            retries=retries,
+            backoff_seconds=backoff_seconds,
+            backoff_factor=backoff_factor,
+        )
+
+    if func is None:
+        return decorate
+    return decorate(func)
 
 
 class DurableWorkflow(BasePrimitive):
@@ -224,187 +248,195 @@ class DurableWorkflow(BasePrimitive):
         self, *args: Any, workflow_id: Optional[str] = None, **kwargs: Any
     ) -> Any:
         if self._graph_spec is not None:
-            caller_loop = asyncio.get_running_loop()
-            bind_loop = getattr(self.persistence, "_bind_asyncio_loop", None)
-            if callable(bind_loop):
-                bind_loop(caller_loop)
-            wf_id = workflow_id if workflow_id is not None else self.workflow_id
-            handler = kwargs.pop("handler", None)
-            if handler is None and len(args) > 1:
-                handler = args[1]
-            state = args[0] if args else {}
-            state = {**state, **kwargs} if kwargs else dict(state)
-            handlers = dict(self._graph_handlers)
+            return await self._run_graph(*args, workflow_id=workflow_id, **kwargs)
+        if self.steps:
+            return await self._run_sequence(*args, workflow_id=workflow_id, **kwargs)
+        raise ValueError("DurableWorkflow requires a step list or graph entry")
 
-            def dispatch(name: str, payload: dict[str, Any]) -> Any:
-                fn = handlers.get(name)
-                if fn is not None:
-                    result = fn(payload)
-                elif handler is not None:
-                    result = handler(name, payload)
-                else:
-                    raise ValueError(f"No callback registered for workflow step '{name}'")
+    async def _run_graph(
+        self, *args: Any, workflow_id: Optional[str] = None, **kwargs: Any
+    ) -> Any:
+        caller_loop = asyncio.get_running_loop()
+        bind_loop = getattr(self.persistence, "_bind_asyncio_loop", None)
+        if callable(bind_loop):
+            bind_loop(caller_loop)
+        wf_id = workflow_id if workflow_id is not None else self.workflow_id
+        handler = kwargs.pop("handler", None)
+        if handler is None and len(args) > 1:
+            handler = args[1]
+        state = args[0] if args else {}
+        state = {**state, **kwargs} if kwargs else dict(state)
+        handlers = dict(self._graph_handlers)
+
+        def dispatch(name: str, payload: dict[str, Any]) -> Any:
+            fn = handlers.get(name)
+            if fn is not None:
+                result = fn(payload)
+            elif handler is not None:
+                result = handler(name, payload)
+            else:
+                raise ValueError(f"No callback registered for workflow step '{name}'")
+            if inspect.isawaitable(result):
+                if caller_loop.is_running():
+                    return asyncio.run_coroutine_threadsafe(result, caller_loop).result()
+                return asyncio.run(result)
+            return result
+
+        if self.persistence is not None:
+            await self.persistence.initialize()
+        raw = await asyncio.to_thread(
+            _ish_core.workflow_graph_run_py,
+            json.dumps(self._graph_spec),
+            wf_id,
+            json.dumps(state),
+            self.persistence._native,
+            dispatch,
+        )
+        return json.loads(raw)
+
+    async def _run_sequence(
+        self, *args: Any, workflow_id: Optional[str] = None, **kwargs: Any
+    ) -> Any:
+        wf_id = workflow_id if workflow_id is not None else self.workflow_id
+        if self.persistence is not None:
+            await self.persistence.initialize()
+        state = args[0] if args else {}
+        state = (
+            dict(kwargs)
+            if not args and kwargs
+            else {**state, **kwargs}
+            if kwargs
+            else state
+        )
+        if self._native and self._native_eligible:
+            return await asyncio.get_running_loop().run_in_executor(
+                None, self._native.run_sync, state
+            )
+
+        caller_loop = asyncio.get_running_loop()
+        bind_loop = getattr(self.persistence, "_bind_asyncio_loop", None)
+        native_persistence = getattr(self.persistence, "_native", None)
+        if callable(bind_loop):
+            bind_loop(caller_loop)
+        owns_native_persistence = False
+        if native_persistence is None or not hasattr(
+            native_persistence, "prepare_host_callback_step"
+        ):
+            async def await_persistence_result(value: Any) -> Any:
+                return await value
+
+            def persistence_dispatch(method: str, payload: dict[str, Any]) -> Any:
+                result = getattr(self.persistence, method)(**payload)
                 if inspect.isawaitable(result):
-                    if caller_loop.is_running():
-                        return asyncio.run_coroutine_threadsafe(result, caller_loop).result()
-                    return asyncio.run(result)
+                    return asyncio.run_coroutine_threadsafe(
+                        await_persistence_result(result), caller_loop
+                    ).result()
                 return result
 
-            if self.persistence is not None:
-                await self.persistence.initialize()
-            raw = await asyncio.to_thread(
-                _ish_core.workflow_graph_run_py,
-                json.dumps(self._graph_spec),
-                wf_id,
-                json.dumps(state),
-                self.persistence._native,
-                dispatch,
+            native_persistence = _ish_core.NativeWorkflowPersistenceAdapter(
+                persistence_dispatch
             )
-            return json.loads(raw)
-
-        wf_id = workflow_id if workflow_id is not None else self.workflow_id
-        if self.steps:
-            if self.persistence is not None:
-                await self.persistence.initialize()
-            state = args[0] if args else {}
-            state = (
-                dict(kwargs)
-                if not args and kwargs
-                else {**state, **kwargs}
-                if kwargs
-                else state
+            owns_native_persistence = True
+        callbacks: dict[str, Callable[..., Any]] = {}
+        sequence_steps = []
+        for index, item in enumerate(self.steps):
+            fn = (
+                item.func
+                if isinstance(item, StepPrimitive)
+                else getattr(item, "func", getattr(item, "fn", item))
             )
-            if self._native and self._native_eligible:
-                return await asyncio.get_running_loop().run_in_executor(
-                    None, self._native.run_sync, state
-                )
-
-            caller_loop = asyncio.get_running_loop()
-            bind_loop = getattr(self.persistence, "_bind_asyncio_loop", None)
-            native_persistence = getattr(self.persistence, "_native", None)
-            if callable(bind_loop):
-                bind_loop(caller_loop)
-            owns_native_persistence = False
-            if native_persistence is None or not hasattr(
-                native_persistence, "prepare_host_callback_step"
+            handler_id = str(index)
+            name = getattr(item, "name", getattr(fn, "__name__", f"step_{index}"))
+            callbacks[handler_id] = fn
+            sequence_step = {
+                "name": name,
+                "handler_id": handler_id,
+                "durable": isinstance(item, StepPrimitive),
+            }
+            for option, attribute in (
+                ("requires_approval", "requires_approval"),
+                ("retries", "retries"),
+                ("backoff_seconds", "backoff_seconds"),
+                ("backoff_factor", "backoff_factor"),
             ):
-                async def await_persistence_result(value: Any) -> Any:
-                    return await value
+                value = getattr(item, attribute, None)
+                if value is not None:
+                    sequence_step[option] = value
+            sequence_steps.append(sequence_step)
 
-                def persistence_dispatch(method: str, payload: dict[str, Any]) -> Any:
-                    result = getattr(self.persistence, method)(**payload)
-                    if inspect.isawaitable(result):
-                        return asyncio.run_coroutine_threadsafe(
-                            await_persistence_result(result), caller_loop
-                        ).result()
-                    return result
+        callback_error: list[BaseException | None] = [None]
+        callback_future: list[Any | None] = [None]
+        callback_context = copy_context()
 
-                native_persistence = _ish_core.NativeWorkflowPersistenceAdapter(
-                    persistence_dispatch
-                )
-                owns_native_persistence = True
-            callbacks: dict[str, Callable[..., Any]] = {}
-            sequence_steps = []
-            for index, item in enumerate(self.steps):
-                fn = (
-                    item.func
-                    if isinstance(item, StepPrimitive)
-                    else getattr(item, "func", getattr(item, "fn", item))
-                )
-                handler_id = str(index)
-                name = getattr(item, "name", getattr(fn, "__name__", f"step_{index}"))
-                callbacks[handler_id] = fn
-                sequence_step = {
-                    "name": name,
-                    "handler_id": handler_id,
-                    "durable": isinstance(item, StepPrimitive),
-                }
-                for option, attribute in (
-                    ("requires_approval", "requires_approval"),
-                    ("retries", "retries"),
-                    ("backoff_seconds", "backoff_seconds"),
-                    ("backoff_factor", "backoff_factor"),
-                ):
-                    value = getattr(item, attribute, None)
-                    if value is not None:
-                        sequence_step[option] = value
-                sequence_steps.append(sequence_step)
-
-            callback_error: list[BaseException | None] = [None]
-            callback_future: list[Any | None] = [None]
-            callback_context = copy_context()
-
-            def dispatch(handler_id: str, payload: dict[str, Any]) -> Any:
-                try:
-                    fn = callbacks[handler_id]
-
-                    async def call_on_loop() -> Any:
-                        result = fn(payload)
-                        return await result if inspect.isawaitable(result) else result
-
-                    future = callback_context.copy().run(
-                        asyncio.run_coroutine_threadsafe,
-                        call_on_loop(),
-                        caller_loop,
-                    )
-                    callback_future[0] = future
-                    try:
-                        result = future.result()
-                    finally:
-                        callback_future[0] = None
-                    json.dumps(result, separators=(",", ":"), allow_nan=False)
-                    callback_error[0] = None
-                    return result
-                except BaseException as error:
-                    callback_error[0] = error
-                    raise
-
-            cancellation_token = _ish_core.NativeCancellationToken()
+        def dispatch(handler_id: str, payload: dict[str, Any]) -> Any:
             try:
-                native_run = asyncio.create_task(
-                    asyncio.to_thread(
-                        _ish_core.workflow_sequence_run_py,
-                        wf_id,
-                        json.dumps(state, separators=(",", ":"), allow_nan=False),
-                        json.dumps(sequence_steps, separators=(",", ":"), allow_nan=False),
-                        native_persistence.handle,
-                        dispatch,
-                        cancellation_token,
-                    )
+                fn = callbacks[handler_id]
+
+                async def call_on_loop() -> Any:
+                    result = fn(payload)
+                    return await result if inspect.isawaitable(result) else result
+
+                future = callback_context.copy().run(
+                    asyncio.run_coroutine_threadsafe,
+                    call_on_loop(),
+                    caller_loop,
                 )
+                callback_future[0] = future
                 try:
-                    raw = await asyncio.shield(native_run)
-                except asyncio.CancelledError:
-                    cancellation_token.cancel()
-                    if callback_future[0] is not None:
-                        callback_future[0].cancel()
-                    try:
-                        await asyncio.shield(native_run)
-                    except BaseException:
-                        pass
-                    raise
-                except BaseException:
-                    raise_pending = getattr(native_persistence, "raise_pending_error", None)
-                    if callable(raise_pending):
-                        raise_pending()
-                    if callback_error[0] is not None:
-                        raise callback_error[0]
-                    raise
-            finally:
-                if owns_native_persistence:
-                    native_persistence.close()
+                    result = future.result()
+                finally:
+                    callback_future[0] = None
+                json.dumps(result, separators=(",", ":"), allow_nan=False)
+                callback_error[0] = None
+                return result
+            except BaseException as error:
+                callback_error[0] = error
+                raise
 
-            outcome = json.loads(raw)
-            if outcome.get("status") == "pending_approval":
-                step_name = outcome.get("step_name", "step")
-                raise ApprovalRequired(
-                    reason=f"Workflow step '{step_name}' requires manual approval.",
-                    snapshot_id=outcome.get("snapshot_id", ""),
-                    action=ToolCall(name=step_name, arguments={}),
+        cancellation_token = _ish_core.NativeCancellationToken()
+        try:
+            native_run = asyncio.create_task(
+                asyncio.to_thread(
+                    _ish_core.workflow_sequence_run_py,
+                    wf_id,
+                    json.dumps(state, separators=(",", ":"), allow_nan=False),
+                    json.dumps(sequence_steps, separators=(",", ":"), allow_nan=False),
+                    native_persistence.handle,
+                    dispatch,
+                    cancellation_token,
                 )
-            return outcome["output"]
+            )
+            try:
+                raw = await asyncio.shield(native_run)
+            except asyncio.CancelledError:
+                cancellation_token.cancel()
+                if callback_future[0] is not None:
+                    callback_future[0].cancel()
+                try:
+                    await asyncio.shield(native_run)
+                except BaseException:
+                    pass
+                raise
+            except BaseException:
+                raise_pending = getattr(native_persistence, "raise_pending_error", None)
+                if callable(raise_pending):
+                    raise_pending()
+                if callback_error[0] is not None:
+                    raise callback_error[0]
+                raise
+        finally:
+            if owns_native_persistence:
+                native_persistence.close()
 
-        raise ValueError("DurableWorkflow requires a step list or graph entry")
+        outcome = json.loads(raw)
+        if outcome.get("status") == "pending_approval":
+            step_name = outcome.get("step_name", "step")
+            raise ApprovalRequired(
+                reason=f"Workflow step '{step_name}' requires manual approval.",
+                snapshot_id=outcome.get("snapshot_id", ""),
+                action=ToolCall(name=step_name, arguments={}),
+            )
+        return outcome["output"]
 
     async def __call__(self, *args: Any, **kwargs: Any) -> Any:
         return await self.run(*args, **kwargs)

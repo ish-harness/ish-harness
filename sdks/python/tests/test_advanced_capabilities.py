@@ -307,6 +307,7 @@ async def test_acp_server_protocol():
     prompt_res = await server.handle_message(prompt_msg)
     assert prompt_res["result"]["response"] == "Echo: Hello ACP"
     assert server.session_status(session_id) == "ready"
+    server.close()
 
 
 @pytest.mark.asyncio
@@ -337,6 +338,13 @@ async def test_a2a_router_protocol():
         )
     assert route["status"] == "unknown_recipient"
     assert len(router.get_history()) == 1
+    new_message = router.create_message(
+        "Supervisor", "MathAgent", "event", {"event": "ready"}
+    )
+    assert router.append_message(new_message) is True
+    assert len(router.get_history()) == 2
+    assert router.unregister_endpoint("MathAgent") is True
+    assert router.unregister_endpoint("MathAgent") is False
     router.close()
 
 

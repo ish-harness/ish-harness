@@ -17,6 +17,7 @@ default = ["wasm"]
 wasm = ["ish-core/wasm"]
 
 [dependencies]
+base64.workspace = true
 hex.workspace = true
 ish-core = { version = "0.1.1", path = "../ish-core", default-features = false }
 ish-data-plane = { version = "0.1.1", path = "../ish-data-plane" }

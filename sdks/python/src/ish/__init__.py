@@ -84,6 +84,7 @@ from .integrations import (
     ACPServer,
     AGUIEvent,
     AGUIStream,
+    ApprovalResumeSupport,
     AnthropicModel,
     EnvironmentDriftError,
     GeminiModel,
@@ -135,12 +136,8 @@ from .evaluation import (
 )
 
 __version__, HAS_RUST_CORE = ("0.1.1", True)
-model_supports_temperature = lambda model: _ish_core.model_supports_temperature_py(
-    model
-)
-requires_reasoning_effort_none_for_tools = lambda model: (
-    _ish_core.requires_reasoning_effort_none_for_tools_py(model)
-)
+def model_supports_temperature(model):
+    return abi_invoke("model.supports_temperature", {"model": model})["supported"]
 (
     NativeEventBus,
     NativeObjectTable,

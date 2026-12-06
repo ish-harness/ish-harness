@@ -1531,6 +1531,23 @@
         "workflow_callback_step_rust_lifecycle",
         "approval_resume_rust_history_and_settlement"
       ]
+    },
+    {
+      "id": "host.http-server-adapters",
+      "source": "The language packages provide socket and HTTP framing adapters; Rust owns shared route, authorization, response, approval payload, and stream decisions.",
+      "differential_status": "covered",
+      "contract_ids": [],
+      "scope": "host-specific",
+      "cases": [
+        "http_server_policy"
+      ],
+      "source_files": [
+        "sdks/python/src/ish/integrations/server.py",
+        "sdks/typescript/src/index.ts",
+        "sdks/go/agent_http_server.go",
+        "sdks/csharp/aspnet/AgentHttpServer.cs",
+        "sdks/java/src/main/java/io/github/ishharness/AgentHttpServer.java"
+      ]
     }
   ],
   "portable_contracts": [
@@ -2691,15 +2708,15 @@
     ],
     "required_for_surface_complete": true,
     "note": "This inventory covers SDK-owned Python, TypeScript, C#, Java, and Go declarations. Inherited declarations owned by non-SDK language runtimes or dependencies are excluded; Rust declarations are inventoried separately under rust_public_api_inventory. Do not interpret this field alone as complete six-language surface parity.",
-    "public_type_count": 571,
-    "public_member_count": 4960,
-    "top_level_declaration_count": 316,
-    "api_item_count": 5847,
+    "public_type_count": 590,
+    "public_member_count": 5050,
+    "top_level_declaration_count": 336,
+    "api_item_count": 5976,
     "unmapped_api_item_count": 0,
     "mapping_file": "public-api-map.json",
     "unclassified_item_count": 0,
-    "parameterized_api_item_count": 4751,
-    "parameter_count": 7912,
+    "parameterized_api_item_count": 4845,
+    "parameter_count": 8105,
     "structured_parameter_inventory_complete": true,
     "required_unmapped_count": 0
   },
@@ -2709,11 +2726,11 @@
     "mapping_file": "rust-public-api-map.json",
     "required_for_surface_complete": true,
     "package_count": 13,
-    "public_item_count": 2333,
-    "mapped_item_count": 2333,
+    "public_item_count": 2335,
+    "mapped_item_count": 2335,
     "unmapped_item_count": 0,
     "note": "Rust is the behavioral authority, but its own exported workspace surface must also be mapped to portable capability contracts or explicitly Rust-specific APIs before claiming complete cross-language surface parity.",
-    "surface_fingerprint": "88dae3110d5ece388487d30412ae34e8f6d82b5cc2725f11bab986e34513e183"
+    "surface_fingerprint": "436cf579bffb635bdb52c50a3c8139cd4813d73d9aaa6256c06d00c479b128f4"
   },
   "abi_version": "1.100",
   "case_inventory": []

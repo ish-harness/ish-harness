@@ -512,6 +512,35 @@ pub fn validate_runner_checkpoint_controls(
     }
 }
 
+/// Validate host runner call controls with the same rules at every binding.
+pub fn validate_runner_execution_options(
+    worker_id: &Value,
+    timeout_seconds: Option<f64>,
+) -> Result<(), String> {
+    if !worker_id.is_null() && worker_id.as_i64().is_none() {
+        return Err("worker_id must be an integer or None".into());
+    }
+    if let Some(timeout) = timeout_seconds {
+        if !timeout.is_finite() || timeout <= 0.0 {
+            return Err("timeout must be a positive finite number".into());
+        }
+    }
+    Ok(())
+}
+
+/// Convert the optional OTel timeout field to the seconds expected by reqwest.
+/// TypeScript supplies milliseconds; existing ABI clients may supply seconds.
+fn otel_exporter_timeout_seconds(args: &Value) -> f64 {
+    let timeout_seconds = args
+        .get("export_timeout_ms")
+        .and_then(Value::as_f64)
+        .map(|milliseconds| milliseconds / 1000.0)
+        .or_else(|| args.get("export_timeout").and_then(Value::as_f64))
+        .filter(|seconds| seconds.is_finite() && *seconds > 0.0)
+        .unwrap_or(5.0);
+    timeout_seconds.min(300.0)
+}
+
 pub fn runner_checkpoint_options(args: &Value) -> Result<Option<RunnerCheckpointOptions>, String> {
     let checkpoint_run_id = args.get("checkpoint_run_id").and_then(Value::as_str);
     let checkpoint_resume = args
@@ -3631,14 +3660,9 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
                         }
                     }
                 }
-                let timeout_ms = args
-                    .get("export_timeout")
-                    .and_then(Value::as_f64)
-                    .filter(|value| value.is_finite() && *value > 0.0)
-                    .unwrap_or(5.0)
-                    .min(300.0);
+                let timeout_seconds = otel_exporter_timeout_seconds(&args);
                 let client = reqwest::Client::builder()
-                    .timeout(std::time::Duration::from_secs_f64(timeout_ms))
+                    .timeout(std::time::Duration::from_secs_f64(timeout_seconds))
                     .default_headers(header_map)
                     .build()
                     .map_err(|error| error.to_string())?;
@@ -5177,5 +5201,62 @@ mod model_provider_alias_tests {
             .as_str()
             .unwrap()
             .starts_with("TypeError:"));
+    }
+}
+
+#[cfg(test)]
+mod runner_execution_option_validation_tests {
+    use super::validate_runner_execution_options;
+    use serde_json::{json, Value};
+
+    #[test]
+    fn accepts_missing_controls_and_valid_values() {
+        assert!(validate_runner_execution_options(&Value::Null, None).is_ok());
+        assert!(validate_runner_execution_options(&json!(0), Some(0.01)).is_ok());
+        assert!(validate_runner_execution_options(&json!(-2), Some(120.0)).is_ok());
+    }
+
+    #[test]
+    fn rejects_invalid_worker_id_and_timeout_values() {
+        assert_eq!(
+            validate_runner_execution_options(&json!(true), None).unwrap_err(),
+            "worker_id must be an integer or None"
+        );
+        assert_eq!(
+            validate_runner_execution_options(&json!(1.5), None).unwrap_err(),
+            "worker_id must be an integer or None"
+        );
+        for timeout in [Some(0.0), Some(-1.0), Some(f64::NAN), Some(f64::INFINITY)] {
+            assert_eq!(
+                validate_runner_execution_options(&Value::Null, timeout).unwrap_err(),
+                "timeout must be a positive finite number"
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod otel_exporter_timeout_tests {
+    use super::otel_exporter_timeout_seconds;
+    use serde_json::json;
+
+    #[test]
+    fn normalizes_milliseconds_and_seconds_in_rust() {
+        assert_eq!(
+            otel_exporter_timeout_seconds(&json!({"export_timeout_ms": 2500})),
+            2.5
+        );
+        assert_eq!(
+            otel_exporter_timeout_seconds(&json!({"export_timeout": 3})),
+            3.0
+        );
+        assert_eq!(
+            otel_exporter_timeout_seconds(&json!({"export_timeout_ms": 0})),
+            5.0
+        );
+        assert_eq!(
+            otel_exporter_timeout_seconds(&json!({"export_timeout": 900})),
+            300.0
+        );
     }
 }

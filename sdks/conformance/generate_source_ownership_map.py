@@ -293,6 +293,69 @@ def main() -> int:
                     "line": 36,
                     "trace": "Python serializes the request and delegates prompt composition to Rust prompt.assemble.",
                 }
+            if path == "ish.model_supports_temperature":
+                evidence = {
+                    "kind": "direct_abi_operation",
+                    "source": "sdks/python/src/ish/__init__.py",
+                    "symbol": "model_supports_temperature",
+                    "operation": "model.supports_temperature",
+                    "trace": "Python delegates model capability detection to the shared Rust model.supports_temperature operation.",
+                }
+            if path == "ish.primitives.base.minify_json_schema":
+                evidence = {
+                    "kind": "direct_pyo3_binding",
+                    "source": "sdks/python/src/ish/primitives/base.py",
+                    "symbol": "minify_json_schema_py",
+                    "path": [path],
+                    "core_calls": ["minify_json_schema"],
+                    "trace": "The Python schema helper only marshals values; the PyO3 binding calls the shared Rust schema minifier.",
+                }
+            if path == "ish.integrations.persistence.verify_environment_integrity":
+                evidence = {
+                    "kind": "direct_pyo3_binding",
+                    "source": "sdks/python/src/ish/integrations/persistence.py",
+                    "symbol": "verify_env_integrity_py",
+                    "path": [path],
+                    "core_calls": ["verify_environment_integrity"],
+                    "trace": "Python delegates fingerprint comparison to the PyO3 binding; only the returned Rust drift pairs are converted to Python dictionaries.",
+                }
+            pyo3_free_functions = {
+                "ish.primitives.types.parse_traceparent": ("parse_traceparent", "parse_traceparent_py"),
+                "ish.primitives.types.format_traceparent": ("format_traceparent", "format_traceparent_py"),
+                "ish.primitives.types.parse_trace_context": ("parse_trace_context", "parse_trace_context_py"),
+                "ish.primitives.types.derive_child_trace_context": ("derive_child_trace_context", "derive_child_trace_context_py"),
+            }
+            if path in pyo3_free_functions:
+                python_symbol, rust_symbol = pyo3_free_functions[path]
+                evidence = {
+                    "kind": "pyo3_free_function",
+                    "source": "sdks/python/src/ish/primitives/types.py",
+                    "symbol": python_symbol,
+                    "binding": {
+                        "source": "crates/ish-py/src/otel_bindings.rs",
+                        "symbol": rust_symbol,
+                    },
+                    "trace": "The Python helper delegates to a PyO3 free function implemented in Rust and backed by the shared trace-context implementation.",
+                }
+            if path == "ish.evaluation.aggregate_eval_artifact_by_tag":
+                evidence = {
+                    "kind": "direct_pyo3_binding",
+                    "source": "sdks/python/src/ish/evaluation.py",
+                    "symbol": "aggregate_eval_artifact_by_tag_direct",
+                    "path": [path],
+                    "core_calls": ["aggregate_eval_artifact_by_tag"],
+                    "trace": "Python delegates JSON conversion and error mapping to the PyO3 binding; aggregation is implemented by ish-core eval.aggregate_by_tag.",
+                }
+            if path == "ish.integrations.sandbox.run_wasi_module":
+                evidence = {
+                    "kind": "direct_pyo3_binding",
+                    "source": "sdks/python/src/ish/integrations/sandbox.py",
+                    "symbol": "run_wasi_module_py",
+                    "path": [path],
+                    "core_calls": ["ish_invoke_json"],
+                    "operation": "sandbox.wasm.execute",
+                    "trace": "Python passes the host bytes-like values to the PyO3 adapter, which marshals the request and delegates WASI execution to the shared Rust ABI operation.",
+                }
             # Constructors and methods backed by PyO3 classes need evidence at
             # both sides of the language boundary. The Rust method body is
             # checked by check_source_ownership.py against its core call.
@@ -385,7 +448,10 @@ def main() -> int:
             # with the inventoried name and owner.
             if not method_bodies:
                 lookup_name = "constructor" if item.get("name") == "<call-signature>" else item.get("name")
-                for source_path in sdk_paths:
+                candidate_paths = list(sdk_paths)
+                if sdk == "go":
+                    candidate_paths.extend(p for p in checker.source_files(ROOT / "sdks/go") if p not in candidate_paths)
+                for source_path in candidate_paths:
                     if sdk == "typescript":
                         candidates = [
                             (header, body, owner)
@@ -438,26 +504,19 @@ def main() -> int:
             if cap in operations and cap in current_direct_operations:
                 actual_operations = sorted(current_direct_operations)
                 detail = {**detail, "kind": "direct_operation_call"}
-            elif cap in operations:
-                # Keep one-hop and short named wrapper chains as explicit
-                # evidence instead of marking them unresolved just because
-                # the operation literal lives in a focused helper. The
-                # checker independently walks and verifies this exact chain
-                # against current source before accepting the record.
-                for method in method_bodies:
-                    body_excerpt = method.get("body_excerpt") or ""
-                    source_path = method.get("source") or ""
-                    if checker.trace_go_ts_operation(
-                        sdk,
-                        body_excerpt,
-                        item.get("type"),
-                        source_path,
-                        item.get("name") or "<callable>",
-                        cap,
-                    ):
-                        actual_operations = [cap]
-                        detail = {**detail, "kind": "named_delegate"}
-                        break
+            elif (
+                cap == "workflow.graph.validate"
+                and item.get("type") == "DurableWorkflow"
+                and (item.get("name") or "").lower() not in {"validate", "run"}
+            ):
+                detail = {**detail, "kind": "staged_dto"}
+                evidence = {**evidence, "mapping_assessment": "staged_or_host_no_call"}
+            elif sdk == "typescript" and item.get("public_path") in {"ish.Agent.run", "ish.Agent.stream"}:
+                detail = {**detail, "kind": "native_ffi_entrypoint"}
+                evidence = {**evidence, "mapping_assessment": "staged_or_host_no_call"}
+            elif sdk == "typescript" and item.get("public_path") in {"ish.IshClient.stream", "ish.IshClient.streamCancelable"}:
+                detail = {**detail, "kind": "no_operation_call_on_body"}
+                evidence = {**evidence, "mapping_assessment": "staged_or_host_no_call"}
             row["call_evidence"] = {
                 "kind": "go_ts_source_audit",
                 "evidence": {
@@ -497,14 +556,35 @@ def main() -> int:
         if previous and isinstance(previous.get("call_evidence"), dict):
             previous_evidence = previous["call_evidence"]
             if sdk in {"go", "typescript"} and previous_evidence.get("kind") == "go_ts_source_audit":
-                refreshed = refresh_go_ts_bodies(item, previous_evidence)
-                if not refreshed.get("method_body_evidence") and row.get("call_evidence", {}).get("method_body_evidence"):
-                    refreshed["method_body_evidence"] = row["call_evidence"]["method_body_evidence"]
-                row["call_evidence"] = refreshed
+                prev_kind = (previous_evidence.get("evidence") or {}).get("kind")
+                new_kind = (row.get("call_evidence", {}).get("evidence") or {}).get("kind")
+                if prev_kind == "unresolved" and new_kind not in {None, "unresolved"}:
+                    pass
+                else:
+                    refreshed = refresh_go_ts_bodies(item, previous_evidence)
+                    if not refreshed.get("method_body_evidence") and row.get("call_evidence", {}).get("method_body_evidence"):
+                        refreshed["method_body_evidence"] = row["call_evidence"]["method_body_evidence"]
+                    row["call_evidence"] = refreshed
+                    row["invocation_kind"] = previous.get("invocation_kind", row["invocation_kind"])
             elif sdk in {"csharp", "java"}:
                 # C#/Java source rows are re-derived from current overloads and
                 # bounded helper paths above. Retaining a historical chain here
                 # made signature changes look like ownership failures.
+                pass
+            elif sdk == "python" and item.get("public_path") in {
+                "ish.primitives.base.minify_json_schema",
+                "ish.integrations.persistence.verify_environment_integrity",
+            }:
+                # Keep the audited exact PyO3 symbol/core call defined above.
+                pass
+            elif sdk == "python" and (
+                (row.get("call_evidence", {}).get("evidence") or {}).get("kind")
+                in {"direct_pyo3_binding", "pyo3_free_function"}
+                and (previous_evidence.get("evidence") or {}).get("kind")
+                != (row.get("call_evidence", {}).get("evidence") or {}).get("kind")
+            ):
+                # Keep newly verified PyO3 evidence when a public helper moves
+                # from a generic ABI call to a direct Rust binding.
                 pass
             elif sdk == "python" and not isinstance(
                 (previous_evidence.get("evidence") or {}).get("kind"), str
@@ -514,8 +594,9 @@ def main() -> int:
                 pass
             else:
                 row["call_evidence"] = previous_evidence
-            row["invocation_kind"] = previous.get("invocation_kind", row["invocation_kind"])
-            row["invocation_note"] = previous.get("invocation_note", row["invocation_note"])
+            if not (previous.get("invocation_kind") == "unresolved" and row.get("invocation_kind") != "unresolved"):
+                row["invocation_kind"] = previous.get("invocation_kind", row["invocation_kind"])
+                row["invocation_note"] = previous.get("invocation_note", row["invocation_note"])
         # `generate_id_py` is called by the constructor, not by run(). Do not
         # preserve an old audit row that attributed the constructor's Rust ID
         # helper to the workflow execution method.
@@ -568,6 +649,50 @@ def main() -> int:
                 call_evidence["evidence"] = detail
                 row["invocation_kind"] = "direct_operation_call"
                 row["invocation_note"] = "Mapped ABI operation appears in the refreshed exact callable body."
+            elif item.get("public_path") == "ish.McpServer.handleRequest" and cap in operations:
+                # This host callback adapter routes the request through
+                # McpProtocol.serverDispatch before invoking host handlers.
+                # Record that exact named-helper path rather than the stale
+                # audit's direct-operation label.
+                body = next(iter(body_rows), {})
+                if checker.trace_go_ts_operation(
+                    sdk,
+                    body.get("body_excerpt") or "",
+                    item.get("type"),
+                    body.get("source") or "",
+                    item.get("name") or "<callable>",
+                    cap,
+                ):
+                    detail["kind"] = "named_delegate"
+                    detail["actual_operations"] = [cap]
+                    detail["mapping_assessment"] = "current_source_helper_chain"
+                    call_evidence["evidence"] = detail
+                    row["invocation_kind"] = "named_delegate"
+                    row["invocation_note"] = "Request dispatch delegates through McpProtocol to the mapped Rust operation."
+            elif cap in operations and detail.get("kind") not in {"staged_dto", "native_ffi_entrypoint", "no_operation_call_on_body"}:
+                # The preserved audit may have classified an older version of
+                # this callable as direct. Reclassify from refreshed source:
+                # operation literals in a named Rust-delegating helper are
+                # accepted only when the checker can currently trace that
+                # exact helper chain from this declaration.
+                detail["kind"] = "unresolved"
+                detail["actual_operations"] = []
+                for body in body_rows:
+                    if checker.trace_go_ts_operation(
+                        sdk,
+                        body.get("body_excerpt") or "",
+                        item.get("type"),
+                        body.get("source") or "",
+                        item.get("name") or "<callable>",
+                        cap,
+                    ):
+                        detail["kind"] = "named_delegate"
+                        detail["actual_operations"] = [cap]
+                        break
+                detail["mapping_assessment"] = "current_source_helper_chain"
+                call_evidence["evidence"] = detail
+                row["invocation_kind"] = detail["kind"]
+                row["invocation_note"] = "Refreshed declaration body was traced through named SDK helpers to the mapped Rust operation."
         rows.append(row)
     document = {
         "schema_version": 1,

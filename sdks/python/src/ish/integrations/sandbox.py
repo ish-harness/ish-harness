@@ -1,11 +1,4 @@
-import asyncio, base64, json, os
-
-
-def _tc(fn, hdl=lambda _e: None, exc=BaseException):
-    try:
-        return fn()
-    except exc as e:
-        return hdl(e)
+import asyncio, json, os
 
 
 async def _c(_v=None):
@@ -49,9 +42,10 @@ def assess_sandbox_profile(
             f"Sandbox profile and capabilities must be finite JSON: {exc}"
         ) from exc
     response = json.loads(_ish_core.ish_invoke_json_py("sandbox.assess", payload))
-    not response.get("ok") and (_ for _ in ()).throw(
-        ValueError(response.get("error", "Rust sandbox profile assessment failed"))
-    )
+    if not response.get("ok"):
+        raise ValueError(
+            response.get("error", "Rust sandbox profile assessment failed")
+        )
     return response["data"]
 
 
@@ -64,35 +58,14 @@ def run_wasi_module(
     stdin: Union[bytes, bytearray, memoryview] = b"",
     fuel_limit: Optional[int] = None,
 ) -> dict[str, Any]:
-    req: dict[str, Any] = {
-        "module_b64": base64.b64encode(module).decode("ascii"),
-    }
-    if args is not None:
-        req["args"] = args
-    if env is not None:
-        req["env"] = env
-    if stdin:
-        req["stdin_b64"] = base64.b64encode(stdin).decode("ascii")
-    if fuel_limit is not None:
-        req["fuel_limit"] = fuel_limit
-    if profile is not None:
-        req["profile"] = profile
-    payload = json.dumps(req, sort_keys=True, separators=(",", ":"))
-    response = json.loads(_ish_core.ish_invoke_json_py("sandbox.wasm.execute", payload))
-    not response.get("ok") and (_ for _ in ()).throw(
-        ValueError(response.get("error", "Rust WASI execution failed"))
+    return _ish_core.run_wasi_module_py(
+        module,
+        profile=profile,
+        args=args,
+        env=env,
+        stdin=stdin,
+        fuel_limit=fuel_limit,
     )
-    result = response["data"]
-    try:
-        result["stdout"], result["stderr"] = (
-            base64.b64decode(result.pop("stdout_b64"), validate=True),
-            base64.b64decode(result.pop("stderr_b64"), validate=True),
-        )
-    except (KeyError, ValueError) as exc:
-        raise RuntimeError(
-            f"Rust WASI response contained invalid output encoding: {exc}"
-        ) from exc
-    return result
 
 
 class Sandbox(Protocol):
@@ -109,27 +82,25 @@ class Sandbox(Protocol):
 
 
 class LocalSandbox:
-    __init__ = lambda self, root_dir=".": (
-        setattr(self, "_native", _ish_core.NativeSandbox(str(root_dir))),
-        setattr(self, "root_dir", Path(self._native.root_dir())),
-        None,
-    )[-1]
-    _resolve = lambda self, rel: Path(self._native.resolve(rel))
-    read_file = lambda self, path, offset=1, limit=2000: _c(
-        self._native.read_file(path, offset, limit)
-    )
-    write_file = lambda self, path, content: _c(self._native.write_file(path, content))
-    edit_file = lambda self, path, target, replacement: _c(
-        self._native.edit_file(path, target, replacement)
-    )
-    delete = lambda self, path, recursive=False: _c(
-        self._native.delete(path, recursive)
-    )
-    ls = lambda self, path=".": _c(self._native.ls(path))
-    glob = lambda self, pattern="*", path=".": _c(self._native.glob(pattern, path))
-    grep = lambda self, query, path=".", case_sensitive=True: _c(
-        self._native.grep(query, path, case_sensitive)
-    )
+    def __init__(self, root_dir='.'):
+        self._native = _ish_core.NativeSandbox(str(root_dir))
+        self.root_dir = Path(self._native.root_dir())
+    def _resolve(self, rel):
+        return Path(self._native.resolve(rel))
+    def read_file(self, path, offset=1, limit=2000):
+        return _c(self._native.read_file(path, offset, limit))
+    def write_file(self, path, content):
+        return _c(self._native.write_file(path, content))
+    def edit_file(self, path, target, replacement):
+        return _c(self._native.edit_file(path, target, replacement))
+    def delete(self, path, recursive=False):
+        return _c(self._native.delete(path, recursive))
+    def ls(self, path='.'):
+        return _c(self._native.ls(path))
+    def glob(self, pattern='*', path='.'):
+        return _c(self._native.glob(pattern, path))
+    def grep(self, query, path='.', case_sensitive=True):
+        return _c(self._native.grep(query, path, case_sensitive))
 
     async def execute(self, command: str, timeout: Optional[float] = None) -> str:
         if timeout is None:

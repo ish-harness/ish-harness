@@ -32,7 +32,7 @@ If you use ISH in research, please cite the relevant work:
 - **Durable agent state**: persist session conversation history with a stable session ID, and opt into namespaced durable `ContextStore` working state or cross-session `MemoryStore` using the same SQLite or `StorageConnector` persistence backend.
 - **Embedded SQLite WAL durability** for traces, spans, approvals, workflows, checkpoints, and persistence-backed state.
 - **Versioned C ABI**: ABI 1.100, 372 registered operations, and 219 published request schemas.
-- **Six SDKs connected to the Rust core**: Rust, Python, TypeScript, Go, C#, and Java. The [conformance suite](sdks/conformance/README.md) has 150 cases (900 case-and-SDK pairs). The SDK API inventory contains 5,847 declarations with zero unmapped items; the Rust inventory contains 2,333 declarations across 13 crates.
+- **Six SDKs connected to the Rust core**: Rust, Python, TypeScript, Go, C#, and Java. The [conformance suite](sdks/conformance/README.md) has 150 cases (900 case-and-SDK pairs). The SDK API inventory contains 5,976 declarations with zero unmapped items; the Rust inventory contains 2,334 declarations across 13 crates.
 - **Optional `ish-server` Control Plane**: HTTP/SSE service and SQLite inspection CLI. SDK applications run without the server.
 
 ## Quickstart
@@ -44,7 +44,7 @@ See the [SDK installation guide](https://ish-harness.github.io/docs/getting-star
 
 ```rust
 use std::{env, io, sync::Arc};
-use ish_core::{Agent, OpenAIModel};
+use ish_harness::{Agent, OpenAIModel};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -76,8 +76,11 @@ async def main():
         model=OpenAICompatibleModel(model="gpt-4o-mini"),
         instructions="Answer clearly and briefly.",
     )
-    result = await agent.run("Explain a Rust ownership rule in one sentence.")
-    print(result.content)
+    try:
+        result = await agent.run("Explain a Rust ownership rule in one sentence.")
+        print(result.content)
+    finally:
+        agent.close()
 
 asyncio.run(main())
 ```
@@ -87,13 +90,16 @@ asyncio.run(main())
 ```typescript
 import { Agent } from "ish-harness";
 
-const agent = new Agent({
-  name: "assistant",
-  model: { provider: "openai_chat", name: "gpt-4o-mini" },
-  instructions: "Answer clearly and briefly.",
-});
+const agent = new Agent();
 try {
-  const result = await agent.run("Explain a Rust ownership rule in one sentence.");
+  const result = await agent.run(
+    "Explain a Rust ownership rule in one sentence.",
+    {
+      name: "assistant",
+      model: { provider: "openai_chat", name: "gpt-4o-mini" },
+      instructions: "Answer clearly and briefly.",
+    },
+  );
   console.log(result.content);
 } finally {
   agent.close();
@@ -114,11 +120,12 @@ import (
 client, err := ish.NewClient()
 if err != nil { log.Fatal(err) }
 defer client.Close()
-agent := ish.NewAgent(client, ish.AgentRunRequest{
+agent := ish.NewAgent(client)
+result, err := agent.Run(context.Background(), ish.AgentRunRequest{
     Model: &ish.AgentModel{Provider: "openai_chat", Name: "gpt-4o-mini"},
     SystemPrompt: ish.StringPtr("Answer clearly and briefly."),
+    UserPrompt: ish.StringPtr("Explain a Rust ownership rule in one sentence."),
 })
-result, err := agent.Run(context.Background(), "Explain a Rust ownership rule in one sentence.")
 if err != nil { log.Fatal(err) }
 fmt.Println(result["content"])
 ```
@@ -130,7 +137,7 @@ using System;
 using Ish.Harness;
 
 using var client = new IshClient();
-using var agent = new Agent(client, new AgentRunRequest
+var agent = new Agent(client, new AgentRunRequest
 {
     Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
     SystemPrompt = "Answer clearly and briefly."
@@ -147,7 +154,8 @@ import io.github.ishharness.IshClient;
 import java.nio.file.Path;
 
 try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")));
-     var agent = new Agent(client, "gpt-4o-mini", "Answer clearly and briefly.")) {
+     var agent = new Agent(client, new IshClient.AgentRequest("Explain a Rust ownership rule in one sentence.")
+         .model("gpt-4o-mini").systemPrompt("Answer clearly and briefly."))) {
   System.out.println(agent.run("Explain a Rust ownership rule in one sentence.").path("content").asText());
 }
 ```

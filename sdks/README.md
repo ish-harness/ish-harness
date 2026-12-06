@@ -7,8 +7,8 @@ published request schemas. The Rust workspace provides shared execution and
 state operations. SDKs expose typed APIs plus callback, runtime, and
 native transport adapters. The declared six-SDK conformance catalog contains
 150 cases (900 case-and-SDK pairs); see [`conformance/README.md`](conformance/README.md)
-for its coverage and platform-specific limits. The inventories contain 5,847
-SDK declarations with zero unmapped items. The Rust inventory maps all 2,333
+for its coverage and platform-specific limits. The inventories contain 5,976
+SDK declarations with zero unmapped items. The Rust inventory maps all 2,334
 declarations across 13 crates to portable contracts or explicitly Rust-specific
 API records. CI reports are attached to workflow runs.
 
@@ -95,7 +95,7 @@ take a `PersistenceStore` and namespace. Rust's low-level equivalents are
 
 Python, TypeScript, Go, C#, and Java expose host-native agent HTTP server
 adapters. Python keeps `HTTPServer`; TypeScript, Go, and Java provide
-`AgentHttpServer`; C# provides the optional `Ish.AspNetCore` adapter. Each
+`AgentHttpServer`; C# provides the optional `Ish.Harness.AspNetCore` adapter. Each
 delegates bind, authorization, body checks, and route planning to shared Rust
 operations while the SDK handles its native socket and streaming APIs. The
 Rust SDK exposes the shared policy operations, while the optional `ish-server`

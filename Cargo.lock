@@ -1393,6 +1393,7 @@ name = "ish-py"
 version = "0.1.1"
 dependencies = [
  "async-trait",
+ "base64 0.22.1",
  "futures",
  "hex",
  "ish-core",

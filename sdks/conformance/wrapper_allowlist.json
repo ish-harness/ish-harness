@@ -2224,19 +2224,6 @@
           }
         },
         {
-          "id": "b36210c8a59374475bb0c002b823231503f00716bfaeb90e38b6bbf8fa3a579a",
-          "sdk": "python",
-          "public_path": "ish.model_supports_temperature",
-          "audit": {
-            "sdk": "python",
-            "public_path": "ish.model_supports_temperature",
-            "kind": "function-export",
-            "source_path": "sdks/python/src/ish/__init__.py",
-            "body_sha256": "13ed6746a65631c3f9bf05bb0ebc305865d7749b03109159c5eef8b34cbf9593",
-            "classification": "rust_call_path"
-          }
-        },
-        {
           "id": "72176c93f3ae622913ab682a73811b71d0b38c26de187181a093dfb17c91d132",
           "sdk": "python",
           "public_path": "ish.primitives.agent.Agent",
@@ -2597,19 +2584,6 @@
           }
         },
         {
-          "id": "a4136e8b480cfd74b0c0236ebd963f17f8d9143f30261819268957a2cb114124",
-          "sdk": "python",
-          "public_path": "ish.requires_reasoning_effort_none_for_tools",
-          "audit": {
-            "sdk": "python",
-            "public_path": "ish.requires_reasoning_effort_none_for_tools",
-            "kind": "function-export",
-            "source_path": "sdks/python/src/ish/__init__.py",
-            "body_sha256": "74d54494d4457b344e6e0444ff7d1a00736ea9ed46122b80de9082946b9daf2f",
-            "classification": "rust_call_path"
-          }
-        },
-        {
           "id": "a49beec72752cafb006e257c9632cec77a2379dc154e85cb19313fe0bd50d696",
           "sdk": "python",
           "public_path": "ish.resolve_model",
@@ -2631,7 +2605,7 @@
             "public_path": "ish.serve",
             "kind": "function-export",
             "source_path": "sdks/python/src/ish/integrations/server.py",
-            "body_sha256": "39759b735dfd0a09e80913139c962b1a7c1b2f31701870617bc85cb39e3c65bb",
+            "body_sha256": "d9cd1a72b08aaf49ecee9eda1926c7e9625ff69e1a642e658c47fdbff53a1882",
             "classification": "host_adapter:ffi_lifecycle"
           }
         },
@@ -2657,7 +2631,7 @@
             "public_path": "ish.tool",
             "kind": "function-export",
             "source_path": "sdks/python/src/ish/primitives/base.py",
-            "body_sha256": "011ac07d54caa5684b6868f370776f57920b3e8ba48477b22c8aed527ffcbdfc",
+            "body_sha256": "af0d35aeadcca9c85deba7194f1b97965217a85b21912f13cbce6ec58a21c8c2",
             "classification": "host_adapter:callback_registration"
           }
         },
@@ -4504,8 +4478,8 @@
             "public_path": "ish.primitives.types.LifecycleContext.output",
             "kind": "property",
             "source_path": "sdks/python/src/ish/primitives/types.py",
-            "body_sha256": "5b2af1962b99614e20d73136c9ce7fcba66cc6252d5ceb6dbe863a2110a251a7",
-            "classification": "host_adapter:value_accessor"
+            "body_sha256": "6f0137795dba4a2842639ae16ebdcb7057e9802976465e499f00ad29b239bd3c",
+            "classification": "native_or_value_accessor"
           }
         },
         {
@@ -5816,7 +5790,7 @@
             "public_path": "ish.primitives.interceptors.MetricsInterceptor.call_counts",
             "kind": "property",
             "source_path": "sdks/python/src/ish/primitives/interceptors.py",
-            "body_sha256": "2ce495ea1829e6ead1849b06083b85ddcfbf54f772ea6489d1a955f5cc989c53",
+            "body_sha256": "216225a7fff52f810bce1ba6ebabaf279fcc446bbc5008e89b9fde5f7016f193",
             "classification": "host_adapter:native_accessor"
           }
         },
@@ -5829,7 +5803,7 @@
             "public_path": "ish.primitives.interceptors.MetricsInterceptor.errors_count",
             "kind": "property",
             "source_path": "sdks/python/src/ish/primitives/interceptors.py",
-            "body_sha256": "fbc877a79d7995c213d92f55cb6a6327f27465ada399e79cd9f559765b135ae4",
+            "body_sha256": "c2ae52d301cc5e4a9241a7dc01e9868708715aa74a82d4bcc858160582724f76",
             "classification": "host_adapter:native_accessor"
           }
         },
@@ -5855,7 +5829,7 @@
             "public_path": "ish.primitives.interceptors.MetricsInterceptor.metrics",
             "kind": "property",
             "source_path": "sdks/python/src/ish/primitives/interceptors.py",
-            "body_sha256": "0202515ac3e1e4dc39942d2ba606a834af6c7d4933850ce0c2de85dc5d023936",
+            "body_sha256": "979e1f9abe0148dc93b2c429c17027df7df1cc46bae2e7db52a8a4689e52cf62",
             "classification": "rust_call_path"
           }
         },
@@ -5868,7 +5842,7 @@
             "public_path": "ish.primitives.interceptors.MetricsInterceptor.total_duration_ms",
             "kind": "property",
             "source_path": "sdks/python/src/ish/primitives/interceptors.py",
-            "body_sha256": "4d46bd0652396deb80ccfc56583bcbf39c352bf0eb298d640083560e60f14e60",
+            "body_sha256": "5b9326bfd6ac4db42ed7669e8f2edcc383c1d1a218fde1b559b58397d4ac2b2c",
             "classification": "host_adapter:native_accessor"
           }
         },
@@ -9270,7 +9244,7 @@
           }
         },
         {
-          "id": "203b86fb77ace2a4a35699238f9ac6be69e0d7afea6c46888ccb08cf30a19050",
+          "id": "a15f5881f490cff6c6f7a9e22429b6bb8523c04a1063ffe44cfcb7112e543efe",
           "sdk": "python",
           "public_path": "ish.NativeRunner.__init__",
           "audit": {
@@ -10379,7 +10353,7 @@
             "public_path": "ish.integrations.protocols.mcp_client.load_mcp_tools",
             "kind": "function",
             "source_path": "sdks/python/src/ish/integrations/protocols/mcp_client.py",
-            "body_sha256": "543bc0cc04d6e141dba43275fb468ae758e31e05e4ae968c55886c18e93a1c9f",
+            "body_sha256": "c2bf7a54f24fed3225cc32d817086cafb61b4ca513a090696ba85a4e7d3b0e6f",
             "classification": "rust_call_path"
           }
         },
@@ -10415,7 +10389,7 @@
             "kind": "method",
             "source_path": "sdks/python/src/ish/integrations/protocols/mcp_server.py",
             "body_sha256": "aed83ab6c11a0a19d8a6d7c8a913d1f4171f7a70ad9e8c4bc732c9cb7b197171",
-            "classification": "rust_call_path"
+            "classification": "host_adapter:async_callback"
           }
         },
         {
@@ -10427,7 +10401,7 @@
             "public_path": "ish.integrations.protocols.mcp_server.MCPServer.serve_stdio",
             "kind": "method",
             "source_path": "sdks/python/src/ish/integrations/protocols/mcp_server.py",
-            "body_sha256": "9368480669838a4e71a8076256d1c0e0579517bb2e04999a80fb6759ae854772",
+            "body_sha256": "82a936b04bdb7ccbaca1dfc386d6b42ac0761bcd47df45abf8c0c6cc94c31c64",
             "classification": "rust_call_path"
           }
         },
@@ -10440,7 +10414,7 @@
             "public_path": "ish.load_mcp_tools",
             "kind": "function-export",
             "source_path": "sdks/python/src/ish/integrations/protocols/mcp_client.py",
-            "body_sha256": "543bc0cc04d6e141dba43275fb468ae758e31e05e4ae968c55886c18e93a1c9f",
+            "body_sha256": "c2bf7a54f24fed3225cc32d817086cafb61b4ca513a090696ba85a4e7d3b0e6f",
             "classification": "rust_call_path"
           }
         },
@@ -10695,6 +10669,19 @@
             "public_path": "ish.SecretMasker.close",
             "kind": "MethodDeclaration",
             "exclusion": "disposal"
+          }
+        },
+        {
+          "id": "833eb1b849f517b45bcd46ab3c65233fe043a50e29fafd18047187df70965743",
+          "sdk": "python",
+          "public_path": "ish.primitives.base.tool",
+          "audit": {
+            "sdk": "python",
+            "public_path": "ish.primitives.base.tool",
+            "kind": "function",
+            "source_path": "sdks/python/src/ish/primitives/base.py",
+            "body_sha256": "af0d35aeadcca9c85deba7194f1b97965217a85b21912f13cbce6ec58a21c8c2",
+            "classification": "host_adapter:callback_registration"
           }
         }
       ]
@@ -11080,19 +11067,6 @@
           }
         },
         {
-          "id": "894f63b54825944de886f4c5fae324b980a7ceec0c76ae40e30b587cb31e4d39",
-          "sdk": "python",
-          "public_path": "ish.primitives.base.Subagent.to_openai_tool",
-          "audit": {
-            "sdk": "python",
-            "public_path": "ish.primitives.base.Subagent.to_openai_tool",
-            "kind": "method",
-            "source_path": "sdks/python/src/ish/primitives/base.py",
-            "body_sha256": "e443117a64a1d773b3e51dc3faff2460c42bce144fb008d8c5a7a3bc44c8a877",
-            "classification": "host_adapter:dto_conversion"
-          }
-        },
-        {
           "id": "e6f8bc8ef8905415ce11a26112fe63649d6cce448d80badddaba206defec459f",
           "sdk": "python",
           "public_path": "ish.primitives.base.SubagentDefinition",
@@ -11112,7 +11086,7 @@
             "public_path": "ish.primitives.base.subagent",
             "kind": "function",
             "source_path": "sdks/python/src/ish/primitives/base.py",
-            "body_sha256": "8ffa4b5790e2830749b4edb592975799e014fb1afe6677a82f53e5d293a946c4",
+            "body_sha256": "f7a94803ae8b9b13a721a890d912ad8693ff20696335acc787a479cffe66f341",
             "classification": "host_adapter:callback_registration"
           }
         },
@@ -11205,7 +11179,7 @@
             "kind": "MethodDeclaration",
             "source_path": "sdks/typescript/src/index.ts",
             "body_sha256": "8f5731ad35069b6a5136a0e098682d734d1235f5a7ee1877462f661bf6f88b2c",
-            "classification": "rust_call_path"
+            "classification": "host_adapter:async_callback"
           }
         },
         {
@@ -11285,6 +11259,19 @@
             "public_path": "ish.SubagentTaskPreparation",
             "kind": "type",
             "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "c8a1d34752a87d14415c396ab3e0e892f80440d73dd974429651347f989de3c2",
+          "sdk": "python",
+          "public_path": "ish.subagent",
+          "audit": {
+            "sdk": "python",
+            "public_path": "ish.subagent",
+            "kind": "function-export",
+            "source_path": "sdks/python/src/ish/primitives/base.py",
+            "body_sha256": "f7a94803ae8b9b13a721a890d912ad8693ff20696335acc787a479cffe66f341",
+            "classification": "host_adapter:callback_registration"
           }
         }
       ]
@@ -12684,7 +12671,7 @@
             "public_path": "ish.integrations.persistence.SQLiteLogger.get_step_result",
             "kind": "method",
             "source_path": "sdks/python/src/ish/integrations/persistence.py",
-            "body_sha256": "a3d7f999bbf66c6813f604723fffc187783ed287bcc145cf5c93beabfc75f7b4",
+            "body_sha256": "3e6271417a6712910d0a4ff361a14b898d087050f4e49c0394db51956854bb79",
             "classification": "rust_call_path"
           }
         },
@@ -12697,7 +12684,7 @@
             "public_path": "ish.integrations.persistence.SQLiteLogger.get_workflow_execution_claims",
             "kind": "method",
             "source_path": "sdks/python/src/ish/integrations/persistence.py",
-            "body_sha256": "75bc5c9abeea54f3b8f461d490b6ded4138f94f00bb67e22078ae5c99e68b71f",
+            "body_sha256": "dbec023b624ca07048d65dd8b27058ad5f238d136ac12f6c25a24e8dccd5c891",
             "classification": "rust_call_path"
           }
         },
@@ -12710,7 +12697,7 @@
             "public_path": "ish.integrations.persistence.SQLiteLogger.get_workflow_steps",
             "kind": "method",
             "source_path": "sdks/python/src/ish/integrations/persistence.py",
-            "body_sha256": "f42a87b191fd4af57d8896591cf27cd20f831f63d0634b3fa67f986d8beec10f",
+            "body_sha256": "775bd179b286ea2096aa079d83f3ae791c0924afd6c0faf311b207aae238b2c3",
             "classification": "rust_call_path"
           }
         },
@@ -12723,7 +12710,7 @@
             "public_path": "ish.integrations.persistence.SQLiteLogger.reconcile_workflow_execution_claim",
             "kind": "method",
             "source_path": "sdks/python/src/ish/integrations/persistence.py",
-            "body_sha256": "d5de6ec220549717e364771500e5312ec2b86fd924f75aa267fd2ccdbd0e4105",
+            "body_sha256": "295dd5b8762ffb7f2229b1b3a81e9658074c57d3baa9e7a9492a52d63a646a02",
             "classification": "rust_call_path"
           }
         },
@@ -12982,7 +12969,7 @@
             "public_path": "ish.step",
             "kind": "function-export",
             "source_path": "sdks/python/src/ish/primitives/workflows.py",
-            "body_sha256": "06524d915c74a424689a2d668409d0e9bedb7ecc19e4880424a8a519fedd194b",
+            "body_sha256": "6cfc4db899a55cbab451a9f2fa926ee123ff7127880f074a40eee052a6fc7c55",
             "classification": "host_adapter:callback_registration"
           }
         },
@@ -13281,6 +13268,45 @@
             "public_path": "ish.WorkflowPersistenceAdapter.saveStepResult",
             "kind": "MethodSignature",
             "classification": "abstract_interface"
+          }
+        },
+        {
+          "id": "cebc2a9ebdfffd4a4cf3be2e7da5194525d904197cdddddc7f7112e6a57f925a",
+          "sdk": "python",
+          "public_path": "ish.primitives.base.workflow",
+          "audit": {
+            "sdk": "python",
+            "public_path": "ish.primitives.base.workflow",
+            "kind": "function",
+            "source_path": "sdks/python/src/ish/primitives/base.py",
+            "body_sha256": "4231d3553985cce45e664062374751200cb6b7b418f9213fb612dec84b766cf4",
+            "classification": "host_adapter:callback_registration"
+          }
+        },
+        {
+          "id": "d841b557b81d89f887ffe220715c329690129bd56624b5ab1dd389b90a03b80b",
+          "sdk": "python",
+          "public_path": "ish.primitives.workflows.step",
+          "audit": {
+            "sdk": "python",
+            "public_path": "ish.primitives.workflows.step",
+            "kind": "function",
+            "source_path": "sdks/python/src/ish/primitives/workflows.py",
+            "body_sha256": "6cfc4db899a55cbab451a9f2fa926ee123ff7127880f074a40eee052a6fc7c55",
+            "classification": "host_adapter:callback_registration"
+          }
+        },
+        {
+          "id": "565ca1bce0da41cce2aa6895519700f1e3044f7edbba9bc667ef86485d154705",
+          "sdk": "python",
+          "public_path": "ish.workflow",
+          "audit": {
+            "sdk": "python",
+            "public_path": "ish.workflow",
+            "kind": "function-export",
+            "source_path": "sdks/python/src/ish/primitives/base.py",
+            "body_sha256": "4231d3553985cce45e664062374751200cb6b7b418f9213fb612dec84b766cf4",
+            "classification": "host_adapter:callback_registration"
           }
         }
       ]
@@ -13618,7 +13644,7 @@
             "public_path": "ish.integrations.persistence.ConnectorPersistence.initialize",
             "kind": "method",
             "source_path": "sdks/python/src/ish/integrations/persistence.py",
-            "body_sha256": "2eb1ae7a649d2e6e4edcb7d49a553eb81a6630d6d4eb48428ca8c8c6b4fa2579",
+            "body_sha256": "0abd08edc666cb591fab33bb7241bc0ac7eb0f62db4c355ded7db96ca34ef320",
             "classification": "host_adapter:storage_connector"
           }
         },
@@ -13653,7 +13679,7 @@
             "public_path": "ish.integrations.persistence.SQLiteLogger.await_durable_ack",
             "kind": "method",
             "source_path": "sdks/python/src/ish/integrations/persistence.py",
-            "body_sha256": "0a748d0d0e7ea661650b0ce9282c98f4e463be90a3aff0a24bf6babd713d6287",
+            "body_sha256": "1529651315f3f76cb336498dce4ba1ff4222581c89b5e8f1e54adff2b305cfd1",
             "classification": "rust_call_path"
           }
         },
@@ -13677,7 +13703,7 @@
             "public_path": "ish.integrations.persistence.SQLiteLogger.finish_approval_resume",
             "kind": "method",
             "source_path": "sdks/python/src/ish/integrations/persistence.py",
-            "body_sha256": "a2bcdb246d796fbeede31e1507b90dd196a958989d7e5d860e882102d87e6d44",
+            "body_sha256": "42be25095f0dcdab65e425a1942aaff3ac948ac7c9d82fd7e0aef6064dd3b355",
             "classification": "rust_call_path"
           }
         },
@@ -13690,7 +13716,7 @@
             "public_path": "ish.integrations.persistence.SQLiteLogger.flush",
             "kind": "method",
             "source_path": "sdks/python/src/ish/integrations/persistence.py",
-            "body_sha256": "efb8e8da868a6ca682ab7f223fcb50c980c10c0170370b6529b1bf410121c983",
+            "body_sha256": "765e9f9c25e93803b5749d2bf8489f716ea7f371e6221937945fa96b2ad95793",
             "classification": "rust_call_path"
           }
         },
@@ -13703,7 +13729,7 @@
             "public_path": "ish.integrations.persistence.SQLiteLogger.get_approval_resume_claim",
             "kind": "method",
             "source_path": "sdks/python/src/ish/integrations/persistence.py",
-            "body_sha256": "7921b04b9cf9b5f5c0a60c957d7fcc2a729f22e028ea5f13f3eca98d46ec19e2",
+            "body_sha256": "bce54965931ed0e390e3146d31d0ae9d72e178d187726368f61872d003a2a5a1",
             "classification": "rust_call_path"
           }
         },
@@ -13716,7 +13742,7 @@
             "public_path": "ish.integrations.persistence.SQLiteLogger.get_intent",
             "kind": "method",
             "source_path": "sdks/python/src/ish/integrations/persistence.py",
-            "body_sha256": "e72f651b360fe53123a17833c5455db875b2c822a9525a0f065b57b204b5a98b",
+            "body_sha256": "2e841c8bf9173ce512b0803b325bfbe1187fdbff9272cc482e5d44d289127ec0",
             "classification": "rust_call_path"
           }
         },
@@ -13729,7 +13755,7 @@
             "public_path": "ish.integrations.persistence.SQLiteLogger.get_intent_by_idempotency_key",
             "kind": "method",
             "source_path": "sdks/python/src/ish/integrations/persistence.py",
-            "body_sha256": "965143f3bacecc1f136a0af35cf66b0255d5869cff5376b65d014f55fd1b9a6e",
+            "body_sha256": "2c7322222dc1e2b04671049a8bec90fa7b1bcc58f44e9036a5809349feecfd39",
             "classification": "rust_call_path"
           }
         },
@@ -13742,7 +13768,7 @@
             "public_path": "ish.integrations.persistence.SQLiteLogger.initialize",
             "kind": "method",
             "source_path": "sdks/python/src/ish/integrations/persistence.py",
-            "body_sha256": "2eb1ae7a649d2e6e4edcb7d49a553eb81a6630d6d4eb48428ca8c8c6b4fa2579",
+            "body_sha256": "e6ebb112dfe102e6493a11d0417ef90ac981b399a6b162ea16504517ddfd9fca",
             "classification": "host_adapter:storage_connector"
           }
         },
@@ -13755,7 +13781,7 @@
             "public_path": "ish.integrations.persistence.SQLiteLogger.persist_intent",
             "kind": "method",
             "source_path": "sdks/python/src/ish/integrations/persistence.py",
-            "body_sha256": "e71026588095ce7495c4cfbfd1be96992da1defd7ff3c4c6a93666baba55c1d8",
+            "body_sha256": "b3bde52b8cfd3becd6b732f18ecd529d90b1e963e390dacb8f9199a887229c33",
             "classification": "rust_call_path"
           }
         },
@@ -13768,7 +13794,7 @@
             "public_path": "ish.integrations.persistence.SQLiteLogger.reconcile_approval_resume",
             "kind": "method",
             "source_path": "sdks/python/src/ish/integrations/persistence.py",
-            "body_sha256": "2451b6e1253e5e36de2f9bf941ec2cf90ff428f37348e30da49a18438cf5c2dd",
+            "body_sha256": "44d12699f95f47f4c5932c2911f7606aa902dc0d4a92f2abd0aef20d7f750cc4",
             "classification": "rust_call_path"
           }
         },
@@ -14684,7 +14710,7 @@
             "public_path": "ish.integrations.persistence.SQLiteLogger.claim_approval_resume",
             "kind": "method",
             "source_path": "sdks/python/src/ish/integrations/persistence.py",
-            "body_sha256": "c9f6e7e632d2486968ad68c85b7efd6f971aad1b56abb9986f1373d1df6341d6",
+            "body_sha256": "77c077d72644d9efb8d6240987d8bdfac3adfd7b4768910abf68a176adc6f8be",
             "classification": "rust_call_path"
           }
         },
@@ -14721,7 +14747,7 @@
             "public_path": "ish.integrations.persistence.SQLiteLogger.get_session_history",
             "kind": "method",
             "source_path": "sdks/python/src/ish/integrations/persistence.py",
-            "body_sha256": "0ef76b01131cc3860281e7fe2e902b747be5dee5d3704a92370b2e43e3c53630",
+            "body_sha256": "8ebc5abff234632c52239b6bd18a8ce5d73c61e049f3311fbf4f22a1c221b398",
             "classification": "rust_call_path"
           }
         },
@@ -14734,7 +14760,7 @@
             "public_path": "ish.integrations.persistence.SQLiteLogger.get_snapshot",
             "kind": "method",
             "source_path": "sdks/python/src/ish/integrations/persistence.py",
-            "body_sha256": "41c1507f13efc5d87f7f460be6f53345a8af9f55618f28b476aa1d5cedc17ed2",
+            "body_sha256": "78545cd9c97dcc8d3a75d1275cf3cb00f5b18538f6b3bd22190693dd248ac60a",
             "classification": "rust_call_path"
           }
         },
@@ -14747,7 +14773,7 @@
             "public_path": "ish.integrations.persistence.SQLiteLogger.get_snapshot_with_revision",
             "kind": "method",
             "source_path": "sdks/python/src/ish/integrations/persistence.py",
-            "body_sha256": "0789645cd0671a216c45224cc37a1ef52b6292ee8ea79036c131ee24e03288d6",
+            "body_sha256": "d5adeb861e2be746fbf2d38925155a6d547071b0f24a323cd575fc7058779793",
             "classification": "rust_call_path"
           }
         },
@@ -14760,7 +14786,7 @@
             "public_path": "ish.integrations.persistence.SQLiteLogger.get_step_snapshot",
             "kind": "method",
             "source_path": "sdks/python/src/ish/integrations/persistence.py",
-            "body_sha256": "dddf6c4175172d6d3fcf213baeda01064020d862d90891c85712414f55c8e013",
+            "body_sha256": "adcf155eeb2642f6b425e6a92c4f7c9c01d5489390919601a69d512b4dccb39a",
             "classification": "rust_call_path"
           }
         },
@@ -14773,8 +14799,8 @@
             "public_path": "ish.integrations.persistence.SQLiteLogger.list_spans",
             "kind": "method",
             "source_path": "sdks/python/src/ish/integrations/persistence.py",
-            "body_sha256": "1b132d46bdd00d3d9ccc910a3a8aeebc39f08c3c6d388593a3095fdffb79e157",
-            "classification": "host_adapter:native_result_conversion"
+            "body_sha256": "33cee9ad79cbac1ad9c06d8b7b0ba577285fa06e644bec3ffc3060a0cf6809cd",
+            "classification": "rust_call_path"
           }
         },
         {
@@ -14786,7 +14812,7 @@
             "public_path": "ish.integrations.persistence.SQLiteLogger.log_span",
             "kind": "method",
             "source_path": "sdks/python/src/ish/integrations/persistence.py",
-            "body_sha256": "547fcf06b022ab4976b8c0b636e82c39fd32e0f8271439a2ea7507417aaccd0d",
+            "body_sha256": "c8dd99631d3473dca7447a7fc7eea155a5800826fcc8841b4e4249507a4d0e71",
             "classification": "rust_call_path"
           }
         },
@@ -14799,7 +14825,7 @@
             "public_path": "ish.integrations.persistence.SQLiteLogger.save_session_message",
             "kind": "method",
             "source_path": "sdks/python/src/ish/integrations/persistence.py",
-            "body_sha256": "3615475059e1f2a37f8b348ee73a27ced8e9e6e3a0816f6bba07931c2f3e9c1f",
+            "body_sha256": "38e5e8c8e6a819dd09212f8747d18709bac95c6a8f8f2ef7bc54917890380f96",
             "classification": "rust_call_path"
           }
         },
@@ -14851,7 +14877,7 @@
             "public_path": "ish.integrations.persistence.SQLiteLogger.update_intent_status",
             "kind": "method",
             "source_path": "sdks/python/src/ish/integrations/persistence.py",
-            "body_sha256": "1f4d61a9c692e5da434898ee297c1be968cfad1aaea03e3d9e2135cb77a4e548",
+            "body_sha256": "9ac06b67015b0eea3a98eedd1c28c89b637b2895a70c4229ade0f93c5d5f4d79",
             "classification": "rust_call_path"
           }
         },
@@ -15094,6 +15120,67 @@
       "reason": "Owns the host socket/listener and wire I/O only; request and response decisions are delegated to Rust.",
       "members": [
         {
+          "id": "ee97397bc369782f45119ddb60211b9496e9335f6a134d4c9d49dec9e40776eb",
+          "sdk": "csharp",
+          "public_path": "Ish.Harness.ApprovalRequiredException",
+          "audit": {
+            "sdk": "csharp",
+            "public_path": "Ish.Harness.ApprovalRequiredException",
+            "kind": "type",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "e5f8c29620302ed4b0b16304da2936d62f16ab822b079329589329ce6946877a",
+          "sdk": "csharp",
+          "public_path": "Ish.Harness.ApprovalRequiredException.Action",
+          "audit": {
+            "sdk": "csharp",
+            "public_path": "Ish.Harness.ApprovalRequiredException.Action",
+            "kind": "property",
+            "source_path": "sdks/csharp/ApprovalRequiredException.cs",
+            "body_sha256": "1f2f81a5c767bae223abf27f2ee22aa7f65b81bf2e69b90f8586da2c845dd49e",
+            "classification": "native_or_value_accessor"
+          }
+        },
+        {
+          "id": "c67d115994c1ac98fa0a27c541fc85f9ef0668bb0c2d41521ae0e6dc0da04069",
+          "sdk": "csharp",
+          "public_path": "Ish.Harness.ApprovalRequiredException.ApprovalRequiredException",
+          "audit": {
+            "sdk": "csharp",
+            "public_path": "Ish.Harness.ApprovalRequiredException.ApprovalRequiredException",
+            "kind": "constructor",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "694e7a1c12cec43f7430420490ecd9cbd5e2ee8198d50d2a067f826920cc27ae",
+          "sdk": "csharp",
+          "public_path": "Ish.Harness.ApprovalRequiredException.Reason",
+          "audit": {
+            "sdk": "csharp",
+            "public_path": "Ish.Harness.ApprovalRequiredException.Reason",
+            "kind": "property",
+            "source_path": "sdks/csharp/ApprovalRequiredException.cs",
+            "body_sha256": "bc5027739a239c29f36dd4085dbf6598de3937494cc34e4be6676605af2f17f1",
+            "classification": "native_or_value_accessor"
+          }
+        },
+        {
+          "id": "8cb49c9f1e53e65be786bb3c332ae8676c49736ac2eb5a981efda453bd0e48a4",
+          "sdk": "csharp",
+          "public_path": "Ish.Harness.ApprovalRequiredException.SnapshotId",
+          "audit": {
+            "sdk": "csharp",
+            "public_path": "Ish.Harness.ApprovalRequiredException.SnapshotId",
+            "kind": "property",
+            "source_path": "sdks/csharp/ApprovalRequiredException.cs",
+            "body_sha256": "42219955bef3d6af53d50885565f2c26612935f58d1c53a60ef505b13ea15385",
+            "classification": "native_or_value_accessor"
+          }
+        },
+        {
           "id": "3edf54f26f6f0a0339c2f26f08f93545423970b30cda311f3116f9455c681505",
           "sdk": "csharp",
           "public_path": "Ish.Harness.HttpRequestValidation",
@@ -15182,6 +15269,276 @@
           }
         },
         {
+          "id": "d5a31d5514e0f209ddf2a9d13397110d7a5348259bb2c68630bcb6e3e8b01198",
+          "sdk": "go",
+          "public_path": "ish.AgentHttpServer",
+          "audit": {
+            "sdk": "go",
+            "public_path": "ish.AgentHttpServer",
+            "kind": "type",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "5f08e5657da53ced04996a56cb08568a1f3b118f19404d6dd088af3525789b78",
+          "sdk": "go",
+          "public_path": "ish.AgentHttpServer.Close",
+          "audit": {
+            "sdk": "go",
+            "public_path": "ish.AgentHttpServer.Close",
+            "kind": "method",
+            "exclusion": "disposal"
+          }
+        },
+        {
+          "id": "7c21d4444ff46f38d3e41d58f489aecc235a380689a8a57dc67555be6d428734",
+          "sdk": "go",
+          "public_path": "ish.AgentHttpServer.ServeHTTP",
+          "audit": {
+            "sdk": "go",
+            "public_path": "ish.AgentHttpServer.ServeHTTP",
+            "kind": "method",
+            "source_path": "sdks/go/agent_http_server.go",
+            "body_sha256": "576920647ddb28af687976dd2779d08c1577aed15819fa0433c4685d331f9890",
+            "classification": "rust_call_path"
+          }
+        },
+        {
+          "id": "2e06b60c18e3ce207660dbd7b0d81a12aec48d900a3ba31233366f62d38e0edc",
+          "sdk": "go",
+          "public_path": "ish.AgentHttpServer.Start",
+          "audit": {
+            "sdk": "go",
+            "public_path": "ish.AgentHttpServer.Start",
+            "kind": "method",
+            "source_path": "sdks/go/agent_http_server.go",
+            "body_sha256": "3e902618f286adb877e2b683255f144b5e2ae7e1429383b8b2507fdc2a4bab66",
+            "classification": "host_adapter:http_server"
+          }
+        },
+        {
+          "id": "c851590fe3794cff37983e990bf0ff1cf162be4b30cf17cabe60425ad99b67fa",
+          "sdk": "go",
+          "public_path": "ish.AgentHttpServerOptions",
+          "audit": {
+            "sdk": "go",
+            "public_path": "ish.AgentHttpServerOptions",
+            "kind": "type",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "d54ee32db6c9db5894d06f87b665374c29e0a187392738d87726c4aabe2ecfd2",
+          "sdk": "go",
+          "public_path": "ish.AgentHttpServerOptions.AuthToken",
+          "audit": {
+            "sdk": "go",
+            "public_path": "ish.AgentHttpServerOptions.AuthToken",
+            "kind": "field",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "aa7e132072381dc3cefb5015f0e0b9a824dd2a5a0e635c88b3097cbda6e6b625",
+          "sdk": "go",
+          "public_path": "ish.AgentHttpServerOptions.Host",
+          "audit": {
+            "sdk": "go",
+            "public_path": "ish.AgentHttpServerOptions.Host",
+            "kind": "field",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "1b90b30e9ee75cf3bcb96ccbee1dbacbcdf23d4b634c21de877157088e4ea6a3",
+          "sdk": "go",
+          "public_path": "ish.AgentHttpServerOptions.MaxBodyBytes",
+          "audit": {
+            "sdk": "go",
+            "public_path": "ish.AgentHttpServerOptions.MaxBodyBytes",
+            "kind": "field",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "201a185ee10868278d2af4af1215bf2dc43b4a4eb380546cb00ebc43913f5d37",
+          "sdk": "go",
+          "public_path": "ish.AgentHttpServerOptions.Port",
+          "audit": {
+            "sdk": "go",
+            "public_path": "ish.AgentHttpServerOptions.Port",
+            "kind": "field",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "2a0691b284a462e7d04e53bd53b0a81f20d81260e80b7b6a65c10e2c289bdde4",
+          "sdk": "go",
+          "public_path": "ish.AgentHttpServerOptions.PublicBaseURL",
+          "audit": {
+            "sdk": "go",
+            "public_path": "ish.AgentHttpServerOptions.PublicBaseURL",
+            "kind": "field",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "45b3e74ad1618680e26628ec364038178b786cd706325f6f3d1ba039d0b55969",
+          "sdk": "go",
+          "public_path": "ish.AgentHttpServerOptions.RequestTimeoutSeconds",
+          "audit": {
+            "sdk": "go",
+            "public_path": "ish.AgentHttpServerOptions.RequestTimeoutSeconds",
+            "kind": "field",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "fef14ee7549d156b484201bd172b1b1f8d72bed3fb483534c7f1cc50f03c8fe9",
+          "sdk": "go",
+          "public_path": "ish.AgentHttpServerOptions.WebhookTimeoutSeconds",
+          "audit": {
+            "sdk": "go",
+            "public_path": "ish.AgentHttpServerOptions.WebhookTimeoutSeconds",
+            "kind": "field",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "2b78561ad85806823c02ffcc9f789c6e51dab1c609059e592838eeb0ed26805a",
+          "sdk": "go",
+          "public_path": "ish.AgentHttpServerOptions.WebhookURL",
+          "audit": {
+            "sdk": "go",
+            "public_path": "ish.AgentHttpServerOptions.WebhookURL",
+            "kind": "field",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "c824d01d4cbc4ae1e87e211b3b9d53676098e7f4a0a76dff472939abd1aafc20",
+          "sdk": "go",
+          "public_path": "ish.ApprovalRequiredError",
+          "audit": {
+            "sdk": "go",
+            "public_path": "ish.ApprovalRequiredError",
+            "kind": "type",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "fa1518f8295d3414a32e6574b77c1d8d10f3715cd86963e4eb4ec16387f62489",
+          "sdk": "go",
+          "public_path": "ish.ApprovalRequiredError.Action",
+          "audit": {
+            "sdk": "go",
+            "public_path": "ish.ApprovalRequiredError.Action",
+            "kind": "field",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "262f81b9c8211d9908a3c079d2c52fdb5325e48dbcab7162f5274d2e8ee88f41",
+          "sdk": "go",
+          "public_path": "ish.ApprovalRequiredError.Error",
+          "audit": {
+            "sdk": "go",
+            "public_path": "ish.ApprovalRequiredError.Error",
+            "kind": "method",
+            "source_path": "sdks/go/agent_http_server.go",
+            "body_sha256": "b61a7f195a59970f9ba2f0dc608202d2b61664208227cdd13d5e4efae061b901",
+            "classification": "host_adapter:value_accessor"
+          }
+        },
+        {
+          "id": "b903da3eb616d5ccfec5b706b081f1e06e0d84a5c2919dcca4f76b44e1520176",
+          "sdk": "go",
+          "public_path": "ish.ApprovalRequiredError.Reason",
+          "audit": {
+            "sdk": "go",
+            "public_path": "ish.ApprovalRequiredError.Reason",
+            "kind": "field",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "f0e5e133a7ba4e93d2a1f720cb719aa99744f17ee9ba91f17d987f0bf3c14d1e",
+          "sdk": "go",
+          "public_path": "ish.ApprovalRequiredError.SnapshotID",
+          "audit": {
+            "sdk": "go",
+            "public_path": "ish.ApprovalRequiredError.SnapshotID",
+            "kind": "field",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "0738b349118821e07abe29578cc7985e5c4850def886c92b6fa104743d9a358e",
+          "sdk": "go",
+          "public_path": "ish.HTTPAgentAdapter",
+          "audit": {
+            "sdk": "go",
+            "public_path": "ish.HTTPAgentAdapter",
+            "kind": "type",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "e63d6908200bc7095c990c5c155f3ba83dbc754881bb0d4ebefa50cba4bb5b04",
+          "sdk": "go",
+          "public_path": "ish.HTTPAgentAdapter.Events",
+          "audit": {
+            "sdk": "go",
+            "public_path": "ish.HTTPAgentAdapter.Events",
+            "kind": "field",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "aef15283336b6cced4f88766b79fff8e9a146ba1d73058bfc7524dc8216361e5",
+          "sdk": "go",
+          "public_path": "ish.HTTPAgentAdapter.LookupApproval",
+          "audit": {
+            "sdk": "go",
+            "public_path": "ish.HTTPAgentAdapter.LookupApproval",
+            "kind": "field",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "c06bbf50cb2a369b0696ee3820c8c1871e7e3392bb6795edb536c9f6e99c62b4",
+          "sdk": "go",
+          "public_path": "ish.HTTPAgentAdapter.Resume",
+          "audit": {
+            "sdk": "go",
+            "public_path": "ish.HTTPAgentAdapter.Resume",
+            "kind": "field",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "b7e998bdb6958c654a0bbc51385cd72cc6477481ccc8d068f466d389985f2a16",
+          "sdk": "go",
+          "public_path": "ish.HTTPAgentAdapter.Run",
+          "audit": {
+            "sdk": "go",
+            "public_path": "ish.HTTPAgentAdapter.Run",
+            "kind": "field",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "ac649ce678b24ccc39427dd92b65625c76544f4b26d20b6a5e3b5c9e021c724a",
+          "sdk": "go",
+          "public_path": "ish.HTTPAgentAdapter.Stream",
+          "audit": {
+            "sdk": "go",
+            "public_path": "ish.HTTPAgentAdapter.Stream",
+            "kind": "field",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
           "id": "dfdec1730175ce7d72ac1772bc68eb958b4788f9d4e8fcdf47520ed049bbb299",
           "sdk": "go",
           "public_path": "ish.HttpRequestValidation",
@@ -15212,6 +15569,17 @@
             "public_path": "ish.HttpServerPolicy",
             "kind": "type",
             "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "0007f3f93b4dc08085f7f52537bd7e80312458bb7d9d09b39336a036941f8779",
+          "sdk": "go",
+          "public_path": "ish.NewAgentHttpServer",
+          "audit": {
+            "sdk": "go",
+            "public_path": "ish.NewAgentHttpServer",
+            "kind": "function",
+            "exclusion": "constructor"
           }
         },
         {
@@ -15427,7 +15795,7 @@
             "public_path": "ish.integrations.server.HTTPServer.start",
             "kind": "method",
             "source_path": "sdks/python/src/ish/integrations/server.py",
-            "body_sha256": "c2f51075a3fc9877b6f3e5cf81af1f691f54306598bc11e41a12bfdfe6bffca4",
+            "body_sha256": "12a54fe9279a5baacbc2164bd2d14bbdf827467c256c8c8d4218c29ebf885775",
             "classification": "host_adapter:http_server"
           }
         },
@@ -15467,6 +15835,243 @@
           }
         },
         {
+          "id": "d16c8866b68a34718c5e2cbab0d2b3cc035cf0c35bd63ae11d84e6f1e59e9491",
+          "sdk": "typescript",
+          "public_path": "ish.AgentHttpServer",
+          "audit": {
+            "sdk": "typescript",
+            "public_path": "ish.AgentHttpServer",
+            "kind": "type",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "fd9d9b91aaed4e0d7a1ea69c813ad6e67032b3df1863e5a06d7c52368f163a24",
+          "sdk": "typescript",
+          "public_path": "ish.AgentHttpServer.<call-signature>",
+          "audit": {
+            "sdk": "typescript",
+            "public_path": "ish.AgentHttpServer.<call-signature>",
+            "kind": "Constructor",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "3ad9de7597544504b1ea2cb1ab5a619fca0776a8e375ed4db1d984f1c7f96566",
+          "sdk": "typescript",
+          "public_path": "ish.AgentHttpServer.address",
+          "audit": {
+            "sdk": "typescript",
+            "public_path": "ish.AgentHttpServer.address",
+            "kind": "GetAccessor",
+            "source_path": "sdks/typescript/src/index.ts",
+            "body_sha256": "672d220c229558f31ac4af227855d39b95517c7b26921440b45d0f9d0fdb2573",
+            "classification": "host_adapter:http_server"
+          }
+        },
+        {
+          "id": "c12972682a071fed0d1b81e19471c7e42d4648762e037d70f7a97f6de333a98d",
+          "sdk": "typescript",
+          "public_path": "ish.AgentHttpServer.start",
+          "audit": {
+            "sdk": "typescript",
+            "public_path": "ish.AgentHttpServer.start",
+            "kind": "MethodDeclaration",
+            "source_path": "sdks/typescript/src/index.ts",
+            "body_sha256": "e8335ac132d2670a42f4d1da216ecd7d8b20b5d03b7e2e194577c45914d168de",
+            "classification": "rust_call_path"
+          }
+        },
+        {
+          "id": "a72826d0238dc993c255631fb7ac785e31d1f26110c784e78c62e4617cccf2b7",
+          "sdk": "typescript",
+          "public_path": "ish.AgentHttpServer.stop",
+          "audit": {
+            "sdk": "typescript",
+            "public_path": "ish.AgentHttpServer.stop",
+            "kind": "MethodDeclaration",
+            "source_path": "sdks/typescript/src/index.ts",
+            "body_sha256": "478bce13b644ab12aafc66e4bc5cb0b3296c943a961f609e33b8dba84226e4c2",
+            "classification": "host_adapter:http_server"
+          }
+        },
+        {
+          "id": "bd8d88eeb9d42f40e230f03d4f2a8f098a727ecd3156f4ccdc86b39de0d2f98b",
+          "sdk": "typescript",
+          "public_path": "ish.AgentHttpServerOptions",
+          "audit": {
+            "sdk": "typescript",
+            "public_path": "ish.AgentHttpServerOptions",
+            "kind": "type",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "fe47cb5785468911fc5db4e318ae97e640edc5810e75dcc0972dd3c41c7a1f03",
+          "sdk": "typescript",
+          "public_path": "ish.AgentHttpServerOptions.authToken",
+          "audit": {
+            "sdk": "typescript",
+            "public_path": "ish.AgentHttpServerOptions.authToken",
+            "kind": "PropertySignature",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "d6d8e1002cbf2e9bace938d8c48fe9eab6f898076396d1656afa4c9356a8e6ba",
+          "sdk": "typescript",
+          "public_path": "ish.AgentHttpServerOptions.host",
+          "audit": {
+            "sdk": "typescript",
+            "public_path": "ish.AgentHttpServerOptions.host",
+            "kind": "PropertySignature",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "34ecf3f593655e701ca7f2bdab71377a338e901460035b4e3f686a17ba5984d1",
+          "sdk": "typescript",
+          "public_path": "ish.AgentHttpServerOptions.maxBodyBytes",
+          "audit": {
+            "sdk": "typescript",
+            "public_path": "ish.AgentHttpServerOptions.maxBodyBytes",
+            "kind": "PropertySignature",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "82c8454669f3c7fa5bf36e1fa1ae29d0c262b08f9bd03abea1d614ef0fd269e4",
+          "sdk": "typescript",
+          "public_path": "ish.AgentHttpServerOptions.port",
+          "audit": {
+            "sdk": "typescript",
+            "public_path": "ish.AgentHttpServerOptions.port",
+            "kind": "PropertySignature",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "016e328db09d9794d35373f2d63ccd684579fc06c47432f8bb52cfb485b88ff1",
+          "sdk": "typescript",
+          "public_path": "ish.AgentHttpServerOptions.publicBaseUrl",
+          "audit": {
+            "sdk": "typescript",
+            "public_path": "ish.AgentHttpServerOptions.publicBaseUrl",
+            "kind": "PropertySignature",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "8a33d1fb8bf338237cb607d9beadc3e977f58da66c5c00b5cf8c8d12e08225a0",
+          "sdk": "typescript",
+          "public_path": "ish.AgentHttpServerOptions.requestTimeoutSeconds",
+          "audit": {
+            "sdk": "typescript",
+            "public_path": "ish.AgentHttpServerOptions.requestTimeoutSeconds",
+            "kind": "PropertySignature",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "d4db7f7d5904a28df9fec4de360d4fc2b33afb34a2357eb4a67f69af45fc4ff5",
+          "sdk": "typescript",
+          "public_path": "ish.AgentHttpServerOptions.webhookTimeoutSeconds",
+          "audit": {
+            "sdk": "typescript",
+            "public_path": "ish.AgentHttpServerOptions.webhookTimeoutSeconds",
+            "kind": "PropertySignature",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "66b75c877c265d70d6a2f419f46123a9822c85df7e43a6879ab852338fd6a595",
+          "sdk": "typescript",
+          "public_path": "ish.AgentHttpServerOptions.webhookUrl",
+          "audit": {
+            "sdk": "typescript",
+            "public_path": "ish.AgentHttpServerOptions.webhookUrl",
+            "kind": "PropertySignature",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "60efd52481fa0ba37930b9314fdf9b40f4281788bd54fd141741ff4cf7ade44d",
+          "sdk": "typescript",
+          "public_path": "ish.HttpAgentAdapter",
+          "audit": {
+            "sdk": "typescript",
+            "public_path": "ish.HttpAgentAdapter",
+            "kind": "type",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "66066205f5f6ee82fc36c743a402b800fc87b3282603759c9a3def0fbd30c92d",
+          "sdk": "typescript",
+          "public_path": "ish.HttpAgentAdapter.events",
+          "audit": {
+            "sdk": "typescript",
+            "public_path": "ish.HttpAgentAdapter.events",
+            "kind": "MethodSignature",
+            "classification": "abstract_interface"
+          }
+        },
+        {
+          "id": "919d71f3ffcfb9181a89d6eacf6d85ea523155dc62d2e8fa8c5bdcd1918548b0",
+          "sdk": "typescript",
+          "public_path": "ish.HttpAgentAdapter.lookupApproval",
+          "audit": {
+            "sdk": "typescript",
+            "public_path": "ish.HttpAgentAdapter.lookupApproval",
+            "kind": "MethodSignature",
+            "classification": "abstract_interface"
+          }
+        },
+        {
+          "id": "d663dbe6a911ce091da1234f8fc962b9961bafdf3bf0731c71d35bbcfd16ab49",
+          "sdk": "typescript",
+          "public_path": "ish.HttpAgentAdapter.name",
+          "audit": {
+            "sdk": "typescript",
+            "public_path": "ish.HttpAgentAdapter.name",
+            "kind": "PropertySignature",
+            "exclusion": "non_callable_surface_member"
+          }
+        },
+        {
+          "id": "ac7d21b1fc4df8f3495778c11effd56204ca112ff02c6a2ad108722ecbc7f647",
+          "sdk": "typescript",
+          "public_path": "ish.HttpAgentAdapter.resume",
+          "audit": {
+            "sdk": "typescript",
+            "public_path": "ish.HttpAgentAdapter.resume",
+            "kind": "MethodSignature",
+            "classification": "abstract_interface"
+          }
+        },
+        {
+          "id": "bbcc91c2ba2a593672033697d12e8ff1f77e0cef6601eda7d6cb06f02993c228",
+          "sdk": "typescript",
+          "public_path": "ish.HttpAgentAdapter.run",
+          "audit": {
+            "sdk": "typescript",
+            "public_path": "ish.HttpAgentAdapter.run",
+            "kind": "MethodSignature",
+            "classification": "abstract_interface"
+          }
+        },
+        {
+          "id": "bf63627241222dca0922579c5d04a639cd5f3197375190d56b0119a090e545cd",
+          "sdk": "typescript",
+          "public_path": "ish.HttpAgentAdapter.stream",
+          "audit": {
+            "sdk": "typescript",
+            "public_path": "ish.HttpAgentAdapter.stream",
+            "kind": "MethodSignature",
+            "classification": "abstract_interface"
+          }
+        },
+        {
           "id": "7d0eb623305c89dda3c2e1faab97cbbd153b1d74612337f08d2ad2df649abb22",
           "sdk": "typescript",
           "public_path": "ish.HttpRequestValidation",
@@ -15500,6 +16105,26 @@
           }
         }
       ]
+    },
+    {
+      "id": "host.http-server-adapters",
+      "category": "http_server",
+      "reason": "The adapter binds a host callable or transport entry point; all portable policy and state transitions stay in Rust.",
+      "members": [
+        {
+          "id": "25208d648c6f3ade7de03c65599a1777be91aca138b106bdb0aea0117e5053f1",
+          "sdk": "python",
+          "public_path": "ish.integrations.server.serve",
+          "audit": {
+            "sdk": "python",
+            "public_path": "ish.integrations.server.serve",
+            "kind": "function",
+            "source_path": "sdks/python/src/ish/integrations/server.py",
+            "body_sha256": "d9cd1a72b08aaf49ecee9eda1926c7e9625ff69e1a642e658c47fdbff53a1882",
+            "classification": "host_adapter:listener_lifecycle"
+          }
+        }
+      ]
     }
   ],
   "dto_contracts": [],
@@ -15528,41 +16153,17 @@
     },
     {
       "sdk": "csharp",
-      "public_path": "Ish.Harness.HttpServerPolicy.PlanRoute",
-      "path": "sdks/csharp/HttpServerPolicy.cs",
-      "category": "ffi_lifecycle",
-      "reason": "Marshals route request DTO fields and unpacks the Rust route plan; route selection remains Rust-owned.",
-      "branch_budget": 6,
-      "branch_reason": "Branches only marshal optional input/result DTO fields around Rust-owned operations; no local policy or state transition is performed.",
+      "public_path": "Ish.Harness.IshClient.RunWithPolicy",
+      "path": "sdks/csharp/IshClient.cs",
+      "reason": "Exact public overloads only forward the host authorization callback into the Rust policy runner; hashes pin each overload body.",
+      "mode": "policy_callback_bridge",
       "body_hashes": {
-        "eff2aa72acdc798f87fe8baef7a5344415bc40cd2a6ec2ed6742ca3d716962ac": "ebc8a54052f268e087ea9e3eae198a794508bf8e76b6c73335f8ccf2d5c2c986"
+        "fc6321d00276c026deca951ff0dbad6978ff64fb0e8dcb13f94b0f74bafe9291": "504209a7ee7809ac56a5f5b8854c3aa159d5e66933050daf1f3b357a6b70d4e0",
+        "43bdc1ccb38a0d20e23786c80495b1ebd3f5327fac558f0f2550cd56130042f7": "22f13606522b7715c8edd3b716fcc8fd729ab7eae3ee04aa68a83f9e085b7917",
+        "9a621bc3ebe9ef77dd3d00128e823605161e61e68b9873aa7a6594229efd220e": "9c7fd41917ef1da24411d58657dc39acd9e818e515ec29b9758efe1ddcb89852",
+        "dc15f32bb2b198761975c6557939a5e8eef71ff6d903d55e5191069172f9a6cc": "4a8234b47a5cc407b9ad75b5a1395e282b2cc6f9c3d69182025efc5669584f3b"
       },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "csharp",
-      "public_path": "Ish.Harness.McpProtocol.ServerDispatch",
-      "path": "sdks/csharp/McpProtocol.cs",
-      "category": "ffi_lifecycle",
-      "reason": "Serializes optional protocol DTO fields and forwards the request to the Rust MCP dispatcher.",
-      "branch_budget": 4,
-      "branch_reason": "Branches only marshal optional input/result DTO fields around Rust-owned operations; no local policy or state transition is performed.",
-      "body_hashes": {
-        "63ff93ba4c92e9d6fc834c6933be473bc20574f8ae1c8efc70eaf37d5296f9c8": "d0c418d962cb63473ffcaa9e47fd568d96a11a2c7f522919ab1958056da4b618"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "csharp",
-      "public_path": "Ish.Harness.McpServer.HandleRequestAsync",
-      "path": "sdks/csharp/McpServer.cs",
       "category": "async_callback",
-      "reason": "Dispatches only host callbacks identified by the Rust MCP action; Rust owns JSON-RPC methods and envelopes.",
-      "branch_budget": 17,
-      "branch_reason": "Each branch matches a Rust-provided action and invokes its corresponding user callback or Rust completion/error operation.",
-      "body_hashes": {
-        "44768a0ae58bd5b310b6ab34729d7f9c10b3edfa919a29533b06de6459aed1c0": "9e12db2f722863526ee71ecba9cda27125a7ad3f3f9247e0ea2a9dc73cdf2f03"
-      },
       "abstract_member_ids": {}
     },
     {
@@ -15581,825 +16182,14 @@
       "abstract_member_ids": {}
     },
     {
-      "sdk": "go",
-      "public_path": "ish.ContextStore.Handle",
-      "path": "sdks/go/context_data.go",
+      "sdk": "csharp",
+      "public_path": "Ish.Harness.ModelCascade.ToAgentModel",
+      "path": "sdks/csharp/ModelCascade.cs",
       "category": "ffi_lifecycle",
-      "reason": "Returns the cached Rust handle used by subsequent direct ABI operations.",
+      "reason": "Exact source body converts an existing Rust-normalized/request DTO into an idiomatic host representation; it does not select policy or mutate runtime state.",
+      "mode": "dto_conversion",
       "body_hashes": {
-        "ce0a627f2eb681dcb16a3dced47742156fa75047862e5902e55629fc7cc60ae3": "e7eded0fae9ad9301938c2304f53dd76a1a96059bf03ffa8854430bc221bb65c"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "go",
-      "public_path": "ish.DurableWorkflow.RunHostStep",
-      "path": "sdks/go/persistence_workflow.go",
-      "category": "async_callback",
-      "reason": "Bridges a caller workflow callback into the Rust-owned durable step lifecycle and cancellation.",
-      "branch_budget": 4,
-      "branch_reason": "Each branch is limited to invoking a Rust-selected host callback, awaiting/completing it, or converting callback failure; the action/state transition comes from Rust.",
-      "body_hashes": {
-        "2e5e5b2b920a77627b11e6d4d6a731479b68be0eec51356d5f99c8635024b501": "d782798230cbb98f02bcd29d7e548313c61e160f797dd854d7a458fbbe58f41b"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "go",
-      "public_path": "ish.IshError.Error",
-      "path": "sdks/go/client.go",
-      "category": "ffi_lifecycle",
-      "reason": "Formats the Rust error value for the Go error interface; it does not change error category or policy.",
-      "body_hashes": {
-        "ec7e12c77155739df13574e519aef875bf41b8af149b8c03af4b274a7981dffc": "a5f0ce557e036bda289f4e325948e4ebd04e551bd291fdc9153e1bba8a142815"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "go",
-      "public_path": "ish.IshError.Unwrap",
-      "path": "sdks/go/client.go",
-      "category": "ffi_lifecycle",
-      "reason": "Exposes the original wrapped Rust error to idiomatic Go error inspection.",
-      "body_hashes": {
-        "507bb2c02ffc77833c2fbc9066593f2162fcac80c93722e7bc58587bdd0a873b": "7a937531d0aff4e952fce1c0c08f17d511d870d96f64047dd4f2b506b58004cf"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "go",
-      "public_path": "ish.McpProtocol.CompleteResult",
-      "path": "sdks/go/security_protocols.go",
-      "category": "ffi_lifecycle",
-      "reason": "Serializes optional result fields and forwards response envelope construction to Rust.",
-      "branch_budget": 5,
-      "branch_reason": "Branches only marshal optional input/result DTO fields around Rust-owned operations; no local policy or state transition is performed.",
-      "body_hashes": {
-        "e8f76b09bf0d7c1ec4e6bfc64a4a7fe9ab53c5ecc6376211ab0ce5990ed1f901": "ca2d34140b9bf7d50fe68f8e158d7e50813ae394c73fe447ee460b380f2daaba"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "go",
-      "public_path": "ish.McpServer.HandleRequest",
-      "path": "sdks/go/security_protocols.go",
-      "category": "async_callback",
-      "reason": "Dispatches host callbacks only from the action selected by Rust MCP dispatch.",
-      "branch_budget": 20,
-      "branch_reason": "Branches are the exhaustive host callback switch over Rust-provided actions, plus callback error conversion.",
-      "body_hashes": {
-        "b8c629c4224e4450b07d1edeb0684564236909e6d9a2cda4b1677400ad2e09b8": "7278ab6fd32ad75b590c61b7627201e3a73ec81f345e54e479aab2761d9625f6"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "go",
-      "public_path": "ish.SecretMasker.ResolveSecretReference",
-      "path": "sdks/go/security_protocols.go",
-      "category": "ffi_lifecycle",
-      "reason": "Serializes optional capability selectors and forwards secret resolution to Rust.",
-      "body_hashes": {
-        "c39691fb8f7d1c83be095fa73c09b7e159746d96dca0b1ab62cb27cb6e1b4ba0": "11651eb5a2340b6ff272e976bdb33483f262bbc2331c459716b268110c82db40"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "go",
-      "public_path": "ish.SecretMasker.UnmaskNested",
-      "path": "sdks/go/security_protocols.go",
-      "category": "ffi_lifecycle",
-      "reason": "Serializes options and delegates nested unmasking to Rust.",
-      "body_hashes": {
-        "628a43bdc3216940c69fb07d01a204fc74dc340eb82e368ef9a05aee3de8dc62": "820d29ce167e9dc297f6d40d995fbd249edfc8d8ea906db0650083022d4449b6"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "go",
-      "public_path": "ish.SkillCatalog.Handle",
-      "path": "sdks/go/context_data.go",
-      "category": "ffi_lifecycle",
-      "reason": "Exact source body is a field/property projection from a Rust-backed handle; it performs no local policy or state transition.",
-      "mode": "native_accessor",
-      "body_hashes": {
-        "f0b5d23f36b8d23fd55cd23c1f8e74b0e4564df04161b2e8ab60800e61ebc659": "e09e1445792e8389eb19a4ceaaeafa0426e32d774fdd8f90578b66720ef49e2d"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "go",
-      "public_path": "ish.TransactionalSideEffectSupport.Execute",
-      "path": "sdks/go/persistence_workflow.go",
-      "category": "async_callback",
-      "reason": "Bridges a caller side-effect callback through Rust-owned transactional intent and completion operations.",
-      "body_hashes": {
-        "63e87071aaa6131393b01ce12cde6b3f9ec8522efd65c7e2442e8b9dde928f87": "da8e2878d98c6c019d7fd2968a53fdc199102209094016bdb06e0436a0af84ab"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "java",
-      "public_path": "io.github.ishharness.DataPlanePolicy.evaluateHostCallback",
-      "path": "sdks/java/src/main/java/io/github/ishharness/DataPlanePolicy.java",
-      "category": "async_callback",
-      "reason": "Invokes the caller policy callback only when the Rust runner requests a host policy decision.",
-      "body_hashes": {
-        "a8e2a2525db6e7b3f3febb14709501fa8a0e289ab98c9fa1caad3341ecd84b92": "600f2447b4c70d48108359036fc3522b42fcc14c719f2bbf53934f461e0cf3a4"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "java",
-      "public_path": "io.github.ishharness.DataPlanePolicy.withAsyncPolicy",
-      "path": "sdks/java/src/main/java/io/github/ishharness/DataPlanePolicy.java",
-      "category": "async_callback",
-      "reason": "Registers a caller-provided asynchronous policy callback for Rust to invoke.",
-      "body_hashes": {
-        "76099386df42643ddbdc2700ab504e82f2e4d7a8fb1f02e7e1948b96ce0fdfe6": "09ba7daaffe5b92f51eab6fcc00fdf028e7e875105278bd85fac1bcddc222aa6",
-        "8bdd2d2804e531819cbf0d894a29f1cd561916c393d743727389a8b33658fc85": "2bb02a6f1e18a9bda60ca8cf45c1ef700ff0a0818cac364b322307fdb112afef"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "java",
-      "public_path": "io.github.ishharness.HttpServerPolicy.planRoute",
-      "path": "sdks/java/src/main/java/io/github/ishharness/HttpServerPolicy.java",
-      "category": "ffi_lifecycle",
-      "reason": "Marshals HTTP request fields and converts the Rust route plan into a Java DTO.",
-      "branch_budget": 4,
-      "branch_reason": "Branches only marshal optional input/result DTO fields around Rust-owned operations; no local policy or state transition is performed.",
-      "body_hashes": {
-        "f6fccf3736a0fa15f25aae5e50928216df19c43f561a7066a2e74f991e576627": "486ae6819a6234d9813519ec92fc5b40caea86ff3e917bee1bb88005d5058007",
-        "163e79ddfd095a75bb9fa0d478c4529fec0bbcd96aa420da948544ae354c5fe0": "469d7bc18eda29e0b0933c4b55133cdef024becbd95d1174052e5a6cd33d1c0a"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "java",
-      "public_path": "io.github.ishharness.IshClient.AsyncPolicyEvaluator.evaluate",
-      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
-      "category": "async_callback",
-      "reason": "Abstract host callback contract invoked by Rust only when a custom asynchronous policy decision is requested.",
-      "body_hashes": {},
-      "abstract_member_ids": {
-        "d83f5fdecb90abaccc30468a3ed1710f15e9b81831667f41fdbff94ce28d1d7b": "Abstract host callback signature; no SDK implementation body exists."
-      }
-    },
-    {
-      "sdk": "java",
-      "public_path": "io.github.ishharness.McpServer.handleRequest",
-      "path": "sdks/java/src/main/java/io/github/ishharness/McpServer.java",
-      "category": "async_callback",
-      "reason": "Dispatches host callbacks only from the action selected by Rust MCP dispatch.",
-      "branch_budget": 13,
-      "branch_reason": "Branches are the host callback switch over Rust-provided actions, plus callback error conversion.",
-      "body_hashes": {
-        "9db046fa98b670a06b53c9955e288141200853f15f40b09836160cb4fd83f16a": "a126de43c295dc8565fbac026ba64e5b294a78aecd609b462d0a7e05234be14f"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "java",
-      "public_path": "io.github.ishharness.NativeUtilities.buildOtlpSpan",
-      "path": "sdks/java/src/main/java/io/github/ishharness/NativeUtilities.java",
-      "category": "ffi_lifecycle",
-      "reason": "Serializes OTLP span options and forwards construction to Rust.",
-      "body_hashes": {
-        "4bd6bdced93a44566acb4e697a473b5e0aa51a72a553b10ebbcaf3f4e24aca73": "7a0807b1a13dd8208533dd823629afce327c2b4efd3cfffae9fb64298cc620da"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "java",
-      "public_path": "io.github.ishharness.SecretMasker.registerCapability",
-      "path": "sdks/java/src/main/java/io/github/ishharness/SecretMasker.java",
-      "category": "ffi_lifecycle",
-      "reason": "Serializes capability options into the Rust-owned secret operation.",
-      "body_hashes": {
-        "fa77fc3ebe8d5c10c2f562a740b1227c354db42e4d9f3d2e508439ca3afb6a8f": "57d6030c29e86fc3ad0e67afee00cd5f2bc34723ecbe72b8024cc75565bb4ea5",
-        "3158eb43a1f2bf5221634275fe51387505053256ac638ddaf2f12e37bac8a8d9": "cdecbccf4bc6cb2f770c5fb4d85b41f24d4637a92543025ab0bfa05c4c28cad0"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "java",
-      "public_path": "io.github.ishharness.SecretMasker.unmaskNested",
-      "path": "sdks/java/src/main/java/io/github/ishharness/SecretMasker.java",
-      "category": "ffi_lifecycle",
-      "reason": "Serializes options and delegates nested secret processing to Rust.",
-      "body_hashes": {
-        "361fe131893d6c464febf175d87d0bb0226bd89828a791bb38222454c49a8dcf": "f6915fa5801aaac84ce9f6806ebf6bb87bb3c20095dac94009d22571f7afdb59"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.context.<lambda>",
-      "path": "sdks/python/src/ish/context/__init__.py",
-      "category": "ffi_lifecycle",
-      "reason": "The module lambda is a Rust-backed prompt-cache operation and returns its Rust-produced result.",
-      "body_hashes": {},
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.filesystem_tools",
-      "path": "sdks/python/src/ish/integrations/sandbox.py",
-      "category": "async_callback",
-      "reason": "Root re-export of filesystem_tools; descriptor and callback implementation is the same Rust-backed adapter.",
-      "branch_budget": 5,
-      "branch_reason": "The loop and conditional select Rust catalog entries and bind their host callbacks; no sandbox policy or tool schema is authored locally.",
-      "body_hashes": {
-        "332d09e91ffd4e91910ad3d74ab69dd6d405c34ecd2a7be3f7bf041b0ec1971c": "31900962bb373f70082a6c2036602271903379372006b734512741996edc828e"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.integrations.persistence.<lambda>",
-      "path": "sdks/python/src/ish/integrations/persistence.py",
-      "category": "ffi_lifecycle",
-      "reason": "The helper converts Rust verification tuples into a host result mapping; all fingerprint comparison is performed by the Rust binding.",
-      "body_hashes": {},
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.integrations.protocols.mcp_client.load_mcp_tools",
-      "path": "sdks/python/src/ish/integrations/protocols/mcp_client.py",
-      "category": "async_callback",
-      "reason": "Constructs a Rust-backed MCP client and binds returned tool descriptors to host callbacks.",
-      "branch_budget": 6,
-      "branch_reason": "Branches select a host transport and convert Rust-returned MCP descriptors; protocol decisions and envelopes are delegated to Rust.",
-      "body_hashes": {
-        "167087b70131307098bfbe7d8994da27a75caf9eabcf39d2dd2a56ff4b730e4c": "543bc0cc04d6e141dba43275fb468ae758e31e05e4ae968c55886c18e93a1c9f"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.integrations.sandbox.Sandbox.read_file",
-      "path": "sdks/python/src/ish/integrations/sandbox.py",
-      "category": "async_callback",
-      "reason": "Typing Protocol method only; the concrete sandbox adapter delegates execution to the PyO3 Rust type.",
-      "body_hashes": {
-        "7059111337255d50146d0220d74c320061c7648dd7ea1b5ef83c8938bc01aea0": "cb19dd7f3dc1ee98d0edca5731fe5b3fd51284ee9cbe2b54af9ecd408bc086c2"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.integrations.sandbox.filesystem_tools",
-      "path": "sdks/python/src/ish/integrations/sandbox.py",
-      "category": "async_callback",
-      "reason": "Binds the Rust-provided tool descriptors to host async sandbox callbacks; all tool names, schemas and capability metadata come from the Rust operation.",
-      "branch_budget": 5,
-      "branch_reason": "The loop and conditional select Rust catalog entries and bind their host callbacks; no sandbox policy or tool schema is authored locally.",
-      "body_hashes": {
-        "f7874622bef1b6dbc3aff0098856cbec41ed84251e6d472c1419365c26c5c931": "31900962bb373f70082a6c2036602271903379372006b734512741996edc828e"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.integrations.server.<lambda>",
-      "path": "sdks/python/src/ish/integrations/server.py",
-      "category": "http_server",
-      "reason": "Owns the Python HTTP listener lifecycle and wire I/O; route validation, response plans and webhook payload decisions are Rust operations.",
-      "body_hashes": {},
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.integrations.server.HTTPServer.serve_forever",
-      "path": "sdks/python/src/ish/integrations/server.py",
-      "category": "http_server",
-      "reason": "Owns the Python HTTP listener lifecycle and wire I/O; route validation, response plans and webhook payload decisions are Rust operations.",
-      "body_hashes": {
-        "be25ca2c990448fdc16738a9ad7f09a65f0df3054aeec22ffddbf0fad6b51063": "47092ab04634fcfcd1ebb173cb618bb7c58b368f6986a1fe11f3c393f274f04e"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.integrations.server.HTTPServer.start",
-      "path": "sdks/python/src/ish/integrations/server.py",
-      "category": "http_server",
-      "reason": "Owns the Python HTTP listener lifecycle and wire I/O; route validation, response plans and webhook payload decisions are Rust operations.",
-      "body_hashes": {
-        "26a371f5d697a85a63e6ed8f5e8dd29985afaa3b28809220c87d48f030aa7a56": "c2f51075a3fc9877b6f3e5cf81af1f691f54306598bc11e41a12bfdfe6bffca4"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.integrations.server.HTTPServer.stop",
-      "path": "sdks/python/src/ish/integrations/server.py",
-      "category": "http_server",
-      "reason": "Exact source body stores HTTP listener configuration for later Rust-planned webhook/route handling.",
-      "mode": "listener_lifecycle",
-      "body_hashes": {
-        "fc909ed443d8f3d1005c9cebf49ea514ebddd51c95159986440298c5f9a55c15": "02bde4e163142cc3e510c6e8dff1998c81c4e143a8a2862756606e3998f6579b"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.load_mcp_tools",
-      "path": "sdks/python/src/ish/integrations/protocols/mcp_client.py",
-      "category": "async_callback",
-      "reason": "Root re-export of load_mcp_tools; the implementation is the same Rust-backed MCP adapter.",
-      "branch_budget": 6,
-      "branch_reason": "Branches select a host transport and convert Rust-returned MCP descriptors; protocol decisions and envelopes are delegated to Rust.",
-      "body_hashes": {
-        "0af701172993ac4c315f62f62d550422f53f44ac249b853fa54de2bbd36bcc7e": "543bc0cc04d6e141dba43275fb468ae758e31e05e4ae968c55886c18e93a1c9f"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.primitives.agent.Agent.attach_context",
-      "path": "sdks/python/src/ish/primitives/agent.py",
-      "category": "async_callback",
-      "reason": "Exact source body registers or attaches a user callback/tool handle returned by a Rust descriptor operation.",
-      "mode": "host_callback_registration",
-      "body_hashes": {
-        "21ab786232d3429a6e13340fa39a3838df28f3b6798ff8f02d39c23d2758b6ca": "132b7a7cfcf618bb6eebfea46a423ca543bb27a830ae71d69e2ace19bdfe1edd"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.primitives.base.<lambda>",
-      "path": "sdks/python/src/ish/primitives/base.py",
-      "category": "async_callback",
-      "reason": "The module lambda is the host tool decorator factory; it wraps, but does not execute, the caller function.",
-      "body_hashes": {},
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.primitives.runner.Runner.stream",
-      "path": "sdks/python/src/ish/primitives/runner.py",
-      "category": "async_callback",
-      "reason": "Bridges Rust stream events and user callbacks into the Python async iterator.",
-      "branch_budget": 15,
-      "branch_reason": "Each branch is limited to invoking a Rust-selected host callback, awaiting/completing it, or converting callback failure; the action/state transition comes from Rust.",
-      "body_hashes": {
-        "62dbe3250627fbf35586c2e8a3c86d8e83348908d67eb89df8b516973048d421": "3c18870593de77d810b8ddada6eedc6c0590c4cfdc0b8ff6ebe8cd658835c27d"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.primitives.workflows.<lambda>",
-      "path": "sdks/python/src/ish/primitives/workflows.py",
-      "category": "async_callback",
-      "reason": "The module lambda is the host workflow-step decorator factory; execution and durable transitions are Rust-owned.",
-      "body_hashes": {},
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.serve",
-      "path": "sdks/python/src/ish/integrations/server.py",
-      "category": "http_server",
-      "reason": "Owns the Python HTTP listener lifecycle and wire I/O; route validation, response plans and webhook payload decisions are Rust operations.",
-      "body_hashes": {
-        "07cc66784338960ef4a09c816152b40129cd13e8686fedfc28424aab33ab12f6": "39759b735dfd0a09e80913139c962b1a7c1b2f31701870617bc85cb39e3c65bb"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.skills.<lambda>",
-      "path": "sdks/python/src/ish/skills/__init__.py",
-      "category": "ffi_lifecycle",
-      "reason": "The module lambda delegates skill metadata parsing to the Rust PyO3 binding.",
-      "body_hashes": {},
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.step",
-      "path": "sdks/python/src/ish/primitives/workflows.py",
-      "category": "async_callback",
-      "reason": "Registers a host callable in an idiomatic Python descriptor; the agent/workflow runner invokes it only when Rust requests the callback.",
-      "mode": "callback_registration",
-      "body_hashes": {
-        "1d786efafe0fda954152da6102f3510deed0d915f431c047542a79a4f6b5f49a": "06524d915c74a424689a2d668409d0e9bedb7ecc19e4880424a8a519fedd194b"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.subagent",
-      "path": "sdks/python/src/ish/primitives/base.py",
-      "category": "async_callback",
-      "reason": "Registers a host callable in an idiomatic Python descriptor; the agent/workflow runner invokes it only when Rust requests the callback.",
-      "mode": "callback_registration",
-      "body_hashes": {
-        "c8a1d34752a87d14415c396ab3e0e892f80440d73dd974429651347f989de3c2": "8ffa4b5790e2830749b4edb592975799e014fb1afe6677a82f53e5d293a946c4"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.tool",
-      "path": "sdks/python/src/ish/primitives/base.py",
-      "category": "async_callback",
-      "reason": "Registers a host callable in an idiomatic Python descriptor; the agent/workflow runner invokes it only when Rust requests the callback.",
-      "mode": "callback_registration",
-      "body_hashes": {
-        "df902d51bcd28c77510a71c319552151b50066b1256a97efd33035a78ad72e59": "011ac07d54caa5684b6868f370776f57920b3e8ba48477b22c8aed527ffcbdfc"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.workflow",
-      "path": "sdks/python/src/ish/primitives/base.py",
-      "category": "async_callback",
-      "reason": "Registers a host callable in an idiomatic Python descriptor; the agent/workflow runner invokes it only when Rust requests the callback.",
-      "mode": "callback_registration",
-      "body_hashes": {
-        "565ca1bce0da41cce2aa6895519700f1e3044f7edbba9bc667ef86485d154705": "849ef4735783e3bdfb9dc18a66cbe0e99f7151514b6fd81f34bf2264f1f8ea09"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "typescript",
-      "public_path": "ish.Agent.run",
-      "path": "sdks/typescript/src/index.ts",
-      "category": "async_callback",
-      "reason": "Bridges the host asynchronous model/tool callbacks into the Rust-owned agent loop.",
-      "branch_budget": 8,
-      "branch_reason": "Each branch is limited to invoking a Rust-selected host callback, awaiting/completing it, or converting callback failure; the action/state transition comes from Rust.",
-      "body_hashes": {
-        "fba9481256a4266539cb3e415880fc5b657ef50ff4cd17d9fca49cd7c523a829": "3cf108ec214bb726521be67d349ba2c1e52595946464b5817a1a95ea5b9557a2"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "typescript",
-      "public_path": "ish.Agent.stream",
-      "path": "sdks/typescript/src/index.ts",
-      "category": "async_callback",
-      "reason": "Bridges Rust stream events and host asynchronous callbacks without owning agent policy.",
-      "branch_budget": 10,
-      "branch_reason": "Each branch is limited to invoking a Rust-selected host callback, awaiting/completing it, or converting callback failure; the action/state transition comes from Rust.",
-      "body_hashes": {
-        "eb3a9089df63486523be72858c4ca5d228cc79e512b27da38e912e07bd55e194": "62870adc93c6da45986350655c6814546d82c5b8bc9ff4ca10296c1260759e05"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "typescript",
-      "public_path": "ish.ContextStore.set",
-      "path": "sdks/typescript/src/index.ts",
-      "category": "ffi_lifecycle",
-      "reason": "Marshals a ContextStore value and forwards the write and revision transition to Rust.",
-      "branch_budget": 4,
-      "branch_reason": "Branches only marshal optional input/result DTO fields around Rust-owned operations; no local policy or state transition is performed.",
-      "body_hashes": {
-        "42cec5bbb068395b2fcead9d4908c7a8e8f6b3e05bbe83c3c34083c99c56fa70": "5d99820edd91cdea1766afc7d3757271b445b6de14f6828c81add8ba89806539"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "typescript",
-      "public_path": "ish.DataPlanePolicy.evaluateHostCallback",
-      "path": "sdks/typescript/src/index.ts",
-      "category": "async_callback",
-      "reason": "Exact source body registers or attaches a user callback/tool handle returned by a Rust descriptor operation.",
-      "mode": "host_callback_registration",
-      "body_hashes": {
-        "a9f81ce9c1273b6f77278db1fb90b70fd4f89462883ca1d906020a2d96d51b9f": "20362ef9bb879b55dd650fde4f0d751a686438331690c76af7c7405316e9f108"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "typescript",
-      "public_path": "ish.DurableWorkflow.decideStep",
-      "path": "sdks/typescript/src/index.ts",
-      "category": "ffi_lifecycle",
-      "reason": "Serializes optional step state and forwards the decision to Rust.",
-      "branch_budget": 4,
-      "branch_reason": "Branches only marshal optional input/result DTO fields around Rust-owned operations; no local policy or state transition is performed.",
-      "body_hashes": {
-        "fc48fab1eb65432e02f6389e7a83745ce7674eb6149ebca93be2283d64d9404e": "808a217b972ebbfdba90867b627d1781d9fae71f7a34f76677604aba5c74fe11"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "typescript",
-      "public_path": "ish.DurableWorkflow.runHostStep",
-      "path": "sdks/typescript/src/index.ts",
-      "category": "async_callback",
-      "reason": "Bridges a caller workflow callback into the Rust-owned durable step lifecycle.",
-      "branch_budget": 5,
-      "branch_reason": "Each branch is limited to invoking a Rust-selected host callback, awaiting/completing it, or converting callback failure; the action/state transition comes from Rust.",
-      "body_hashes": {
-        "e3ed6bd3d3923290c9fdbf0a05ffa997d06a6b29e9e6e7b9f6cb196f705759d2": "2c85aed716f9d0293685dcb8c9801137e58970b7b300900b078520d4c42ec622"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "typescript",
-      "public_path": "ish.DurableWorkflow.runStep",
-      "path": "sdks/typescript/src/index.ts",
-      "category": "ffi_lifecycle",
-      "reason": "Marshals optional step options and forwards replay, retry, and persistence decisions to Rust.",
-      "branch_budget": 7,
-      "branch_reason": "Branches only marshal optional input/result DTO fields around Rust-owned operations; no local policy or state transition is performed.",
-      "body_hashes": {
-        "13bc48ef1c2e4b555c76b0c45ac379b6d3e11d3182979794ae1cb4637bea2661": "7179418e1c285feb7eac899f7cc7980660c338784d022296c466be83fbe7a4b7"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "typescript",
-      "public_path": "ish.EvaluationClient.finishRun",
-      "path": "sdks/typescript/src/index.ts",
-      "category": "ffi_lifecycle",
-      "reason": "Serializes evaluation finish options and forwards lifecycle transition to Rust.",
-      "branch_budget": 7,
-      "branch_reason": "Branches only marshal optional input/result DTO fields around Rust-owned operations; no local policy or state transition is performed.",
-      "body_hashes": {
-        "51c38423d6eacc696d23122243fae8bd7af46a0a3d1894f68a46c832f96618d2": "2e6b56e339d84767ccec360f1ba42e52ebd300cfb5f2030e13b80cc4fea3a202"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "typescript",
-      "public_path": "ish.EvaluationClient.prepareRun",
-      "path": "sdks/typescript/src/index.ts",
-      "category": "ffi_lifecycle",
-      "reason": "Serializes evaluation prepare options and forwards validation and run creation to Rust.",
-      "branch_budget": 5,
-      "branch_reason": "Branches only marshal optional input/result DTO fields around Rust-owned operations; no local policy or state transition is performed.",
-      "body_hashes": {
-        "3daa33b1fd8609ea96f0f347738a316a1519a87209ab09303f04788ba9eebdb4": "55310bdaa3c7b43b025862b3140aacb5c464677f0dbf05e106bcf216de4dc083"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "typescript",
-      "public_path": "ish.HttpServerPolicy.validateRequest",
-      "path": "sdks/typescript/src/index.ts",
-      "category": "ffi_lifecycle",
-      "reason": "Serializes HTTP request metadata and returns Rust validation results.",
-      "branch_budget": 6,
-      "branch_reason": "Branches only marshal optional input/result DTO fields around Rust-owned operations; no local policy or state transition is performed.",
-      "body_hashes": {
-        "a252a5fa4d5fbaa80801d197604c86e5107b4cebdec9de570176ea4e35a17e76": "a569eae1a83167cc4e392cd4ca223907ed18f123cd41a77a54d446299a8133ab"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "typescript",
-      "public_path": "ish.McpProtocol.clientRequest",
-      "path": "sdks/typescript/src/index.ts",
-      "category": "ffi_lifecycle",
-      "reason": "Marshals MCP request fields and delegates protocol envelope construction to Rust.",
-      "branch_budget": 4,
-      "branch_reason": "Branches only marshal optional input/result DTO fields around Rust-owned operations; no local policy or state transition is performed.",
-      "body_hashes": {
-        "e64f20a583409ae2350c8783337e4dcaeffe0ba89c3b4d133d33f87f6fc3a9d2": "ecc91983bf33dca4596f62fd5797f74f5747415d97090069d216e2bebff09764"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "typescript",
-      "public_path": "ish.McpProtocol.completeResult",
-      "path": "sdks/typescript/src/index.ts",
-      "category": "ffi_lifecycle",
-      "reason": "Serializes MCP result options and forwards envelope construction to Rust.",
-      "branch_budget": 7,
-      "branch_reason": "Branches only marshal optional input/result DTO fields around Rust-owned operations; no local policy or state transition is performed.",
-      "body_hashes": {
-        "3d3d8f916c6e760d9049445e6114cb1f5e883ad2e78b69fceec1fdb7f64d9a60": "d0a336da553669f957451c9fe7c2d3d4a314f4616393bbcac2bc0fa7f1c75d99"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "typescript",
-      "public_path": "ish.McpProtocol.completeToolResult",
-      "path": "sdks/typescript/src/index.ts",
-      "category": "ffi_lifecycle",
-      "reason": "Marshals MCP result options and delegates result envelope construction to Rust.",
-      "branch_budget": 5,
-      "branch_reason": "Branches only marshal optional input/result DTO fields around Rust-owned operations; no local policy or state transition is performed.",
-      "body_hashes": {
-        "e41b7818cabcde871f329f6ad4385157af337ca0b475d812cf9505f6ddeaa91a": "74483370c259f3afd2721479498ad5d3fa354a32b23ee328248946b8202d1cb5"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "typescript",
-      "public_path": "ish.McpProtocol.completeToolValue",
-      "path": "sdks/typescript/src/index.ts",
-      "category": "ffi_lifecycle",
-      "reason": "Marshals MCP tool values and delegates canonical result conversion to Rust.",
-      "branch_budget": 5,
-      "branch_reason": "Branches only marshal optional input/result DTO fields around Rust-owned operations; no local policy or state transition is performed.",
-      "body_hashes": {
-        "8e0dae4229d22220a02d36c557b3948a8cfa1cd79e1566f790ec28d14b1bb58f": "770db38c80941ea06b9e108a2f6df008491d5d4ed0b42360ee98a9047b611447"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "typescript",
-      "public_path": "ish.McpProtocol.serverDispatch",
-      "path": "sdks/typescript/src/index.ts",
-      "category": "ffi_lifecycle",
-      "reason": "Serializes MCP request resources and forwards dispatch to Rust.",
-      "branch_budget": 7,
-      "branch_reason": "Branches only marshal optional input/result DTO fields around Rust-owned operations; no local policy or state transition is performed.",
-      "body_hashes": {
-        "240a8cab1454fa33c813a035e0174fec6120595b72aa258dc94d296493bdd331": "8f14c5f7c52873fc61803f4a353282139df5586373eb642c30becc79acc62be2"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "typescript",
-      "public_path": "ish.McpServer.handleRequest",
-      "path": "sdks/typescript/src/index.ts",
-      "category": "async_callback",
-      "reason": "Dispatches host callbacks only from the action selected by Rust MCP dispatch.",
-      "branch_budget": 36,
-      "branch_reason": "Branches are the host callback switch over Rust-provided actions, plus callback error conversion.",
-      "body_hashes": {
-        "b43ac4cf5016a6e721dba3338ea116060494430c09796d41e5a7cfd53b26b1ec": "ab3eeed964515f8feb40cdce90944ba909f78f920ee2e1eff2f4f251728a23cb"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "typescript",
-      "public_path": "ish.McpTransportClient.http",
-      "path": "sdks/typescript/src/index.ts",
-      "category": "ffi_lifecycle",
-      "reason": "Marshals HTTP transport options into Rust-owned MCP transport operations.",
-      "branch_budget": 4,
-      "branch_reason": "Branches only marshal optional input/result DTO fields around Rust-owned operations; no local policy or state transition is performed.",
-      "body_hashes": {
-        "2a04a11e60779f79396c8e46cc59dbcd8ddd9e270fa62602709fcb7aded2d107": "4be97e93c1c72e23dd1ea4bf46be812de625732d303ccef41b2f6dd6c21a4caa"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "typescript",
-      "public_path": "ish.McpTransportClient.stdio",
-      "path": "sdks/typescript/src/index.ts",
-      "category": "ffi_lifecycle",
-      "reason": "Marshals stdio transport options into Rust-owned MCP transport operations.",
-      "branch_budget": 5,
-      "branch_reason": "Branches only marshal optional input/result DTO fields around Rust-owned operations; no local policy or state transition is performed.",
-      "body_hashes": {
-        "e711e448c4a2b2b573eaf84bcecfd90d55be321f955290eb2bc6e6bbb320c5a7": "968c15dda832cc3859a1067938534704baa9419eaf6ed13048cfb419f4226086"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "typescript",
-      "public_path": "ish.PersistenceStore.saveSessionMessage",
-      "path": "sdks/typescript/src/index.ts",
-      "category": "ffi_lifecycle",
-      "reason": "Marshals session message fields into the Rust persistence operation.",
-      "branch_budget": 5,
-      "branch_reason": "Branches only marshal optional input/result DTO fields around Rust-owned operations; no local policy or state transition is performed.",
-      "body_hashes": {
-        "b0c3714e022d9d5b7427a5362035afe9e73f7db99d25dad875329e4afdf9fd98": "e36ce90a2c06adcb95487a34e194b7c1d9b8b9f8292ff609c29792348a8e5d90"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "typescript",
-      "public_path": "ish.PersistenceStore.saveStep",
-      "path": "sdks/typescript/src/index.ts",
-      "category": "ffi_lifecycle",
-      "reason": "Marshals workflow step fields into the Rust persistence operation.",
-      "branch_budget": 7,
-      "branch_reason": "Branches only marshal optional input/result DTO fields around Rust-owned operations; no local policy or state transition is performed.",
-      "body_hashes": {
-        "eed5ad20650c9c880d53ee031a13add7aa0241fe33976a4ffccfb9797dd242be": "181a9b7e436801a2b10583cfd3b58fb11e043a71f3b21fd85b309717a134e96a"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "typescript",
-      "public_path": "ish.PromptAssembler.assemble",
-      "path": "sdks/typescript/src/index.ts",
-      "category": "ffi_lifecycle",
-      "reason": "Marshals prompt components and returns the Rust-assembled prompt.",
-      "branch_budget": 4,
-      "branch_reason": "Branches only marshal optional input/result DTO fields around Rust-owned operations; no local policy or state transition is performed.",
-      "body_hashes": {
-        "eed1bfdc413a80196f4c7453c83c89dee7b9b32a7a6494e87fe8d19cf8fff850": "e9a0126ad0577b3dacae84c559df5b92df906dd416e67bd7b4da5cc6e051b205"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "typescript",
-      "public_path": "ish.Sandbox.executeKernelProcess",
-      "path": "sdks/typescript/src/index.ts",
-      "category": "ffi_lifecycle",
-      "reason": "Marshals kernel-process options into the Rust sandbox operation.",
-      "branch_budget": 5,
-      "branch_reason": "Branches only marshal optional input/result DTO fields around Rust-owned operations; no local policy or state transition is performed.",
-      "body_hashes": {
-        "4cb6d651d39d72b8309a920d4d6f0bcc8aa18849ae59150b97d4e714c07238ee": "0391587d1b28e9f1e7b41702fa8a8706269558647ee5ee7b44eb6bce54ab0832"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "typescript",
-      "public_path": "ish.Sandbox.runWasiModule",
-      "path": "sdks/typescript/src/index.ts",
-      "category": "ffi_lifecycle",
-      "reason": "Encodes binary inputs and marshals WASI options into the Rust sandbox operation.",
-      "branch_budget": 4,
-      "branch_reason": "Branches only marshal optional input/result DTO fields around Rust-owned operations; no local policy or state transition is performed.",
-      "body_hashes": {
-        "ef05d1c211e1261ae9beac9d7490ca72e2be57de78379166f2abecfd07be83b4": "1c6812ea884a4dc0bce0cba0526be83069b8a54c930a7ec0c3b98aea4ea879f3"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "typescript",
-      "public_path": "ish.SecretMasker.registerCapability",
-      "path": "sdks/typescript/src/index.ts",
-      "category": "ffi_lifecycle",
-      "reason": "Serializes capability options for Rust-owned secret policy.",
-      "branch_budget": 5,
-      "branch_reason": "Branches only marshal optional input/result DTO fields around Rust-owned operations; no local policy or state transition is performed.",
-      "body_hashes": {
-        "3acb30297538864de688570c6bc8937091636de4dd96f214402a939b84808f8c": "e70347cca1d5b6912487bfb2595c0b74e89eb01f777dffe80635d1f59ef4aa4b"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "typescript",
-      "public_path": "ish.SecretMasker.resolveSecretReference",
-      "path": "sdks/typescript/src/index.ts",
-      "category": "ffi_lifecycle",
-      "reason": "Marshals optional secret selectors and delegates authorization and resolution to Rust.",
-      "branch_budget": 4,
-      "branch_reason": "Branches only marshal optional input/result DTO fields around Rust-owned operations; no local policy or state transition is performed.",
-      "body_hashes": {
-        "0105f596fd3161e7e3099aed55f71bda6df0bb46fb8dfa1a867d56cbf34805cf": "f98efb4818abdc2dc82a017d015b84c89476edf43e7da165c7e77dcf124076bc"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "typescript",
-      "public_path": "ish.SecretMasker.unmaskNested",
-      "path": "sdks/typescript/src/index.ts",
-      "category": "ffi_lifecycle",
-      "reason": "Serializes unmask options and forwards nested traversal to Rust.",
-      "branch_budget": 5,
-      "branch_reason": "Branches only marshal optional input/result DTO fields around Rust-owned operations; no local policy or state transition is performed.",
-      "body_hashes": {
-        "934a1b44839e2a33cb607f277595f4fbae913b2a02c5455f7f09b14dadfc75f9": "87e2ec07b1c7c1db436b8c3ed4ada2c0f0982b5256d44da118fbf5fa1d170680"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "typescript",
-      "public_path": "ish.SkillCatalog.formatActivation",
-      "path": "sdks/typescript/src/index.ts",
-      "category": "ffi_lifecycle",
-      "reason": "Forwards activation formatting to the Rust skills operation.",
-      "branch_budget": 4,
-      "branch_reason": "Branches only marshal optional input/result DTO fields around Rust-owned operations; no local policy or state transition is performed.",
-      "body_hashes": {
-        "da6368a392a6c177acf582f7638fb58a1b4c0d8243b4c2402fe957add5488e0a": "d93c7690c6aa29a301cdf2e13130d3d135fbcd173c7c9fa60d51501bfb4c7d84"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "typescript",
-      "public_path": "ish.buildOtlpSpan",
-      "path": "sdks/typescript/src/index.ts",
-      "category": "ffi_lifecycle",
-      "reason": "Serializes optional span fields and forwards span construction to Rust.",
-      "branch_budget": 9,
-      "branch_reason": "Branches only marshal optional input/result DTO fields around Rust-owned operations; no local policy or state transition is performed.",
-      "body_hashes": {
-        "cb45d04bc638fd764ce5d55426da274613acb89b398bcf38c06811ceaaa4290c": "69fd76bb851dcc40ab911ba66c762e82e6b5063eab686c141d9961f1ef668947"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "typescript",
-      "public_path": "ish.fetchPage",
-      "path": "sdks/typescript/src/index.ts",
-      "category": "ffi_lifecycle",
-      "reason": "Marshals optional web-fetch parameters and forwards the operation to Rust.",
-      "branch_budget": 5,
-      "branch_reason": "Branches only marshal optional input/result DTO fields around Rust-owned operations; no local policy or state transition is performed.",
-      "body_hashes": {
-        "06ff5d7ca12872d2f9588dcea619ddef791d0f2bc5a75cb8098ade8f02faab15": "a15fc566f560e4de763e71441e3b2034b68c13ba1838c5e3441fd43680b24345"
+        "3d389ff03f270440d6a123300c0d8785e9a283a6a568c3e49446ba6557808268": "98b70c5e14e343ed2519fb7e7a8a8e963ab3983e27fa8931bfd1bfa7ec4b7111"
       },
       "abstract_member_ids": {}
     },
@@ -16417,249 +16207,6 @@
       "abstract_member_ids": {}
     },
     {
-      "sdk": "java",
-      "public_path": "io.github.ishharness.AgentHttpServer.start",
-      "path": "sdks/java/src/main/java/io/github/ishharness/AgentHttpServer.java",
-      "category": "http_server",
-      "reason": "Reviewed exact method body: host-side work is restricted to argument/result serialization or the declared callback/runtime boundary; Rust owns portable decisions and state transitions.",
-      "branch_budget": 4,
-      "branch_reason": "Branches handle listener lifecycle and wire I/O only; route validation, dispatch selection, and response planning are delegated to Rust.",
-      "body_hashes": {
-        "a54be0f96ac430b06c8ad29013bd910d6ab602f15a0d55d145081232194a5f0c": "dd2abd9d5fdaadaf05300a65ce8027916f327f64347947eb31beb0d2041aab6f"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "java",
-      "public_path": "io.github.ishharness.IshClient.load",
-      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
-      "category": "ffi_lifecycle",
-      "reason": "Reviewed exact method body: host-side work is restricted to argument/result serialization or the declared callback/runtime boundary; Rust owns portable decisions and state transitions.",
-      "branch_budget": 5,
-      "branch_reason": "Branches only marshal optional input/result DTO fields around Rust-owned operations; no local policy or state transition is performed.",
-      "body_hashes": {
-        "39a01601a13ceb5c4b441e77c716ec9bda58cb102a556495d3479bdf5f313088": "cb57b09291b372a66b10d6ac081f08dc8c20b2d152f7c7f7cef5fd73f9f06ff3"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "java",
-      "public_path": "io.github.ishharness.IshClient.streamAgent",
-      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
-      "category": "ffi_lifecycle",
-      "reason": "Reviewed exact method body: host-side work is restricted to argument/result serialization or the declared callback/runtime boundary; Rust owns portable decisions and state transitions.",
-      "branch_budget": 4,
-      "branch_reason": "Branches only marshal optional input/result DTO fields around Rust-owned operations; no local policy or state transition is performed.",
-      "body_hashes": {
-        "a8257e41f6ffa82d06d3b6eb94c5b32caf944ecbd3bd01fb7b9d90b1de98fa1c": "64c4be8e7bb93369ad50ab4c28d4a67bd83250bf1f865b2127d9681361e13ede",
-        "ef8f427c7d8f02d77a0ce01d0a8332fb58422c5365420984c45ffee761fef02f": "962ade29e042a2e38c4e7a7d56d11f47a70d8bdd9daa9aea59d34c8b9d059cc0"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.context.Context.get_tools",
-      "path": "sdks/python/src/ish/context/__init__.py",
-      "category": "ffi_lifecycle",
-      "reason": "Reviewed exact method body: host-side work is restricted to argument/result serialization or the declared callback/runtime boundary; Rust owns portable decisions and state transitions.",
-      "branch_budget": 4,
-      "branch_reason": "Branches only marshal optional input/result DTO fields around Rust-owned operations; no local policy or state transition is performed.",
-      "body_hashes": {
-        "a878743ab1786caa327ef0e2c8daf54311ceadc2629e08aca56c3f399f5c938c": "c73cb77f17e22cb4e5617c19f218c7b2c435c9d8f69c9ac03a001f1c7f06334a"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.integrations.models.AnthropicModel.generate",
-      "path": "sdks/python/src/ish/integrations/models.py",
-      "category": "ffi_lifecycle",
-      "reason": "Reviewed exact method body: host-side work is restricted to argument/result serialization or the declared callback/runtime boundary; Rust owns portable decisions and state transitions.",
-      "branch_budget": 5,
-      "branch_reason": "Branches only marshal optional input/result DTO fields around Rust-owned operations; no local policy or state transition is performed.",
-      "body_hashes": {
-        "56ad939ef104c869eafbdea2f0487b7872579f3418f6ba3a5ff9f114e41ac77f": "af5cad14822d61ab7afa2b8e421bf73395d3088aa738dfc640bb7ff9c8fcb7bf"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.integrations.models.GeminiModel.generate",
-      "path": "sdks/python/src/ish/integrations/models.py",
-      "category": "ffi_lifecycle",
-      "reason": "Reviewed exact method body: host-side work is restricted to argument/result serialization or the declared callback/runtime boundary; Rust owns portable decisions and state transitions.",
-      "branch_budget": 5,
-      "branch_reason": "Branches only marshal optional input/result DTO fields around Rust-owned operations; no local policy or state transition is performed.",
-      "body_hashes": {
-        "149d5b26490cc68695b367ee7aa4fd3ff8eb28b12b3312f41b0106808a5bcba0": "af5cad14822d61ab7afa2b8e421bf73395d3088aa738dfc640bb7ff9c8fcb7bf"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.integrations.models.OpenAICompatibleModel.generate",
-      "path": "sdks/python/src/ish/integrations/models.py",
-      "category": "ffi_lifecycle",
-      "reason": "Reviewed exact method body: host-side work is restricted to argument/result serialization or the declared callback/runtime boundary; Rust owns portable decisions and state transitions.",
-      "branch_budget": 5,
-      "branch_reason": "Branches only marshal optional input/result DTO fields around Rust-owned operations; no local policy or state transition is performed.",
-      "body_hashes": {
-        "2504543b833e0e690f0cf27991f473ffdc2728b16ccb4f1b4a8c54188f3d6a5d": "f3d0a0a1b9f01bf80a647cf8c965eb91f8f754ed38cbf381f49a2a80e8ae2bea"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.integrations.models.OpenAIResponsesModel.generate",
-      "path": "sdks/python/src/ish/integrations/models.py",
-      "category": "ffi_lifecycle",
-      "reason": "Reviewed exact method body: host-side work is restricted to argument/result serialization or the declared callback/runtime boundary; Rust owns portable decisions and state transitions.",
-      "branch_budget": 5,
-      "branch_reason": "Branches only marshal optional input/result DTO fields around Rust-owned operations; no local policy or state transition is performed.",
-      "body_hashes": {
-        "7b1bed9650842c74a7942673b1d03b08b2ca360c88581e592148892786d73c77": "af5cad14822d61ab7afa2b8e421bf73395d3088aa738dfc640bb7ff9c8fcb7bf"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.primitives.agent.Agent.stream",
-      "path": "sdks/python/src/ish/primitives/agent.py",
-      "category": "async_callback",
-      "reason": "Reviewed exact method body: host-side work is restricted to argument/result serialization or the declared callback/runtime boundary; Rust owns portable decisions and state transitions.",
-      "branch_budget": 4,
-      "branch_reason": "Each branch is limited to invoking a Rust-selected host callback, awaiting/completing it, or converting callback failure; the action/state transition comes from Rust.",
-      "body_hashes": {
-        "c6f33982cf97fcf663af9f7b0e8cf5def0e0593d6ced2d1b69e191eeebe1b509": "52f8ba30c2c088f7ed607e5e4bded3030f6ffb2067067e2a229b6ca906b1815d"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.primitives.permissions.DataPlanePolicy.sanitize",
-      "path": "sdks/python/src/ish/primitives/permissions.py",
-      "category": "ffi_lifecycle",
-      "reason": "Reviewed exact method body: host-side work is restricted to argument/result serialization or the declared callback/runtime boundary; Rust owns portable decisions and state transitions.",
-      "branch_budget": 5,
-      "branch_reason": "Branches only marshal optional input/result DTO fields around Rust-owned operations; no local policy or state transition is performed.",
-      "body_hashes": {
-        "91ce7a6973a5d9c407e308c47f103a9f80f779a7abdb3ad8571a8a1a571f9a9b": "baac73ae947d6cbde49bfc326788f8fcd9ddaf89b4afaee6537954a81f060412"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.primitives.permissions.SecretMasker.unmask",
-      "path": "sdks/python/src/ish/primitives/permissions.py",
-      "category": "ffi_lifecycle",
-      "reason": "Reviewed exact method body: host-side work is restricted to argument/result serialization or the declared callback/runtime boundary; Rust owns portable decisions and state transitions.",
-      "branch_budget": 4,
-      "branch_reason": "Branches only marshal optional input/result DTO fields around Rust-owned operations; no local policy or state transition is performed.",
-      "body_hashes": {
-        "f266cc45d51228c1ac291edcb62ffef9af4ef9a1b2f97226e67e430f4c7bdbc6": "4e57354c2b9cb0d29060d9e996fc16221ddf7f8fd11bb5318da09120dd48bd25"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.primitives.runner.Runner.run",
-      "path": "sdks/python/src/ish/primitives/runner.py",
-      "category": "async_callback",
-      "reason": "Reviewed exact method body: host-side work is restricted to argument/result serialization or the declared callback/runtime boundary; Rust owns portable decisions and state transitions.",
-      "branch_budget": 31,
-      "branch_reason": "Each branch is limited to invoking a Rust-selected host callback, awaiting/completing it, or converting callback failure; the action/state transition comes from Rust.",
-      "body_hashes": {
-        "f4b7040c73ed6d5d72800edec732b83ad3bf2b9fe4b02a98dfdbce401208cc6c": "89da3397d8708cfebe21011b4f2bfe0789200caa892e1089154cdb4c9cfe33b1"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.primitives.workflows.DurableWorkflow.run",
-      "path": "sdks/python/src/ish/primitives/workflows.py",
-      "category": "async_callback",
-      "reason": "Reviewed exact method body: host-side work is restricted to argument/result serialization or the declared callback/runtime boundary; Rust owns portable decisions and state transitions.",
-      "branch_budget": 27,
-      "branch_reason": "Each branch is limited to invoking a Rust-selected host callback, awaiting/completing it, or converting callback failure; the action/state transition comes from Rust.",
-      "body_hashes": {
-        "5ffac7ad480f7e17c7cee9acc7d004a43f7ff8b1fc8b3d43b264f24e65c8294a": "cc33c4a8a48834c39f82e44e93c901ac45362ac518b886203bde2666ce9768f1"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "typescript",
-      "public_path": "ish.PersistenceStore.fromConnector",
-      "path": "sdks/typescript/src/index.ts",
-      "category": "storage_connector",
-      "reason": "Reviewed exact method body: host-side work is restricted to argument/result serialization or the declared callback/runtime boundary; Rust owns portable decisions and state transitions.",
-      "branch_budget": 6,
-      "branch_reason": "Branches marshal optional record fields and host connector results; Rust owns persistence policy, claims, and transitions.",
-      "body_hashes": {
-        "39c7c56b6404936dfb4bd880e2f074257f94f2055e3ceffc12e612764996f466": "83eb14c010bbd2f08d63247e34e2c2884eb2e515ba3234567de92daecbd195ab"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.primitives.interceptors.OTelGenAIInterceptor.exported_spans",
-      "path": "sdks/python/src/ish/primitives/interceptors.py",
-      "category": "ffi_lifecycle",
-      "reason": "Exact source body is a field/property projection from a Rust-backed handle; it performs no local policy or state transition.",
-      "mode": "native_accessor",
-      "body_hashes": {
-        "da19c20503ebd160feb120fc480e81dcbb4c7b341af029abb74553fcd83f98d6": "98582aaf4de00333dbff78a37500cf3f4abf008686ec11356abc9c2b10313423"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.primitives.permissions.SecretMasker.default_ttl_secs",
-      "path": "sdks/python/src/ish/primitives/permissions.py",
-      "category": "ffi_lifecycle",
-      "reason": "Exact source body is a field/property projection from a Rust-backed handle; it performs no local policy or state transition.",
-      "mode": "native_accessor",
-      "body_hashes": {
-        "c3e6b14953e750e39d470c47a3c35e710436c9e1f442901990aad8c5879f04b3": "8d2e52f40e2ed9f9f6f7c10002110cf9be6cbfc5090bb7595cb80f56320fb3e4"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.primitives.permissions.SecretMasker.session_id",
-      "path": "sdks/python/src/ish/primitives/permissions.py",
-      "category": "ffi_lifecycle",
-      "reason": "Exact source body is a field/property projection from a Rust-backed handle; it performs no local policy or state transition.",
-      "mode": "native_accessor",
-      "body_hashes": {
-        "05fb1fe8da58cb49320f7d5546f8704cf9ecddcaff9a5c4faed243e13565a8ea": "88a87333be45ef838ef791519c2ebb222c9befb40ee4a67ce25e0388c573499c"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "python",
-      "public_path": "ish.primitives.permissions.SecretMasker.tenant_id",
-      "path": "sdks/python/src/ish/primitives/permissions.py",
-      "category": "ffi_lifecycle",
-      "reason": "Exact source body is a field/property projection from a Rust-backed handle; it performs no local policy or state transition.",
-      "mode": "native_accessor",
-      "body_hashes": {
-        "9d07a3c2e505cd18b251bc9c625f88ca4e00bde69015329b8505125ba8f77ad2": "b2b5c3997a5189019aa9f0432f2a4a6f73ebccc06d546f08c39796a36c914ab8"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "csharp",
-      "public_path": "Ish.Harness.ModelCascade.ToAgentModel",
-      "path": "sdks/csharp/ModelCascade.cs",
-      "category": "ffi_lifecycle",
-      "reason": "Exact source body converts an existing Rust-normalized/request DTO into an idiomatic host representation; it does not select policy or mutate runtime state.",
-      "mode": "dto_conversion",
-      "body_hashes": {
-        "3d389ff03f270440d6a123300c0d8785e9a283a6a568c3e49446ba6557808268": "98b70c5e14e343ed2519fb7e7a8a8e963ab3983e27fa8931bfd1bfa7ec4b7111"
-      },
-      "abstract_member_ids": {}
-    },
-    {
       "sdk": "go",
       "public_path": "ish.Agent.Stream",
       "path": "sdks/go/client.go",
@@ -16668,6 +16215,18 @@
       "mode": "delegating_alias",
       "body_hashes": {
         "ac78427ed08e0e567f40b07034d43846b690a0829d03616f87a058c3f240da6a": "4720add8479bb82c4d6c187e2711ac2ab52cec3017b5214b067e0923502dbf0e"
+      },
+      "abstract_member_ids": {}
+    },
+    {
+      "sdk": "go",
+      "public_path": "ish.ApprovalRequiredError.Error",
+      "path": "sdks/go/agent_http_server.go",
+      "category": "http_server",
+      "reason": "Go error interface formatting projects the Rust-planned approval response reason without changing its meaning.",
+      "mode": "value_accessor",
+      "body_hashes": {
+        "262f81b9c8211d9908a3c079d2c52fdb5325e48dbcab7162f5274d2e8ee88f41": "b61a7f195a59970f9ba2f0dc608202d2b61664208227cdd13d5e4efae061b901"
       },
       "abstract_member_ids": {}
     },
@@ -16697,6 +16256,17 @@
     },
     {
       "sdk": "go",
+      "public_path": "ish.ContextStore.Handle",
+      "path": "sdks/go/context_data.go",
+      "category": "ffi_lifecycle",
+      "reason": "Returns the cached Rust handle used by subsequent direct ABI operations.",
+      "body_hashes": {
+        "ce0a627f2eb681dcb16a3dced47742156fa75047862e5902e55629fc7cc60ae3": "e7eded0fae9ad9301938c2304f53dd76a1a96059bf03ffa8854430bc221bb65c"
+      },
+      "abstract_member_ids": {}
+    },
+    {
+      "sdk": "go",
       "public_path": "ish.IshClient.StreamAgent",
       "path": "sdks/go/client.go",
       "category": "async_callback",
@@ -16704,6 +16274,28 @@
       "mode": "delegating_alias",
       "body_hashes": {
         "c0bd75871c71ee7103c90469780f5efd829be09718a3c74f611d3db158ad137f": "e7b9f090d8b096a8a33c2bf2d1ab6028cab15979ad4697c5f3d014d8c0ecfd68"
+      },
+      "abstract_member_ids": {}
+    },
+    {
+      "sdk": "go",
+      "public_path": "ish.IshError.Error",
+      "path": "sdks/go/client.go",
+      "category": "ffi_lifecycle",
+      "reason": "Formats the Rust error value for the Go error interface; it does not change error category or policy.",
+      "body_hashes": {
+        "ec7e12c77155739df13574e519aef875bf41b8af149b8c03af4b274a7981dffc": "a5f0ce557e036bda289f4e325948e4ebd04e551bd291fdc9153e1bba8a142815"
+      },
+      "abstract_member_ids": {}
+    },
+    {
+      "sdk": "go",
+      "public_path": "ish.IshError.Unwrap",
+      "path": "sdks/go/client.go",
+      "category": "ffi_lifecycle",
+      "reason": "Exposes the original wrapped Rust error to idiomatic Go error inspection.",
+      "body_hashes": {
+        "507bb2c02ffc77833c2fbc9066593f2162fcac80c93722e7bc58587bdd0a873b": "7a937531d0aff4e952fce1c0c08f17d511d870d96f64047dd4f2b506b58004cf"
       },
       "abstract_member_ids": {}
     },
@@ -16720,6 +16312,18 @@
       "abstract_member_ids": {}
     },
     {
+      "sdk": "go",
+      "public_path": "ish.SkillCatalog.Handle",
+      "path": "sdks/go/context_data.go",
+      "category": "ffi_lifecycle",
+      "reason": "Exact source body is a field/property projection from a Rust-backed handle; it performs no local policy or state transition.",
+      "mode": "native_accessor",
+      "body_hashes": {
+        "f0b5d23f36b8d23fd55cd23c1f8e74b0e4564df04161b2e8ab60800e61ebc659": "e09e1445792e8389eb19a4ceaaeafa0426e32d774fdd8f90578b66720ef49e2d"
+      },
+      "abstract_member_ids": {}
+    },
+    {
       "sdk": "java",
       "public_path": "io.github.ishharness.AgentHttpServer.setApprovalWebhook",
       "path": "sdks/java/src/main/java/io/github/ishharness/AgentHttpServer.java",
@@ -16728,6 +16332,66 @@
       "mode": "host_config",
       "body_hashes": {
         "10ba34822f82ff2ef1fabb2b7fdfeca06b946114fc0ea4fd326ecebd1364a8a8": "5072645d3e6789f1185f06001b90c135e4e03a5d7c8869177508172d6f812109"
+      },
+      "abstract_member_ids": {}
+    },
+    {
+      "sdk": "java",
+      "public_path": "io.github.ishharness.AgentHttpServer.start",
+      "path": "sdks/java/src/main/java/io/github/ishharness/AgentHttpServer.java",
+      "category": "http_server",
+      "reason": "Reviewed exact method body: host-side work is restricted to argument/result serialization or the declared callback/runtime boundary; Rust owns portable decisions and state transitions.",
+      "branch_budget": 4,
+      "branch_reason": "Branches handle listener lifecycle and wire I/O only; route validation, dispatch selection, and response planning are delegated to Rust.",
+      "body_hashes": {
+        "a54be0f96ac430b06c8ad29013bd910d6ab602f15a0d55d145081232194a5f0c": "dd2abd9d5fdaadaf05300a65ce8027916f327f64347947eb31beb0d2041aab6f"
+      },
+      "abstract_member_ids": {}
+    },
+    {
+      "sdk": "java",
+      "public_path": "io.github.ishharness.DataPlanePolicy.evaluateHostCallback",
+      "path": "sdks/java/src/main/java/io/github/ishharness/DataPlanePolicy.java",
+      "category": "async_callback",
+      "reason": "Invokes the caller policy callback only when the Rust runner requests a host policy decision.",
+      "body_hashes": {
+        "a8e2a2525db6e7b3f3febb14709501fa8a0e289ab98c9fa1caad3341ecd84b92": "600f2447b4c70d48108359036fc3522b42fcc14c719f2bbf53934f461e0cf3a4"
+      },
+      "abstract_member_ids": {}
+    },
+    {
+      "sdk": "java",
+      "public_path": "io.github.ishharness.DataPlanePolicy.withAsyncPolicy",
+      "path": "sdks/java/src/main/java/io/github/ishharness/DataPlanePolicy.java",
+      "category": "async_callback",
+      "reason": "Registers a caller-provided asynchronous policy callback for Rust to invoke.",
+      "body_hashes": {
+        "76099386df42643ddbdc2700ab504e82f2e4d7a8fb1f02e7e1948b96ce0fdfe6": "09ba7daaffe5b92f51eab6fcc00fdf028e7e875105278bd85fac1bcddc222aa6",
+        "8bdd2d2804e531819cbf0d894a29f1cd561916c393d743727389a8b33658fc85": "2bb02a6f1e18a9bda60ca8cf45c1ef700ff0a0818cac364b322307fdb112afef"
+      },
+      "abstract_member_ids": {}
+    },
+    {
+      "sdk": "java",
+      "public_path": "io.github.ishharness.IshClient.AsyncPolicyEvaluator.evaluate",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "category": "async_callback",
+      "reason": "Abstract host callback contract invoked by Rust only when a custom asynchronous policy decision is requested.",
+      "body_hashes": {},
+      "abstract_member_ids": {
+        "d83f5fdecb90abaccc30468a3ed1710f15e9b81831667f41fdbff94ce28d1d7b": "Abstract host callback signature; no SDK implementation body exists."
+      }
+    },
+    {
+      "sdk": "java",
+      "public_path": "io.github.ishharness.IshClient.load",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "category": "ffi_lifecycle",
+      "reason": "Reviewed exact method body: host-side work is restricted to argument/result serialization or the declared callback/runtime boundary; Rust owns portable decisions and state transitions.",
+      "branch_budget": 5,
+      "branch_reason": "Branches only marshal optional input/result DTO fields around Rust-owned operations; no local policy or state transition is performed.",
+      "body_hashes": {
+        "39a01601a13ceb5c4b441e77c716ec9bda58cb102a556495d3479bdf5f313088": "cb57b09291b372a66b10d6ac081f08dc8c20b2d152f7c7f7cef5fd73f9f06ff3"
       },
       "abstract_member_ids": {}
     },
@@ -16748,6 +16412,20 @@
     },
     {
       "sdk": "java",
+      "public_path": "io.github.ishharness.IshClient.streamAgent",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "category": "ffi_lifecycle",
+      "reason": "Reviewed exact method body: host-side work is restricted to argument/result serialization or the declared callback/runtime boundary; Rust owns portable decisions and state transitions.",
+      "branch_budget": 4,
+      "branch_reason": "Branches only marshal optional input/result DTO fields around Rust-owned operations; no local policy or state transition is performed.",
+      "body_hashes": {
+        "a8257e41f6ffa82d06d3b6eb94c5b32caf944ecbd3bd01fb7b9d90b1de98fa1c": "64c4be8e7bb93369ad50ab4c28d4a67bd83250bf1f865b2127d9681361e13ede",
+        "ef8f427c7d8f02d77a0ce01d0a8332fb58422c5365420984c45ffee761fef02f": "962ade29e042a2e38c4e7a7d56d11f47a70d8bdd9daa9aea59d34c8b9d059cc0"
+      },
+      "abstract_member_ids": {}
+    },
+    {
+      "sdk": "java",
       "public_path": "io.github.ishharness.IshClient.streamAgentWithPolicyAsync",
       "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
       "category": "async_callback",
@@ -16758,6 +16436,17 @@
         "18a644d78fc9e5f1328271886d10b58d97ecedb705f501fe109f27c7355a6ae4": "2dbc05e203290bfb4d2e2037e8ad527631f749dda3554fdddcba334c7ecbd7ea",
         "ca131593efd1cd7d4c71c739b52a78e19918bcf54ab0d5c64a302b275643f118": "841a1f27b2f8e0ecb603854089d4eaeb33fdcecf8d8611a3a4896e4b581602c4",
         "2bb7f6d959be39a10d89c0cfdcf2ae6823e21b02c7afb663840997a3507b3261": "0f9d450c108e73e8a255c7c5ac3d2ffb7a302e8784dd07bdc0235bd864123abb"
+      },
+      "abstract_member_ids": {}
+    },
+    {
+      "sdk": "java",
+      "public_path": "io.github.ishharness.NativeUtilities.buildOtlpSpan",
+      "path": "sdks/java/src/main/java/io/github/ishharness/NativeUtilities.java",
+      "category": "ffi_lifecycle",
+      "reason": "Serializes OTLP span options and forwards construction to Rust.",
+      "body_hashes": {
+        "4bd6bdced93a44566acb4e697a473b5e0aa51a72a553b10ebbcaf3f4e24aca73": "7a0807b1a13dd8208533dd823629afce327c2b4efd3cfffae9fb64298cc620da"
       },
       "abstract_member_ids": {}
     },
@@ -16799,6 +16488,18 @@
     },
     {
       "sdk": "java",
+      "public_path": "io.github.ishharness.TransactionalSideEffectSupport.execute",
+      "path": "sdks/java/src/main/java/io/github/ishharness/TransactionalSideEffectSupport.java",
+      "category": "async_callback",
+      "reason": "Exact source body only delegates to the SDK client/adapter method; execution and decisions remain in the Rust call path. The delegated target is a separately inventoried Rust-backed method.",
+      "mode": "transactional_callback_bridge",
+      "body_hashes": {
+        "5034bc385046003cc535758998feb16478fd76bc0f48971ba8b513e01fff33af": "83388934a1998085e4fbe68cdb349cf74bcc1963bb3883ec5abb9552829efa28"
+      },
+      "abstract_member_ids": {}
+    },
+    {
+      "sdk": "java",
       "public_path": "io.github.ishharness.WorkflowStepCancellationToken.cancel",
       "path": "sdks/java/src/main/java/io/github/ishharness/WorkflowStepCancellationToken.java",
       "category": "async_callback",
@@ -16834,14 +16535,15 @@
       "abstract_member_ids": {}
     },
     {
-      "sdk": "java",
-      "public_path": "io.github.ishharness.TransactionalSideEffectSupport.execute",
-      "path": "sdks/java/src/main/java/io/github/ishharness/TransactionalSideEffectSupport.java",
+      "sdk": "python",
+      "public_path": "ish.filesystem_tools",
+      "path": "sdks/python/src/ish/integrations/sandbox.py",
       "category": "async_callback",
-      "reason": "Exact source body only delegates to the SDK client/adapter method; execution and decisions remain in the Rust call path. The delegated target is a separately inventoried Rust-backed method.",
-      "mode": "transactional_callback_bridge",
+      "reason": "Root re-export of filesystem_tools; descriptor and callback implementation is the same Rust-backed adapter.",
+      "branch_budget": 5,
+      "branch_reason": "The loop and conditional select Rust catalog entries and bind their host callbacks; no sandbox policy or tool schema is authored locally.",
       "body_hashes": {
-        "5034bc385046003cc535758998feb16478fd76bc0f48971ba8b513e01fff33af": "83388934a1998085e4fbe68cdb349cf74bcc1963bb3883ec5abb9552829efa28"
+        "332d09e91ffd4e91910ad3d74ab69dd6d405c34ecd2a7be3f7bf041b0ec1971c": "31900962bb373f70082a6c2036602271903379372006b734512741996edc828e"
       },
       "abstract_member_ids": {}
     },
@@ -16865,7 +16567,7 @@
       "reason": "Exact source body is a field/property projection from a Rust-backed handle; it performs no local policy or state transition.",
       "mode": "native_result_conversion",
       "body_hashes": {
-        "62d925cbfcaea9ebba053866c47889475ab469da096d98f6835dbeeb1db54177": "1b132d46bdd00d3d9ccc910a3a8aeebc39f08c3c6d388593a3095fdffb79e157"
+        "62d925cbfcaea9ebba053866c47889475ab469da096d98f6835dbeeb1db54177": "33cee9ad79cbac1ad9c06d8b7b0ba577285fa06e644bec3ffc3060a0cf6809cd"
       },
       "abstract_member_ids": {}
     },
@@ -16907,13 +16609,109 @@
     },
     {
       "sdk": "python",
-      "public_path": "ish.primitives.base.subagent",
-      "path": "sdks/python/src/ish/primitives/base.py",
+      "public_path": "ish.integrations.protocols.mcp_client.load_mcp_tools",
+      "path": "sdks/python/src/ish/integrations/protocols/mcp_client.py",
       "category": "async_callback",
-      "reason": "Exact source body creates a host decorator descriptor for a caller-provided callback; execution remains Rust-requested.",
-      "mode": "callback_registration",
+      "reason": "Constructs a Rust-backed MCP client and binds returned tool descriptors to host callbacks.",
+      "branch_budget": 6,
+      "branch_reason": "Branches select a host transport and convert Rust-returned MCP descriptors; protocol decisions and envelopes are delegated to Rust.",
       "body_hashes": {
-        "ce6e7977e8577e5c93ddade43479ac500c754e89e3c92ac6e3161fd7a584d291": "8ffa4b5790e2830749b4edb592975799e014fb1afe6677a82f53e5d293a946c4"
+        "167087b70131307098bfbe7d8994da27a75caf9eabcf39d2dd2a56ff4b730e4c": "c2bf7a54f24fed3225cc32d817086cafb61b4ca513a090696ba85a4e7d3b0e6f"
+      },
+      "abstract_member_ids": {}
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.integrations.sandbox.Sandbox.read_file",
+      "path": "sdks/python/src/ish/integrations/sandbox.py",
+      "category": "async_callback",
+      "reason": "Typing Protocol method only; the concrete sandbox adapter delegates execution to the PyO3 Rust type.",
+      "body_hashes": {
+        "7059111337255d50146d0220d74c320061c7648dd7ea1b5ef83c8938bc01aea0": "cb19dd7f3dc1ee98d0edca5731fe5b3fd51284ee9cbe2b54af9ecd408bc086c2"
+      },
+      "abstract_member_ids": {}
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.integrations.sandbox.filesystem_tools",
+      "path": "sdks/python/src/ish/integrations/sandbox.py",
+      "category": "async_callback",
+      "reason": "Binds the Rust-provided tool descriptors to host async sandbox callbacks; all tool names, schemas and capability metadata come from the Rust operation.",
+      "branch_budget": 5,
+      "branch_reason": "The loop and conditional select Rust catalog entries and bind their host callbacks; no sandbox policy or tool schema is authored locally.",
+      "body_hashes": {
+        "f7874622bef1b6dbc3aff0098856cbec41ed84251e6d472c1419365c26c5c931": "31900962bb373f70082a6c2036602271903379372006b734512741996edc828e"
+      },
+      "abstract_member_ids": {}
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.integrations.server.HTTPServer.serve_forever",
+      "path": "sdks/python/src/ish/integrations/server.py",
+      "category": "http_server",
+      "reason": "Owns the Python HTTP listener lifecycle and wire I/O; route validation, response plans and webhook payload decisions are Rust operations.",
+      "body_hashes": {
+        "be25ca2c990448fdc16738a9ad7f09a65f0df3054aeec22ffddbf0fad6b51063": "47092ab04634fcfcd1ebb173cb618bb7c58b368f6986a1fe11f3c393f274f04e"
+      },
+      "abstract_member_ids": {}
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.integrations.server.HTTPServer.start",
+      "path": "sdks/python/src/ish/integrations/server.py",
+      "category": "http_server",
+      "reason": "Owns the Python HTTP listener lifecycle and wire I/O; route validation, response plans and webhook payload decisions are Rust operations.",
+      "body_hashes": {
+        "26a371f5d697a85a63e6ed8f5e8dd29985afaa3b28809220c87d48f030aa7a56": "12a54fe9279a5baacbc2164bd2d14bbdf827467c256c8c8d4218c29ebf885775"
+      },
+      "abstract_member_ids": {}
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.integrations.server.HTTPServer.stop",
+      "path": "sdks/python/src/ish/integrations/server.py",
+      "category": "http_server",
+      "reason": "Exact source body stores HTTP listener configuration for later Rust-planned webhook/route handling.",
+      "mode": "listener_lifecycle",
+      "body_hashes": {
+        "fc909ed443d8f3d1005c9cebf49ea514ebddd51c95159986440298c5f9a55c15": "02bde4e163142cc3e510c6e8dff1998c81c4e143a8a2862756606e3998f6579b"
+      },
+      "abstract_member_ids": {}
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.integrations.server.serve",
+      "path": "sdks/python/src/ish/integrations/server.py",
+      "category": "http_server",
+      "reason": "Exact host boundary reviewed: only listener lifecycle or host callback descriptor construction; Rust owns portable decisions.",
+      "mode": "listener_lifecycle",
+      "body_hashes": {
+        "25208d648c6f3ade7de03c65599a1777be91aca138b106bdb0aea0117e5053f1": "d9cd1a72b08aaf49ecee9eda1926c7e9625ff69e1a642e658c47fdbff53a1882"
+      },
+      "abstract_member_ids": {}
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.load_mcp_tools",
+      "path": "sdks/python/src/ish/integrations/protocols/mcp_client.py",
+      "category": "async_callback",
+      "reason": "Root re-export of load_mcp_tools; the implementation is the same Rust-backed MCP adapter.",
+      "branch_budget": 6,
+      "branch_reason": "Branches select a host transport and convert Rust-returned MCP descriptors; protocol decisions and envelopes are delegated to Rust.",
+      "body_hashes": {
+        "0af701172993ac4c315f62f62d550422f53f44ac249b853fa54de2bbd36bcc7e": "c2bf7a54f24fed3225cc32d817086cafb61b4ca513a090696ba85a4e7d3b0e6f"
+      },
+      "abstract_member_ids": {}
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.primitives.agent.Agent.attach_context",
+      "path": "sdks/python/src/ish/primitives/agent.py",
+      "category": "async_callback",
+      "reason": "Exact source body registers or attaches a user callback/tool handle returned by a Rust descriptor operation.",
+      "mode": "host_callback_registration",
+      "body_hashes": {
+        "21ab786232d3429a6e13340fa39a3838df28f3b6798ff8f02d39c23d2758b6ca": "132b7a7cfcf618bb6eebfea46a423ca543bb27a830ae71d69e2ace19bdfe1edd"
       },
       "abstract_member_ids": {}
     },
@@ -16931,18 +16729,6 @@
     },
     {
       "sdk": "python",
-      "public_path": "ish.primitives.base.Subagent.to_openai_tool",
-      "path": "sdks/python/src/ish/primitives/base.py",
-      "category": "ffi_lifecycle",
-      "reason": "Exact source body converts an existing Rust-normalized/request DTO into an idiomatic host representation; it does not select policy or mutate runtime state.",
-      "mode": "dto_conversion",
-      "body_hashes": {
-        "894f63b54825944de886f4c5fae324b980a7ceec0c76ae40e30b587cb31e4d39": "e443117a64a1d773b3e51dc3faff2460c42bce144fb008d8c5a7a3bc44c8a877"
-      },
-      "abstract_member_ids": {}
-    },
-    {
-      "sdk": "python",
       "public_path": "ish.primitives.base.Tool.to_openai_tool",
       "path": "sdks/python/src/ish/primitives/base.py",
       "category": "ffi_lifecycle",
@@ -16955,13 +16741,49 @@
     },
     {
       "sdk": "python",
+      "public_path": "ish.primitives.base.subagent",
+      "path": "sdks/python/src/ish/primitives/base.py",
+      "category": "async_callback",
+      "reason": "Exact source body creates a host decorator descriptor for a caller-provided callback; execution remains Rust-requested.",
+      "mode": "callback_registration",
+      "body_hashes": {
+        "ce6e7977e8577e5c93ddade43479ac500c754e89e3c92ac6e3161fd7a584d291": "f7a94803ae8b9b13a721a890d912ad8693ff20696335acc787a479cffe66f341"
+      },
+      "abstract_member_ids": {}
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.primitives.base.tool",
+      "path": "sdks/python/src/ish/primitives/base.py",
+      "category": "async_callback",
+      "reason": "Exact host boundary reviewed: only listener lifecycle or host callback descriptor construction; Rust owns portable decisions.",
+      "mode": "callback_registration",
+      "body_hashes": {
+        "833eb1b849f517b45bcd46ab3c65233fe043a50e29fafd18047187df70965743": "af0d35aeadcca9c85deba7194f1b97965217a85b21912f13cbce6ec58a21c8c2"
+      },
+      "abstract_member_ids": {}
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.primitives.base.workflow",
+      "path": "sdks/python/src/ish/primitives/base.py",
+      "category": "async_callback",
+      "reason": "Exact host boundary reviewed: only listener lifecycle or host callback descriptor construction; Rust owns portable decisions.",
+      "mode": "callback_registration",
+      "body_hashes": {
+        "cebc2a9ebdfffd4a4cf3be2e7da5194525d904197cdddddc7f7112e6a57f925a": "4231d3553985cce45e664062374751200cb6b7b418f9213fb612dec84b766cf4"
+      },
+      "abstract_member_ids": {}
+    },
+    {
+      "sdk": "python",
       "public_path": "ish.primitives.interceptors.MetricsInterceptor.call_counts",
       "path": "sdks/python/src/ish/primitives/interceptors.py",
       "category": "ffi_lifecycle",
       "reason": "Exact source body is a field/property projection from a Rust-backed handle; it performs no local policy or state transition.",
       "mode": "native_accessor",
       "body_hashes": {
-        "722f71b7e84f41f4e45a7535029d4c3f1b7c3bc8bb7ee1e126a468527f897fdf": "2ce495ea1829e6ead1849b06083b85ddcfbf54f772ea6489d1a955f5cc989c53"
+        "722f71b7e84f41f4e45a7535029d4c3f1b7c3bc8bb7ee1e126a468527f897fdf": "216225a7fff52f810bce1ba6ebabaf279fcc446bbc5008e89b9fde5f7016f193"
       },
       "abstract_member_ids": {}
     },
@@ -16973,7 +16795,7 @@
       "reason": "Exact source body is a field/property projection from a Rust-backed handle; it performs no local policy or state transition.",
       "mode": "native_accessor",
       "body_hashes": {
-        "93f4204c73babd222564c3022163fc07143e04dccbfecf2c0823e5c476d045ce": "fbc877a79d7995c213d92f55cb6a6327f27465ada399e79cd9f559765b135ae4"
+        "93f4204c73babd222564c3022163fc07143e04dccbfecf2c0823e5c476d045ce": "c2ae52d301cc5e4a9241a7dc01e9868708715aa74a82d4bcc858160582724f76"
       },
       "abstract_member_ids": {}
     },
@@ -16985,7 +16807,7 @@
       "reason": "Exact source body is a field/property projection from a Rust-backed handle; it performs no local policy or state transition.",
       "mode": "native_accessor",
       "body_hashes": {
-        "b661c48b8967b999f054a724b46220782d3f8c8c1f9e6d6f208159dc9cc6a900": "4d46bd0652396deb80ccfc56583bcbf39c352bf0eb298d640083560e60f14e60"
+        "b661c48b8967b999f054a724b46220782d3f8c8c1f9e6d6f208159dc9cc6a900": "5b9326bfd6ac4db42ed7669e8f2edcc383c1d1a218fde1b559b58397d4ac2b2c"
       },
       "abstract_member_ids": {}
     },
@@ -17021,7 +16843,20 @@
       "reason": "Exact source body exposes task-local host callback context needed while Rust invokes host code.",
       "mode": "callback_context",
       "body_hashes": {
-        "afa4324b9ada14c2816fc9308cc36fc1d3351b074a7c5ba7711df62b1abf74ae": "e694f6d9673d4c564eecd66166e7d30700ba966397712f2ada77308e5920aed7"
+        "afa4324b9ada14c2816fc9308cc36fc1d3351b074a7c5ba7711df62b1abf74ae": "6bccb0759a2b35a0ddb3292fffe498ca18ef970bfc97dbc30a5a099a0ac7f466"
+      },
+      "abstract_member_ids": {}
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.primitives.runner.Runner.run",
+      "path": "sdks/python/src/ish/primitives/runner.py",
+      "category": "async_callback",
+      "reason": "Reviewed exact method body: host-side work is restricted to argument/result serialization or the declared callback/runtime boundary; Rust owns portable decisions and state transitions.",
+      "branch_budget": 6,
+      "branch_reason": "Each branch is limited to invoking a Rust-selected host callback, awaiting/completing it, or converting callback failure; the action/state transition comes from Rust.",
+      "body_hashes": {
+        "f4b7040c73ed6d5d72800edec732b83ad3bf2b9fe4b02a98dfdbce401208cc6c": "0acbe95337833b4b47d14ab85f2ee386cb37de86d5bb7e99dcbab5e2e7538e36"
       },
       "abstract_member_ids": {}
     },
@@ -17033,7 +16868,20 @@
       "reason": "Exact source body exposes task-local host callback context needed while Rust invokes host code.",
       "mode": "callback_context",
       "body_hashes": {
-        "b4c6ce813a1bf48cbab07504f71456c61dd1844892fa6d5c155c7485f556ea21": "205a7d0653dafa719af2813c55c187f02a8ff7d51088752854c5b71c36512d75"
+        "b4c6ce813a1bf48cbab07504f71456c61dd1844892fa6d5c155c7485f556ea21": "dcd9e2e75500ddfee90d2489165608381e202c86a444b2572bbc583725f5c408"
+      },
+      "abstract_member_ids": {}
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.primitives.runner.Runner.stream",
+      "path": "sdks/python/src/ish/primitives/runner.py",
+      "category": "async_callback",
+      "reason": "Bridges Rust stream events and user callbacks into the Python async iterator.",
+      "branch_budget": 6,
+      "branch_reason": "Each branch is limited to invoking a Rust-selected host callback, awaiting/completing it, or converting callback failure; the action/state transition comes from Rust.",
+      "body_hashes": {
+        "62dbe3250627fbf35586c2e8a3c86d8e83348908d67eb89df8b516973048d421": "1ca3844a88c8b229bab3e13cfbcf2cb216d5af8833172c42d7270cbd83e76605"
       },
       "abstract_member_ids": {}
     },
@@ -17045,7 +16893,7 @@
       "reason": "Exact source body is a field/property projection from a Rust-backed handle; it performs no local policy or state transition.",
       "mode": "value_accessor",
       "body_hashes": {
-        "370e6053b8acfe47d0629bc2e96a9d56d772b50380670253f82b6201e1b11955": "5b2af1962b99614e20d73136c9ce7fcba66cc6252d5ceb6dbe863a2110a251a7"
+        "370e6053b8acfe47d0629bc2e96a9d56d772b50380670253f82b6201e1b11955": "6f0137795dba4a2842639ae16ebdcb7057e9802976465e499f00ad29b239bd3c"
       },
       "abstract_member_ids": {}
     },
@@ -17074,14 +16922,85 @@
       "abstract_member_ids": {}
     },
     {
-      "sdk": "typescript",
-      "public_path": "ish.createClient",
-      "path": "sdks/typescript/src/index.ts",
-      "category": "ffi_lifecycle",
-      "reason": "Exact source body converts an existing Rust-normalized/request DTO into an idiomatic host representation; it does not select policy or mutate runtime state.",
-      "mode": "dto_conversion",
+      "sdk": "python",
+      "public_path": "ish.primitives.workflows.step",
+      "path": "sdks/python/src/ish/primitives/workflows.py",
+      "category": "async_callback",
+      "reason": "Exact host boundary reviewed: only listener lifecycle or host callback descriptor construction; Rust owns portable decisions.",
+      "mode": "callback_registration",
       "body_hashes": {
-        "6543c29e394b72133920b0321509415815bdf03e2e5b69fbca65d8a61174c651": "77599aea149c5b30add43242faab7e149700c99cb0e3435e5f27905f520b2f57"
+        "d841b557b81d89f887ffe220715c329690129bd56624b5ab1dd389b90a03b80b": "6cfc4db899a55cbab451a9f2fa926ee123ff7127880f074a40eee052a6fc7c55"
+      },
+      "abstract_member_ids": {}
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.serve",
+      "path": "sdks/python/src/ish/integrations/server.py",
+      "category": "http_server",
+      "reason": "Owns the Python HTTP listener lifecycle and wire I/O; route validation, response plans and webhook payload decisions are Rust operations.",
+      "body_hashes": {
+        "07cc66784338960ef4a09c816152b40129cd13e8686fedfc28424aab33ab12f6": "d9cd1a72b08aaf49ecee9eda1926c7e9625ff69e1a642e658c47fdbff53a1882"
+      },
+      "abstract_member_ids": {}
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.step",
+      "path": "sdks/python/src/ish/primitives/workflows.py",
+      "category": "async_callback",
+      "reason": "Registers a host callable in an idiomatic Python descriptor; the agent/workflow runner invokes it only when Rust requests the callback.",
+      "mode": "callback_registration",
+      "body_hashes": {
+        "1d786efafe0fda954152da6102f3510deed0d915f431c047542a79a4f6b5f49a": "6cfc4db899a55cbab451a9f2fa926ee123ff7127880f074a40eee052a6fc7c55"
+      },
+      "abstract_member_ids": {}
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.subagent",
+      "path": "sdks/python/src/ish/primitives/base.py",
+      "category": "async_callback",
+      "reason": "Python callable descriptor registration; Rust owns portable workflow/subagent decisions and requests host callback invocation.",
+      "mode": "callback_registration",
+      "body_hashes": {
+        "c8a1d34752a87d14415c396ab3e0e892f80440d73dd974429651347f989de3c2": "f7a94803ae8b9b13a721a890d912ad8693ff20696335acc787a479cffe66f341"
+      },
+      "abstract_member_ids": {}
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.tool",
+      "path": "sdks/python/src/ish/primitives/base.py",
+      "category": "async_callback",
+      "reason": "Registers a host callable in an idiomatic Python descriptor; the agent/workflow runner invokes it only when Rust requests the callback.",
+      "mode": "callback_registration",
+      "body_hashes": {
+        "df902d51bcd28c77510a71c319552151b50066b1256a97efd33035a78ad72e59": "af0d35aeadcca9c85deba7194f1b97965217a85b21912f13cbce6ec58a21c8c2"
+      },
+      "abstract_member_ids": {}
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.workflow",
+      "path": "sdks/python/src/ish/primitives/base.py",
+      "category": "async_callback",
+      "reason": "Python callable descriptor registration; Rust owns portable workflow/subagent decisions and requests host callback invocation.",
+      "mode": "callback_registration",
+      "body_hashes": {
+        "565ca1bce0da41cce2aa6895519700f1e3044f7edbba9bc667ef86485d154705": "4231d3553985cce45e664062374751200cb6b7b418f9213fb612dec84b766cf4"
+      },
+      "abstract_member_ids": {}
+    },
+    {
+      "sdk": "typescript",
+      "public_path": "ish.DataPlanePolicy.evaluateHostCallback",
+      "path": "sdks/typescript/src/index.ts",
+      "category": "async_callback",
+      "reason": "Exact source body registers or attaches a user callback/tool handle returned by a Rust descriptor operation.",
+      "mode": "host_callback_registration",
+      "body_hashes": {
+        "a9f81ce9c1273b6f77278db1fb90b70fd4f89462883ca1d906020a2d96d51b9f": "20362ef9bb879b55dd650fde4f0d751a686438331690c76af7c7405316e9f108"
       },
       "abstract_member_ids": {}
     },
@@ -17098,18 +17017,80 @@
       "abstract_member_ids": {}
     },
     {
-      "sdk": "csharp",
-      "public_path": "Ish.Harness.IshClient.RunWithPolicy",
-      "path": "sdks/csharp/IshClient.cs",
-      "reason": "Exact public overloads only forward the host authorization callback into the Rust policy runner; hashes pin each overload body.",
-      "mode": "policy_callback_bridge",
+      "sdk": "typescript",
+      "public_path": "ish.PersistenceStore.fromConnector",
+      "path": "sdks/typescript/src/index.ts",
+      "category": "storage_connector",
+      "reason": "Reviewed exact method body: host-side work is restricted to argument/result serialization or the declared callback/runtime boundary; Rust owns portable decisions and state transitions.",
+      "branch_budget": 6,
+      "branch_reason": "Branches marshal optional record fields and host connector results; Rust owns persistence policy, claims, and transitions.",
       "body_hashes": {
-        "fc6321d00276c026deca951ff0dbad6978ff64fb0e8dcb13f94b0f74bafe9291": "504209a7ee7809ac56a5f5b8854c3aa159d5e66933050daf1f3b357a6b70d4e0",
-        "43bdc1ccb38a0d20e23786c80495b1ebd3f5327fac558f0f2550cd56130042f7": "22f13606522b7715c8edd3b716fcc8fd729ab7eae3ee04aa68a83f9e085b7917",
-        "9a621bc3ebe9ef77dd3d00128e823605161e61e68b9873aa7a6594229efd220e": "9c7fd41917ef1da24411d58657dc39acd9e818e515ec29b9758efe1ddcb89852",
-        "dc15f32bb2b198761975c6557939a5e8eef71ff6d903d55e5191069172f9a6cc": "4a8234b47a5cc407b9ad75b5a1395e282b2cc6f9c3d69182025efc5669584f3b"
+        "39c7c56b6404936dfb4bd880e2f074257f94f2055e3ceffc12e612764996f466": "83eb14c010bbd2f08d63247e34e2c2884eb2e515ba3234567de92daecbd195ab"
       },
+      "abstract_member_ids": {}
+    },
+    {
+      "sdk": "typescript",
+      "public_path": "ish.Sandbox.executeKernelProcess",
+      "path": "sdks/typescript/src/index.ts",
+      "category": "ffi_lifecycle",
+      "reason": "Marshals kernel-process options into the Rust sandbox operation.",
+      "branch_budget": 5,
+      "branch_reason": "Branches only marshal optional input/result DTO fields around Rust-owned operations; no local policy or state transition is performed.",
+      "body_hashes": {
+        "4cb6d651d39d72b8309a920d4d6f0bcc8aa18849ae59150b97d4e714c07238ee": "a337837113c1b10a1cb56f3a889eb9cdc8a801d45f82b31e53dbcada42191ea3"
+      },
+      "abstract_member_ids": {}
+    },
+    {
+      "sdk": "typescript",
+      "public_path": "ish.Sandbox.runWasiModule",
+      "path": "sdks/typescript/src/index.ts",
+      "category": "ffi_lifecycle",
+      "reason": "Encodes binary inputs and marshals WASI options into the Rust sandbox operation.",
+      "branch_budget": 4,
+      "branch_reason": "Branches only marshal optional input/result DTO fields around Rust-owned operations; no local policy or state transition is performed.",
+      "body_hashes": {
+        "ef05d1c211e1261ae9beac9d7490ca72e2be57de78379166f2abecfd07be83b4": "1c6812ea884a4dc0bce0cba0526be83069b8a54c930a7ec0c3b98aea4ea879f3"
+      },
+      "abstract_member_ids": {}
+    },
+    {
+      "sdk": "typescript",
+      "public_path": "ish.buildOtlpSpan",
+      "path": "sdks/typescript/src/index.ts",
+      "category": "ffi_lifecycle",
+      "reason": "Serializes optional span fields and forwards span construction to Rust.",
+      "branch_budget": 6,
+      "branch_reason": "Branches only marshal optional input/result DTO fields around Rust-owned operations; no local policy or state transition is performed.",
+      "body_hashes": {
+        "cb45d04bc638fd764ce5d55426da274613acb89b398bcf38c06811ceaaa4290c": "f98a9eb1f6075ea7ef2b805053a28b87a1f7a72abd36e2f2bbbf2dc7ea84d44d"
+      },
+      "abstract_member_ids": {}
+    },
+    {
+      "sdk": "typescript",
+      "public_path": "ish.createClient",
+      "path": "sdks/typescript/src/index.ts",
+      "category": "ffi_lifecycle",
+      "reason": "Exact source body converts an existing Rust-normalized/request DTO into an idiomatic host representation; it does not select policy or mutate runtime state.",
+      "mode": "dto_conversion",
+      "body_hashes": {
+        "6543c29e394b72133920b0321509415815bdf03e2e5b69fbca65d8a61174c651": "77599aea149c5b30add43242faab7e149700c99cb0e3435e5f27905f520b2f57"
+      },
+      "abstract_member_ids": {}
+    },
+    {
+      "sdk": "python",
+      "public_path": "ish.integrations.protocols.mcp_server.MCPServer.run_stdio",
+      "path": "sdks/python/src/ish/integrations/protocols/mcp_server.py",
       "category": "async_callback",
+      "reason": "Reads and writes host stdio frames and routes each request through the Rust-backed MCP request adapter.",
+      "branch_budget": 4,
+      "branch_reason": "The loop, decode-error catch, response-present guard, and optional writer drain are stdio transport mechanics; MCP request decisions and response envelopes are made by Rust.",
+      "body_hashes": {
+        "952acdccd41cb4955619c10624e158bb2d6a7f3333b5d7943d56fd63a887e6de": "aed83ab6c11a0a19d8a6d7c8a913d1f4171f7a70ad9e8c4bc732c9cb7b197171"
+      },
       "abstract_member_ids": {}
     }
   ],
@@ -25696,6 +25677,719 @@
       "type": "SkillCatalog",
       "public_path": "ish.SkillCatalog.bindTool",
       "reason": "Builds a serializable configuration DTO; provider normalization and skill activation policy remain in Rust."
+    }
+  ],
+  "private_symbols": [
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/AsyncDelegationFleet.cs",
+      "name": "anonymous_function_at_73",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 5,
+      "branch_reason": "Audited host-boundary private/constructor adapter (5 branches)."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/IshClient.cs",
+      "name": "Load",
+      "category": "ffi_lifecycle",
+      "reason": "Host FFI library loading, native handle lifecycle, or C-ABI DTO marshaling.",
+      "branch_budget": 6,
+      "branch_reason": "Audited host-boundary private/constructor adapter (6 branches)."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/IshClient.cs",
+      "name": "PrepareAgentRequest",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 5,
+      "branch_reason": "Audited host-boundary private/constructor adapter (5 branches)."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/IshClient.cs",
+      "name": "anonymous_function_at_1120",
+      "category": "ffi_lifecycle",
+      "reason": "Host FFI library loading, native handle lifecycle, or C-ABI DTO marshaling.",
+      "branch_budget": 6,
+      "branch_reason": "Audited host-boundary private/constructor adapter (6 branches)."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/McpServer.cs",
+      "name": "McpServer",
+      "category": "http_server",
+      "reason": "Native HTTP/SSE socket listener and wire framing adapter; route and response decisions are Rust-owned.",
+      "branch_budget": 4,
+      "branch_reason": "Audited host-boundary private/constructor adapter (4 branches)."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/TransactionalSideEffectSupport.cs",
+      "name": "anonymous_function_at_55",
+      "category": "ffi_lifecycle",
+      "reason": "Host FFI library loading, native handle lifecycle, or C-ABI DTO marshaling.",
+      "branch_budget": 4,
+      "branch_reason": "Audited host-boundary private/constructor adapter (4 branches)."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/aspnet/AgentHttpServer.cs",
+      "name": "HandleAsync",
+      "category": "http_server",
+      "reason": "Native HTTP/SSE socket listener and wire framing adapter; route and response decisions are Rust-owned.",
+      "branch_budget": 8,
+      "branch_reason": "Audited host-boundary private/constructor adapter (8 branches)."
+    },
+    {
+      "sdk": "csharp",
+      "path": "sdks/csharp/aspnet/AgentHttpServer.cs",
+      "name": "StreamAsync",
+      "category": "http_server",
+      "reason": "Native HTTP/SSE socket listener and wire framing adapter; route and response decisions are Rust-owned.",
+      "branch_budget": 4,
+      "branch_reason": "Audited host-boundary private/constructor adapter (4 branches)."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/async_delegation_fleet.go",
+      "name": "executeTool",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 4,
+      "branch_reason": "Audited host-boundary private/constructor adapter (4 branches)."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/client.go",
+      "name": "prepareAgentRequest",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 12,
+      "branch_reason": "Audited host-boundary private/constructor adapter (12 branches)."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/client.go",
+      "name": "runOrStream",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 6,
+      "branch_reason": "Audited host-boundary private/constructor adapter (6 branches)."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/client.go",
+      "name": "serializeAgentRequest",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 4,
+      "branch_reason": "Audited host-boundary private/constructor adapter (4 branches)."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/context_data.go",
+      "name": "agentTools",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 4,
+      "branch_reason": "Audited host-boundary private/constructor adapter (4 branches)."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/ffi.go",
+      "name": "goIshStorageCallback",
+      "category": "storage_connector",
+      "reason": "Bridges host StorageConnector / persistence async callbacks into Rust-owned persistence state.",
+      "branch_budget": 4,
+      "branch_reason": "Audited host-boundary private/constructor adapter (4 branches)."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/ffi.go",
+      "name": "resolveNativeLibraryPath",
+      "category": "ffi_lifecycle",
+      "reason": "Host FFI library loading, native handle lifecycle, or C-ABI DTO marshaling.",
+      "branch_budget": 9,
+      "branch_reason": "Audited host-boundary private/constructor adapter (9 branches)."
+    },
+    {
+      "sdk": "go",
+      "path": "sdks/go/security_protocols.go",
+      "name": "execProc",
+      "category": "ffi_lifecycle",
+      "reason": "Host FFI library loading, native handle lifecycle, or C-ABI DTO marshaling.",
+      "branch_budget": 5,
+      "branch_reason": "Audited host-boundary private/constructor adapter (5 branches)."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/AgentHttpServer.java",
+      "name": "anonymous_function_at_159",
+      "category": "http_server",
+      "reason": "Native HTTP/SSE socket listener and wire framing adapter; route and response decisions are Rust-owned.",
+      "branch_budget": 4,
+      "branch_reason": "Audited host-boundary private/constructor adapter (4 branches)."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/AgentHttpServer.java",
+      "name": "handle",
+      "category": "http_server",
+      "reason": "Native HTTP/SSE socket listener and wire framing adapter; route and response decisions are Rust-owned.",
+      "branch_budget": 12,
+      "branch_reason": "Audited host-boundary private/constructor adapter (12 branches)."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/AgentHttpServer.java",
+      "name": "proxy",
+      "category": "http_server",
+      "reason": "Native HTTP/SSE socket listener and wire framing adapter; route and response decisions are Rust-owned.",
+      "branch_budget": 25,
+      "branch_reason": "Audited host-boundary private/constructor adapter (25 branches)."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/AgentHttpServer.java",
+      "name": "readChunkedBody",
+      "category": "http_server",
+      "reason": "Native HTTP/SSE socket listener and wire framing adapter; route and response decisions are Rust-owned.",
+      "branch_budget": 10,
+      "branch_reason": "Audited host-boundary private/constructor adapter (10 branches)."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/AgentHttpServer.java",
+      "name": "readHeaders",
+      "category": "http_server",
+      "reason": "Native HTTP/SSE socket listener and wire framing adapter; route and response decisions are Rust-owned.",
+      "branch_budget": 9,
+      "branch_reason": "Audited host-boundary private/constructor adapter (9 branches)."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/AgentHttpServer.java",
+      "name": "run",
+      "category": "http_server",
+      "reason": "Native HTTP/SSE socket listener and wire framing adapter; route and response decisions are Rust-owned.",
+      "branch_budget": 4,
+      "branch_reason": "Audited host-boundary private/constructor adapter (4 branches)."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/AgentHttpServer.java",
+      "name": "stream",
+      "category": "http_server",
+      "reason": "Native HTTP/SSE socket listener and wire framing adapter; route and response decisions are Rust-owned.",
+      "branch_budget": 10,
+      "branch_reason": "Audited host-boundary private/constructor adapter (10 branches)."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/AsyncDelegationFleet.java",
+      "name": "anonymous_function_at_87",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 8,
+      "branch_reason": "Audited host-boundary private/constructor adapter (8 branches)."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/DataPlanePolicy.java",
+      "name": "awaitPolicy",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 7,
+      "branch_reason": "Audited host-boundary private/constructor adapter (7 branches)."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/DataPlanePolicy.java",
+      "name": "evaluateHostCallback",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 7,
+      "branch_reason": "Audited host-boundary private/constructor adapter (7 branches)."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/DurableWorkflow.java",
+      "name": "anonymous_function_at_240",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 6,
+      "branch_reason": "Audited host-boundary private/constructor adapter (6 branches)."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/DurableWorkflow.java",
+      "name": "anonymous_function_at_259",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 5,
+      "branch_reason": "Audited host-boundary private/constructor adapter (5 branches)."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "name": "awaitPolicyCallback",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 7,
+      "branch_reason": "Audited host-boundary private/constructor adapter (7 branches)."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "name": "call",
+      "category": "ffi_lifecycle",
+      "reason": "Host FFI library loading, native handle lifecycle, or C-ABI DTO marshaling.",
+      "branch_budget": 9,
+      "branch_reason": "Audited host-boundary private/constructor adapter (9 branches)."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "name": "decodeAndFree",
+      "category": "ffi_lifecycle",
+      "reason": "Host FFI library loading, native handle lifecycle, or C-ABI DTO marshaling.",
+      "branch_budget": 7,
+      "branch_reason": "Audited host-boundary private/constructor adapter (7 branches)."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "name": "dispatch",
+      "category": "ffi_lifecycle",
+      "reason": "Host FFI library loading, native handle lifecycle, or C-ABI DTO marshaling.",
+      "branch_budget": 4,
+      "branch_reason": "Audited host-boundary private/constructor adapter (4 branches)."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "name": "extractBundledNativeLibrary",
+      "category": "ffi_lifecycle",
+      "reason": "Host FFI library loading, native handle lifecycle, or C-ABI DTO marshaling.",
+      "branch_budget": 5,
+      "branch_reason": "Audited host-boundary private/constructor adapter (5 branches)."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "name": "hostSubagentDescriptors",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 4,
+      "branch_reason": "Audited host-boundary private/constructor adapter (4 branches)."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "name": "nativeLibraryResourcePath",
+      "category": "ffi_lifecycle",
+      "reason": "Host FFI library loading, native handle lifecycle, or C-ABI DTO marshaling.",
+      "branch_budget": 7,
+      "branch_reason": "Audited host-boundary private/constructor adapter (7 branches)."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "name": "runAgentCallbacksV2",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 7,
+      "branch_reason": "Audited host-boundary private/constructor adapter (7 branches)."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "name": "runAgentWithPolicyDecision",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 5,
+      "branch_reason": "Audited host-boundary private/constructor adapter (5 branches)."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "name": "runWorkflowGraph",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 4,
+      "branch_reason": "Audited host-boundary private/constructor adapter (4 branches)."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "name": "streamAgentWithPolicyDecision",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 5,
+      "branch_reason": "Audited host-boundary private/constructor adapter (5 branches)."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "name": "streamCallbacksV2",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 7,
+      "branch_reason": "Audited host-boundary private/constructor adapter (7 branches)."
+    },
+    {
+      "sdk": "java",
+      "path": "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+      "name": "toJsonWithContext",
+      "category": "ffi_lifecycle",
+      "reason": "Host FFI library loading, native handle lifecycle, or C-ABI DTO marshaling.",
+      "branch_budget": 10,
+      "branch_reason": "Audited host-boundary private/constructor adapter (10 branches)."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/context/__init__.py",
+      "name": "_context_operation",
+      "category": "ffi_lifecycle",
+      "reason": "Host FFI library loading, native handle lifecycle, or C-ABI DTO marshaling.",
+      "branch_budget": 4,
+      "branch_reason": "Audited host-boundary private/constructor adapter (4 branches)."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/integrations/persistence.py",
+      "name": "_resolve_callback_result",
+      "category": "storage_connector",
+      "reason": "Bridges host StorageConnector / persistence async callbacks into Rust-owned persistence state.",
+      "branch_budget": 9,
+      "branch_reason": "Audited host-boundary private/constructor adapter (9 branches)."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/integrations/protocols/__init__.py",
+      "name": "A2AMessage.__post_init__",
+      "category": "ffi_lifecycle",
+      "reason": "Host FFI library loading, native handle lifecycle, or C-ABI DTO marshaling.",
+      "branch_budget": 5,
+      "branch_reason": "Audited host-boundary private/constructor adapter (5 branches)."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/integrations/protocols/mcp_server.py",
+      "name": "MCPServer.__init__",
+      "category": "http_server",
+      "reason": "Native HTTP/SSE socket listener and wire framing adapter; route and response decisions are Rust-owned.",
+      "branch_budget": 7,
+      "branch_reason": "Audited host-boundary private/constructor adapter (7 branches)."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/integrations/protocols/mcp_server.py",
+      "name": "MCPServer._complete_callback",
+      "category": "http_server",
+      "reason": "Native HTTP/SSE socket listener and wire framing adapter; route and response decisions are Rust-owned.",
+      "branch_budget": 4,
+      "branch_reason": "Audited host-boundary private/constructor adapter (4 branches)."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/integrations/server.py",
+      "name": "HTTPServer._handle_client",
+      "category": "http_server",
+      "reason": "Native HTTP/SSE socket listener and wire framing adapter; route and response decisions are Rust-owned.",
+      "branch_budget": 38,
+      "branch_reason": "Audited host-boundary private/constructor adapter (38 branches)."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/integrations/server.py",
+      "name": "HTTPServer._read_chunked_body",
+      "category": "http_server",
+      "reason": "Native HTTP/SSE socket listener and wire framing adapter; route and response decisions are Rust-owned.",
+      "branch_budget": 10,
+      "branch_reason": "Audited host-boundary private/constructor adapter (10 branches)."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/primitives/agent.py",
+      "name": "Agent.__init__",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 22,
+      "branch_reason": "Audited host-boundary private/constructor adapter (22 branches)."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/primitives/agent.py",
+      "name": "Agent._assemble_instructions",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 11,
+      "branch_reason": "Audited host-boundary private/constructor adapter (11 branches)."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/primitives/agent.py",
+      "name": "Agent._depth_guard",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 7,
+      "branch_reason": "Audited host-boundary private/constructor adapter (7 branches)."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/primitives/agent.py",
+      "name": "Agent._register_subagent_task_tool",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 5,
+      "branch_reason": "Audited host-boundary private/constructor adapter (5 branches)."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/primitives/agent.py",
+      "name": "Agent._register_subagent_task_tool.task_delegate",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 4,
+      "branch_reason": "Audited host-boundary private/constructor adapter (4 branches)."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/primitives/agent.py",
+      "name": "Agent._wrap_subagent",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 4,
+      "branch_reason": "Audited host-boundary private/constructor adapter (4 branches)."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/primitives/agent.py",
+      "name": "_invoke_data",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 4,
+      "branch_reason": "Audited host-boundary private/constructor adapter (4 branches)."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/primitives/async_delegation.py",
+      "name": "AsyncDelegationFleet._run_callback",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 6,
+      "branch_reason": "Audited host-boundary private/constructor adapter (6 branches)."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/primitives/interceptors.py",
+      "name": "OTelInterceptor.__init__",
+      "category": "ffi_lifecycle",
+      "reason": "Host FFI library loading, native handle lifecycle, or C-ABI DTO marshaling.",
+      "branch_budget": 6,
+      "branch_reason": "Audited host-boundary private/constructor adapter (6 branches)."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/primitives/permissions.py",
+      "name": "_normalize_policy_callback_result",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 5,
+      "branch_reason": "Audited host-boundary private/constructor adapter (5 branches)."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/primitives/runner.py",
+      "name": "Runner.__init__",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 9,
+      "branch_reason": "Audited host-boundary private/constructor adapter (9 branches)."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/primitives/runner.py",
+      "name": "Runner._build_native_runner",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 28,
+      "branch_reason": "Audited host-boundary private/constructor adapter (28 branches)."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/primitives/runner.py",
+      "name": "Runner._build_run_context",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 6,
+      "branch_reason": "Audited host-boundary private/constructor adapter (6 branches)."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/primitives/runner.py",
+      "name": "Runner._enter_stream_contextvars",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 4,
+      "branch_reason": "Audited host-boundary private/constructor adapter (4 branches)."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/primitives/runner.py",
+      "name": "Runner._finalize_persistence",
+      "category": "storage_connector",
+      "reason": "Bridges host StorageConnector / persistence async callbacks into Rust-owned persistence state.",
+      "branch_budget": 12,
+      "branch_reason": "Audited host-boundary private/constructor adapter (12 branches)."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/primitives/runner.py",
+      "name": "Runner._load_host_session_history",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 6,
+      "branch_reason": "Audited host-boundary private/constructor adapter (6 branches)."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/primitives/runner.py",
+      "name": "Runner._start_host_trace",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 5,
+      "branch_reason": "Audited host-boundary private/constructor adapter (5 branches)."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/primitives/runner.py",
+      "name": "Runner._stream_inner",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 36,
+      "branch_reason": "Audited host-boundary private/constructor adapter (36 branches)."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/primitives/runner.py",
+      "name": "Runner._stream_inner.invoke",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 4,
+      "branch_reason": "Audited host-boundary private/constructor adapter (4 branches)."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/primitives/runner.py",
+      "name": "_WrappedTool.__call__",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 4,
+      "branch_reason": "Audited host-boundary private/constructor adapter (4 branches)."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/primitives/runner.py",
+      "name": "_WrappedTool._execute_prepared_invocation",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 4,
+      "branch_reason": "Audited host-boundary private/constructor adapter (4 branches)."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/primitives/runner.py",
+      "name": "_wait_for_callback_future",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 4,
+      "branch_reason": "Audited host-boundary private/constructor adapter (4 branches)."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/primitives/workflows.py",
+      "name": "DurableWorkflow.__init__",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 8,
+      "branch_reason": "Audited host-boundary private/constructor adapter (8 branches)."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/primitives/workflows.py",
+      "name": "DurableWorkflow._run_graph",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 5,
+      "branch_reason": "Audited host-boundary private/constructor adapter (5 branches)."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/primitives/workflows.py",
+      "name": "DurableWorkflow._run_sequence",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 23,
+      "branch_reason": "Audited host-boundary private/constructor adapter (23 branches)."
+    },
+    {
+      "sdk": "python",
+      "path": "sdks/python/src/ish/primitives/workflows.py",
+      "name": "StepPrimitive.__init__",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 4,
+      "branch_reason": "Audited host-boundary private/constructor adapter (4 branches)."
+    },
+    {
+      "sdk": "typescript",
+      "path": "sdks/typescript/src/index.ts",
+      "name": "agentToolsInternal",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 4,
+      "branch_reason": "Audited host-boundary private/constructor adapter (4 branches)."
+    },
+    {
+      "sdk": "typescript",
+      "path": "sdks/typescript/src/index.ts",
+      "name": "anonymous_function_at_52",
+      "category": "ffi_lifecycle",
+      "reason": "Host FFI library loading, native handle lifecycle, or C-ABI DTO marshaling.",
+      "branch_budget": 4,
+      "branch_reason": "Audited host-boundary private/constructor adapter (4 branches)."
+    },
+    {
+      "sdk": "typescript",
+      "path": "sdks/typescript/src/index.ts",
+      "name": "constructor",
+      "category": "ffi_lifecycle",
+      "reason": "Host FFI library loading, native handle lifecycle, or C-ABI DTO marshaling.",
+      "branch_budget": 6,
+      "branch_reason": "Audited host-boundary private/constructor adapter (6 branches)."
+    },
+    {
+      "sdk": "typescript",
+      "path": "sdks/typescript/src/index.ts",
+      "name": "handle",
+      "category": "ffi_lifecycle",
+      "reason": "Host FFI library loading, native handle lifecycle, or C-ABI DTO marshaling.",
+      "branch_budget": 18,
+      "branch_reason": "Audited host-boundary private/constructor adapter (18 branches)."
+    },
+    {
+      "sdk": "typescript",
+      "path": "sdks/typescript/src/index.ts",
+      "name": "stream",
+      "category": "async_callback",
+      "reason": "Bridges host async/await, executor, cancellation, or callback dispatch around Rust-owned execution.",
+      "branch_budget": 5,
+      "branch_reason": "Audited host-boundary private/constructor adapter (5 branches)."
     }
   ]
 }

@@ -611,27 +611,42 @@ func (w *DurableWorkflow) RunStep(stepName string, operation string, input any, 
 
 // RunHostStep asks Rust to run the durable callback-step lifecycle. Go only
 // forwards the options, bridges cancellation, and invokes the callback Rust requests.
+type hostStepPayload struct {
+	Handle           string   `json:"handle"`
+	WorkflowID       string   `json:"workflow_id"`
+	StepName         string   `json:"step_name"`
+	Input            any      `json:"input"`
+	StepKey          string   `json:"step_key,omitempty"`
+	RequiresApproval bool     `json:"requires_approval,omitempty"`
+	Retries          int      `json:"retries,omitempty"`
+	BackoffSeconds   *float64 `json:"backoff_seconds,omitempty"`
+	BackoffFactor    *float64 `json:"backoff_factor,omitempty"`
+}
+
+func hostDurableStepRequest(persistenceHandle, workflowID, stepName string, input any, opts HostDurableStepOptions) hostStepPayload {
+	request := hostStepPayload{
+		Handle:           persistenceHandle,
+		WorkflowID:       workflowID,
+		StepName:         stepName,
+		Input:            input,
+		StepKey:          opts.StepKey,
+		RequiresApproval: opts.RequiresApproval,
+		Retries:          opts.Retries,
+	}
+	if opts.BackoffSeconds != 0 || opts.BackoffSecondsSet {
+		request.BackoffSeconds = &opts.BackoffSeconds
+	}
+	if opts.BackoffFactor != 0 || opts.BackoffFactorSet {
+		request.BackoffFactor = &opts.BackoffFactor
+	}
+	return request
+}
+
 func (w *DurableWorkflow) RunHostStep(ctx context.Context, stepName string, input any, execute func(context.Context, any) (any, error), opts HostDurableStepOptions) (any, error) {
 	if execute == nil {
 		return nil, errors.New("execute callback is required")
 	}
-	request := map[string]any{"handle": w.persistenceHandle, "workflow_id": w.workflowID, "step_name": stepName, "input": input}
-	if opts.StepKey != "" {
-		request["step_key"] = opts.StepKey
-	}
-	if opts.RequiresApproval {
-		request["requires_approval"] = true
-	}
-	if opts.Retries != 0 {
-		request["retries"] = opts.Retries
-	}
-	if opts.BackoffSeconds != 0 || opts.BackoffSecondsSet {
-		request["backoff_seconds"] = opts.BackoffSeconds
-	}
-	if opts.BackoffFactor != 0 || opts.BackoffFactorSet {
-		request["backoff_factor"] = opts.BackoffFactor
-	}
-	encoded, err := encodeJSONString(request)
+	encoded, err := encodeJSONString(hostDurableStepRequest(w.persistenceHandle, w.workflowID, stepName, input, opts))
 	if err != nil {
 		return nil, err
 	}

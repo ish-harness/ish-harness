@@ -17,9 +17,8 @@ class LifecycleObserver(TypedDict):
 
 
 class MetricsInterceptor:
-    __init__ = lambda self: (setattr(self, "_native", _ish_core.NativeMetrics()), None)[
-        -1
-    ]
+    def __init__(self):
+        self._native = _ish_core.NativeMetrics()
     @property
     def handle(self) -> str:
         return self._native.handle
@@ -28,10 +27,18 @@ class MetricsInterceptor:
         self._native.on_lifecycle_json(
             json.dumps(request, separators=(",", ":"), allow_nan=False)
         )
-    call_counts = property(lambda self: self.metrics["calls"])
-    errors_count = property(lambda self: self.metrics["errors"])
-    total_duration_ms = property(lambda self: self.metrics["total_duration_ms"])
-    metrics = property(lambda self: json.loads(self._native.snapshot_json()))
+    @property
+    def call_counts(self):
+        return self.metrics['calls']
+    @property
+    def errors_count(self):
+        return self.metrics['errors']
+    @property
+    def total_duration_ms(self):
+        return self.metrics['total_duration_ms']
+    @property
+    def metrics(self):
+        return json.loads(self._native.snapshot_json())
 
 
 class Metrics:
@@ -118,17 +125,11 @@ class OTelInterceptor:
     def handle(self) -> str:
         return self._exporter_handle
 
-    exported_spans = property(lambda self: self._rust_otel(
-        "otel.exporter.spans", {"handle": self._exporter_handle}
-    )["spans"])
-    _project_data = lambda self, val: _ish_core.project_otel_value_py(
-        val.model_dump()
-        if hasattr(val, "model_dump")
-        else vars(val)
-        if hasattr(val, "__dict__")
-        else val,
-        self.trace_export_data,
-    )
+    @property
+    def exported_spans(self):
+        return self._rust_otel('otel.exporter.spans', {'handle': self._exporter_handle})['spans']
+    def _project_data(self, val):
+        return _ish_core.project_otel_value_py(val.model_dump() if hasattr(val, 'model_dump') else vars(val) if hasattr(val, '__dict__') else val, self.trace_export_data)
 
     def _rust_otel(self, operation: str, payload: dict[str, Any]) -> Any:
         envelope = json.loads(
@@ -150,7 +151,8 @@ class OTelInterceptor:
             "request": request,
             },
         )
-    close = lambda self: self._rust_otel("handle.close", {"handle": self._exporter_handle})
+    def close(self):
+        return self._rust_otel('handle.close', {'handle': self._exporter_handle})
 
 
 class OTelGenAIInterceptor(OTelInterceptor):
@@ -194,13 +196,13 @@ class PlanStep(_BaseTypeMixin):
 
 
 class Plan(_BaseTypeMixin):
-    __init__ = lambda self, steps=None: (
-        setattr(self, "_native", _ish_core.NativePlan()),
-        self.update_steps(steps or []),
-        None,
-    )[-1]
-    steps = property(
-        lambda self: [
+    def __init__(self, steps=None):
+        self._native = _ish_core.NativePlan()
+        self.update_steps(steps or [])
+
+    @property
+    def steps(self):
+        return [
             PlanStep(
                 id=i["id"],
                 title=i["description"],
@@ -208,20 +210,21 @@ class Plan(_BaseTypeMixin):
                 notes=i.get("note"),
             )
             for i in json.loads(self._native.steps_json())
-        ],
-        lambda self, values: (self.update_steps(values), None)[-1],
-    )
-    update_steps = lambda self, values: (
-        self._native.update_steps_json(
-            json.dumps(
-                [v.model_dump() if hasattr(v, "model_dump") else v for v in values],
-                default=str,
-            )
-        ),
-        None,
-    )[-1]
-    model_dump = lambda self, mode="python", exclude_none=False: {
-        "steps": [s.model_dump(exclude_none=exclude_none) for s in self.steps]
-    }
-    to_markdown = lambda self: self._native.to_markdown()
-    format_markdown = lambda self: self.to_markdown()
+        ]
+
+    @steps.setter
+    def steps(self, values):
+        self.update_steps(values)
+
+    def update_steps(self, values):
+        serialized = [
+            value.model_dump() if hasattr(value, "model_dump") else value
+            for value in values
+        ]
+        self._native.update_steps_json(json.dumps(serialized, default=str))
+    def model_dump(self, mode='python', exclude_none=False):
+        return {'steps': [s.model_dump(exclude_none=exclude_none) for s in self.steps]}
+    def to_markdown(self):
+        return self._native.to_markdown()
+    def format_markdown(self):
+        return self.to_markdown()

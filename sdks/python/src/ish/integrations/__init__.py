@@ -21,6 +21,7 @@ from .sandbox import (
     fetch_page,
 )
 from .persistence import (
+    ApprovalResumeSupport,
     SQLiteLogger,
     ConnectorPersistence,
     StorageConnector,
@@ -72,6 +73,7 @@ __all__ = [
     "eval_code",
     "fetch_page",
     "SQLiteLogger",
+    "ApprovalResumeSupport",
     "ConnectorPersistence",
     "StorageConnector",
     "PersistenceProvider",

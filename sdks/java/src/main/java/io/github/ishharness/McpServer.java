@@ -12,10 +12,12 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletionStage;
+import java.util.function.Function;
 
 /** Host-callback MCP server adapter; Rust performs request dispatch and response encoding. */
 public final class McpServer {
@@ -61,7 +63,6 @@ public final class McpServer {
   public record Prompt(
       String name, Handler handler, List<JsonNode> arguments, String description) {}
 
-  private final IshClient client;
   private final McpProtocol protocol;
   private final String name;
   private final String version;
@@ -71,6 +72,7 @@ public final class McpServer {
   private final Map<String, ResourceTemplate> templates = new LinkedHashMap<>();
   private final Map<String, Prompt> prompts = new LinkedHashMap<>();
   private final CompletionHandler completionHandler;
+  private final Map<String, Function<JsonNode, CompletionStage<?>>> callbacks = new HashMap<>();
 
   public McpServer(
       IshClient client,
@@ -82,7 +84,6 @@ public final class McpServer {
       String version,
       String instructions,
       CompletionHandler completionHandler) {
-    this.client = client;
     this.protocol = new McpProtocol(client);
     this.name = name;
     this.version = version;
@@ -94,6 +95,12 @@ public final class McpServer {
       resourceTemplates.forEach(template -> this.templates.put(template.uriTemplate(), template));
     if (prompts != null) prompts.forEach(prompt -> this.prompts.put(prompt.name(), prompt));
     this.completionHandler = completionHandler;
+    this.tools.values().forEach(tool -> callbacks.putIfAbsent("tool:" + tool.name(), action -> tool.handler().handle(action.path("arguments"))));
+    this.resources.values().forEach(resource -> callbacks.putIfAbsent("resource:" + resource.uri(), action -> resource.handler().read(resource.uri()).thenApply(value -> resourceResult(value, resource.mimeType()))));
+    this.templates.values().forEach(template -> callbacks.putIfAbsent("template:" + template.uriTemplate(), action -> template.handler().read(action.path("arguments")).thenApply(value -> resourceResult(value, template.mimeType()))));
+    this.prompts.values().forEach(prompt -> callbacks.putIfAbsent("prompt:" + prompt.name(), action -> prompt.handler().handle(action.path("arguments"))));
+    if (completionHandler != null)
+      callbacks.putIfAbsent("completion", action -> completionHandler.complete(action.path("reference"), action.path("argument"), action.path("context")));
   }
 
   public McpServer(IshClient client) {
@@ -112,138 +119,34 @@ public final class McpServer {
             name,
             version);
     String actionName = action.path("action").asText();
-    if (actionName.equals("ignore"))
-      return java.util.concurrent.CompletableFuture.completedFuture(null);
-    if (actionName.equals("respond"))
+    if (actionName.equals("ignore") || actionName.equals("respond"))
       return java.util.concurrent.CompletableFuture.completedFuture(
-          action.path("response").deepCopy());
-    JsonNode id = action.path("id");
-    boolean modern = action.path("modern").asBoolean(false);
-    if (actionName.equals("complete")) {
-      if (completionHandler == null)
-        return java.util.concurrent.CompletableFuture.completedFuture(
-            protocol.callbackError(id, "completion"));
-      try {
-        CompletionStage<?> pending = completionHandler.complete(
-            action.path("reference"), action.path("argument"), action.path("context"));
-        return pending.handle(
-            (result, error) ->
-                error == null
-                    ? completeCallbackResult(
-                        id,
-                        result,
-                        "completion",
-                        modern,
-                        null,
-                        null,
-                        false,
-                        "completion")
-                    : protocol.callbackError(id, "completion"));
-      } catch (RuntimeException error) {
-        return java.util.concurrent.CompletableFuture.completedFuture(
-            protocol.callbackError(id, "completion"));
-      }
-    }
-    if (actionName.equals("read_resource")) {
-      String uri = action.path("uri").asText();
-      String templateUri = action.path("template_uri").asText(null);
-      CompletionStage<?> pending;
-      Resource resource = resources.get(uri);
-      ResourceTemplate template = templates.get(templateUri);
-      try {
-        if (template != null) pending = template.handler().read(action.path("arguments"));
-        else if (resource != null) pending = resource.handler().read(uri);
-        else
-          return java.util.concurrent.CompletableFuture.completedFuture(
-              protocol.callbackError(id, "resource"));
-        String mimeType = template != null ? template.mimeType() : resource.mimeType();
-        return pending.handle(
-            (callbackValue, error) -> {
-              if (error != null) return protocol.callbackError(id, "resource");
-              try {
-                JsonNode normalized = toJsonNode(callbackValue);
-                if (callbackValue instanceof byte[] bytes) {
-                  var unsignedBytes = JSON.createArrayNode();
-                  for (byte value : bytes) unsignedBytes.add(Byte.toUnsignedInt(value));
-                  normalized = JSON.createObjectNode()
-                      .set("bytes", unsignedBytes);
-                  ((com.fasterxml.jackson.databind.node.ObjectNode) normalized)
-                      .put("mime_type", mimeType);
-                }
-                return protocol.completeResult(
-                    id, normalized, "resource", modern, uri, null, false, name, version);
-              } catch (RuntimeException callbackResultError) {
-                return protocol.callbackError(id, "resource");
-              }
-            });
-      } catch (RuntimeException error) {
-        return java.util.concurrent.CompletableFuture.completedFuture(
-            protocol.callbackError(id, "resource"));
-      }
-    }
-    if (actionName.equals("get_prompt")) {
-      Prompt prompt = prompts.get(action.path("name").asText());
-      if (prompt == null)
-        return java.util.concurrent.CompletableFuture.completedFuture(
-          protocol.callbackError(id, "prompt"));
-      try {
-        return prompt
-            .handler()
-            .handle(action.path("arguments"))
-            .handle(
-                (result, error) ->
-                    error == null
-                        ? completeCallbackResult(
-                            id,
-                            result,
-                            "prompt",
-                            modern,
-                            null,
-                            prompt.description(),
-                            false,
-                            "prompt")
-                        : protocol.callbackError(id, "prompt"));
-      } catch (RuntimeException error) {
-        return java.util.concurrent.CompletableFuture.completedFuture(
-            protocol.callbackError(id, "prompt"));
-      }
-    }
-    Tool tool = tools.get(action.path("name").asText());
-    String toolName = action.path("name").asText();
-    if (tool == null)
-      return java.util.concurrent.CompletableFuture.completedFuture(
-          completeToolError(id, "unknown_tool", toolName, modern));
-    try {
-      return tool.handler()
-          .handle(action.path("arguments"))
-          .handle(
-              (result, error) -> {
-                if (error != null)
-                  return completeToolError(id, "execution", error.getMessage(), modern);
-                JsonNode toolValue = toJsonNode(result);
-                return protocol.completeToolValue(
-                    id,
-                    toolValue,
-                    action.path("output_schema").isObject() ? action.path("output_schema") : null,
-                    error != null,
-                    modern,
-                    name,
-                    version);
-              });
-    } catch (RuntimeException error) {
-      return java.util.concurrent.CompletableFuture.completedFuture(
-          completeToolError(id, "execution", error.getMessage(), modern));
-    }
+          actionName.equals("ignore") ? null : action.path("response").deepCopy());
+    return invokeCallback(action)
+        .handle((result, error) -> protocol.completeCallback(
+            action,
+            error == null ? toJsonNode(result) : JSON.getNodeFactory().nullNode(),
+            error == null ? null : error.getMessage(),
+            name,
+            version));
   }
 
-  private JsonNode completeToolError(JsonNode id, String kind, String message, boolean modern) {
-    ObjectNode payload = JSON.createObjectNode();
-    payload.set("id", id);
-    payload.putObject("tool_error").put("kind", kind).put("message", message == null ? "" : message);
-    if (modern) payload.put("modern", true);
-    if (name != null) payload.put("server_name", name);
-    if (version != null) payload.put("server_version", version);
-    return client.invoke("mcp.server.complete_tool", payload);
+  private CompletionStage<?> invokeCallback(JsonNode action) {
+    Function<JsonNode, CompletionStage<?>> callback = callbacks.get(action.path("callback_id").asText());
+    if (callback == null)
+      return java.util.concurrent.CompletableFuture.failedFuture(new IllegalStateException("MCP callback is not registered"));
+    try { return callback.apply(action); }
+    catch (RuntimeException error) { return java.util.concurrent.CompletableFuture.failedFuture(error); }
+  }
+
+  private static JsonNode resourceResult(Object value, String mimeType) {
+    if (!(value instanceof byte[] bytes)) return toJsonNode(value);
+    var unsignedBytes = JSON.createArrayNode();
+    for (byte item : bytes) unsignedBytes.add(Byte.toUnsignedInt(item));
+    ObjectNode result = JSON.createObjectNode();
+    result.set("bytes", unsignedBytes);
+    result.put("mime_type", mimeType);
+    return result;
   }
 
   public void runStdio(InputStream input, OutputStream output) throws IOException {
@@ -335,28 +238,4 @@ public final class McpServer {
     return JSON.valueToTree(value);
   }
 
-  private JsonNode completeCallbackResult(
-      JsonNode id,
-      Object result,
-      String kind,
-      boolean modern,
-      String resourceUri,
-      String promptDescription,
-      boolean cacheable,
-      String failureKind) {
-    try {
-      return protocol.completeResult(
-          id,
-          toJsonNode(result),
-          kind,
-          modern,
-          resourceUri,
-          promptDescription,
-          cacheable,
-          name,
-          version);
-    } catch (RuntimeException callbackResultError) {
-      return protocol.callbackError(id, failureKind);
-    }
-  }
 }

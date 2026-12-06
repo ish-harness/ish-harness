@@ -1592,7 +1592,12 @@ def main():
                                    cwd=ROOT, text=True, capture_output=True)
         if completed.returncode:
             raise SystemExit(f"Rust API inventory regeneration failed:\n{completed.stdout}\n{completed.stderr}")
-        for gate in ("check_source_ownership.py", "check_wrapper_only.py"):
+        for gate in (
+            "check_readme_quickstarts.py",
+            "check_source_ownership.py",
+            "check_wrapper_only.py",
+            "check_portable_abi_parity.py",
+        ):
             completed = subprocess.run([sys.executable, str(HERE / gate)], cwd=ROOT,
                                        text=True, capture_output=True)
             if completed.returncode:

@@ -1,13 +1,6 @@
 import json
 
 
-def _tc(fn, hdl=lambda _e: None, exc=BaseException):
-    try:
-        return fn()
-    except exc as e:
-        return hdl(e)
-
-
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional, Union
@@ -100,7 +93,8 @@ class BlobTable:
             cache_capacity_bytes,
         )
 
-    get_path = lambda self, h: Path(self._native.get_path(h))
+    def get_path(self, h):
+        return Path(self._native.get_path(h))
 
     def store(
         self,
@@ -111,14 +105,20 @@ class BlobTable:
         raw = data.encode("utf-8") if isinstance(data, str) else bytes(data)
         return self._native.store(raw, mime_type, filename)
 
-    get = lambda self, h: self._native.get(h)
-    get_metadata = lambda self, h: (
-        json.loads(raw) if (raw := self._native.metadata_json(h)) is not None else None
-    )
-    contains = lambda self, h: self._native.contains(h)
-    clear = lambda self: (self._native.clear(), None)[-1]
-    cached_bytes = property(lambda self: self._native.cached_bytes())
-    cache_capacity_bytes = property(lambda self: self._native.cache_capacity_bytes())
+    def get(self, h):
+        return self._native.get(h)
+    def get_metadata(self, h):
+        return json.loads(raw) if (raw := self._native.metadata_json(h)) is not None else None
+    def contains(self, h):
+        return self._native.contains(h)
+    def clear(self):
+        self._native.clear()
+    @property
+    def cached_bytes(self):
+        return self._native.cached_bytes()
+    @property
+    def cache_capacity_bytes(self):
+        return self._native.cache_capacity_bytes()
 
 
 class Context:
@@ -150,17 +150,9 @@ class Context:
             if storage_dir
             else None
         )
-    _entries = property(
-        lambda self: {
-            entry.key: entry
-            for entry in [
-                ContextEntry(**item)
-                for item in _context_operation("context.list", {"handle": self._handle})[
-                    "entries"
-                ]
-            ]
-        }
-    )
+    @property
+    def _entries(self):
+        return {entry.key: entry for entry in [ContextEntry(**item) for item in _context_operation('context.list', {'handle': self._handle})['entries']]}
 
     def set(
         self,
@@ -204,23 +196,18 @@ class Context:
         return _context_operation("context.list", {"handle": self._handle})["entries"]
     def clear(self) -> None:
         _context_operation("context.clear", {"handle": self._handle})
-    _storage_root = lambda self: str(self.storage_dir) if self.storage_dir else ""
-    _chk_storage = lambda self, filename: Path(
-        _ish_core.context_check_storage_path_py(
-            str(self.storage_dir) if self.storage_dir else None, filename
-        )
-    )
-    write_file = lambda self, filename, content: (
-        self._chk_storage(filename),
-        Path(_ish_core.context_write_file_py(self._storage_root(), filename, content)),
-    )[-1]
-    read_file = lambda self, filename: (
-        self._chk_storage(filename),
-        _ish_core.context_read_file_py(self._storage_root(), filename),
-    )[-1]
-    list_files = lambda self: _ish_core.list_skill_subdir_files_py(
-        str(self.storage_dir) if self.storage_dir else None, "."
-    )
+    def _storage_root(self):
+        return str(self.storage_dir) if self.storage_dir else ''
+    def _chk_storage(self, filename):
+        return Path(_ish_core.context_check_storage_path_py(str(self.storage_dir) if self.storage_dir else None, filename))
+    def write_file(self, filename, content):
+        self._chk_storage(filename)
+        return Path(_ish_core.context_write_file_py(self._storage_root(), filename, content))
+    def read_file(self, filename):
+        self._chk_storage(filename)
+        return _ish_core.context_read_file_py(self._storage_root(), filename)
+    def list_files(self):
+        return _ish_core.list_skill_subdir_files_py(str(self.storage_dir) if self.storage_dir else None, '.')
     def get_system_prompt_block(self) -> str:
         prompt = _invoke_core(
             "context.prompt",
@@ -401,15 +388,15 @@ class Context:
         blackboard_only: Optional[bool] = None,
         default_key: Optional[str] = None,
     ) -> list[Tool]:
-        payload = {"handle": self._handle}
-        if agent_name is not None:
-            payload["agent_name"] = agent_name
-        if blackboard_only is not None:
-            payload["blackboard_only"] = blackboard_only
-        if default_key is not None:
-            payload["default_key"] = default_key
-        if self.storage_dir:
-            payload["storage_dir"] = str(self.storage_dir)
+        # Rust owns defaults for omitted options. JSON null has the same
+        # meaning as an absent optional field in context.agent_tools.
+        payload = {
+            "handle": self._handle,
+            "agent_name": agent_name,
+            "blackboard_only": blackboard_only,
+            "default_key": default_key,
+            "storage_dir": str(self.storage_dir) if self.storage_dir else None,
+        }
         descriptors = _invoke_core(
             "context.agent_tools",
             payload,
@@ -553,8 +540,7 @@ class ContextCompactor:
         ]
 
 
-mark_prompt_cacheable = lambda content: json.loads(
-    _ish_core.mark_prompt_cacheable_py(content)
-)
+def mark_prompt_cacheable(content):
+    return _invoke_core("model.cacheable_text", {"content": content})["block"]
 
 from .document import DocumentIndex, ProgressiveContext
