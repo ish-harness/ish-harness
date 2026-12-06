@@ -5,7 +5,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>io.github.ish-harness</groupId>
   <artifactId>ish-harness</artifactId>
-  <version>0.1.1</version>
+  <version>0.1.2</version>
   <name>ISH Java SDK</name>
   <description>Java FFM bindings for the ISH Rust C ABI.</description>
   <url>https://github.com/ish-harness/ish-harness/tree/main/sdks/java</url>
