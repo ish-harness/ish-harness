@@ -23,7 +23,9 @@ async def eval_code(code: str) -> str:
         )
     )
     if not response.get("ok"):
-        return f"Error: ValueError: {response.get('error', 'Expression evaluation failed')}"
+        raise RuntimeError(response.get("error", "Expression evaluation failed"))
+    # The shared evaluator reports expression failures as its canonical output
+    # string, so preserve that Rust-owned result unchanged.
     return response["data"]["output"]
 
 

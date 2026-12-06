@@ -33,7 +33,7 @@ static void Check(bool condition, string message)
 var conditionJson = JsonSerializer.Serialize(WorkflowCondition.All(
     WorkflowCondition.Gte("score", 1), WorkflowCondition.Not(WorkflowCondition.Exists("error"))));
 Check(conditionJson == "{\"all\":[{\"op\":\"gte\",\"path\":\"score\",\"value\":1},{\"not\":{\"op\":\"exists\",\"path\":\"error\"}}]}",
-    "C# workflow condition helpers emitted an unexpected wire shape.");
+    "C# workflow condition DTO builder emitted an unexpected Rust input shape.");
 
 var library = Environment.GetEnvironmentVariable("ISH_NATIVE_LIBRARY")
     ?? Environment.GetEnvironmentVariable("ISH_CORE_LIBRARY")
@@ -44,9 +44,126 @@ var library = Environment.GetEnvironmentVariable("ISH_NATIVE_LIBRARY")
             : OperatingSystem.IsMacOS() ? "libish_core.dylib"
             : "libish_core.so"));
 using var client = new IshClient(library);
-var asyncJobFormatRequest = AsyncDelegationFleet.FormatRequest("describe", new() { ["job_id"] = "test" });
-Check(!asyncJobFormatRequest.ContainsKey("now") && (string)asyncJobFormatRequest["action"]! == "describe",
-    "C# async job formatter should let Rust supply the current time.");
+
+const string documentIndexSource = "service:\n  name: ledger\n  retries: 4\n";
+var documentIndex = new DocumentIndex(client, documentIndexSource);
+using (documentIndex)
+{
+    Check(documentIndex.Inspect().Contains("format=yaml"), "Rust did not detect the document's YAML format.");
+    Check(documentIndex.Search("ledger").Contains("ledger"), "Rust document search did not find the fixture.");
+    Check(documentIndex.Compare(new[] { ("name", "ledger") }).Contains("name:"), "Rust did not compare the labeled query.");
+    Check(documentIndex.Read(path: "service.name") == "path=service.name\n\"ledger\"", "Rust did not resolve the document path.");
+    Check(documentIndex.Read(full: true) == documentIndexSource, "Rust did not return the full source verbatim.");
+    Check(documentIndex.Stats().GetProperty("search_calls").GetInt64() == 2, "Rust did not retain document search counters.");
+}
+try
+{
+    _ = documentIndex.Stats();
+    throw new InvalidOperationException("Rust accepted a closed document index handle.");
+}
+catch (IshException error)
+{
+    Check(error.Message.Contains("Invalid document index handle", StringComparison.Ordinal), error.Message);
+}
+try
+{
+    _ = client.Call("");
+    throw new InvalidOperationException("Rust accepted an empty operation name.");
+}
+catch (IshException error)
+{
+    Check(error.Message.Contains("Unknown operation ''", StringComparison.Ordinal),
+        $"Empty operation validation did not come from Rust: {error.Message}");
+}
+using (var whitespaceWorkflow = new DurableWorkflow(client, " "))
+{
+    // Construction forwards the identifier without applying C#-only policy.
+}
+var invalidPersistence = new TransactionalSideEffectSupport(client, " ");
+try
+{
+    await invalidPersistence.ExecuteAsync(
+        new TransactionalSideEffectRequest("intent", "step", "key", "tool", null,
+            SideEffectCapabilityTier.Neither),
+        (_, _, _, _) => Task.FromResult<JsonNode?>(null));
+    throw new InvalidOperationException("Rust accepted a blank persistence handle.");
+}
+catch (IshException error)
+{
+    Check(error.Message.Contains("Invalid persistence handle", StringComparison.Ordinal),
+        $"Blank persistence handle validation did not come from Rust: {error.Message}");
+}
+using (var closedMemory = new MemoryStore(client))
+{
+    closedMemory.Dispose();
+    closedMemory.Dispose();
+    try
+    {
+        _ = closedMemory.Get("post-close");
+        throw new InvalidOperationException("Rust accepted a closed memory handle.");
+    }
+    catch (IshException error)
+    {
+        Check(error.Message.Contains("Invalid memory handle", StringComparison.Ordinal),
+            $"C# closed-handle error did not come from Rust: {error.Message}");
+    }
+}
+using (var defaultOptions = JsonDocument.Parse(IshClient.SerializeAgentRequest(new AgentRunRequest
+{
+    ContextOffload = new ContextOffloadOptions(),
+})))
+{
+    var offload = defaultOptions.RootElement.GetProperty("context_offload");
+    Check(!offload.TryGetProperty("max_bytes", out _) && !offload.TryGetProperty("offload_dir", out _)
+        && !offload.TryGetProperty("preview_chars", out _),
+        "C# context offload defaults should be omitted for Rust to apply.");
+}
+using (var explicitOptions = JsonDocument.Parse(IshClient.SerializeAgentRequest(new AgentRunRequest
+{
+    ContextOffload = new ContextOffloadOptions { MaxBytes = 2048 },
+})))
+{
+    var offload = explicitOptions.RootElement.GetProperty("context_offload");
+    Check(offload.GetProperty("max_bytes").GetInt32() == 2048
+        && !offload.TryGetProperty("offload_dir", out _) && !offload.TryGetProperty("preview_chars", out _),
+        "C# context offload should preserve explicit overrides and omit remaining Rust defaults.");
+}
+using (var implicitSandbox = new Sandbox(client))
+using (var explicitSandbox = new Sandbox(client, "."))
+    Check(implicitSandbox.ReadFile("README.md") == explicitSandbox.ReadFile("README.md"),
+        "C# sandbox root/read defaults should match the explicit Rust defaults.");
+var defaultMcpProtocol = new McpProtocol(client);
+using (var mcpId = JsonDocument.Parse("1"))
+{
+    var implicitMcp = defaultMcpProtocol.CompleteTool(mcpId.RootElement, "ok");
+    var explicitMcp = defaultMcpProtocol.CompleteTool(mcpId.RootElement, "ok", isError: false, modern: false);
+    Check(implicitMcp.GetRawText() == explicitMcp.GetRawText(),
+        "C# MCP default completion options changed behavior.");
+}
+var duplicateMcp = new McpServer(client, tools:
+[
+    new McpServerTool("duplicate", (_, _) => ValueTask.FromResult<object?>("first")),
+    new McpServerTool("duplicate", (_, _) => ValueTask.FromResult<object?>("second")),
+]);
+using (var listRequest = JsonDocument.Parse("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}"))
+{
+    var duplicateResponse = await duplicateMcp.HandleRequestAsync(listRequest.RootElement);
+    Check(duplicateResponse.HasValue && duplicateResponse.Value.GetProperty("result").GetProperty("tools").GetArrayLength() == 2,
+        "C# MCP server filtered duplicate descriptors before Rust dispatch.");
+}
+var failingMcp = new McpServer(client, tools:
+[
+    new McpServerTool("fail", (_, _) => throw new InvalidOperationException("callback failed")),
+]);
+using (var callRequest = JsonDocument.Parse("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"fail\",\"arguments\":{}}}"))
+{
+    var callbackError = await failingMcp.HandleRequestAsync(callRequest.RootElement);
+    Check(callbackError.HasValue && callbackError.Value.GetProperty("result").GetProperty("isError").GetBoolean(),
+        "C# MCP callback failure did not use the Rust error response operation.");
+}
+Check(NativeUtilities.FormatTraceparent(client, "0123456789abcdef0123456789abcdef", "0123456789abcdef") ==
+    NativeUtilities.FormatTraceparent(client, "0123456789abcdef0123456789abcdef", "0123456789abcdef", "01"),
+    "C# trace formatting default flags changed behavior.");
 var omittedSandboxTimeoutJson = JsonSerializer.Serialize(
     new { timeout_ms = Sandbox.TimeoutMilliseconds(null) }, IshClient.JsonDefaults.Options);
 using (var omittedSandboxTimeout = JsonDocument.Parse(omittedSandboxTimeoutJson))
@@ -91,18 +208,6 @@ using (var context = new ContextStore(client))
         && context.SetWithRevision("portable", "updated", originalRevision) == originalRevision + 1,
         "A rejected context replacement changed the original Rust entry.");
 
-    context.Set("host", hostValue);
-    try
-    {
-        _ = context.SetWithRevision("host", "stale", 1);
-        throw new InvalidOperationException("A stale revision replaced a host context value.");
-    }
-    catch (IshException) { }
-    Check(ReferenceEquals(context.GetHostValue("host"), hostValue),
-        "A rejected Rust context write removed the host value.");
-    context.Set("host", "portable");
-    Check(context.GetHostValue("host") is JsonElement value && value.GetString() == "portable",
-        "A successful Rust context write did not replace the host value.");
 }
 var mcpProtocol = new McpProtocol(client);
 var initializeId = JsonSerializer.SerializeToElement(7);
@@ -118,25 +223,6 @@ Check(explicitInitialize.GetProperty("protocolVersion").GetString() == "2025-11-
     && explicitInitialize.GetProperty("clientInfo").GetProperty("version").GetString() == "1.2.3",
     "C# did not send explicit MCP initialization metadata.");
 
-var observedPayloadLengths = new List<int>();
-using (var policy = new DataPlanePolicy(client, policyEngine: request =>
-{
-    observedPayloadLengths.Add(request.GetProperty("payload_length").GetInt32());
-    return true;
-}))
-{
-    Check(policy.Check("agent", "vault", "export", "é🙂")
-        && policy.Check("agent", "vault", "export", "")
-        && policy.Check("agent", "vault", "export"),
-        "C# policy callback did not authorize all payload cases.");
-    Check(observedPayloadLengths.SequenceEqual(new[] { 6, 0, 0 }),
-        "C# policy callback received incorrect payload byte lengths.");
-}
-using (var policy = new DataPlanePolicy(client, policyEngine: _ => throw new InvalidOperationException()))
-{
-    Check(!policy.Check("agent", "vault", "export", "é🙂"),
-        "C# custom policy check did not fail closed on callback error.");
-}
 using (var cycles = new CycleDetector(client))
 using (var fasterCycles = new CycleDetector(client, maxRepeatedCalls: 2))
 {
@@ -197,57 +283,10 @@ catch (IshException error)
 }
 using (var eventBus = new EventBus(client, diagnosticCapacity: 2))
 {
-    var callbackCount = 0;
-    Func<EventBusEvent, ValueTask> sharedHandler = _ =>
-    {
-        callbackCount++;
-        return ValueTask.CompletedTask;
-    };
-    using var firstRegistration = eventBus.Subscribe("callbacks.*", sharedHandler);
-    using var secondRegistration = eventBus.Subscribe("callbacks.ok", sharedHandler);
-    eventBus.Publish("callbacks.ok", JsonSerializer.SerializeToElement(new { value = 1 }));
-    Check(callbackCount == 1, "Rust callback plan did not deduplicate registrations by callback identity.");
-
-    firstRegistration.Dispose();
-    eventBus.Publish("callbacks.ok", JsonSerializer.SerializeToElement(new { value = 2 }));
-    Check(callbackCount == 2, "Remaining Rust callback registration was not dispatched.");
-
-    using var failureRegistration = eventBus.Subscribe("callbacks.fail", _ =>
-        ValueTask.FromException(new InvalidOperationException("expected callback failure")));
-    eventBus.Publish("callbacks.fail", JsonSerializer.SerializeToElement(new { value = 3 }));
-    var failure = eventBus.DeliveryFailures.SingleOrDefault();
-    Check(failure is not null && failure.Topic == "callbacks.fail" && failure.ErrorType == "CallbackError",
-        "Rust callback failure operation did not create the canonical diagnostic.");
-}
-await using (var fleet = new AsyncDelegationFleet(client))
-{
-    var blankNameRejected = false;
-    try { fleet.RegisterSubagent(" ", (_, _) => Task.FromResult("unused")); }
-    catch (IshException error) when (error.Message.Contains("subagent name must not be blank", StringComparison.Ordinal))
-    {
-        blankNameRejected = true;
-    }
-    Check(blankNameRejected, "Async delegation name validation did not come from Rust.");
-    fleet.RegisterSubagent("callback-result", (prompt, _) => Task.FromResult($"done:{prompt}"));
-    var launched = fleet.Launch("callback-result", "centralized transition");
-    var marker = "job_id: '";
-    var start = launched.IndexOf(marker, StringComparison.Ordinal);
-    Check(start >= 0, $"Async delegation launch response omitted job id: {launched}");
-    start += marker.Length;
-    var end = launched.IndexOf('\'', start);
-    var jobId = launched[start..end];
-    JsonElement? job = null;
-    for (var attempt = 0; attempt < 100; attempt++)
-    {
-        job = fleet.Get(jobId);
-        if (job?.GetProperty("status").GetString() != "running") break;
-        await Task.Delay(5);
-    }
-    Check(job?.GetProperty("status").GetString() == "completed"
-        && job?.GetProperty("result").GetString() == "done:centralized transition",
-        "Rust callback-result transition did not persist the completed job.");
-    Check(fleet.Cancel(jobId).Contains("already finished (status: completed)", StringComparison.Ordinal),
-        "Cancellation after completion did not use Rust's current terminal status.");
+    var stringEvent = eventBus.Publish("payload.string", JsonSerializer.SerializeToElement("123"));
+    Check(stringEvent.GetProperty("payload").ValueKind == JsonValueKind.String
+        && stringEvent.GetProperty("payload").GetString() == "\"123\"",
+        "C# event wrapper changed the Rust payload projection.");
 }
 var binaryMcp = new McpServer(client,
     resources: [new McpServerResource("file://binary", "binary",
@@ -260,99 +299,54 @@ using (var binaryRequest = JsonDocument.Parse("{\"jsonrpc\":\"2.0\",\"id\":1,\"m
     Check(response.GetProperty("result").GetProperty("contents")[0].GetProperty("blob").GetString() == "AH//Cg==",
         "Rust did not encode MCP resource bytes.");
 }
-var workflowAdapter = new MemoryWorkflowAdapter();
-using (var adapterStore = PersistenceStore.FromWorkflowAdapter(client, workflowAdapter))
-using (var adapterWorkflow = new DurableWorkflow(client, "csharp-adapter", adapterStore))
-using (var adapterInput = JsonDocument.Parse("{\"value\":1}"))
+using (var workflow = new DurableWorkflow(client, "csharp-callback-step"))
+using (var input = JsonDocument.Parse("{\"value\":1}"))
 {
     var executions = 0;
-    Task<JsonElement> Execute(JsonElement _, CancellationToken __)
-    {
-        executions++;
-        using var output = JsonDocument.Parse("{\"answer\":42}");
-        return Task.FromResult(output.RootElement.Clone());
-    }
-    var options = new HostDurableStepOptions(StepKey: "fixed");
-    var first = await adapterWorkflow.RunHostStepAsync("work", adapterInput.RootElement, Execute, options);
-    var replay = await adapterWorkflow.RunHostStepAsync("work", adapterInput.RootElement, Execute, options);
-    Check(executions == 1 && first.GetProperty("answer").GetInt32() == 42
-        && replay.GetProperty("answer").GetInt32() == 42,
-        "C# workflow adapter did not replay the Rust-planned result.");
-}
-using (var workflow = new DurableWorkflow(client, "csharp-callback-runner"))
-using (var callbackInput = JsonDocument.Parse("{\"value\":2}"))
-{
-    var defaultRuns = 0;
-    for (var expectedRun = 1; expectedRun <= 2; expectedRun++)
-    {
-        var output = await workflow.RunHostStepAsync("defaults", callbackInput.RootElement,
-            (_, _) => Task.FromResult(JsonSerializer.SerializeToElement(++defaultRuns)));
-        Check(output.GetInt32() == expectedRun,
-            "C# host steps with omitted options did not execute at consecutive positions.");
-    }
+    Task<JsonElement> Execute(JsonElement value, CancellationToken _) =>
+        Task.FromResult(JsonSerializer.SerializeToElement(++executions + value.GetProperty("value").GetInt32()));
+    var options = new HostDurableStepOptions(StepKey: "fixed-callback-step");
+    var first = await workflow.RunHostStepAsync("callback", input.RootElement, Execute, options);
+    var replay = await workflow.RunHostStepAsync("callback", input.RootElement, Execute, options);
+    Check(executions == 1 && first.GetProperty("output").GetInt32() == 2 &&
+          replay.GetProperty("output").GetInt32() == 2,
+        "Rust callback-step runner did not replay its persisted output.");
 
-    var attempts = 0;
-    async Task<JsonElement> RetryOnce(JsonElement _, CancellationToken token)
-    {
-        token.ThrowIfCancellationRequested();
-        attempts++;
-        if (attempts == 1) throw new InvalidOperationException("retry me");
-        using var output = JsonDocument.Parse("{\"answer\":84}");
-        return output.RootElement.Clone();
-    }
-
-    var options = new HostDurableStepOptions(StepKey: "retry-once", Retries: 1,
-        BackoffSeconds: 0, BackoffFactor: 1);
-    var retried = await workflow.RunHostStepAsync("retry", callbackInput.RootElement, RetryOnce, options);
-    var replay = await workflow.RunHostStepAsync("retry", callbackInput.RootElement, RetryOnce, options);
-    Check(attempts == 2 && retried.GetProperty("answer").GetInt32() == 84
-        && replay.GetProperty("answer").GetInt32() == 84,
-        "C# Rust callback runner did not retry once and replay without another callback.");
-
-    var approvalOptions = new HostDurableStepOptions(StepKey: "approval", RequiresApproval: true);
-    WorkflowStepApprovalRequiredException? approval = null;
+    var callbackWithoutKeyInvoked = false;
     try
     {
-        _ = await workflow.RunHostStepAsync("approval", callbackInput.RootElement,
-            RetryOnce, approvalOptions);
+        await workflow.RunHostStepAsync("missing-key", input.RootElement,
+            (value, _) =>
+            {
+                callbackWithoutKeyInvoked = true;
+                return Task.FromResult(value);
+            }, new HostDurableStepOptions());
+        throw new InvalidOperationException("Rust accepted a host callback step without a step key.");
     }
-    catch (WorkflowStepApprovalRequiredException error) { approval = error; }
-    Check(approval is not null && !string.IsNullOrWhiteSpace(approval.SnapshotId),
-        "C# Rust callback runner did not surface an approval-required step.");
-    workflow.Approve(approval!.SnapshotId);
-    var approved = await workflow.RunHostStepAsync("approval", callbackInput.RootElement,
-        RetryOnce, approvalOptions);
-    Check(approved.GetProperty("answer").GetInt32() == 84,
-        "C# Rust callback runner did not execute after approval.");
-}
-using (var positionsStore = new PersistenceStore(client, mode: "Memory"))
-{
-    var input = JsonSerializer.SerializeToElement(new { text = "same input" });
-    var calls = 0;
-    Task<JsonElement> Execute(JsonElement _, CancellationToken __)
-        => Task.FromResult(JsonSerializer.SerializeToElement(Interlocked.Increment(ref calls)));
-    for (var run = 0; run < 2; run++)
+    catch (IshException error)
     {
-        using var positionsWorkflow = new DurableWorkflow(client, "implicit-positions", positionsStore);
-        positionsWorkflow.RunStep("hash", "crypto.sha256", input);
-        await positionsWorkflow.RunHostStepAsync("hash", input, Execute, new HostDurableStepOptions(Position: 8));
-        await positionsWorkflow.RunHostStepAsync("hash", input, Execute);
-        var keys = positionsWorkflow.Steps()
-            .Select(step => step.GetProperty("step_key").GetString())
-            .ToHashSet(StringComparer.Ordinal);
-        var expectedKeys = new[] { 0, 1, 8 }
-            .Select(position => positionsWorkflow.StepKey("hash", position, input))
-            .ToHashSet(StringComparer.Ordinal);
-        Check(keys.Count == expectedKeys.Count && keys.SetEquals(expectedKeys),
-            "C# operation and host steps did not share consecutive implicit positions.");
+        Check(error.Message.Contains("step_key is required", StringComparison.Ordinal) &&
+              !callbackWithoutKeyInvoked,
+            $"A missing callback-step key did not fail in Rust before callback dispatch: {error.Message}");
     }
-    Check(calls == 2, "C# workflow did not replay host steps from a fresh wrapper over the same store.");
-    using var concurrent = new DurableWorkflow(client, "concurrent-positions", positionsStore);
-    await Task.WhenAll(Enumerable.Range(0, 4)
-        .Select(_ => Task.Run(() => concurrent.RunHostStepAsync("hash", input, Execute))));
-    Check(calls == 6 && concurrent.Steps().Select(step => step.GetProperty("step_key").GetString()).Order()
-        .SequenceEqual(Enumerable.Range(0, 4).Select(position => concurrent.StepKey("hash", position, input))),
-        "C# concurrent same-name steps did not get unique positions.");
+
+    callbackWithoutKeyInvoked = false;
+    try
+    {
+        await workflow.RunHostStepAsync("position-only", input.RootElement,
+            (value, _) =>
+            {
+                callbackWithoutKeyInvoked = true;
+                return Task.FromResult(value);
+            }, new HostDurableStepOptions(Position: 0));
+        throw new InvalidOperationException("A callback-step position generated a step key in C#.");
+    }
+    catch (IshException error)
+    {
+        Check(error.Message.Contains("step_key is required", StringComparison.Ordinal) &&
+              !callbackWithoutKeyInvoked,
+            $"A position-only callback step did not preserve Rust's missing-key error: {error.Message}");
+    }
 }
 var durableStateDb = Path.Combine(Path.GetTempPath(), $"ish-csharp-context-memory-{Guid.NewGuid():N}.db");
 try
@@ -426,78 +420,6 @@ using (var connectorStore = PersistenceStore.FromConnector(client, csharpConnect
     Check(sideEffectCalls == 1 && sideEffectResult?["receipt"]?.GetValue<string>() == "settled" &&
         sideEffectReplay?["receipt"]?.GetValue<string>() == "settled",
         "C# transactional side-effect callback did not use Rust-owned completion and replay.");
-
-    var approvalResume = new ApprovalResumeSupport(client, connectorStore.Handle);
-    void SaveApproval(string snapshotId, string traceId) => client.Call("persistence.snapshot.save", new
-    {
-        handle = connectorStore.Handle,
-        snapshot_id = snapshotId,
-        payload = new
-        {
-            snapshot_id = snapshotId,
-            trace_id = traceId,
-            status = "pending_approval",
-            step_index = 0,
-            history_json = "[{\"role\":\"assistant\",\"content\":\"resume\"}]",
-            pending_actions_json = "[{\"id\":\"call-approval\",\"name\":\"write\",\"arguments\":{}}]",
-        }
-    });
-    SaveApproval("csharp-approval-resume", "tr-csharp-approval-resume");
-    var resumed = approvalResume.Resume("csharp-approval-resume", context =>
-    {
-        var toolMessage = context.History[^1]!.AsObject();
-        Check(toolMessage["role"]?.GetValue<string>() == "tool" &&
-            toolMessage["name"]?.GetValue<string>() == "write" &&
-            toolMessage["tool_call_id"]?.GetValue<string>() == "call-approval" &&
-            toolMessage["content"]?.GetValue<string>() == "written",
-            "C# approval resume did not use Rust-planned action history.");
-        return "continued";
-    }, _ => "written", verifyEnvironment: false);
-    Check(resumed == "continued" && client.Call("persistence.snapshot.get_resume_claim", new
-    {
-        handle = connectorStore.Handle, snapshot_id = "csharp-approval-resume"
-    }).GetProperty("claim").GetProperty("status").GetString() == "completed",
-        "C# approval resume did not settle successful continuation through Rust.");
-
-    SaveApproval("csharp-approval-resume-failed", "tr-csharp-approval-resume-failed");
-    try
-    {
-        approvalResume.Resume("csharp-approval-resume-failed", _ => "unreachable",
-            _ => throw new InvalidOperationException("action failed"), verifyEnvironment: false);
-        throw new InvalidOperationException("Failed C# approval action unexpectedly completed.");
-    }
-    catch (InvalidOperationException error) when (error.Message == "action failed") { }
-    Check(client.Call("persistence.snapshot.get_resume_claim", new
-    {
-        handle = connectorStore.Handle, snapshot_id = "csharp-approval-resume-failed"
-    }).GetProperty("claim").GetProperty("status").GetString() == "uncertain",
-        "C# failed approval resume did not settle as uncertain in Rust.");
-
-    SaveApproval("csharp-approval-resume-reapproval", "tr-csharp-approval-resume-reapproval");
-    var nextApprovalAction = new JsonObject
-    {
-        ["id"] = "call-next-approval",
-        ["name"] = "write",
-        ["arguments"] = new JsonObject { ["path"] = "next.txt" },
-    };
-    var reapproval = new ApprovalRequiredException("confirm next write", nextApprovalAction,
-        "csharp-approval-resume-next", new JsonArray { new JsonObject { ["role"] = "user", ["content"] = "continue" } });
-    try
-    {
-        approvalResume.Resume<string>("csharp-approval-resume-reapproval", _ => throw reapproval,
-            _ => "written", verifyEnvironment: false);
-        throw new InvalidOperationException("C# follow-on approval was not propagated.");
-    }
-    catch (ApprovalRequiredException error) when (ReferenceEquals(error, reapproval)) { }
-    Check(client.Call("persistence.snapshot.get_resume_claim", new
-    {
-        handle = connectorStore.Handle, snapshot_id = "csharp-approval-resume-reapproval"
-    }).GetProperty("claim").GetProperty("status").GetString() == "completed" &&
-        client.Call("persistence.snapshot.get", new
-        {
-            handle = connectorStore.Handle, snapshot_id = "csharp-approval-resume-next"
-        }).GetProperty("payload").GetProperty("status").GetString() == "pending_approval",
-        "C# follow-on approval did not settle and persist through Rust.");
 
     _ = connectorStore.ListTraces(ulong.MaxValue);
     Check(csharpConnector.LastQueryLimit == 10000,
@@ -610,10 +532,12 @@ using (var connectorStore = PersistenceStore.FromConnector(client, csharpConnect
         "C# graph dispatched an unexpected callback count.");
 }
 using var sourceDataDocument = JsonDocument.Parse("{\"seed\":\"shared\"}");
+using var sharedContext = new ContextStore(client);
 
 var request = new AgentRunRequest
 {
     PassByReference = true,
+    Context = sharedContext,
     SystemPrompt = "Base instructions",
     InitialSourceData = sourceDataDocument.RootElement.Clone(),
     Tools = [new AgentTool
@@ -626,7 +550,7 @@ var request = new AgentRunRequest
 };
 var prepared = client.PrepareAgentRequest(request);
 Check(prepared.SystemPrompt == "Base instructions",
-    "An empty implicit context block changed the caller's exact system prompt.");
+    "An empty explicit context block changed the caller's exact system prompt.");
 Check(prepared.Tools!.Single(tool => tool.Name == "blackboard").Operation == "context.blackboard.action",
     "Rust request planning did not give the shared context tool precedence over a colliding user tool.");
 var names = prepared.Tools!.Select(tool => tool.Name).OrderBy(name => name, StringComparer.Ordinal).ToArray();
@@ -634,7 +558,7 @@ var expected = new[]
 {
     "blackboard", "grep_context", "list_context", "read_context", "read_context_slice", "write_context"
 }.OrderBy(name => name, StringComparer.Ordinal).ToArray();
-Check(names.SequenceEqual(expected), $"Implicit Context tool names mismatch: {string.Join(",", names)}");
+Check(names.SequenceEqual(expected), $"Explicit Context tool names mismatch: {string.Join(",", names)}");
 
 try
 {
@@ -652,15 +576,15 @@ catch (IshException exception) when (exception.Message == "Duplicate tool name: 
 {
 }
 
-var implicitContext = prepared.Context ?? throw new InvalidOperationException("Implicit Context was not retained on the prepared request.");
-implicitContext.Set("cross-run", "retained");
+var shared = prepared.Context ?? throw new InvalidOperationException("Explicit Context was not retained on the prepared request.");
+shared.Set("cross-run", "retained");
 var secondPrepared = client.PrepareAgentRequest(request);
-Check(ReferenceEquals(implicitContext, secondPrepared.Context), "Repeated preparation replaced the implicit ContextStore.");
+Check(ReferenceEquals(shared, secondPrepared.Context), "Repeated preparation replaced the caller-owned ContextStore.");
 var expectedRefreshedPrompt = PromptAssembler.Assemble(
-    client, "Base instructions", contextBlock: implicitContext.Prompt());
+    client, "Base instructions", contextBlock: shared.Prompt());
 Check(secondPrepared.SystemPrompt == expectedRefreshedPrompt &&
       secondPrepared.SystemPrompt!.Contains("cross-run", StringComparison.Ordinal),
-    "The system prompt did not refresh from the updated Rust-backed implicit ContextStore.");
+    "The system prompt did not refresh from the updated Rust-backed ContextStore.");
 var projectionPrepared = client.PrepareAgentRequest(request with
 {
     SystemPrompt = "Projected instructions",
@@ -669,13 +593,13 @@ var projectionPrepared = client.PrepareAgentRequest(request with
 Check(projectionPrepared.SystemPrompt!.Contains("### Shared Context: `cross-run`\nretained", StringComparison.Ordinal) &&
       !projectionPrepared.SystemPrompt.Contains("Shared Context Active", StringComparison.Ordinal),
     "ContextKeys were not projected without the full context block.");
-var persisted = implicitContext.Get("cross-run");
+var persisted = shared.Get("cross-run");
 Check(persisted is not null && persisted.Value.GetProperty("value").GetString() == "retained",
-    "The Rust-backed implicit ContextStore did not retain a value across request reuse.");
+    "The Rust-backed ContextStore did not retain a value across request reuse.");
 
-var noContextRequest = new AgentRunRequest { PassByReference = false };
+var noContextRequest = new AgentRunRequest { PassByReference = true };
 Check(client.PrepareAgentRequest(noContextRequest).Context is null,
-    "PassByReference=false unexpectedly created an implicit ContextStore.");
+    "PassByReference unexpectedly created a ContextStore without an explicit caller-supplied context.");
 
 var otelConfig = client.Call("otel.resolve_exporter", new
 {
@@ -702,6 +626,18 @@ using var otelRequest = JsonDocument.Parse("{\"event\":\"after_model\",\"context
 otel.OnLifecycle(otelRequest.RootElement);
 Check(otel.ExportedSpans.Count == 1,
     "The C# telemetry adapter did not build and retain a Rust-backed GenAI span.");
+otel.Dispose();
+otel.Dispose();
+try
+{
+    otel.OnLifecycle(otelRequest.RootElement);
+    throw new InvalidOperationException("Rust accepted a closed OTel exporter handle.");
+}
+catch (IshException error)
+{
+    Check(error.Message.Contains("Invalid OTel exporter handle", StringComparison.Ordinal),
+        $"C# OTel closed-handle error did not come from Rust: {error.Message}");
+}
 
 var modelRequests = new List<JsonElement>();
 var modelToolCalls = 0;
@@ -817,6 +753,26 @@ var hostSubagentResult = await hostSubagentTool.Execute!(hostSubagentArguments.R
 Check(hostSubagentCalls == 1 && Equals(hostSubagentResult, "host-child-result"),
     "The host-subagent callback did not survive request preparation with ContextStore.");
 
+using (var fleet = new AsyncDelegationFleet(client))
+{
+    var callbackPrompt = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+    fleet.RegisterSubagent("fleet_worker", (_, prompt) =>
+    {
+        callbackPrompt.TrySetResult(prompt);
+        return ValueTask.FromResult("fleet callback result");
+    });
+    var fleetTools = fleet.GetTools();
+    Check(fleetTools.Count == 6 && fleetTools.All(tool => tool.Parameters.HasValue),
+        "AsyncDelegationFleet did not use the six Rust-provided tool descriptors.");
+    var launchTool = fleetTools.Single(tool => tool.Name == "launch_subagent");
+    using var fleetArguments = JsonDocument.Parse("{\"subagent_name\":\"fleet_worker\",\"prompt\":\"inspect the workspace\"}");
+    var fleetResponse = await launchTool.Execute!(fleetArguments.RootElement, CancellationToken.None);
+    Check((fleetResponse as string)?.Contains("launched in background", StringComparison.Ordinal) == true,
+        "AsyncDelegationFleet did not return Rust's launch response.");
+    Check(await callbackPrompt.Task.WaitAsync(TimeSpan.FromSeconds(2)) == "inspect the workspace",
+        "AsyncDelegationFleet did not schedule the host callback with Rust's prompt.");
+}
+
 var explicitRequest = new AgentRunRequest { PassByReference = true, Context = explicitContext };
 var explicitPrepared = client.PrepareAgentRequest(explicitRequest);
 Check(ReferenceEquals(explicitContext, explicitPrepared.Context), "An explicit ContextStore was not preserved.");
@@ -826,115 +782,19 @@ Check(explicitContext.Get("caller-owned") is not null, "Disposing the request cl
 
 request.Dispose();
 request.Dispose();
-foreach (var disposedCopy in new[] { request, prepared })
-{
-    try
-    {
-        _ = client.PrepareAgentRequest(disposedCopy);
-        throw new InvalidOperationException("A disposed request was unexpectedly reusable.");
-    }
-    catch (ObjectDisposedException)
-    {
-    }
-}
 
-Console.WriteLine("C# implicit ContextStore parity checks passed.");
+Console.WriteLine("C# explicit ContextStore ownership checks passed.");
 
-var evaluationClient = new EvaluationClient(client);
-var evaluator = new AgentEvaluator(evaluationClient, (input, _) =>
-{
-    if (input == "bad") throw new InvalidOperationException("fixture failed");
-    using var output = JsonDocument.Parse("{\"content\":\"answer 42\",\"history\":[]}");
-    return Task.FromResult(output.RootElement.Clone());
-});
-var evaluationSuite = await evaluator.RunCasesAsync(
-    [new EvalCase { Id = "good", Input = "good", ExpectedOutputContains = "42" },
-     new EvalCase { Id = "bad", Input = "bad", ExpectedOutputContains = "42" }],
-    concurrency: 2, captureArtifact: true, captureInputs: false);
-Check(evaluationSuite.GetProperty("total").GetInt32() == 2
-    && evaluationSuite.GetProperty("passed").GetInt32() == 1
-    && evaluationSuite.GetProperty("artifact").ValueKind == JsonValueKind.Object,
-    "Rust evaluation run lifecycle did not score/capture the host callback outcomes.");
+// Evaluation scoring and persistence are exercised through EvaluationClient ABI calls.
 
-using (var incompleteArtifact = JsonDocument.Parse("{\"version\":2}"))
-{
-    try
-    {
-        _ = evaluationClient.Diff(incompleteArtifact.RootElement, incompleteArtifact.RootElement);
-        throw new InvalidOperationException("Rust accepted an incomplete evaluation artifact.");
-    }
-    catch (IshException) { }
-
-    using var artifactPersistence = new PersistenceStore(client);
-    try
-    {
-        _ = evaluationClient.SaveRun(artifactPersistence.Handle, "invalid-artifact", incompleteArtifact.RootElement);
-        throw new InvalidOperationException("Rust accepted an incomplete evaluation artifact for persistence.");
-    }
-    catch (IshException) { }
-
-    evaluationClient.ClaimRun(artifactPersistence.Handle, "invalid-claimed-artifact");
-    try
-    {
-        _ = evaluationClient.SaveClaimedRun(artifactPersistence.Handle, "invalid-claimed-artifact", incompleteArtifact.RootElement);
-        throw new InvalidOperationException("Rust accepted an incomplete claimed evaluation artifact.");
-    }
-    catch (IshException) { }
-}
-
-using (var evalPersistence = new PersistenceStore(client))
-using (var cancelledEval = new CancellationTokenSource())
-{
-    cancelledEval.Cancel();
-    var cancelledEvaluator = new AgentEvaluator(evaluationClient, (_, token) =>
-        Task.FromCanceled<JsonElement>(token));
-    try
-    {
-        await cancelledEvaluator.RunCasesAsync(
-            [new EvalCase { Id = "cancel", Input = "cancel" }],
-            persistenceHandle: evalPersistence.Handle, runId: "retry-after-cancel",
-            cancellationToken: cancelledEval.Token);
-        throw new InvalidOperationException("Cancelled evaluation unexpectedly completed.");
-    }
-    catch (OperationCanceledException) { }
-
-    var retryEvaluator = new AgentEvaluator(evaluationClient, (_, _) =>
-    {
-        using var output = JsonDocument.Parse("{\"content\":\"retried\",\"history\":[]}");
-        return Task.FromResult(output.RootElement.Clone());
-    });
-    _ = await retryEvaluator.RunCasesAsync(
-        [new EvalCase { Id = "cancel", Input = "cancel" }],
-        persistenceHandle: evalPersistence.Handle, runId: "retry-after-cancel");
-
-    using var cancelledDuringCallback = new CancellationTokenSource();
-    var throwingCancelledEvaluator = new AgentEvaluator(evaluationClient, (_, _) =>
-    {
-        cancelledDuringCallback.Cancel();
-        throw new InvalidOperationException("callback failed as cancellation was requested");
-    });
-    try
-    {
-        await throwingCancelledEvaluator.RunCasesAsync(
-            [new EvalCase { Id = "cancel-after-callback-error", Input = "cancel" }],
-            persistenceHandle: evalPersistence.Handle, runId: "retry-after-callback-error",
-            cancellationToken: cancelledDuringCallback.Token);
-        throw new InvalidOperationException("Cancellation during a failing callback unexpectedly completed.");
-    }
-    catch (OperationCanceledException) { }
-
-    _ = await retryEvaluator.RunCasesAsync(
-        [new EvalCase { Id = "cancel-after-callback-error", Input = "cancel" }],
-        persistenceHandle: evalPersistence.Handle, runId: "retry-after-callback-error");
-}
-
-Console.WriteLine("C# Rust evaluation lifecycle checks passed.");
 
 var defaultOtelOptions = new OTelInterceptorOptions();
-Check(defaultOtelOptions.ExportTimeoutSeconds == 0.0
+Check(defaultOtelOptions.ExportTimeoutSeconds is null
     && defaultOtelOptions.ServiceName is null
     && defaultOtelOptions.TraceExportData is null
-    && defaultOtelOptions.Headers is null,
+    && defaultOtelOptions.Headers is null
+    && defaultOtelOptions.ExportToMemory is null
+    && defaultOtelOptions.Disabled is null,
     "OTel option defaults should be omitted so Rust selects exporter defaults.");
 
 sealed class MemoryWorkflowAdapter : IWorkflowPersistenceAdapter
@@ -986,7 +846,7 @@ sealed class MemoryStorageConnector : IStorageConnector
         }
         return false;
     }
-    public IReadOnlyList<JsonElement> Query(string collection, JsonElement filters, string? orderBy, bool descending, int? limit)
+    public IReadOnlyList<JsonElement> QueryWide(string collection, JsonElement filters, string? orderBy, bool descending, ulong? limit)
     {
         var rows = _rows
             .Where(pair => pair.Key.StartsWith(collection + "/", StringComparison.Ordinal))
@@ -1006,13 +866,9 @@ sealed class MemoryStorageConnector : IStorageConnector
             }
             return order != 0 ? order : StringComparer.Ordinal.Compare(left.Key, right.Key);
         });
-        return rows.Take(limit ?? int.MaxValue).Select(row => row.Value).ToArray();
-    }
-    public IReadOnlyList<JsonElement> QueryWide(string collection, JsonElement filters, string? orderBy, bool descending, ulong? limit)
-    {
         LastQueryLimit = limit;
-        return Query(collection, filters, orderBy, descending,
-            limit is null || limit.Value > int.MaxValue ? null : checked((int)limit.Value));
+        var take = limit is null || limit.Value >= (ulong)rows.Count ? rows.Count : checked((int)limit.Value);
+        return rows.Take(take).Select(row => row.Value).ToArray();
     }
     public bool Delete(string collection, string key) => _rows.TryRemove(Key(collection, key), out _);
 

@@ -42,7 +42,6 @@ public final class AgentsMdMemory implements AutoCloseable {
    * @return the current document contents
    */
   public String load() {
-    ensureOpen();
     return invoke("agents_md.load", Map.of("handle", handle)).path("content").asText();
   }
 
@@ -52,7 +51,6 @@ public final class AgentsMdMemory implements AutoCloseable {
    * @param content content to append
    */
   public void append(String content) {
-    ensureOpen();
     invoke("agents_md.append", Map.of("handle", handle, "content", content));
   }
 
@@ -63,7 +61,6 @@ public final class AgentsMdMemory implements AutoCloseable {
    * @param context pitfall context
    */
   public void appendPitfall(String pitfall, String context) {
-    ensureOpen();
     invoke(
         "agents_md.append_pitfall",
         Map.of("handle", handle, "pitfall", pitfall, "context", context));
@@ -89,7 +86,5 @@ public final class AgentsMdMemory implements AutoCloseable {
     return client.invoke(operation, JSON.valueToTree(payload));
   }
 
-  private void ensureOpen() {
-    if (closed) throw new IllegalStateException("AgentsMdMemory is closed");
-  }
+
 }

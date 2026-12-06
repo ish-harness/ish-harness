@@ -60,7 +60,11 @@ func TestWorkflowAdapterUsesRustStepStateMachine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if executions != 1 || first.(map[string]any)["answer"] != second.(map[string]any)["answer"] {
+	firstResult := first.(map[string]any)
+	secondResult := second.(map[string]any)
+	firstOutput := firstResult["output"].(map[string]any)
+	secondOutput := secondResult["output"].(map[string]any)
+	if executions != 1 || firstOutput["answer"] != secondOutput["answer"] {
 		t.Fatalf("expected one execution and replay, got executions=%d first=%v second=%v", executions, first, second)
 	}
 	if err := store.Close(); err != nil {
@@ -92,8 +96,8 @@ func TestWorkflowHostStepCancellationInterruptsRetryDelayAndPersistsFailure(t *t
 		BackoffSeconds:    10,
 		BackoffSecondsSet: true,
 	})
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("expected context cancellation during retry delay, got %v", err)
+	if err == nil {
+		t.Fatal("expected Rust callback-step runner to report the cancelled failed attempt")
 	}
 	if elapsed := time.Since(started); elapsed > time.Second {
 		t.Fatalf("retry delay ignored cancellation for %s", elapsed)

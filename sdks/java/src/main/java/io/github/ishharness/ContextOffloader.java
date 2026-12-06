@@ -35,6 +35,8 @@ public final class ContextOffloader {
   }
 
   public static Optional<String> offload(IshClient client, String output) {
-    return offload(client, output, 10_240, ".offload", "tool", "span", 500);
+    Objects.requireNonNull(client, "client");
+    JsonNode result = client.invoke("context.offload_output", JSON.valueToTree(Map.of("output", output))).path("offloaded");
+    return result.isNull() ? Optional.empty() : Optional.of(result.asText());
   }
 }

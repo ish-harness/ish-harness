@@ -24,6 +24,6 @@ public final class ProgressiveContext {
   }
 
   public List<JsonNode> getTools() {
-    return getTools("agent");
+    return getTools(null);
   }
 }

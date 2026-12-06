@@ -222,11 +222,13 @@ fn normalize_webhook_timeout_seconds(timeout_seconds: Option<f64>) -> Result<f64
 use uuid::Uuid;
 
 mod agent_request;
+mod agui;
 mod async_jobs;
 mod context_memory;
 mod eval;
 mod events;
 pub mod handles;
+mod lifecycle;
 mod mcp;
 mod permissions;
 mod persistence;
@@ -236,6 +238,7 @@ mod ssrf;
 mod workflow;
 use handles::close_registered_handle;
 pub use handles::{global_registry, EventSubscription, UniversalHandleRegistry};
+pub use lifecycle::configure_agent_lifecycle_observers;
 
 /// Attach process-local handles named by an `agent.run` request to its shared
 /// runner configuration. All language bindings use this helper so opaque
@@ -318,7 +321,7 @@ pub fn configure_agent_handles(
                 .clone(),
         );
     }
-    Ok(())
+    configure_agent_lifecycle_observers(args, reg, config)
 }
 
 /// Apply shared request defaults and validation before any language binding
@@ -457,6 +460,7 @@ fn default_checkpoint_execution_fingerprint(args: &Value) -> String {
         map.remove("checkpoint_run_id");
         map.remove("resume_checkpoint");
         map.remove("execution_fingerprint");
+        map.remove("lifecycle_observers");
     }
     crate::fingerprint::hash_json_without_credentials(&identity)
 }
@@ -2046,6 +2050,7 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
     let reg = global_registry();
 
     let res: Result<Value, String> = match agent_request::dispatch(op, &args, reg)
+        .or_else(|| agui::dispatch(op, &args, reg))
         .or_else(|| eval::dispatch(op, &args, reg))
         .or_else(|| mcp::dispatch(op, &args, reg))
         .or_else(|| workflow::dispatch(op, &args, reg))
@@ -2217,53 +2222,6 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
                     }
                 });
                 Ok(json!({"accepted":true,"resume_url":body.get("resume_url")}))
-            }
-            "agui.event.validate" | "agui.event.sse" => {
-                const EVENT_TYPES: &[&str] = &[
-                    "thought",
-                    "token",
-                    "tool_call",
-                    "tool_result",
-                    "todos_updated",
-                    "subagent_event",
-                    "approval_required",
-                    "widget",
-                    "status",
-                    "done",
-                ];
-                let event_type = args
-                    .get("event_type")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| "AG-UI event type must be a string".to_string())?;
-                if !EVENT_TYPES.contains(&event_type) {
-                    return Err(format!("Unsupported AG-UI event type: '{event_type}'"));
-                }
-                let timestamp = match args.get("timestamp") {
-                    None | Some(Value::Null) => std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map_err(|error| format!("Could not read system clock: {error}"))?
-                        .as_secs_f64(),
-                    Some(value) => value.as_f64().ok_or_else(|| {
-                        "AG-UI event timestamp must be a finite number".to_string()
-                    })?,
-                };
-                if !timestamp.is_finite() {
-                    return Err("AG-UI event timestamp must be a finite number".to_string());
-                }
-                if op == "agui.event.validate" {
-                    Ok(json!({"valid": true, "timestamp": timestamp}))
-                } else {
-                    let data = args.get("data").cloned().unwrap_or(Value::Null);
-                    let event_json = format!(
-                        "{{\"event_type\": {}, \"data\": {}, \"timestamp\": {}}}",
-                        serde_json::to_string(event_type).map_err(|error| error.to_string())?,
-                        serde_json::to_string(&data).map_err(|error| error.to_string())?,
-                        serde_json::to_string(&timestamp).map_err(|error| error.to_string())?,
-                    );
-                    Ok(
-                        json!({"sse": format!("event: {event_type}\ndata: {event_json}\n\n"), "timestamp": timestamp}),
-                    )
-                }
             }
             "tool.accepts_secret_path" => {
                 let paths: Vec<String> = serde_json::from_value(
@@ -3031,10 +2989,7 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
                 Ok(json!({"cycles": detector.detected_cycles()}))
             }
             "metrics.create" => {
-                let id = next_handle("metrics");
-                reg.metrics
-                    .insert(id.clone(), MetricsAccumulator::default());
-                Ok(json!({"handle": id}))
+                Ok(json!({"handle": reg.register_metrics(MetricsAccumulator::default())}))
             }
             "metrics.record_call" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
@@ -3738,69 +3693,7 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
                 let request = args
                     .get("request")
                     .ok_or("otel.exporter.on_lifecycle requires request")?;
-                let event = request.get("event").and_then(Value::as_str).unwrap_or("");
-                if !matches!(
-                    event,
-                    "after_model" | "after_tool" | "model_error" | "tool_error"
-                ) {
-                    return Ok(json!({"recorded": false}));
-                }
-                let mut cfg = exporter.lock();
-                if cfg.disabled {
-                    return Ok(json!({"recorded": false}));
-                }
-                let context = request.get("context").cloned().unwrap_or(Value::Null);
-                let span_request = json!({"context": context, "service_name": cfg.service_name,
-                    "mode": cfg.mode, "genai": cfg.genai, "now_ns": std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos().min(u64::MAX as u128) as u64).unwrap_or(0)});
-                let span_text = ish_invoke_json("otel.lifecycle_span", &span_request.to_string());
-                let span_envelope: Value = serde_json::from_str(&span_text).unwrap_or(Value::Null);
-                let Some(span) = span_envelope
-                    .get("data")
-                    .filter(|_| span_envelope.get("ok").and_then(Value::as_bool) == Some(true))
-                    .cloned()
-                else {
-                    return Ok(json!({"recorded": false}));
-                };
-                if cfg.export_to_memory {
-                    cfg.spans.push(span);
-                    return Ok(json!({"recorded": true}));
-                }
-                let endpoint = cfg.endpoint.clone();
-                let client = cfg.client.clone();
-                let service_name = cfg.service_name.clone();
-                let cancellation = cfg.cancellation.clone();
-                let permit = match cfg.in_flight.clone().try_acquire_owned() {
-                    Ok(permit) => permit,
-                    Err(_) => return Ok(json!({"recorded": false, "dropped": true})),
-                };
-                drop(cfg);
-                let payload_text = ish_invoke_json(
-                    "otel.export_payload",
-                    &json!({"service_name": service_name, "spans": [span]}).to_string(),
-                );
-                let envelope: Value = serde_json::from_str(&payload_text).unwrap_or(Value::Null);
-                let Some(payload) = envelope
-                    .get("data")
-                    .filter(|_| envelope.get("ok").and_then(Value::as_bool) == Some(true))
-                    .cloned()
-                else {
-                    return Ok(json!({"recorded": false}));
-                };
-                if let Ok(body) = serde_json::to_vec(&payload) {
-                    shared_ffi_runtime().spawn(async move {
-                        let _permit = permit;
-                        tokio::select! {
-                            _ = cancellation.cancelled() => {},
-                            _ = client
-                                .post(endpoint)
-                                .header(reqwest::header::CONTENT_TYPE, "application/json")
-                                .body(body)
-                                .send() => {},
-                        }
-                    });
-                }
-                Ok(json!({"recorded": true}))
+                Ok(lifecycle::record_otel_lifecycle(&exporter, request))
             }
             "otel.exporter.spans" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");

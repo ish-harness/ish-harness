@@ -5,21 +5,19 @@ namespace Ish.Harness;
 /// <summary>Assembles model instructions using the shared Rust prompt policy.</summary>
 public static class PromptAssembler
 {
-    public static string Assemble(IshClient client, string baseInstructions = "",
+    public static string Assemble(IshClient client, string? baseInstructions = null,
         IReadOnlyList<(string Name, string Description)>? subagents = null,
         IReadOnlyList<(string Key, string Value)>? contextProjections = null,
         string? contextBlock = null)
     {
         ArgumentNullException.ThrowIfNull(client);
-        var subagentPairs = (subagents ?? []).Select(pair => new { name = pair.Name, description = pair.Description }).ToArray();
-        var contextPairs = (contextProjections ?? []).Select(pair => new { key = pair.Key, value = pair.Value }).ToArray();
-        return client.Call("prompt.assemble", new
-        {
-            base_instructions = baseInstructions,
-            subagents = subagentPairs,
-            context_projections = contextPairs,
-            context_block = contextBlock,
-        }).GetProperty("prompt").GetString() ?? "";
+        var request = new Dictionary<string, object?>();
+        if (baseInstructions is not null) request["base_instructions"] = baseInstructions;
+        if (subagents is not null) request["subagents"] = subagents.Select(pair => new { name = pair.Name, description = pair.Description }).ToArray();
+        if (contextProjections is not null) request["context_projections"] = contextProjections.Select(pair => new { key = pair.Key, value = pair.Value }).ToArray();
+        if (contextBlock is not null) request["context_block"] = contextBlock;
+        return client.Call("prompt.assemble", request)
+            .GetProperty("prompt").GetString()!;
     }
 }
 
@@ -36,19 +34,17 @@ public static class PromptCache
 /// <summary>Offloads oversized tool output with the shared Rust artifact routine.</summary>
 public static class ContextOffloader
 {
-    public static string? Offload(IshClient client, string output, int maxBytes = 10_240,
-        string directory = ".offload", string entityName = "tool", string spanId = "span", int previewChars = 500)
+    public static string? Offload(IshClient client, string output, int? maxBytes = null,
+        string? directory = null, string? entityName = null, string? spanId = null, int? previewChars = null)
     {
         ArgumentNullException.ThrowIfNull(client);
-        var result = client.Call("context.offload_output", new
-        {
-            output,
-            max_bytes = maxBytes,
-            directory,
-            entity_name = entityName,
-            span_id = spanId,
-            preview_chars = previewChars
-        }).GetProperty("offloaded");
+        var request = new Dictionary<string, object?> { ["output"] = output };
+        if (maxBytes.HasValue) request["max_bytes"] = maxBytes.Value;
+        if (directory is not null) request["directory"] = directory;
+        if (entityName is not null) request["entity_name"] = entityName;
+        if (spanId is not null) request["span_id"] = spanId;
+        if (previewChars.HasValue) request["preview_chars"] = previewChars.Value;
+        var result = client.Call("context.offload_output", request).GetProperty("offloaded");
         return result.ValueKind == JsonValueKind.Null ? null : result.GetString();
     }
 }
@@ -57,17 +53,15 @@ public static class ContextOffloader
 public static class ContextCompactor
 {
     public static IReadOnlyList<JsonElement> Compact(IshClient client, IEnumerable<JsonElement> messages,
-        int maxMessages = 40, int keepFirst = 2, int keepLast = 20)
+        int? maxMessages = null, int? keepFirst = null, int? keepLast = null)
     {
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(messages);
-        var compacted = client.Call("context.compact_messages", new
-        {
-            messages = messages.Select(message => message.Clone()).ToArray(),
-            max_messages = maxMessages,
-            keep_first = keepFirst,
-            keep_last = keepLast
-        });
+        var request = new Dictionary<string, object?> { ["messages"] = messages.Select(message => message.Clone()).ToArray() };
+        if (maxMessages.HasValue) request["max_messages"] = maxMessages.Value;
+        if (keepFirst.HasValue) request["keep_first"] = keepFirst.Value;
+        if (keepLast.HasValue) request["keep_last"] = keepLast.Value;
+        var compacted = client.Call("context.compact_messages", request);
         return compacted.EnumerateArray().Select(message => message.Clone()).ToArray();
     }
 }
@@ -81,10 +75,13 @@ public sealed class BM25Index : IDisposable
     private readonly string _handle;
     private bool _disposed;
 
-    public BM25Index(IshClient client, double k1 = 1.5, double b = 0.75)
+    public BM25Index(IshClient client, double? k1 = null, double? b = null)
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
-        _handle = client.Call("bm25.create", new { k1, b }).GetProperty("handle").GetString()
+        var options = new Dictionary<string, object?>();
+        if (k1.HasValue) options["k1"] = k1.Value;
+        if (b.HasValue) options["b"] = b.Value;
+        _handle = client.Call("bm25.create", options).GetProperty("handle").GetString()
             ?? throw new IshException("Rust did not return a BM25 handle.");
     }
 
@@ -92,29 +89,27 @@ public sealed class BM25Index : IDisposable
     {
         get
         {
-            EnsureOpen();
             return _client.Call("bm25.num_docs", new { handle = _handle }).GetProperty("num_docs").GetInt32();
         }
     }
 
     public IReadOnlyList<string> Tokenize(string text)
     {
-        EnsureOpen();
         return _client.Call("bm25.tokenize", new { text }).GetProperty("tokens")
             .EnumerateArray().Select(token => token.GetString()!).ToArray();
     }
 
     public int AddDocument(string text, object? metadata = null)
     {
-        EnsureOpen();
         return _client.Call("bm25.add", new { handle = _handle, text, metadata })
             .GetProperty("doc_id").GetInt32();
     }
 
-    public IReadOnlyList<Bm25Hit> Search(string query, int topK = 5)
+    public IReadOnlyList<Bm25Hit> Search(string query, int? topK = null)
     {
-        EnsureOpen();
-        return _client.Call("bm25.search", new { handle = _handle, query, top_k = topK })
+        var request = new Dictionary<string, object?> { ["handle"] = _handle, ["query"] = query };
+        if (topK.HasValue) request["top_k"] = topK.Value;
+        return _client.Call("bm25.search", request)
             .GetProperty("results").EnumerateArray().Select(hit =>
             {
                 var id = hit.GetProperty("doc_id").GetInt32();
@@ -130,6 +125,4 @@ public sealed class BM25Index : IDisposable
         _client.Call("handle.close", new { handle = _handle });
         _disposed = true;
     }
-
-    private void EnsureOpen() => ObjectDisposedException.ThrowIf(_disposed, this);
 }

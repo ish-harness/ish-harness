@@ -74,19 +74,15 @@ func (w *DurableWorkflow) AddStep(id string, handler any) *DurableWorkflow {
 }
 func (w *DurableWorkflow) AddNode(id, handler string) *DurableWorkflow { return w.AddStep(id, handler) }
 func (w *DurableWorkflow) AddStepWithOptions(id string, handler any, options map[string]any) *DurableWorkflow {
-	name := id
+	name := ""
 	switch value := handler.(type) {
 	case string:
 		name = value
 	case func(map[string]any) (any, error):
-		if value == nil {
-			w.specErr = fmt.Errorf("workflow step '%s' handler must not be nil", id)
-			return w
+		if value != nil {
+			name = id
+			w.graphHandlers[name] = value
 		}
-		w.graphHandlers[name] = value
-	default:
-		w.specErr = fmt.Errorf("workflow step '%s' handler must be a string or func(map[string]any) (any, error), got %T", id, handler)
-		return w
 	}
 	node := map[string]any{"id": id, "kind": "step", "handler": name}
 	for key, value := range options {
@@ -105,19 +101,15 @@ func (w *DurableWorkflow) AddJoinNode(id, handler string) *DurableWorkflow {
 	return w.AddJoinStep(id, handler)
 }
 func (w *DurableWorkflow) AddMapStep(id string, handler any, itemsPath, outputKey string, maxConcurrency int, options ...map[string]any) *DurableWorkflow {
-	name := id
+	name := ""
 	switch value := handler.(type) {
 	case string:
 		name = value
 	case func(map[string]any) (any, error):
-		if value == nil {
-			w.specErr = fmt.Errorf("workflow map step '%s' handler must not be nil", id)
-			return w
+		if value != nil {
+			name = id
+			w.graphHandlers[name] = value
 		}
-		w.graphHandlers[name] = value
-	default:
-		w.specErr = fmt.Errorf("workflow map step '%s' handler must be a string or func(map[string]any) (any, error), got %T", id, handler)
-		return w
 	}
 	node := map[string]any{"id": id, "kind": "map_fan_out", "handler": name,
 		"items_path": itemsPath, "output_key": outputKey, "max_concurrency": maxConcurrency}
@@ -154,7 +146,7 @@ func (w *DurableWorkflow) SetReducer(field, reducer string) *DurableWorkflow {
 	w.graphReducers[field] = reducer
 	return w
 }
-func (w *DurableWorkflow) MaxSteps(max int) *DurableWorkflow     { w.graphMaxSteps = max; return w }
+func (w *DurableWorkflow) MaxSteps(max int) *DurableWorkflow     { w.graphMaxSteps = &max; return w }
 func (w *DurableWorkflow) WithMaxSteps(max int) *DurableWorkflow { return w.MaxSteps(max) }
 func (w *DurableWorkflow) CompensateOnFailure(enabled bool) *DurableWorkflow {
 	w.graphCompensate = enabled
@@ -168,15 +160,12 @@ func (w *DurableWorkflow) graphSpec() map[string]any {
 	if w.graphCompensate {
 		graph["compensate_on_failure"] = true
 	}
-	if w.graphMaxSteps > 0 {
-		graph["max_steps"] = w.graphMaxSteps
+	if w.graphMaxSteps != nil {
+		graph["max_steps"] = *w.graphMaxSteps
 	}
 	return graph
 }
 func (w *DurableWorkflow) Validate() (map[string]any, error) {
-	if w.specErr != nil {
-		return nil, w.specErr
-	}
 	graphJSON, err := json.Marshal(w.graphSpec())
 	if err != nil {
 		return nil, err
@@ -187,14 +176,8 @@ func (w *DurableWorkflow) Validate() (map[string]any, error) {
 // Run executes registered callbacks or the shared handler callback. Parallel
 // fan-out callbacks may run concurrently and should be concurrency-safe.
 func (w *DurableWorkflow) Run(initialState map[string]any, handler func(string, map[string]any) (any, error)) (map[string]any, error) {
-	if w == nil || w.closed.Load() || w.client == nil || w.client.closed || w.client.bridge == nil {
+	if w == nil || w.client == nil || w.client.closed || w.client.bridge == nil {
 		return nil, errors.New("DurableWorkflow is closed")
-	}
-	if w.specErr != nil {
-		return nil, w.specErr
-	}
-	if w.graphEntry == "" {
-		return nil, errors.New("workflow entry step is required")
 	}
 	graphJSON, err := json.Marshal(w.graphSpec())
 	if err != nil {

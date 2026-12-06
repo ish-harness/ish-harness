@@ -85,12 +85,9 @@ var request = new AgentRunRequest
 var result = ish.Run(request);
 ```
 
-`ApprovalResumeSupport.Resume(snapshotId, continueRun, executeAction)` composes
-host action and continuation callbacks around Rust-owned planning, atomic
-claims, revision-bound progress saves, and finalization. The action callback
-receives the stable idempotency key and should use it for external side effects.
-The continuation callback receives the snapshot, plan, and updated history.
-Callback failures mark the claim uncertain for explicit reconciliation.
+`ApprovalResumeSupport` exposes direct Rust persistence operations for approval
+resume claims, progress, completion, and settlement. It does not coordinate a
+host continuation or execute approved actions.
 
 Streaming yields JSON event values while the native run proceeds:
 
@@ -116,16 +113,13 @@ await foreach (var item in ish.StreamAsync(request, cancellation.Token))
   replacement, section reading, JSON projection, and patch operations.
   `SetWithRevision` and `Delete` accept expected revisions for atomic optimistic
   concurrency.
+  `ProgressiveContext` projects the Rust-generated Blackboard descriptor, and
   `AgentTools(agentName, defaultKey)` returns the shared Rust-generated
   progressive Blackboard descriptor, optionally bound to a document key.
   Set `AgentRunRequest.Context` to mount the initialized context tools
   automatically; use `AgentTools()` when composing the tool list manually.
-  `ProgressiveContext.GetTools(agentName)` returns only that descriptor,
-  matching Python's existing progressive-context convenience.
-- `DocumentIndex` wraps the same Rust retrieval engine for a standalone source,
-  with inspect, search, comparison, bounded reads, and statistics.
-- `RunnerCheckpointStore` opens a Rust SQLite persistence handle, retrieves
-  durable runner checkpoints, and performs explicit reconciliation. Use its
+- `RunnerCheckpointStore` wraps an existing Rust persistence handle for durable
+  runner checkpoint retrieval and explicit reconciliation. Use its
   `Handle` as `AgentRunRequest.PersistenceHandle` for checkpointed runs; call
   `Flush()` to drain pending durable writes.
 - `PersistenceStore` provides typed access to Rust-backed traces, spans, session
@@ -152,8 +146,7 @@ memory.Store("preferred_style", "concise", "profile");
 - `ContextCompactor` and `BM25Index` call the same Rust message compaction and
   retrieval implementations used by Python; per-document metadata stays in the
   thin language binding.
-- `ContextOffloader.Offload()` calls the Rust output offload routine also used
-  by Python's `ContextOffloadInterceptor`.
+- `ContextOffloader.Offload()` calls the shared Rust output offload operation.
 - Set `AgentRunRequest.ContextOffload` to a `ContextOffloadOptions` value to
   enable the same Rust-owned automatic tool-output offloading policy.
 - `PromptCache.MarkCacheableText()` constructs the same Rust-defined cacheable
@@ -170,24 +163,19 @@ memory.Store("preferred_style", "concise", "profile");
 - `LwwScratchpad` exposes Rust-backed last-write-wins shared state.
 - `AsyncJobStore` exposes Rust-backed durable delegation transitions and claim
   leases; the host application supplies its own task scheduler.
-- `AsyncDelegationFleet` supplies that host adapter and the same six
-  model-callable delegation tools available in Python.
-- `DurableWorkflow` runs Rust-operation-backed steps and arbitrary host
-  callbacks with `RunHostStepAsync`. Rust owns input comparison, replay and
-  approval decisions, execution claims, retry policy, and durable result
-  persistence; the callback runs in C#. Replay returns the saved result
-without invoking the callback again. Pass a `CancellationToken` to
-`RunHostStepAsync` to cancel; the step is recorded as failed and its execution
-claim is marked uncertain. Use `ExecutionClaims()` to inspect claims and
-reconcile external effects before retrying.
+- `DurableWorkflow` wraps Rust workflow graph and callback-step operations.
+  `RunHostStepAsync` passes the callback and options to Rust's durable step
+  runner, which owns replay, approval, retry, and persistence state.
+- `WorkflowCondition` builds JSON condition DTOs for Rust workflow evaluation;
+  it does not evaluate predicates in C#.
 - `EvaluationClient` exposes Rust scoring, artifact generation, quality gates,
   diffs, and persisted run history. `EvalCase` and `EvalArtifactCase` provide
-  typed assertions and captured source cases. `AgentEvaluator` runs suites
-  through a host agent callback and delegates scoring and artifact construction
-  to Rust. It also supports artifact re-execution, JSONL case files, and
-  scoreboard formatting.
+  typed assertions and captured source cases.
 - `EventBus`, `BoundedMailbox`, and `DurableMailbox` expose Rust event delivery,
   bounded quotas, durable leases, and acknowledgements.
+  `EventBus` exposes direct Rust publish, subscription, polling, history, and
+  inbox operations; host callback registration and inline publish dispatch are
+  not part of the C# surface.
 - `Sandbox` exposes Rust-backed filesystem and bounded shell-process operations,
   profile assessment, and WASI execution. `AgentTools()` returns the shared
   Rust-defined filesystem tool catalog bound to the sandbox handle for use in
@@ -198,6 +186,11 @@ reconcile external effects before retrying.
   as its working directory; it does not provide OS-level filesystem or network
   isolation. `ExecuteKernelProcess()` uses Rust's detected `sandbox-exec` or
   `bwrap` backend and fails closed when no backend is available.
+  Kernel-isolated execution disables network access when `network` is omitted;
+  pass `network: true` to opt in. Shell commands do not directly inherit
+  arbitrary application variables; they receive a reduced environment. This
+  reduces ambient credential exposure, but the shell can still inspect host
+  files and other resources, so it is not a complete secret boundary.
 - `PermissionsManager`, `DataPlanePolicy`, `SecretMasker`, and `SecurityClient`
   expose the portable Rust permission, masking, sanitization, and domain checks.
   Set `AgentRunRequest.SanitizeLiteralArguments = true` to apply the policy
@@ -207,9 +200,9 @@ reconcile external effects before retrying.
   validation for host-native HTTP servers.
   The optional `Ish.Harness.AspNetCore` project provides `AgentHttpServer`, a Kestrel
   adapter for health, run, stream, events, and approval routes. Supply host
-  callbacks through `HttpAgentAdapter`; Rust continues to own route
-  interpretation and request policy. `requestTimeout` defaults to 15 seconds
-  (minimum 100 ms) and incomplete request bodies receive HTTP 408. Only this
+  callbacks through `HttpAgentAdapter`; Rust owns route interpretation,
+  request policy, and response planning. Adapter callback failures propagate
+  through the host runtime without an SDK-selected HTTP response. Only this
   optional project requires the `Microsoft.AspNetCore.App` shared framework.
   `SecretMasker` includes session/tenant metadata, token validity and
   revocation, scoped capability registration, policy-aware resolution, and
@@ -222,8 +215,7 @@ reconcile external effects before retrying.
   normalizes callback values and validates structured output schemas.
 - `A2ARouter` and `ACPServer` use Rust-owned message/session protocol state with
   C# callbacks for endpoint and agent execution.
-- `AGUIEvent` uses Rust validation and SSE serialization; `AGUIStream` adapts
-  delivery to .NET channels.
+- `AGUIEvent` uses Rust validation and SSE serialization.
 - `NativeUtilities` exposes Rust-backed environment fingerprints, drift checks,
   secret-input schema path validation, W3C trace helpers, OpenTelemetry span
   projection/building, model temperature capability lookup, and identifier
@@ -270,4 +262,5 @@ dotnet run --project sdks/csharp/examples/IshExample.csproj
 Connector-backed setup: C#: `using var store = PersistenceStore.FromConnector(client, connector)` and `new DurableWorkflow(client, "review-42", store)`.
 
 `PutIf` revisions use `ulong?`. The legacy `Query` limit uses `int?`; implement
-`QueryWide` to receive the full unsigned 64-bit limit without narrowing.
+`QueryWide` to receive the full unsigned 64-bit limit without narrowing; it is
+required on every connector implementation.

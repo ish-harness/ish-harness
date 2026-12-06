@@ -17,20 +17,19 @@ public sealed class AgentsMdMemory : IDisposable
 
     public string Load()
     {
-        EnsureOpen();
-        return _client.Call("agents_md.load", new { handle = _handle }).GetProperty("content").GetString() ?? "";
+        return _client.Call("agents_md.load", new { handle = _handle }).GetProperty("content").GetString()!;
     }
 
     public void Append(string content)
     {
-        EnsureOpen();
         _client.Call("agents_md.append", new { handle = _handle, content });
     }
 
-    public void AppendPitfall(string pitfall, string context = "")
+    public void AppendPitfall(string pitfall, string? context = null)
     {
-        EnsureOpen();
-        _client.Call("agents_md.append_pitfall", new { handle = _handle, pitfall, context });
+        var request = new Dictionary<string, object?> { ["handle"] = _handle, ["pitfall"] = pitfall };
+        if (context is not null) request["context"] = context;
+        _client.Call("agents_md.append_pitfall", request);
     }
 
     public void Dispose()
@@ -39,6 +38,4 @@ public sealed class AgentsMdMemory : IDisposable
         _client.Call("handle.close", new { handle = _handle });
         _disposed = true;
     }
-
-    private void EnsureOpen() => ObjectDisposedException.ThrowIf(_disposed, this);
 }

@@ -2,7 +2,7 @@ use super::{
     handles::{DurableStateBinding, UniversalHandleRegistry},
     next_handle,
 };
-use crate::context::{ContextEntry, ContextStore};
+use crate::context::{ContextEntry, ContextStore, DocumentIndex};
 use crate::memory::{AgentsMdMemory, MemoryEntry, MemoryStore};
 use crate::protocols::{
     context_check_storage_path, context_read_file, context_write_file, offload_large_output,
@@ -276,11 +276,102 @@ fn prompt_projection_value(value: &Value, nested: bool) -> String {
     }
 }
 
+fn document_queries(args: &Value) -> Vec<(String, String)> {
+    args.get("queries")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|query| {
+            (
+                query
+                    .get("label")
+                    .and_then(Value::as_str)
+                    .unwrap_or("query")
+                    .to_string(),
+                query
+                    .get("query")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string(),
+            )
+        })
+        .collect()
+}
+
+fn dispatch_document_index(
+    op: &str,
+    args: &Value,
+    reg: &UniversalHandleRegistry,
+) -> Result<Value, String> {
+    match op {
+        "document_index.create" => {
+            let source = args
+                .get("source")
+                .and_then(Value::as_str)
+                .ok_or("source must be a string")?;
+            let format_hint = args.get("format_hint").and_then(Value::as_str);
+            let handle = next_handle("document_index");
+            reg.document_indexes
+                .insert(handle.clone(), DocumentIndex::new(source, format_hint));
+            Ok(json!({"handle": handle}))
+        }
+        "document_index.inspect"
+        | "document_index.search"
+        | "document_index.compare"
+        | "document_index.read"
+        | "document_index.stats" => {
+            let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
+            let index = reg
+                .document_indexes
+                .get(handle)
+                .ok_or("Invalid document index handle")?;
+            let output = match op {
+                "document_index.inspect" => index.inspect(),
+                "document_index.search" => {
+                    let query = args.get("query").and_then(Value::as_str).unwrap_or("");
+                    index.search(query, optional_usize(args, "limit", 6)?)
+                }
+                "document_index.compare" => index.compare(
+                    &document_queries(args),
+                    optional_usize(args, "limit_each", 1)?,
+                ),
+                "document_index.read" => {
+                    let start_line = optional_usize(args, "start_line", 1)?;
+                    let end_line = optional_usize_value(args, "end_line")?;
+                    let path = args.get("path").and_then(Value::as_str);
+                    let full = args.get("full").and_then(Value::as_bool).unwrap_or(false);
+                    index
+                        .read(start_line, end_line, path, full)
+                        .map_err(|error| error.to_string())?
+                }
+                "document_index.stats" => {
+                    return serde_json::from_str(&index.stats_json())
+                        .map_err(|error| error.to_string());
+                }
+                _ => unreachable!("document index operation was already matched"),
+            };
+            Ok(json!({"output": output}))
+        }
+        _ => unreachable!("document index operation was already matched"),
+    }
+}
+
 pub(super) fn dispatch(
     op: &str,
     args: &Value,
     reg: &UniversalHandleRegistry,
 ) -> Option<Result<Value, String>> {
+    if matches!(
+        op,
+        "document_index.create"
+            | "document_index.inspect"
+            | "document_index.search"
+            | "document_index.compare"
+            | "document_index.read"
+            | "document_index.stats"
+    ) {
+        return Some(dispatch_document_index(op, args, reg));
+    }
     if !matches!(
         op,
         "context.create"
@@ -508,26 +599,7 @@ pub(super) fn dispatch(
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
                 let context = reg.contexts.get(handle).ok_or("Invalid context handle")?;
                 let key = args.get("key").and_then(Value::as_str).unwrap_or("");
-                let queries = args
-                    .get("queries")
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .map(|query| {
-                        (
-                            query
-                                .get("label")
-                                .and_then(Value::as_str)
-                                .unwrap_or("query")
-                                .to_string(),
-                            query
-                                .get("query")
-                                .and_then(Value::as_str)
-                                .unwrap_or("")
-                                .to_string(),
-                        )
-                    })
-                    .collect::<Vec<_>>();
+                let queries = document_queries(args);
                 let limit = optional_usize(args, "limit_each", 1)?;
                 Ok(
                     json!({"output": context.document_compare(key, &queries, limit).map_err(|e| e.to_string())?}),
@@ -2310,6 +2382,81 @@ mod tests {
             &registry,
         );
         assert_eq!(stats["format"], "yaml");
+    }
+
+    #[test]
+    fn document_index_preserves_retrieval_state_until_the_handle_closes() {
+        let invoke = |operation: &str, request: Value| -> Value {
+            serde_json::from_str(&super::super::ish_invoke_json(
+                operation,
+                &request.to_string(),
+            ))
+            .unwrap()
+        };
+        let source = "service:\n  name: ledger\n  retries: 4\n";
+        let created = invoke("document_index.create", json!({"source": source}));
+        let handle = created["data"]["handle"].as_str().unwrap();
+        let index = json!({"handle": handle});
+
+        let inspected = invoke("document_index.inspect", index.clone());
+        assert!(inspected["data"]["output"]
+            .as_str()
+            .unwrap()
+            .contains("format=yaml"));
+        let searched = invoke(
+            "document_index.search",
+            json!({"handle": handle, "query": "ledger"}),
+        );
+        assert!(searched["data"]["output"]
+            .as_str()
+            .unwrap()
+            .contains("ledger"));
+        let compared = invoke(
+            "document_index.compare",
+            json!({"handle": handle, "queries": [{"label": "name", "query": "ledger"}]}),
+        );
+        assert!(compared["data"]["output"]
+            .as_str()
+            .unwrap()
+            .contains("name:"));
+        let read = invoke(
+            "document_index.read",
+            json!({"handle": handle, "path": "service.name"}),
+        );
+        assert_eq!(read["data"]["output"], "path=service.name\n\"ledger\"");
+        assert_eq!(
+            invoke(
+                "document_index.read",
+                json!({"handle": handle, "full": true})
+            )["data"]["output"],
+            source
+        );
+        assert_eq!(
+            invoke(
+                "document_index.search",
+                json!({"handle": handle, "query": "ledger", "limit": -1}),
+            )["error"],
+            "limit must be a non-negative integer"
+        );
+
+        let stats = invoke("document_index.stats", index.clone());
+        assert_eq!(stats["data"]["inspect_calls"], 1);
+        assert_eq!(stats["data"]["search_calls"], 2);
+        assert_eq!(stats["data"]["read_calls"], 2);
+        assert_eq!(stats["data"]["full_read_calls"], 1);
+
+        assert_eq!(
+            invoke("handle.close", index.clone())["data"]["closed"],
+            true
+        );
+        assert_eq!(
+            invoke("handle.close", index.clone())["data"]["closed"],
+            false
+        );
+        assert_eq!(
+            invoke("document_index.stats", index)["error"],
+            "Invalid document index handle"
+        );
     }
 
     #[test]

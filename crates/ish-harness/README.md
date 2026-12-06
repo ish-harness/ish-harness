@@ -14,6 +14,18 @@ store.set("goal", json!("Verify Rust parity"), "host", "", None);
 
 See the [Rust quickstart](https://ish-harness.github.io/docs/getting-started/rust) and [repository README](https://github.com/ish-harness/ish-harness) for full setup and examples.
 
+## Run one headless task
+
+The `ish` binary is a small Rust-only task runner, separate from `ish-server`
+(the Control Plane service). Build from a source checkout with
+`cargo run --release -p ish-harness --bin ish -- run --model gpt-4o-mini
+--workspace . --mode readonly --task "Summarize this project"`. Set
+`OPENAI_API_KEY`; use `OPENAI_BASE_URL` for an OpenAI-compatible endpoint. The
+`readonly` default mounts read-only workspace tools. `--mode auto` enables file
+changes and host-shell execution, which is not restricted to the workspace at
+the operating-system level. See the root README for task-file input and the
+complete safety scope.
+
 ## Attach sandbox tools to an agent
 
 `AgentBuilder::sandbox` mounts the same Rust-defined filesystem and process
@@ -42,5 +54,10 @@ let agent = Agent::builder(Arc::new(model))
 
 The filesystem boundary applies to sandbox file operations. The `execute`
 tool runs a shell with the workspace as its working directory; it is not an OS
-filesystem sandbox. Use the kernel/WASI sandbox APIs when process isolation is
-required.
+filesystem sandbox. Shell processes inherit only a small environment allowlist,
+not arbitrary application variables. This reduces direct credential exposure,
+but is not a complete secret boundary because a shell can inspect other host
+resources. The one-shot CLI has no interactive approval mode. Kernel-isolated
+execution denies network access unless explicitly enabled, but its current
+profiles still allow reads from the host filesystem. Use WASI or a container/VM
+with minimal mounts when untrusted code must not read host files or secrets.

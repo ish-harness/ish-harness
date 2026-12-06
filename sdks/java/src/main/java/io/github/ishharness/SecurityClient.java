@@ -23,7 +23,7 @@ public final class SecurityClient {
   }
 
   public String sanitize(String payload) {
-    return sanitize(payload, true, true);
+    return call("security.sanitize", Map.of("payload", payload)).path("sanitized").asText();
   }
 
   public boolean checkDomain(String url, List<String> allowedDomains, boolean defaultAllow) {
@@ -35,7 +35,7 @@ public final class SecurityClient {
   }
 
   public boolean checkDomain(String url) {
-    return checkDomain(url, List.of(), false);
+    return call("security.check_domain", Map.of("url", url)).path("allowed").asBoolean();
   }
 
   private JsonNode call(String operation, Object payload) {

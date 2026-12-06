@@ -1,98 +1,51 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import java.util.Iterator;
-import java.util.NoSuchElementException;
-import java.util.Objects;
-import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.LinkedBlockingQueue;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 
-/** Host queue adapter for AG-UI events; event validation and SSE encoding stay in Rust. */
+/** Shared Rust AG-UI stream with FIFO delivery. */
 public final class AGUIStream implements AutoCloseable {
-  private static final Object CLOSED = new Object();
   private final IshClient client;
-  private final BlockingQueue<Object> queue = new LinkedBlockingQueue<>();
-  private volatile boolean closed;
+  private final String handle;
 
-  /**
-   * Creates a host-side event queue using shared Rust validation and encoding.
-   *
-   * @param client shared runtime client
-   */
   public AGUIStream(IshClient client) {
-    this.client = Objects.requireNonNull(client, "client");
+    this.client = client;
+    handle = client.invoke("agui.stream.create", JsonNodeFactory.instance.objectNode())
+        .path("handle").asText();
   }
 
-  /**
-   * Validates and queues one event for consumers of this stream.
-   *
-   * @param eventType event type
-   * @param data event payload
-   */
-  public synchronized void emit(String eventType, JsonNode data) {
-    if (closed) throw new IllegalStateException("AG-UI stream is closed");
-    queue.add(new AGUIEvent(client, eventType, data));
+  public double emit(String eventType, JsonNode data) {
+    return emit(eventType, data, null);
   }
 
-  public synchronized void close() {
-    if (!closed) {
-      closed = true;
-      queue.add(CLOSED);
-    }
+  public double emit(String eventType, JsonNode data, Double timestamp) {
+    var request = JsonNodeFactory.instance.objectNode()
+        .put("handle", handle)
+        .put("event_type", eventType)
+        .put("timestamp", timestamp);
+    request.set("data", data);
+    return client.invoke("agui.stream.emit", request).path("timestamp").asDouble();
   }
 
-  /**
-   * Returns a blocking iterable that ends after the stream is closed.
-   *
-   * @return a blocking iterable of queued events
-   */
-  public Iterable<AGUIEvent> events() {
-    return () ->
-        new Iterator<>() {
-          private Object next;
-          private boolean loaded;
-
-          @Override
-          public boolean hasNext() {
-            if (!loaded) {
-              try {
-                next = queue.take();
-                loaded = true;
-              } catch (InterruptedException error) {
-                Thread.currentThread().interrupt();
-                throw new IllegalStateException("Interrupted waiting for AG-UI event", error);
-              }
-              if (next == CLOSED) queue.offer(CLOSED);
-            }
-            return next != CLOSED;
-          }
-
-          @Override
-          public AGUIEvent next() {
-            if (!hasNext()) throw new NoSuchElementException();
-            loaded = false;
-            return (AGUIEvent) next;
-          }
-        };
+  public JsonNode receive() {
+    return receive(0);
   }
 
-  /**
-   * Returns queued events encoded as server-sent-event records.
-   *
-   * @return an iterable of SSE-encoded events
-   */
-  public Iterable<String> sseStream() {
-    return () ->
-        new Iterator<>() {
-          private final Iterator<AGUIEvent> events = AGUIStream.this.events().iterator();
+  /** Read the next event, optionally waiting for an emit or finish. */
+  public JsonNode receive(long timeoutMillis) {
+    return client.invoke("agui.stream.receive", JsonNodeFactory.instance.objectNode()
+        .put("handle", handle)
+        .put("timeout_ms", timeoutMillis));
+  }
 
-          public boolean hasNext() {
-            return events.hasNext();
-          }
+  /** Finish the stream. Queued events remain available to receive. */
+  public void finish() {
+    client.invoke("agui.stream.close", JsonNodeFactory.instance.objectNode().put("handle", handle));
+  }
 
-          public String next() {
-            return events.next().toSse();
-          }
-        };
+  /** Release the stream handle and discard any unread events. */
+  @Override
+  public void close() {
+    client.invoke("handle.close", JsonNodeFactory.instance.objectNode().put("handle", handle));
   }
 }

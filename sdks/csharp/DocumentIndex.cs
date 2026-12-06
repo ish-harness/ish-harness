@@ -2,27 +2,54 @@ using System.Text.Json;
 
 namespace Ish.Harness;
 
-/// <summary>Standalone Rust-backed progressive index for one document.</summary>
+/// <summary>A standalone Rust index for an immutable document source.</summary>
 public sealed class DocumentIndex : IDisposable
 {
-    private readonly ContextStore _context;
-    public string Key { get; }
+    private readonly IshClient _client;
+    private readonly string _handle;
 
-    public DocumentIndex(IshClient client, string source)
+    public DocumentIndex(IshClient client, string source, string? formatHint = null)
     {
-        ArgumentNullException.ThrowIfNull(client);
-        ArgumentNullException.ThrowIfNull(source);
-        _context = new ContextStore(client);
-        Key = "document";
-        _context.Set(Key, source);
+        _client = client ?? throw new ArgumentNullException(nameof(client));
+        var request = new Dictionary<string, object?> { ["source"] = source };
+        if (formatHint is not null) request["format_hint"] = formatHint;
+        _handle = _client.Call("document_index.create", request).GetProperty("handle").GetString()!;
     }
 
-    public string Inspect() => _context.InspectDocument(Key);
-    public string Search(string query, int limit = 6) => _context.SearchDocument(Key, query, limit);
-    public string Compare(IEnumerable<(string Label, string Query)> queries, int limitEach = 1) =>
-        _context.CompareDocument(Key, queries, limitEach);
-    public string Read(int startLine = 1, int? endLine = null, string? path = null, bool full = false) =>
-        _context.ReadDocument(Key, startLine, endLine, path, full);
-    public JsonElement Stats() => _context.DocumentStats(Key);
-    public void Dispose() => _context.Dispose();
+    public string Inspect() => Output("document_index.inspect", new { handle = _handle });
+
+    public string Search(string query, int? limit = null)
+    {
+        var request = new Dictionary<string, object?> { ["handle"] = _handle, ["query"] = query };
+        if (limit.HasValue) request["limit"] = limit.Value;
+        return Output("document_index.search", request);
+    }
+
+    public string Compare(IEnumerable<(string Label, string Query)> queries, int? limitEach = null)
+    {
+        var request = new Dictionary<string, object?>
+        {
+            ["handle"] = _handle,
+            ["queries"] = queries.Select(item => new { label = item.Label, query = item.Query }),
+        };
+        if (limitEach.HasValue) request["limit_each"] = limitEach.Value;
+        return Output("document_index.compare", request);
+    }
+
+    public string Read(int? startLine = null, int? endLine = null, string? path = null, bool? full = null)
+    {
+        var request = new Dictionary<string, object?> { ["handle"] = _handle };
+        if (startLine.HasValue) request["start_line"] = startLine.Value;
+        if (endLine.HasValue) request["end_line"] = endLine.Value;
+        if (path is not null) request["path"] = path;
+        if (full.HasValue) request["full"] = full.Value;
+        return Output("document_index.read", request);
+    }
+
+    public JsonElement Stats() => _client.Call("document_index.stats", new { handle = _handle });
+
+    public void Dispose() => _client.Call("handle.close", new { handle = _handle });
+
+    private string Output(string operation, object request) =>
+        _client.Call(operation, request).GetProperty("output").GetString()!;
 }

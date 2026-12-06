@@ -1,4 +1,4 @@
-use crate::context::ContextStore;
+use crate::context::{ContextStore, DocumentIndex};
 use crate::data_plane::{BlobTable, ObjectTable};
 use crate::events::{BoundedMailbox, EventBus, SqliteMailbox};
 use crate::interceptors::{CycleDetector, GuardrailChecker, MetricsAccumulator};
@@ -92,6 +92,7 @@ pub struct UniversalHandleRegistry {
     pub(crate) workflow_positions:
         DashMap<String, crate::workflows::sequence::WorkflowStepPositions>,
     pub contexts: DashMap<String, ContextStore>,
+    pub(crate) document_indexes: DashMap<String, DocumentIndex>,
     pub context_persistence: DashMap<String, DurableStateBinding>,
     pub memories: DashMap<String, MemoryStore>,
     pub memory_persistence: DashMap<String, DurableStateBinding>,
@@ -106,6 +107,7 @@ pub struct UniversalHandleRegistry {
     pub guardrails: DashMap<String, GuardrailChecker>,
     pub async_jobs: DashMap<String, AsyncJobStore>,
     pub a2a_logs: DashMap<String, A2AMessageLog>,
+    pub(super) agui_streams: DashMap<String, Arc<super::agui::AguiStream>>,
     pub acp_managers: DashMap<String, AcpSessionManager>,
     pub mcp_clients: DashMap<String, Arc<NativeMcpClient>>,
     /// Rust monotonic clocks held across host agent callbacks for evaluation.
@@ -133,6 +135,7 @@ impl Default for UniversalHandleRegistry {
             workflow_stores: DashMap::new(),
             workflow_positions: DashMap::new(),
             contexts: DashMap::new(),
+            document_indexes: DashMap::new(),
             context_persistence: DashMap::new(),
             memories: DashMap::new(),
             memory_persistence: DashMap::new(),
@@ -147,12 +150,22 @@ impl Default for UniversalHandleRegistry {
             guardrails: DashMap::new(),
             async_jobs: DashMap::new(),
             a2a_logs: DashMap::new(),
+            agui_streams: DashMap::new(),
             acp_managers: DashMap::new(),
             mcp_clients: DashMap::new(),
             eval_timers: DashMap::new(),
             eval_runs: DashMap::new(),
             eval_run_count: AtomicUsize::new(0),
         }
+    }
+}
+
+impl UniversalHandleRegistry {
+    /// Register a reference to an existing Rust metrics accumulator.
+    pub fn register_metrics(&self, metrics: MetricsAccumulator) -> String {
+        let handle = super::next_handle("metrics");
+        self.metrics.insert(handle.clone(), metrics);
+        handle
     }
 }
 
@@ -178,6 +191,7 @@ enum HandleKind {
     WorkflowStore,
     WorkflowPositions,
     Context,
+    DocumentIndex,
     Memory,
     Bm25,
     Scratchpad,
@@ -190,6 +204,7 @@ enum HandleKind {
     Guardrail,
     AsyncJobs,
     A2A,
+    AguiStream,
     Acp,
     McpClient,
 }
@@ -210,6 +225,7 @@ fn handle_kind(handle: &str) -> Option<HandleKind> {
         ("workflow_store_", HandleKind::WorkflowStore),
         ("workflow_positions_", HandleKind::WorkflowPositions),
         ("context_", HandleKind::Context),
+        ("document_index_", HandleKind::DocumentIndex),
         ("mem_", HandleKind::Memory),
         ("bm25_", HandleKind::Bm25),
         ("scratch_", HandleKind::Scratchpad),
@@ -222,6 +238,7 @@ fn handle_kind(handle: &str) -> Option<HandleKind> {
         ("guardrail_", HandleKind::Guardrail),
         ("async_jobs_", HandleKind::AsyncJobs),
         ("a2a_", HandleKind::A2A),
+        ("agui_stream_", HandleKind::AguiStream),
         ("acp_", HandleKind::Acp),
         ("mcp_client_", HandleKind::McpClient),
     ]
@@ -293,6 +310,7 @@ pub(super) fn close_registered_handle(
             reg.context_persistence.remove(handle);
             reg.contexts.remove(handle).is_some()
         }
+        HandleKind::DocumentIndex => reg.document_indexes.remove(handle).is_some(),
         HandleKind::Memory => {
             reg.memory_persistence.remove(handle);
             reg.memories.remove(handle).is_some()
@@ -315,6 +333,14 @@ pub(super) fn close_registered_handle(
         HandleKind::Guardrail => reg.guardrails.remove(handle).is_some(),
         HandleKind::AsyncJobs => reg.async_jobs.remove(handle).is_some(),
         HandleKind::A2A => reg.a2a_logs.remove(handle).is_some(),
+        HandleKind::AguiStream => {
+            if let Some((_, stream)) = reg.agui_streams.remove(handle) {
+                stream.dispose();
+                true
+            } else {
+                false
+            }
+        }
         HandleKind::Acp => reg.acp_managers.remove(handle).is_some(),
         HandleKind::McpClient => {
             if let Some((_, client)) = reg.mcp_clients.remove(handle) {

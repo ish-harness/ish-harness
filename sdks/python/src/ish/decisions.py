@@ -8,13 +8,13 @@ from ish import _ish_core
 
 
 class DecisionsClient:
-    def __init__(self, *, provider: str = "openai", model: str = "gpt-4o-mini",
+    def __init__(self, *, provider: str | None = None, model: str | None = None,
                  base_url: str | None = None, api_key: str | None = None, **options: Any):
         # Omit core defaults so Rust remains their sole source of truth.
         self._defaults = dict(options)
-        if provider != "openai":
+        if provider is not None:
             self._defaults["provider"] = provider
-        if model != "gpt-4o-mini":
+        if model is not None:
             self._defaults["model"] = model
         if base_url is not None:
             self._defaults["base_url"] = base_url

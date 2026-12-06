@@ -43,30 +43,28 @@ public class OTelInterceptor implements AutoCloseable {
     this.client = Objects.requireNonNull(client, "client");
     this.options = Objects.requireNonNull(options, "options");
     Map<String, Object> request = new LinkedHashMap<>();
-    request.put("preset", preset);
-    request.put("endpoint", options.endpoint());
-    request.put("headers", options.headers());
-    request.put("api_key", apiKey);
-    request.put("secret_key", secretKey);
-    request.put("service_name", options.serviceName());
-    request.put("trace_export_data", options.traceExportData());
-    request.put("export_to_memory", options.exportToMemory() ? true : null);
-    request.put("disabled", options.disabled() ? true : null);
+    if (preset != null) request.put("preset", preset);
+    if (options.endpoint() != null) request.put("endpoint", options.endpoint());
+    if (options.headers() != null) request.put("headers", options.headers());
+    if (apiKey != null) request.put("api_key", apiKey);
+    if (secretKey != null) request.put("secret_key", secretKey);
+    if (options.serviceName() != null) request.put("service_name", options.serviceName());
+    if (options.traceExportData() != null) request.put("trace_export_data", options.traceExportData());
+    if (options.exportToMemory()) request.put("export_to_memory", true);
+    if (options.disabled()) request.put("disabled", true);
     Duration exportTimeout = options.exportTimeout();
-    request.put(
-        "export_timeout",
-        exportTimeout == null || exportTimeout.isNegative() || exportTimeout.isZero()
-            ? null
-            : exportTimeout.getSeconds() + exportTimeout.getNano() / 1_000_000_000.0);
-    request.put("genai", genai ? true : null);
+    if (exportTimeout != null)
+      request.put("export_timeout", exportTimeout.getSeconds() + exportTimeout.getNano() / 1_000_000_000.0);
+    if (genai) request.put("genai", true);
     this.handle = client.invoke("otel.exporter.create", JSON.valueToTree(request)).path("handle").asText();
   }
 
+  public String handle() {
+    return handle;
+  }
+
   public JsonNode onLifecycle(JsonNode request) {
-    if (closed) return null;
-    try {
-      client.invoke("otel.exporter.on_lifecycle", JSON.valueToTree(Map.of("handle", handle, "request", request)));
-    } catch (Throwable ignored) { /* Export errors never affect the run. */ }
+    client.invoke("otel.exporter.on_lifecycle", JSON.valueToTree(Map.of("handle", handle, "request", request)));
     return null;
   }
 
@@ -79,8 +77,7 @@ public class OTelInterceptor implements AutoCloseable {
 
   @Override public void close() {
     if (closed) return;
-    try { client.invoke("handle.close", JSON.valueToTree(Map.of("handle", handle))); }
-    catch (Throwable ignored) { }
+    client.invoke("handle.close", JSON.valueToTree(Map.of("handle", handle)));
     closed = true;
   }
 }

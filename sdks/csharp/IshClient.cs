@@ -17,13 +17,13 @@ public delegate ValueTask<object?> HostModelProvider(JsonElement request, Cancel
 public sealed class ContextOffloadOptions
 {
     [JsonPropertyName("max_bytes")]
-    public int MaxBytes { get; init; } = 10_240;
+    public int? MaxBytes { get; init; }
 
     [JsonPropertyName("offload_dir")]
-    public string OffloadDirectory { get; init; } = ".offload";
+    public string? OffloadDirectory { get; init; }
 
     [JsonPropertyName("preview_chars")]
-    public int PreviewChars { get; init; } = 500;
+    public int? PreviewChars { get; init; }
 }
 
 /// <summary>Calls the Rust ISH runtime through its stable C ABI.</summary>
@@ -68,7 +68,6 @@ public sealed class IshClient : IDisposable
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            ArgumentException.ThrowIfNullOrWhiteSpace(operation);
             var json = JsonSerializer.Serialize(payload ?? new { }, JsonDefaults.Options);
             return ParseEnvelope(_native.Call(operation, json));
         }
@@ -377,8 +376,8 @@ public sealed class IshClient : IDisposable
         var root = document.RootElement;
         if (!root.TryGetProperty("ok", out var ok) || ok.ValueKind != JsonValueKind.True)
         {
-            var message = root.TryGetProperty("error", out var error) ? error.GetString() : "Unknown ISH error.";
-            throw new IshException(message ?? "Unknown ISH error.", json);
+            var message = root.GetProperty("error").GetString();
+            throw new IshException(message!, json);
         }
         if (!root.TryGetProperty("data", out var data))
             throw new IshException("ISH returned a successful envelope without a data field.", json);
@@ -396,22 +395,17 @@ public sealed class IshClient : IDisposable
     internal AgentRunRequest PrepareAgentRequest(AgentRunRequest request)
     {
         var context = request.ResolveContext(this);
-        var configuredSubagents = request.Subagents ?? [];
+        var configuredSubagents = request.Subagents ?? Array.Empty<AgentSubagent>();
         var hostSubagents = configuredSubagents.Where(subagent => subagent.HostExecute is not null).ToArray();
         var rustSubagents = configuredSubagents.Where(subagent => subagent.HostExecute is null).ToArray();
-        var hostDescriptors = hostSubagents.Select(subagent => new
+        var hostDescriptors = hostSubagents.Select(subagent =>
         {
-            name = subagent.Name,
-            description = subagent.Description ?? "",
-            return_direct = subagent.ReturnDirect == true,
-            requires_approval = subagent.RequiresApproval == true,
+            var descriptor = new Dictionary<string, object?> { ["name"] = subagent.Name };
+            if (subagent.Description is not null) descriptor["description"] = subagent.Description;
+            if (subagent.ReturnDirect.HasValue) descriptor["return_direct"] = subagent.ReturnDirect.Value;
+            if (subagent.RequiresApproval.HasValue) descriptor["requires_approval"] = subagent.RequiresApproval.Value;
+            return descriptor;
         }).ToArray();
-        var contextHostEntries = context is null ? [] : (request.ContextKeys ?? [])
-            .Select(key => context.TryGetHostValue(key, out var value)
-                ? new { key, text = value?.ToString() ?? "" }
-                : null)
-            .Where(entry => entry is not null)
-            .ToArray();
         var toolDescriptors = (request.Tools ?? [])
             .Select(tool => JsonSerializer.SerializeToElement(tool, JsonDefaults.Options))
             .ToArray();
@@ -428,7 +422,6 @@ public sealed class IshClient : IDisposable
             skill_catalog_handle = request.SkillCatalogHandle,
             context_handle = context?.Handle,
             context_keys = context is null ? null : request.ContextKeys,
-            context_host_entries = contextHostEntries,
             context_storage_dir = context?.StorageDirectory,
         });
         var tools = JsonSerializer.Deserialize<AgentTool[]>(planned.GetProperty("tools").GetRawText(), JsonDefaults.Options)
@@ -454,11 +447,11 @@ public sealed class IshClient : IDisposable
                         // callbacks. Use a short-lived client for the Rust task-argument normalization.
                         using var callbackClient = new IshClient(_nativeLibraryPath);
                         var normalized = callbackClient.Call("subagent.task.normalize", new { arguments });
-                        var childName = normalized.GetProperty("subagent_name").GetString() ?? "";
+                        var childName = normalized.GetProperty("subagent_name").GetString()!;
                         if (!hostByName.TryGetValue(childName, out var child) || child.HostExecute is null)
                             return callbackClient.Call("subagent.task.schema", new
                                 { host_subagents = hostDescriptors, unknown_name = childName })
-                                .GetProperty("unknown_message").GetString() ?? "";
+                                .GetProperty("unknown_message").GetString()!;
                         return await child.HostExecute(normalized, cancellationToken).ConfigureAwait(false);
                     },
                 };
@@ -473,13 +466,15 @@ public sealed class IshClient : IDisposable
             Context = context,
             Tools = tools,
             Subagents = plannedSubagents,
-            SystemPrompt = planned.GetProperty("system_prompt").GetString() ?? "",
+            SystemPrompt = planned.GetProperty("system_prompt").GetString()!,
         };
     }
 
-    private static string SerializeAgentRequest(AgentRunRequest request)
+    internal static string SerializeAgentRequest(AgentRunRequest request)
     {
-        return JsonSerializer.Serialize(request, JsonDefaults.Options);
+        var json = JsonSerializer.SerializeToNode(request, JsonDefaults.Options)?.AsObject()
+            ?? throw new IshException("Could not serialize agent request.");
+        return json.ToJsonString(JsonDefaults.Options);
     }
 
     internal static class JsonDefaults
@@ -631,26 +626,18 @@ public sealed class IshClient : IDisposable
             CancellationToken cancellationToken, HostModelProvider? modelProvider = null)
         {
             using var body = new Utf8(payload);
-            Exception? callbackFailure = null;
             LifecycleCallback? onLifecycle = lifecycle is null ? null : (nint request, out nint result, nint _) =>
             {
                 result = 0;
-                var bestEffortLifecycleFailure = false;
                 try
                 {
-                    using var parsed = JsonDocument.Parse(Marshal.PtrToStringUTF8(request) ?? "{}");
-                    bestEffortLifecycleFailure = parsed.RootElement.TryGetProperty("event", out var eventName) &&
-                        eventName.GetString() is "model_chunk" or "model_error";
+                    using var parsed = JsonDocument.Parse(Marshal.PtrToStringUTF8(request)!);
                     var replacement = lifecycle(parsed.RootElement.Clone());
                     if (replacement is null) return 1;
                     result = Marshal.StringToCoTaskMemUTF8(replacement.Value.GetRawText());
                     return 0;
                 }
-                catch (Exception error)
-                {
-                    if (!bestEffortLifecycleFailure) callbackFailure = error;
-                    return -1;
-                }
+                catch { return -1; }
             };
             LifecycleFreeCallback? freeLifecycle = onLifecycle is null ? null : (result, _) => Marshal.FreeCoTaskMem(result);
             PolicyDecisionCallback? onPolicy = evaluate is null ? null : (nint request, out nint result, nint _) =>
@@ -658,11 +645,11 @@ public sealed class IshClient : IDisposable
                 result = 0;
                 try
                 {
-                    using var parsed = JsonDocument.Parse(Marshal.PtrToStringUTF8(request) ?? "{}");
+                    using var parsed = JsonDocument.Parse(Marshal.PtrToStringUTF8(request)!);
                     result = Marshal.StringToCoTaskMemUTF8(evaluate(parsed.RootElement.Clone()).GetRawText());
                     return 0;
                 }
-                catch (Exception error) { callbackFailure = error; return -1; }
+                catch { return -1; }
             };
             PolicyDecisionFreeCallback? freePolicy = onPolicy is null ? null : (result, _) => Marshal.FreeCoTaskMem(result);
             ToolCallback? onTool = dispatch is null ? null : CreateToolCallback(dispatch);
@@ -672,7 +659,7 @@ public sealed class IshClient : IDisposable
                 result = 0;
                 try
                 {
-                    using var parsed = JsonDocument.Parse(Marshal.PtrToStringUTF8(request) ?? "{}");
+                    using var parsed = JsonDocument.Parse(Marshal.PtrToStringUTF8(request)!);
                     var modelResponse = modelProvider(parsed.RootElement.Clone(), cancellationToken)
                         .AsTask().GetAwaiter().GetResult();
                     result = Marshal.StringToCoTaskMemUTF8(JsonSerializer.Serialize(modelResponse, JsonDefaults.Options));
@@ -680,7 +667,6 @@ public sealed class IshClient : IDisposable
                 }
                 catch (Exception error)
                 {
-                    callbackFailure = error;
                     result = Marshal.StringToCoTaskMemUTF8(error.Message);
                     return -1;
                 }
@@ -718,7 +704,6 @@ public sealed class IshClient : IDisposable
                     : _runCallbacksV2(body.Pointer, 0, policy, freePolicyPtr,
                         tool, freeToolPtr, lifecyclePtr, freeLifecyclePtr, 0);
                 var result = TakeResponse(response);
-                if (callbackFailure is not null) throw PolicyCallbackException(callbackFailure, "ISH callback failed");
                 return result;
             }
             finally
@@ -737,31 +722,23 @@ public sealed class IshClient : IDisposable
             HostModelProvider? modelProvider = null)
         {
             using var body = new Utf8(payload);
-            Exception? callbackFailure = null;
             StreamCallback events = (json, _) =>
             {
-                try { onEvent(Marshal.PtrToStringUTF8(json) ?? "null"); }
-                catch (Exception error) { callbackFailure ??= error; }
+                try { onEvent(Marshal.PtrToStringUTF8(json)!); }
+                catch { }
             };
             LifecycleCallback? onLifecycle = lifecycle is null ? null : (nint request, out nint result, nint _) =>
             {
                 result = 0;
-                var bestEffortLifecycleFailure = false;
                 try
                 {
-                    using var parsed = JsonDocument.Parse(Marshal.PtrToStringUTF8(request) ?? "{}");
-                    bestEffortLifecycleFailure = parsed.RootElement.TryGetProperty("event", out var eventName) &&
-                        eventName.GetString() is "model_chunk" or "model_error";
+                    using var parsed = JsonDocument.Parse(Marshal.PtrToStringUTF8(request)!);
                     var replacement = lifecycle(parsed.RootElement.Clone());
                     if (replacement is null) return 1;
                     result = Marshal.StringToCoTaskMemUTF8(replacement.Value.GetRawText());
                     return 0;
                 }
-                catch (Exception error)
-                {
-                    if (!bestEffortLifecycleFailure) callbackFailure ??= error;
-                    return -1;
-                }
+                catch { return -1; }
             };
             LifecycleFreeCallback? freeLifecycle = onLifecycle is null ? null : (result, _) => Marshal.FreeCoTaskMem(result);
             PolicyDecisionCallback? onPolicy = evaluate is null ? null : (nint request, out nint result, nint _) =>
@@ -769,11 +746,11 @@ public sealed class IshClient : IDisposable
                 result = 0;
                 try
                 {
-                    using var parsed = JsonDocument.Parse(Marshal.PtrToStringUTF8(request) ?? "{}");
+                    using var parsed = JsonDocument.Parse(Marshal.PtrToStringUTF8(request)!);
                     result = Marshal.StringToCoTaskMemUTF8(evaluate(parsed.RootElement.Clone()).GetRawText());
                     return 0;
                 }
-                catch (Exception error) { callbackFailure ??= error; return -1; }
+                catch { return -1; }
             };
             PolicyDecisionFreeCallback? freePolicy = onPolicy is null ? null : (result, _) => Marshal.FreeCoTaskMem(result);
             ToolCallback? onTool = dispatch is null ? null : CreateToolCallback(dispatch);
@@ -783,7 +760,7 @@ public sealed class IshClient : IDisposable
                 result = 0;
                 try
                 {
-                    using var parsed = JsonDocument.Parse(Marshal.PtrToStringUTF8(request) ?? "{}");
+                    using var parsed = JsonDocument.Parse(Marshal.PtrToStringUTF8(request)!);
                     var modelResponse = modelProvider(parsed.RootElement.Clone(), cancellationToken)
                         .AsTask().GetAwaiter().GetResult();
                     result = Marshal.StringToCoTaskMemUTF8(JsonSerializer.Serialize(modelResponse, JsonDefaults.Options));
@@ -791,7 +768,6 @@ public sealed class IshClient : IDisposable
                 }
                 catch (Exception error)
                 {
-                    callbackFailure = error;
                     result = Marshal.StringToCoTaskMemUTF8(error.Message);
                     return -1;
                 }
@@ -829,7 +805,6 @@ public sealed class IshClient : IDisposable
                     : _streamCallbacksV2(body.Pointer, events, 0, policy,
                         freePolicyPtr, tool, freeToolPtr, lifecyclePtr, freeLifecyclePtr, 0);
                 var result = TakeResponse(response);
-                if (callbackFailure is not null) throw new IshException("ISH callback failed", callbackFailure);
                 return result;
             }
             finally
@@ -845,20 +820,18 @@ public sealed class IshClient : IDisposable
         public string RunWithPolicy(string payload, Func<JsonElement, bool> authorize)
         {
             using var body = new Utf8(payload);
-            Exception? callbackFailure = null;
             PolicyCallback callback = (request, _) =>
             {
                 try
                 {
-                    using var parsed = JsonDocument.Parse(Marshal.PtrToStringUTF8(request) ?? "{}");
+                    using var parsed = JsonDocument.Parse(Marshal.PtrToStringUTF8(request)!);
                     return authorize(parsed.RootElement.Clone()) ? 1 : 0;
                 }
-                catch (Exception error) { callbackFailure = error; return -1; }
+                catch { return -1; }
             };
             try
             {
                 var response = TakeResponse(_runWithPolicy(body.Pointer, callback, 0));
-                if (callbackFailure is not null) throw PolicyCallbackException(callbackFailure);
                 return response;
             }
             finally { GC.KeepAlive(callback); }
@@ -868,15 +841,14 @@ public sealed class IshClient : IDisposable
             CancellationToken cancellationToken)
         {
             using var body = new Utf8(payload);
-            Exception? callbackFailure = null;
             PolicyCallback callback = (request, _) =>
             {
                 try
                 {
-                    using var parsed = JsonDocument.Parse(Marshal.PtrToStringUTF8(request) ?? "{}");
+                    using var parsed = JsonDocument.Parse(Marshal.PtrToStringUTF8(request)!);
                     return authorize(parsed.RootElement.Clone()) ? 1 : 0;
                 }
-                catch (Exception error) { callbackFailure = error; return -1; }
+                catch { return -1; }
             };
             var token = _cancelNew();
             if (token == 0) throw new IshException("Could not allocate a native cancellation token.");
@@ -884,7 +856,6 @@ public sealed class IshClient : IDisposable
             try
             {
                 var result = TakeResponse(_runWithPolicyCancelable(body.Pointer, callback, 0, token));
-                if (callbackFailure is not null) throw PolicyCallbackException(callbackFailure);
                 return result;
             }
             finally
@@ -897,20 +868,19 @@ public sealed class IshClient : IDisposable
             CancellationToken cancellationToken)
         {
             using var body = new Utf8(payload);
-            Exception? callbackFailure = null;
             StreamCallback events = (json, _) =>
             {
-                try { onEvent(Marshal.PtrToStringUTF8(json) ?? "null"); }
-                catch (Exception error) { callbackFailure ??= error; }
+                try { onEvent(Marshal.PtrToStringUTF8(json)!); }
+                catch { }
             };
             PolicyCallback policy = (request, _) =>
             {
                 try
                 {
-                    using var parsed = JsonDocument.Parse(Marshal.PtrToStringUTF8(request) ?? "{}");
+                    using var parsed = JsonDocument.Parse(Marshal.PtrToStringUTF8(request)!);
                     return authorize(parsed.RootElement.Clone()) ? 1 : 0;
                 }
-                catch (Exception error) { callbackFailure ??= error; return -1; }
+                catch { return -1; }
             };
             nint token = 0;
             CancellationTokenRegistration registration = default;
@@ -926,7 +896,6 @@ public sealed class IshClient : IDisposable
                 }
                 else response = _streamWithPolicy(body.Pointer, events, policy, 0);
                 var result = TakeResponse(response);
-                if (callbackFailure is not null) throw new IshException("ISH callback failed", callbackFailure);
                 return result;
             }
             finally
@@ -941,17 +910,16 @@ public sealed class IshClient : IDisposable
             CancellationToken cancellationToken, Func<string, JsonElement, string>? dispatch = null)
         {
             using var body = new Utf8(payload);
-            Exception? callbackFailure = null;
             PolicyDecisionCallback callback = (nint request, out nint result, nint _) =>
             {
                 result = 0;
                 try
                 {
-                    using var parsed = JsonDocument.Parse(Marshal.PtrToStringUTF8(request) ?? "{}");
+                    using var parsed = JsonDocument.Parse(Marshal.PtrToStringUTF8(request)!);
                     result = Marshal.StringToCoTaskMemUTF8(evaluate(parsed.RootElement.Clone()).GetRawText());
                     return 0;
                 }
-                catch (Exception error) { callbackFailure = error; return -1; }
+                catch { return -1; }
             };
             PolicyDecisionFreeCallback freeResult = (result, _) => Marshal.FreeCoTaskMem(result);
             ToolCallback? toolCallback = dispatch is null ? null : CreateToolCallback(dispatch);
@@ -973,9 +941,7 @@ public sealed class IshClient : IDisposable
                 else response = toolCallback is null
                     ? _runWithPolicyDecision(body.Pointer, callback, freeResult, 0)
                     : _runWithPolicyDecisionAndTools(body.Pointer, callback, freeResult, toolCallback, freeTool!, 0);
-                var result = TakeResponse(response);
-                if (callbackFailure is not null) throw PolicyCallbackException(callbackFailure);
-                return result;
+                return TakeResponse(response);
             }
             finally
             {
@@ -990,22 +956,21 @@ public sealed class IshClient : IDisposable
             Func<string, JsonElement, string>? dispatch = null)
         {
             using var body = new Utf8(payload);
-            Exception? callbackFailure = null;
             StreamCallback events = (json, _) =>
             {
-                try { onEvent(Marshal.PtrToStringUTF8(json) ?? "null"); }
-                catch (Exception error) { callbackFailure ??= error; }
+                try { onEvent(Marshal.PtrToStringUTF8(json)!); }
+                catch { }
             };
             PolicyDecisionCallback callback = (nint request, out nint result, nint _) =>
             {
                 result = 0;
                 try
                 {
-                    using var parsed = JsonDocument.Parse(Marshal.PtrToStringUTF8(request) ?? "{}");
+                    using var parsed = JsonDocument.Parse(Marshal.PtrToStringUTF8(request)!);
                     result = Marshal.StringToCoTaskMemUTF8(evaluate(parsed.RootElement.Clone()).GetRawText());
                     return 0;
                 }
-                catch (Exception error) { callbackFailure ??= error; return -1; }
+                catch { return -1; }
             };
             PolicyDecisionFreeCallback freeResult = (result, _) => Marshal.FreeCoTaskMem(result);
             ToolCallback? toolCallback = dispatch is null ? null : CreateToolCallback(dispatch);
@@ -1028,7 +993,6 @@ public sealed class IshClient : IDisposable
                     ? _streamWithPolicyDecision(body.Pointer, events, callback, freeResult, 0)
                     : _streamWithPolicyDecisionAndTools(body.Pointer, events, callback, freeResult, toolCallback, freeTool!, 0);
                 var result = TakeResponse(response);
-                if (callbackFailure is not null) throw PolicyCallbackException(callbackFailure);
                 return result;
             }
             finally
@@ -1080,7 +1044,7 @@ public sealed class IshClient : IDisposable
             using var body = new Utf8(payload);
             StreamCallback eventCallback = (eventJson, _) =>
             {
-                try { onEvent(Marshal.PtrToStringUTF8(eventJson) ?? "null"); } catch { }
+                try { onEvent(Marshal.PtrToStringUTF8(eventJson)!); } catch { }
             };
             var toolCallback = CreateToolCallback(dispatch);
             var free = new ToolResultFreeCallback((result, _) => Marshal.FreeCoTaskMem(result));
@@ -1101,8 +1065,8 @@ public sealed class IshClient : IDisposable
             {
                 try
                 {
-                    var name = Marshal.PtrToStringUTF8(toolName) ?? "";
-                    using var argumentsDocument = JsonDocument.Parse(Marshal.PtrToStringUTF8(argumentsJson) ?? "{}");
+                    var name = Marshal.PtrToStringUTF8(toolName)!;
+                    using var argumentsDocument = JsonDocument.Parse(Marshal.PtrToStringUTF8(argumentsJson)!);
                     var output = dispatch(name, argumentsDocument.RootElement.Clone());
                     result = Marshal.StringToCoTaskMemUTF8(output);
                     return 0;
@@ -1158,21 +1122,27 @@ public sealed class IshClient : IDisposable
                 resultPtr = 0;
                 try
                 {
-                    using var request = JsonDocument.Parse(Marshal.PtrToStringUTF8(requestPtr) ?? "{}");
+                    using var request = JsonDocument.Parse(Marshal.PtrToStringUTF8(requestPtr)!);
                     var root = request.RootElement;
-                    var collection = root.TryGetProperty("collection", out var collectionNode) ? collectionNode.GetString()! : "";
-                    var key = root.TryGetProperty("key", out var keyNode) ? keyNode.GetString()! : "";
                     var op = root.GetProperty("op").GetString();
-                    string response = op switch
+                    string response;
+                    if (op == "workflow_adapter")
                     {
-                        "workflow_adapter" => DispatchWorkflowAdapter(workflowAdapter ?? throw new InvalidOperationException("WorkflowPersistenceAdapter is required"), root),
-                        "get" => connector!.Get(collection, key)?.GetRawText() ?? "null",
-                        "put" => PutAndNull(connector!, collection, key, root.GetProperty("record")),
-                        "put_if" => JsonSerializer.Serialize(connector!.PutIf(collection, key, root.GetProperty("record"), root.TryGetProperty("expected_revision", out var rev) && rev.ValueKind == JsonValueKind.Number ? rev.GetUInt64() : null)),
-                        "query" => JsonSerializer.Serialize(connector!.QueryWide(collection, root.GetProperty("filters"), root.TryGetProperty("order_by", out var order) && order.ValueKind == JsonValueKind.String ? order.GetString() : null, root.GetProperty("descending").GetBoolean(), root.TryGetProperty("limit", out var limit) && limit.ValueKind == JsonValueKind.Number ? limit.GetUInt64() : null), JsonDefaults.Options),
-                        "delete" => JsonSerializer.Serialize(connector!.Delete(collection, key)),
-                        _ => throw new InvalidOperationException($"Unknown storage operation '{op}'.")
-                    };
+                        response = DispatchWorkflowAdapter(workflowAdapter ?? throw new InvalidOperationException("WorkflowPersistenceAdapter is required"), root);
+                    }
+                    else
+                    {
+                        var collection = root.GetProperty("collection").GetString()!;
+                        response = op switch
+                        {
+                            "get" => connector!.Get(collection, root.GetProperty("key").GetString()!)?.GetRawText() ?? "null",
+                            "put" => PutAndNull(connector!, collection, root.GetProperty("key").GetString()!, root.GetProperty("record")),
+                            "put_if" => JsonSerializer.Serialize(connector!.PutIf(collection, root.GetProperty("key").GetString()!, root.GetProperty("record"), root.TryGetProperty("expected_revision", out var rev) && rev.ValueKind == JsonValueKind.Number ? rev.GetUInt64() : null)),
+                            "query" => JsonSerializer.Serialize(connector!.QueryWide(collection, root.GetProperty("filters"), root.TryGetProperty("order_by", out var order) && order.ValueKind == JsonValueKind.String ? order.GetString() : null, root.GetProperty("descending").GetBoolean(), root.TryGetProperty("limit", out var limit) && limit.ValueKind == JsonValueKind.Number ? limit.GetUInt64() : null), JsonDefaults.Options),
+                            "delete" => JsonSerializer.Serialize(connector!.Delete(collection, root.GetProperty("key").GetString()!)),
+                            _ => throw new InvalidOperationException($"Unknown storage operation '{op}'.")
+                        };
+                    }
                     resultPtr = Marshal.StringToCoTaskMemUTF8(response);
                     return 0;
                 }
@@ -1194,7 +1164,7 @@ public sealed class IshClient : IDisposable
                 var envelope = TakeResponse(_openStorageConnector(options.Pointer, state.Callback, state.Release, state.Close, GCHandle.ToIntPtr(gcHandle)));
                 using var parsed = JsonDocument.Parse(envelope);
                 if (!parsed.RootElement.TryGetProperty("ok", out var ok) || !ok.GetBoolean())
-                    throw new IshException(parsed.RootElement.TryGetProperty("error", out var error) ? error.GetString() ?? "Storage connector registration failed." : "Storage connector registration failed.");
+                    throw new IshException(parsed.RootElement.GetProperty("error").GetString()!);
                 return parsed.RootElement.GetProperty("data").GetProperty("handle").GetString()!;
             }
             catch
@@ -1228,20 +1198,10 @@ public sealed class IshClient : IDisposable
             CancellationToken cancellationToken)
         {
             using var request = new Utf8(requestJson);
-            Exception? callbackFailure = null;
             var callback = CreateToolCallback((name, arguments) =>
             {
-                try
-                {
-                    var output = step(name, arguments, cancellationToken).GetAwaiter().GetResult();
-                    callbackFailure = null;
-                    return output.GetRawText();
-                }
-                catch (Exception error)
-                {
-                    callbackFailure = error;
-                    throw;
-                }
+                var output = step(name, arguments, cancellationToken).GetAwaiter().GetResult();
+                return output.GetRawText();
             });
             var free = new ToolResultFreeCallback((result, _) => Marshal.FreeCoTaskMem(result));
             var token = cancellationToken.CanBeCanceled ? _cancelNew() : 0;
@@ -1253,13 +1213,6 @@ public sealed class IshClient : IDisposable
             try
             {
                 var response = TakeResponse(_workflowCallbackStepRun(request.Pointer, callback, free, 0, token));
-                using var parsed = JsonDocument.Parse(response);
-                if (parsed.RootElement.TryGetProperty("ok", out var ok) && !ok.GetBoolean())
-                {
-                    if (cancellationToken.IsCancellationRequested)
-                        throw new OperationCanceledException(cancellationToken);
-                    if (callbackFailure is not null) throw callbackFailure;
-                }
                 return response;
             }
             finally
@@ -1286,7 +1239,7 @@ public sealed class IshClient : IDisposable
             using var body = new Utf8(payload);
             StreamCallback callback = (eventJson, _) =>
             {
-                try { onEvent(Marshal.PtrToStringUTF8(eventJson) ?? "null"); }
+                try { onEvent(Marshal.PtrToStringUTF8(eventJson)!); }
                 catch { /* Managed exceptions must not unwind through native code. */ }
             };
             if (!cancellationToken.CanBeCanceled)
@@ -1316,11 +1269,6 @@ public sealed class IshClient : IDisposable
             try { return Marshal.PtrToStringUTF8(response) ?? throw new IshException("ISH returned invalid UTF-8."); }
             finally { _free(response); }
         }
-
-        private static IshException PolicyCallbackException(Exception error, string label = "ISH policy callback failed") =>
-            error.Message.StartsWith("StreamCancelled:", StringComparison.Ordinal)
-                ? new IshException(error.Message)
-                : new IshException(label, error);
 
         private static nint Load(string? explicitPath)
         {
@@ -1360,40 +1308,12 @@ public sealed class IshException : Exception
 
 public sealed record AgentRunRequest : IDisposable
 {
-    private sealed class ContextLifetime
-    {
-        public readonly object Gate = new();
-        public ContextStore? Store;
-        public bool Disposed;
-    }
+    // Context is caller-owned and is never allocated as a side effect of
+    // PassByReference. Keep IDisposable for source compatibility; there is no
+    // request-owned native resource to release.
+    internal ContextStore? ResolveContext(IshClient client) => Context;
 
-    // Records are copied by `with`; sharing this owner keeps prepared copies
-    // tied to the same implicit Rust handle and disposal state.
-    private readonly ContextLifetime _contextLifetime = new();
-
-    internal ContextStore? ResolveContext(IshClient client)
-    {
-        lock (_contextLifetime.Gate)
-        {
-            ObjectDisposedException.ThrowIf(_contextLifetime.Disposed, this);
-            if (Context is not null) return Context;
-            if (PassByReference != true) return null;
-            return _contextLifetime.Store ??= new ContextStore(client);
-        }
-    }
-
-    /// <summary>Closes a context store implicitly created for pass-by-reference mode.</summary>
-    /// <remarks>Explicitly supplied ContextStore instances remain owned by the caller.</remarks>
-    public void Dispose()
-    {
-        lock (_contextLifetime.Gate)
-        {
-            if (_contextLifetime.Disposed) return;
-            _contextLifetime.Disposed = true;
-            _contextLifetime.Store?.Dispose();
-            _contextLifetime.Store = null;
-        }
-    }
+    public void Dispose() { }
 
     public AgentModel? Model { get; init; }
     public string? SkillCatalogHandle { get; init; }
@@ -1469,6 +1389,7 @@ public sealed record AgentRunRequest : IDisposable
     public string? DataPolicyHandle { get; init; }
     public string? SecretMaskerHandle { get; init; }
     public JsonElement? DataPlanePolicy { get; init; }
+    public IReadOnlyList<LifecycleObserver>? LifecycleObservers { get; init; }
     /// <summary>Optional shared Rust model/tool lifecycle callback.</summary>
     [JsonIgnore]
     public LifecycleHook? Lifecycle { get; init; }
@@ -1481,6 +1402,10 @@ public sealed record AgentRunRequest : IDisposable
     [JsonExtensionData]
     public IDictionary<string, JsonElement>? AdditionalProperties { get; init; }
 }
+
+/// <summary>One ordered Rust-owned observability sink.</summary>
+public sealed record LifecycleObserver(string Kind, string Handle,
+    IReadOnlyList<string>? Events = null, IReadOnlyList<string>? EntityTypes = null);
 
 /// <summary>A portable child agent executed by the Rust runner.</summary>
 public sealed record AgentSubagent
@@ -1507,7 +1432,7 @@ public sealed record AgentSubagent
 public sealed record AgentModel
 {
     public string? Provider { get; init; }
-    public string Name { get; init; } = "gpt-4o-mini";
+    public string? Name { get; init; }
     public string? BaseUrl { get; init; }
     public string? ApiKey { get; init; }
     public double? Temperature { get; init; }

@@ -20,7 +20,7 @@ async-iterable events.
 The Rust operation client can access shared features already implemented in
 the ABI, including context, skills, workflow steps, persistence, evaluation,
 MCP protocol operations, and sandbox operations. Typed composition helpers are available through the SDK facade. The Rust ABI schema catalog
-currently describes 208 of the 361 declared operations. All declared
+currently describes 219 of the 372 declared operations. All declared
 operations remain callable with `invoke()`; `validate()` reports whether a
 schema is available for the selected operation. Host model adapters and
 transport integrations remain language-specific bridges; shared execution and
@@ -76,32 +76,23 @@ prompts, standard `SKILL.md` search-path loading, and safe reference-file access
 to `Agent` to compose shared skill and memory operations without host callbacks.
 `MemoryStore` wraps Rust-scoped memory storage, lookup, search, formatted
 `recall_memory` output, the compact system-prompt index, and clearing.
-`ContextStore` exposes shared context CRUD, progressive document retrieval, and
+`ContextStore` exposes shared JSON context CRUD, progressive document retrieval, and
 the Rust batch document comparison, line/byte slicing, regex grep, append,
 line replacement, section reading, JSON projection, and patch operations.
 `set(..., { expectedRev })` and `delete(key, expectedRev?)` support atomic
 optimistic concurrency through Rust; `set` returns the resulting revision.
-`DocumentIndex` provides the standalone source-at-construction interface for
-inspect, search, labeled comparison, bounded reads, and retrieval statistics.
 `ContextStore.agentTools(agentName, defaultKey)` supplies the Rust-generated
 progressive Blackboard descriptor, with an optional default document key.
 Pass a `ContextStore` as `Agent`'s `context` option to mount its context tools
 automatically; use `agentTools()` when composing descriptors manually.
-`ProgressiveContext(context, defaultKey).getTools(agentName)` returns only that
-Blackboard tool, matching Python's existing `ProgressiveContext.get_tools()`.
-`ContextOffloader.offload()` uses the same Rust output offload routine as
-Python's `ContextOffloadInterceptor`.
+`ContextOffloader.offload()` uses the shared Rust output offload operation.
 Set `AgentOptions.context_offload` to `true` or provide `{ max_bytes,
 offload_dir, preview_chars }` to let the shared Rust runner replace large tool
 observations with an artifact reference and bounded preview.
 
-`ApprovalResumeSupport.resume(snapshotId, { executeAction, continueRun })`
-uses Rust for plan validation, atomic claiming, revision-bound progress saves,
-and finalization. `executeAction` receives the planned action including its
-stable idempotency key; the application should honor that key for external
-side effects. `continueRun` receives the persisted snapshot, plan, and updated
-history so it can resume the same configured `Agent`. Callback failures leave
-the claim marked uncertain for explicit reconciliation.
+`ApprovalResumeSupport` exposes the Rust approval resume begin, progress-save,
+and finish operations. The TypeScript SDK does not coordinate resume execution;
+that callback-driven state machine is a future Rust migration.
 `markPromptCacheable()` creates the ephemeral-cache text block through Rust,
 matching Python's `mark_prompt_cacheable()` helper.
 `PromptAssembler` uses Rust to combine base instructions, subagent descriptions,
@@ -117,12 +108,13 @@ guardrail components. `Plan.agentTools()` returns Rust's handle-bound
 `ObjectTable` and `BlobTable` wrap the shared binary storage operations.
 `LwwScratchpad` wraps last-write-wins shared state and merge operations.
 `AsyncJobStore` exposes durable delegation job transitions and worker leases
-through the shared Rust state machine; task scheduling remains an SDK adapter.
-`AsyncDelegationFleet` provides that host adapter and registers the same
-launch/check/update/cancel/list/reconcile tools as Python.
+through direct Rust operations. The TypeScript SDK does not provide a worker
+fleet that sequences callbacks and job transitions; that coordinator is a
+future Rust migration.
 `DurableWorkflow` supports both Rust-operation-backed steps and
 `runHostStep(name, input, callback, options)` for arbitrary host-language
-callbacks. Rust owns input comparison, replay and approval decisions,
+callbacks. It returns Rust's raw step outcome (`status`, `output`, and related
+fields). Rust owns input comparison, replay and approval decisions,
 execution claims, retry policy, and durable result persistence; the callback
 itself runs in TypeScript. Replay returns the stored output without calling
 the callback again. Pass `signal` in the options to cancel a running callback;
@@ -153,10 +145,9 @@ memory.store("preferred_style", "concise", "profile");
 ```
 `EvaluationClient` exposes Rust scoring, artifact generation, quality gates,
 diffs, and persisted run history, with typed `EvalCase` inputs and
-`EvalArtifactCase` captured sources. `AgentEvaluator` runs suites with bounded
-concurrency, delegates scoring and artifact construction to Rust, and can save
-captured runs. It also supports artifact re-execution, JSONL case files, and
-scoreboard formatting. `EventBus`, `BoundedMailbox`, and
+`EvalArtifactCase` captured sources. It exposes the Rust evaluation operations
+for preparing, recording, and finishing runs; callback-driven suite execution
+is a future Rust migration. `EventBus`, `BoundedMailbox`, and
 `DurableMailbox` expose Rust event delivery and mailbox state, including
 bounded quotas, durable leases, and acknowledgements. `Sandbox` wraps Rust
 filesystem operations, bounded shell-process execution with timeout and
@@ -171,16 +162,15 @@ and 512 MiB; caller-supplied limits are strict and zero disables that limit. Pro
 execution uses the sandbox root as its working directory; it is not an OS-level
 filesystem or network isolation boundary. `executeKernelProcess()` requests the
 Rust-detected `sandbox-exec` or `bwrap` backend and fails closed when neither is
-available; it can also disable network access.
+available; network access is disabled when the `network` option is omitted.
+Set `network: true` to opt in. Shell commands do not directly inherit arbitrary
+application variables; they receive a reduced environment. This reduces
+ambient credential exposure, but the shell can still inspect host files and
+other resources, so it is not a complete secret boundary.
 `PermissionsManager`, `DataPlanePolicy`, `SecretMasker`, and `SecurityClient`
 wrap the portable Rust permission, masking, sanitization, and domain checks.
 `HttpServerPolicy` exposes Rust's shared remote-bind, bearer-token, and
 request-body-size checks for host-native HTTP server integrations.
-`AgentHttpServer` provides a Node HTTP adapter for health, run, stream, events,
-and approval routes. Supply host callbacks with `HttpAgentAdapter`; route
-interpretation and request policy remain in Rust. `HttpServerOptions.requestTimeoutMs`
-configures the request-body deadline (default 15,000 ms, minimum 100 ms); an
-incomplete body receives HTTP 408.
 `SecretMasker` also exposes session/tenant metadata, token validity and
 revocation, scoped capability registration, policy-aware resolution, and
 recursive JSON unmasking using the same Rust capability checks as Python.
@@ -193,8 +183,9 @@ by Rust. `handleRequest` supports embedding in a host server and `runStdio`
 provides a newline-delimited stdio adapter.
 `A2ARouter` and `ACPServer` use Rust-owned message/session protocol state and
 language-specific callbacks for endpoint and agent execution.
-`AGUIEvent` validates and serializes events in Rust; `AGUIStream` provides the
-Node.js async-iterable delivery adapter.
+`AGUIEvent` validates and serializes events in Rust. The SDK does not provide a
+separate AG-UI event queue; applications can pass these event DTOs to their
+chosen host transport.
 `captureEnvironmentFingerprint`, `verifyEnvironmentIntegrity`, and
 `acceptsSecretPath` are typed entry points to the shared Rust file-drift and
 secret-schema checks. `parseTraceContext`, `deriveChildTraceContext`,
@@ -210,7 +201,8 @@ block the Node.js event loop while the Rust runner waits on a model or tool:
 ```ts
 import { Agent } from "ish-harness";
 
-const agent = new Agent({
+const agent = new Agent();
+const request = {
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   tools: [{
     name: "double",
@@ -222,12 +214,12 @@ const agent = new Agent({
     },
     execute: async ({ value }) => Number(value) * 2,
   }],
-});
+};
 
-const result = await agent.run("Double 21", {}, AbortSignal.timeout(30_000));
+const result = await agent.run("Double 21", request, AbortSignal.timeout(30_000));
 console.log(result.content);
 
-for await (const event of agent.stream("Double 21")) {
+for await (const event of agent.stream("Double 21", request)) {
   console.log(event.event_type, event.data);
 }
 ```
@@ -255,7 +247,8 @@ Set `return_direct: true` to return the child answer without another parent
 model call when it is the only configured child.
 
 ```ts
-const reviewer = new Agent({
+const reviewer = new Agent();
+const reviewRequest = {
   model: "gpt-4o-mini",
   tools: [lookupTool],
   subagents: [{
@@ -266,7 +259,8 @@ const reviewer = new Agent({
     max_turns: 6,
     return_direct: true,
   }],
-});
+};
+const review = await reviewer.run("Review the records", reviewRequest);
 ```
 
 Run `npm run build` before packing so the exported JavaScript and declarations

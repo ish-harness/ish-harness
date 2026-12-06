@@ -1,4 +1,4 @@
-import copy, dataclasses, json, time
+import copy, json
 
 
 def _tc(fn, hdl=lambda _e: None, exc=BaseException):
@@ -88,7 +88,6 @@ class ChatMessage(_BaseTypeMixin):
 class ModelResponse(_BaseTypeMixin):
     content: Optional[str] = None
     tool_calls: list[ToolCall] = field(default_factory=list)
-    usage: Optional[dict[str, Any]] = None
     prompt_tokens: int = 0
     completion_tokens: int = 0
     model: str = ""
@@ -105,27 +104,6 @@ class ModelResponse(_BaseTypeMixin):
             "tool_calls",
             [ToolCall(**tc) if isinstance(tc, dict) else tc for tc in self.tool_calls],
         )
-        if self.usage:
-            self.prompt_tokens, self.cached_prompt_tokens = (
-                self.prompt_tokens or self.usage.get("prompt_tokens", 0),
-                self.cached_prompt_tokens or self.usage.get("cached_prompt_tokens", 0),
-            )
-            self.cache_write_tokens, self.completion_tokens = (
-                self.cache_write_tokens or self.usage.get("cache_write_tokens", 0),
-                self.completion_tokens or self.usage.get("completion_tokens", 0),
-            )
-            self.reasoning_tokens = self.reasoning_tokens or self.usage.get(
-                "reasoning_tokens", 0
-            )
-        else:
-            self.usage = {
-                "prompt_tokens": self.prompt_tokens,
-                "cached_prompt_tokens": self.cached_prompt_tokens,
-                "cache_write_tokens": self.cache_write_tokens,
-                "completion_tokens": self.completion_tokens,
-                "reasoning_tokens": self.reasoning_tokens,
-                "total_tokens": self.prompt_tokens + self.completion_tokens,
-            }
 
 
 @dataclass(slots=True)
@@ -138,26 +116,14 @@ class LifecycleContext(_BaseTypeMixin):
     input_payload: Any = None
     output_payload: Any = None
     error: Optional[str] = None
-    start_time: float = field(default_factory=time.perf_counter)
+    start_time: Optional[float] = None
     end_time: Optional[float] = None
     duration_ms: Optional[float] = None
     metadata: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self):
-        _tc(
-            lambda: setattr(self, "entity_type", EntityType(self.entity_type)),
-            lambda _e: None,
-            ValueError,
-        ) if isinstance(self.entity_type, str) else None
-
-    complete = lambda self, output=None, error=None: (
-        setattr(self, "end_time", time.perf_counter()),
-        setattr(self, "duration_ms", (self.end_time - self.start_time) * 1000.0),
-        setattr(self, "error", str(error))
-        if error is not None
-        else setattr(self, "output_payload", output),
-        None,
-    )[-1]
+        if isinstance(self.entity_type, str):
+            self.entity_type = EntityType(self.entity_type)
     output = property(
         lambda self: self.output_payload,
         lambda self, val: (setattr(self, "output_payload", val), None)[-1],
@@ -176,7 +142,6 @@ class AgentResult(_BaseTypeMixin):
     completion_tokens: int = 0
     total_cost_usd: float = 0.0
     cost_is_estimate: bool = True
-    data: Optional[Any] = None
     model_usages: list[dict[str, Any]] = field(default_factory=list)
     verification: dict[str, Any] = field(default_factory=dict)
     cost_estimate_complete: bool = True
@@ -227,7 +192,6 @@ class CircularDelegationError(RuntimeError):
 class StreamEvent(_BaseTypeMixin):
     event_type: str
     data: Any
-    timestamp: float = field(default_factory=time.time)
     event_id: Optional[str] = None
     trace_id: Optional[str] = None
     session_id: Optional[str] = None
@@ -237,7 +201,6 @@ class StreamEvent(_BaseTypeMixin):
         payload = {
             "event": self.event_type,
             "data": self.data,
-            "timestamp": self.timestamp,
             **{
                 key: value
                 for key, value in {
@@ -267,89 +230,3 @@ class StreamEvent(_BaseTypeMixin):
         if not response.get("ok"):
             raise ValueError(response.get("error", "Rust SSE encoding failed"))
         return response["data"]["record"]
-
-
-extract_schema_for_type = lambda target_type: (
-    (s := target_type.model_json_schema())
-    if hasattr(target_type, "model_json_schema")
-    and callable(target_type.model_json_schema)
-    else (
-        (
-            tm := {
-                int: "integer",
-                float: "number",
-                str: "string",
-                bool: "boolean",
-                list: "array",
-                dict: "object",
-            }
-        ),
-        (
-            props := (
-                {
-                    f.name: {"type": tm.get(f.type, "string")}
-                    for f in dataclasses.fields(target_type)
-                }
-                if dataclasses.is_dataclass(target_type)
-                else {
-                    k: {"type": tm.get(v, "string")}
-                    for k, v in target_type.__annotations__.items()
-                }
-            )
-        ),
-        (
-            req := (
-                [
-                    f.name
-                    for f in dataclasses.fields(target_type)
-                    if f.default is dataclasses.MISSING
-                    and f.default_factory is dataclasses.MISSING
-                ]
-                if dataclasses.is_dataclass(target_type)
-                else list(target_type.__annotations__.keys())
-            )
-        ),
-        (
-            s := {
-                "type": "object",
-                "properties": props,
-                "required": req,
-                "title": getattr(target_type, "__name__", "StructuredOutput"),
-            }
-        ),
-    )
-    if dataclasses.is_dataclass(target_type) or hasattr(target_type, "__annotations__")
-    else (
-        s := {
-            "type": "object",
-            "title": getattr(target_type, "__name__", str(target_type)),
-        }
-    ),
-    (s, json.dumps(s, indent=2)),
-)[-1]
-
-
-def parse_structured_output(target_type: type, content: str) -> Any:
-    data = json.loads(_ish_core.extract_structured_json_py(content))
-    if hasattr(target_type, "model_validate") and callable(target_type.model_validate):
-        return target_type.model_validate(data)
-    if dataclasses.is_dataclass(target_type):
-        return (
-            target_type(
-                **{
-                    k: v
-                    for k, v in data.items()
-                    if k in {f.name for f in dataclasses.fields(target_type)}
-                }
-            )
-            if isinstance(data, dict)
-            else target_type(data)
-        )
-    if isinstance(target_type, type) and issubclass(target_type, dict):
-        return data
-    if callable(target_type):
-        try:
-            return target_type(**data) if isinstance(data, dict) else target_type(data)
-        except Exception:
-            return data
-    return data

@@ -6,13 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"maps"
-	"net"
-	"net/http"
-	"os"
-	"strings"
-	"sync"
 	"time"
 )
 
@@ -38,15 +31,6 @@ type PolicyDecision struct {
 	SanitizedPayload *string `json:"sanitized_payload,omitempty"`
 }
 
-// DataPlanePolicyError indicates a host data-plane callback or normalization failure.
-type DataPlanePolicyError struct {
-	Message string
-	Cause   error
-}
-
-func (e *DataPlanePolicyError) Error() string { return e.Message }
-func (e *DataPlanePolicyError) Unwrap() error { return e.Cause }
-
 // PermissionsManager wraps Rust's permissions.* rule evaluator.
 type PermissionsManager struct {
 	client *IshClient
@@ -58,7 +42,10 @@ func NewPermissionsManager(client *IshClient, rules []PermissionRule, defaultMod
 	if client == nil {
 		return nil, errors.New("client must not be nil")
 	}
-	payload := map[string]any{"rules": rules}
+	payload := map[string]any{}
+	if rules != nil {
+		payload["rules"] = rules
+	}
 	if defaultMode != "" {
 		payload["default_mode"] = defaultMode
 	}
@@ -70,9 +57,6 @@ func NewPermissionsManager(client *IshClient, rules []PermissionRule, defaultMod
 }
 
 func (p *PermissionsManager) Explain(operation string, path string) (map[string]any, error) {
-	if p.closed {
-		return nil, errors.New("PermissionsManager is closed")
-	}
 	return p.client.Invoke("permissions.check", map[string]any{"handle": p.Handle, "operation": operation, "path": path})
 }
 
@@ -86,9 +70,6 @@ func (p *PermissionsManager) Check(operation string, path string) (bool, error) 
 }
 
 func (p *PermissionsManager) CheckFileTool(toolName string, path string) (*bool, error) {
-	if p.closed {
-		return nil, errors.New("PermissionsManager is closed")
-	}
 	res, err := p.client.Invoke("permissions.check_file_tool", map[string]any{"handle": p.Handle, "tool_name": toolName, "path": path})
 	if err != nil {
 		return nil, err
@@ -101,9 +82,6 @@ func (p *PermissionsManager) CheckFileTool(toolName string, path string) (*bool,
 }
 
 func (p *PermissionsManager) ExplainFileTool(toolName string, path string) (map[string]any, bool, error) {
-	if p.closed {
-		return nil, false, errors.New("PermissionsManager is closed")
-	}
 	res, err := p.client.Invoke("permissions.explain_file_tool", map[string]any{"handle": p.Handle, "tool_name": toolName, "path": path})
 	if err != nil {
 		return nil, false, err
@@ -113,9 +91,6 @@ func (p *PermissionsManager) ExplainFileTool(toolName string, path string) (map[
 }
 
 func (p *PermissionsManager) CheckToolCall(toolName string, inputPayload map[string]any) (map[string]any, error) {
-	if p.closed {
-		return nil, errors.New("PermissionsManager is closed")
-	}
 	return p.client.Invoke("permissions.check_tool_call", map[string]any{"handle": p.Handle, "tool_name": toolName, "input_payload": inputPayload})
 }
 
@@ -140,17 +115,12 @@ func NewDataPlanePolicy(client *IshClient, rules []RegisterAccessRule, defaultMo
 	if client == nil {
 		return nil, errors.New("client must not be nil")
 	}
-	if rules == nil {
-		rules = []RegisterAccessRule{}
+	payload := map[string]any{"mask_secrets": maskSecrets, "mask_pii": maskPII}
+	if rules != nil {
+		payload["rules"] = rules
 	}
-	if customPatterns == nil {
-		customPatterns = [][]string{}
-	}
-	payload := map[string]any{
-		"rules":           rules,
-		"mask_secrets":    maskSecrets,
-		"mask_pii":        maskPII,
-		"custom_patterns": customPatterns,
+	if customPatterns != nil {
+		payload["custom_patterns"] = customPatterns
 	}
 	if defaultMode != "" {
 		payload["default_mode"] = defaultMode
@@ -167,55 +137,11 @@ func (d *DataPlanePolicy) hasCustomEngine() bool {
 }
 
 func (d *DataPlanePolicy) evaluateHostCallback(request map[string]any) (any, error) {
-	if d.closed {
-		return nil, &DataPlanePolicyError{Message: "DataPlanePolicy is closed"}
-	}
-	if d.policyEngine == nil {
-		return nil, &DataPlanePolicyError{Message: "No custom policy engine is configured"}
-	}
-	res, err := d.policyEngine(request)
-	if err != nil {
-		if action, _ := request["action"].(string); action == "authorize" && !strings.HasPrefix(err.Error(), "StreamCancelled:") {
-			return false, nil
-		}
-		return nil, &DataPlanePolicyError{Message: "Custom policy callback failed", Cause: err}
-	}
-	return res, nil
+	return d.policyEngine(request)
 }
 
-func (d *DataPlanePolicy) Check(agentName string, sourceTool string, targetTool string, payload string) (bool, error) {
-	if d.closed {
-		return false, errors.New("DataPlanePolicy is closed")
-	}
-	if d.policyEngine != nil {
-		result, err := d.client.Invoke("data_policy.payload_length", map[string]any{"payload": payload})
-		if err != nil {
-			return false, nil
-		}
-		count, ok := result["payload_length"].(json.Number)
-		if !ok {
-			return false, nil
-		}
-		length, err := count.Int64()
-		if err != nil {
-			return false, nil
-		}
-		raw, err := d.policyEngine(map[string]any{
-			"calling_agent":  agentName,
-			"source_tool":    sourceTool,
-			"target_tool":    targetTool,
-			"payload_length": int(length),
-		})
-		if err != nil {
-			return false, nil
-		}
-		norm, err := d.client.Invoke("data_policy.normalize_callback_result", map[string]any{"action": "authorize", "result": raw})
-		if err != nil {
-			return false, nil
-		}
-		allowed, _ := norm["allowed"].(bool)
-		return allowed, nil
-	}
+func (d *DataPlanePolicy) Check(agentName string, sourceTool string, targetTool string) (bool, error) {
+
 	res, err := d.client.Invoke("data_policy.check", map[string]any{
 		"handle": d.Handle, "agent_name": agentName, "source_tool": sourceTool, "target_tool": targetTool,
 	})
@@ -226,40 +152,8 @@ func (d *DataPlanePolicy) Check(agentName string, sourceTool string, targetTool 
 	return allowed, nil
 }
 
-func (d *DataPlanePolicy) Sanitize(payload string, callingAgent string, sourceTool string, targetTool string) (string, error) {
-	if d.closed {
-		return "", errors.New("DataPlanePolicy is closed")
-	}
-	if d.policyEngine != nil {
-		req := map[string]any{"action": "sanitize", "payload": payload}
-		if callingAgent != "" {
-			req["calling_agent"] = callingAgent
-		}
-		if sourceTool != "" {
-			req["source_tool"] = sourceTool
-		}
-		if targetTool != "" {
-			req["target_tool"] = targetTool
-		}
-		raw, err := d.policyEngine(req)
-		if err != nil {
-			return "", &DataPlanePolicyError{Message: "Custom sanitization callback failed", Cause: err}
-		}
-		dec, err := d.client.Invoke("data_policy.normalize_callback_result", map[string]any{"action": "sanitize", "result": raw})
-		if err != nil {
-			return "", &DataPlanePolicyError{Message: "Invalid custom policy callback result", Cause: err}
-		}
-		if allowed, _ := dec["allowed"].(bool); !allowed {
-			reason := asString(dec["reason"])
-			if reason == "" {
-				reason = "Custom policy denied sanitization"
-			}
-			return "", errors.New(reason)
-		}
-		if s, ok := dec["sanitized_payload"].(string); ok {
-			return s, nil
-		}
-	}
+func (d *DataPlanePolicy) Sanitize(payload string) (string, error) {
+
 	res, err := d.client.Invoke("data_policy.sanitize", map[string]any{"handle": d.Handle, "payload": payload})
 	if err != nil {
 		return "", err
@@ -287,10 +181,10 @@ func NewSecretMasker(client *IshClient, knownSecrets []string, sessionID string,
 	if client == nil {
 		return nil, errors.New("client must not be nil")
 	}
-	if knownSecrets == nil {
-		knownSecrets = []string{}
+	payload := map[string]any{}
+	if knownSecrets != nil {
+		payload["known_secrets"] = knownSecrets
 	}
-	payload := map[string]any{"known_secrets": knownSecrets}
 	if defaultTTLSecs != 0 {
 		payload["default_ttl_secs"] = defaultTTLSecs
 	}
@@ -308,16 +202,10 @@ func NewSecretMasker(client *IshClient, knownSecrets []string, sessionID string,
 }
 
 func (m *SecretMasker) Info() (map[string]any, error) {
-	if m.closed {
-		return nil, errors.New("SecretMasker is closed")
-	}
 	return m.client.Invoke("security.masker.info", map[string]any{"handle": m.Handle})
 }
 
 func (m *SecretMasker) HasToken(token string) (bool, error) {
-	if m.closed {
-		return false, errors.New("SecretMasker is closed")
-	}
 	res, err := m.client.Invoke("security.masker.has", map[string]any{"handle": m.Handle, "token": token})
 	if err != nil {
 		return false, err
@@ -327,9 +215,6 @@ func (m *SecretMasker) HasToken(token string) (bool, error) {
 }
 
 func (m *SecretMasker) IsValidToken(token string) (bool, error) {
-	if m.closed {
-		return false, errors.New("SecretMasker is closed")
-	}
 	res, err := m.client.Invoke("security.masker.valid", map[string]any{"handle": m.Handle, "token": token})
 	if err != nil {
 		return false, err
@@ -339,9 +224,6 @@ func (m *SecretMasker) IsValidToken(token string) (bool, error) {
 }
 
 func (m *SecretMasker) Register(secret string, provenance string) (string, error) {
-	if m.closed {
-		return "", errors.New("SecretMasker is closed")
-	}
 	payload := map[string]any{"handle": m.Handle, "secret": secret}
 	if provenance != "" {
 		payload["provenance"] = provenance
@@ -354,9 +236,6 @@ func (m *SecretMasker) Register(secret string, provenance string) (string, error
 }
 
 func (m *SecretMasker) RegisterCapability(secret string, provenance string, callingPrincipal string, allowedTargets []string, allowedArgumentPaths []string, ttlSecs *float64) (string, error) {
-	if m.closed {
-		return "", errors.New("SecretMasker is closed")
-	}
 	payload := map[string]any{
 		"handle": m.Handle,
 		"secret": secret,
@@ -384,9 +263,6 @@ func (m *SecretMasker) RegisterCapability(secret string, provenance string, call
 }
 
 func (m *SecretMasker) Mask(text string, provenance string) (string, error) {
-	if m.closed {
-		return "", errors.New("SecretMasker is closed")
-	}
 	payload := map[string]any{"handle": m.Handle, "text": text}
 	if provenance != "" {
 		payload["provenance"] = provenance
@@ -399,9 +275,6 @@ func (m *SecretMasker) Mask(text string, provenance string) (string, error) {
 }
 
 func (m *SecretMasker) Unmask(text string, principal string, targetTool string, policyHandle string) (string, error) {
-	if m.closed {
-		return "", errors.New("SecretMasker is closed")
-	}
 	payload := map[string]any{"handle": m.Handle, "text": text}
 	if principal != "" {
 		payload["principal"] = principal
@@ -420,9 +293,6 @@ func (m *SecretMasker) Unmask(text string, principal string, targetTool string, 
 }
 
 func (m *SecretMasker) ResolveSecretReference(token string, principal string, targetTool string, argumentPath string, policyHandle string) (string, error) {
-	if m.closed {
-		return "", errors.New("SecretMasker is closed")
-	}
 	payload := map[string]any{"handle": m.Handle, "token": token}
 	if principal != "" {
 		payload["principal"] = principal
@@ -444,9 +314,6 @@ func (m *SecretMasker) ResolveSecretReference(token string, principal string, ta
 }
 
 func (m *SecretMasker) UnmaskNested(value any, principal string, targetTool string, argumentPath string, policyHandle string, failClosed bool) (map[string]any, error) {
-	if m.closed {
-		return nil, errors.New("SecretMasker is closed")
-	}
 	payload := map[string]any{"handle": m.Handle, "value": value, "fail_closed": failClosed}
 	if principal != "" {
 		payload["principal"] = principal
@@ -464,9 +331,6 @@ func (m *SecretMasker) UnmaskNested(value any, principal string, targetTool stri
 }
 
 func (m *SecretMasker) Revoke(token string) (bool, error) {
-	if m.closed {
-		return false, errors.New("SecretMasker is closed")
-	}
 	res, err := m.client.Invoke("security.masker.revoke", map[string]any{"handle": m.Handle, "token": token})
 	if err != nil {
 		return false, err
@@ -504,12 +368,11 @@ func (s *SecurityClient) Sanitize(payload string, maskSecrets bool, maskPII bool
 }
 
 func (s *SecurityClient) CheckDomain(url string, allowedDomains []string, defaultAllow bool) (bool, error) {
-	if allowedDomains == nil {
-		allowedDomains = []string{}
+	payload := map[string]any{"url": url, "default_allow": defaultAllow}
+	if allowedDomains != nil {
+		payload["allowed_domains"] = allowedDomains
 	}
-	res, err := s.client.Invoke("security.check_domain", map[string]any{
-		"url": url, "allowed_domains": allowedDomains, "default_allow": defaultAllow,
-	})
+	res, err := s.client.Invoke("security.check_domain", payload)
 	if err != nil {
 		return false, err
 	}
@@ -528,15 +391,14 @@ func NewGuardrailChecker(client *IshClient, deniedCommands []string, blockedKeyw
 	if client == nil {
 		return nil, errors.New("client must not be nil")
 	}
-	if deniedCommands == nil {
-		deniedCommands = []string{}
+	payload := map[string]any{}
+	if deniedCommands != nil {
+		payload["denied_commands"] = deniedCommands
 	}
-	if blockedKeywords == nil {
-		blockedKeywords = []string{}
+	if blockedKeywords != nil {
+		payload["blocked_keywords"] = blockedKeywords
 	}
-	res, err := client.Invoke("guardrail.create", map[string]any{
-		"denied_commands": deniedCommands, "blocked_keywords": blockedKeywords,
-	})
+	res, err := client.Invoke("guardrail.create", payload)
 	if err != nil {
 		return nil, err
 	}
@@ -544,9 +406,6 @@ func NewGuardrailChecker(client *IshClient, deniedCommands []string, blockedKeyw
 }
 
 func (g *GuardrailChecker) Check(payload string) (map[string]any, error) {
-	if g.closed {
-		return nil, errors.New("GuardrailChecker is closed")
-	}
 	res, err := g.client.Invoke("guardrail.check", map[string]any{"handle": g.Handle, "payload": payload})
 	if err != nil {
 		return nil, err
@@ -588,18 +447,12 @@ func NewCycleDetector(client *IshClient, maxRepeatedCalls int, windowSize int) (
 }
 
 func (c *CycleDetector) Record(toolName string, payloadHash string) (map[string]any, error) {
-	if c.closed {
-		return nil, errors.New("CycleDetector is closed")
-	}
 	return c.client.Invoke("cycle_detector.record", map[string]any{
 		"handle": c.Handle, "tool_name": toolName, "payload_hash": payloadHash,
 	})
 }
 
 func (c *CycleDetector) RecordEvent(toolName string, payload any) (map[string]any, error) {
-	if c.closed {
-		return nil, errors.New("CycleDetector is closed")
-	}
 	raw, err := encodeJSONValue(payload)
 	if err != nil {
 		return nil, err
@@ -610,22 +463,19 @@ func (c *CycleDetector) RecordEvent(toolName string, payload any) (map[string]an
 }
 
 func (c *CycleDetector) BeforeTool(toolName string, payload any, action ...string) (map[string]any, error) {
-	if c.closed {
-		return nil, errors.New("CycleDetector is closed")
+	args := map[string]any{"handle": c.Handle, "tool_name": toolName, "payload": payload}
+	if len(action) == 1 && action[0] != "" {
+		args["action"] = action[0]
+	} else if len(action) > 1 {
+		// The Rust operation accepts one optional string. Forward multiple
+		// values as a non-scalar so Rust applies its own input handling rather
+		// than Go silently selecting the first action.
+		args["action"] = action
 	}
-	mode := "raise"
-	if len(action) > 0 {
-		mode = action[0]
-	}
-	return c.client.Invoke("cycle_detector.before_tool", map[string]any{
-		"handle": c.Handle, "tool_name": toolName, "payload": payload, "action": mode,
-	})
+	return c.client.Invoke("cycle_detector.before_tool", args)
 }
 
 func (c *CycleDetector) History() ([]map[string]any, error) {
-	if c.closed {
-		return nil, errors.New("CycleDetector is closed")
-	}
 	res, err := c.client.Invoke("cycle_detector.history", map[string]any{"handle": c.Handle})
 	if err != nil {
 		return nil, err
@@ -669,9 +519,6 @@ func NewPlan(client *IshClient) (*Plan, error) {
 }
 
 func (p *Plan) Update(steps []PlanStep) (string, error) {
-	if p.closed {
-		return "", errors.New("Plan is closed")
-	}
 	res, err := p.client.Invoke("plan.update", map[string]any{"handle": p.Handle, "steps": steps})
 	if err != nil {
 		return "", err
@@ -680,9 +527,6 @@ func (p *Plan) Update(steps []PlanStep) (string, error) {
 }
 
 func (p *Plan) Steps() ([]PlanStep, error) {
-	if p.closed {
-		return nil, errors.New("Plan is closed")
-	}
 	res, err := p.client.Invoke("plan.steps", map[string]any{"handle": p.Handle})
 	if err != nil {
 		return nil, err
@@ -705,9 +549,6 @@ func (p *Plan) Steps() ([]PlanStep, error) {
 }
 
 func (p *Plan) ToMarkdown() (string, error) {
-	if p.closed {
-		return "", errors.New("Plan is closed")
-	}
 	res, err := p.client.Invoke("plan.markdown", map[string]any{"handle": p.Handle})
 	if err != nil {
 		return "", err
@@ -716,9 +557,6 @@ func (p *Plan) ToMarkdown() (string, error) {
 }
 
 func (p *Plan) AgentTools() ([]AgentTool, error) {
-	if p.closed {
-		return nil, errors.New("Plan is closed")
-	}
 	res, err := p.client.Invoke("plan.markdown", map[string]any{"handle": p.Handle})
 	if err != nil {
 		return nil, err
@@ -786,9 +624,6 @@ func (s *Sandbox) ReadFile(path string, offset int, limit int) (string, error) {
 
 // EvaluateExpression evaluates a restricted expression using the shared Rust evaluator.
 func (s *Sandbox) EvaluateExpression(code string) (string, error) {
-	if s.closed {
-		return "", errors.New("Sandbox is closed")
-	}
 	res, err := s.client.Invoke("sandbox.eval_expression", map[string]any{"code": code})
 	if err != nil {
 		return "", err
@@ -797,68 +632,55 @@ func (s *Sandbox) EvaluateExpression(code string) (string, error) {
 }
 
 type DecisionsClient struct {
-	client   *IshClient
-	defaults map[string]any
+	client *IshClient
 }
 
-func NewDecisionsClient(client *IshClient, defaults map[string]any) (*DecisionsClient, error) {
+func NewDecisionsClient(client *IshClient) (*DecisionsClient, error) {
 	if client == nil {
 		return nil, errors.New("client must not be nil")
 	}
-	d := map[string]any{}
-	for k, v := range defaults {
-		d[k] = v
-	}
-	return &DecisionsClient{client, d}, nil
+	return &DecisionsClient{client: client}, nil
 }
-func (d *DecisionsClient) Decide(input string, questions []any, options map[string]any) (map[string]any, error) {
-	p := maps.Clone(d.defaults)
-	if p == nil {
-		p = make(map[string]any)
-	}
-	for k, v := range options {
-		p[k] = v
-	}
-	p["input"] = input
-	p["questions"] = questions
-	return d.client.Invoke("model.decide", p)
+func (d *DecisionsClient) Decide(request map[string]any) (map[string]any, error) {
+	return d.client.Invoke("model.decide", request)
 }
 
 type RemoteAgent struct {
 	client  *IshClient
 	URL     string
-	Name    string
 	APIKey  string
 	Timeout time.Duration
+	timeout any
 }
 
 func NewRemoteAgent(client *IshClient, url string, options map[string]any) (*RemoteAgent, error) {
 	if client == nil {
 		return nil, errors.New("client must not be nil")
 	}
-	r := &RemoteAgent{client: client, URL: url, Name: "remote_agent"}
-	if v, ok := options["name"].(string); ok && v != "" {
-		r.Name = v
-	}
+	r := &RemoteAgent{client: client, URL: url}
 	if v, ok := options["api_key"].(string); ok {
 		r.APIKey = v
 	}
-	switch v := options["timeout"].(type) {
-	case time.Duration:
-		r.Timeout = v
-	case float64:
-		r.Timeout = time.Duration(v * float64(time.Second))
-	case int:
-		r.Timeout = time.Duration(v) * time.Second
-	case int64:
-		r.Timeout = time.Duration(v) * time.Second
+	if raw, exists := options["timeout"]; exists && raw != nil {
+		if duration, ok := raw.(time.Duration); ok {
+			// time.Duration is the one Go-native input that is not already
+			// expressed in the seconds unit expected by Rust.
+			r.Timeout = duration
+			r.timeout = duration.Seconds()
+		} else {
+			// Forward JSON-compatible values unchanged so Rust owns validation.
+			r.timeout = raw
+		}
 	}
 	return r, nil
 }
 func (r *RemoteAgent) Run(prompt string) (map[string]any, error) {
-	payload := map[string]any{"url": r.URL, "prompt": prompt, "api_key": r.APIKey}
-	if r.Timeout != 0 {
-		payload["timeout"] = r.Timeout.Seconds()
+	payload := map[string]any{"url": r.URL, "prompt": prompt}
+	if r.APIKey != "" {
+		payload["api_key"] = r.APIKey
+	}
+	if r.timeout != nil {
+		payload["timeout"] = r.timeout
 	}
 	out, err := r.client.Invoke("remote_agent.run", payload)
 	if err != nil {
@@ -870,24 +692,10 @@ func (r *RemoteAgent) Run(prompt string) (map[string]any, error) {
 	}
 	return v, nil
 }
-func (r *RemoteAgent) Call(task string) (string, error) {
-	v, e := r.Run(task)
-	if e != nil {
-		return "", e
-	}
-	return asString(v["content"]), nil
-}
-
 func (s *Sandbox) ProcessOptions(options map[string]any) (map[string]any, error) {
-	if s.closed {
-		return nil, errors.New("Sandbox is closed")
-	}
 	return s.client.Invoke("sandbox.process.options", options)
 }
 func (s *Sandbox) FormatProcessOutput(options map[string]any) (string, error) {
-	if s.closed {
-		return "", errors.New("Sandbox is closed")
-	}
 	out, err := s.client.Invoke("sandbox.process.format", options)
 	if err != nil {
 		return "", err
@@ -935,9 +743,6 @@ func (s *Sandbox) Grep(query string, path string, caseSensitive bool) (string, e
 }
 
 func (s *Sandbox) AgentTools() ([]AgentTool, error) {
-	if s.closed {
-		return nil, errors.New("Sandbox is closed")
-	}
 	res, err := s.client.Invoke("sandbox.tools", map[string]any{})
 	if err != nil {
 		return nil, err
@@ -968,9 +773,6 @@ func (s *Sandbox) ExecuteKernelProcess(command string, timeout time.Duration, cp
 }
 
 func (s *Sandbox) execProc(command string, timeout time.Duration, cpu *uint64, mem *uint64, procSandbox bool, kernel bool, network bool) (ProcessExecution, error) {
-	if s.closed {
-		return ProcessExecution{}, errors.New("Sandbox is closed")
-	}
 	payload := map[string]any{"handle": s.Handle, "command": command}
 	if timeout != 0 {
 		timeoutMs := timeout.Milliseconds()
@@ -990,18 +792,10 @@ func (s *Sandbox) execProc(command string, timeout time.Duration, cpu *uint64, m
 		payload["process_sandbox"] = procSandbox
 	}
 	if cpu != nil {
-		if *cpu > 0 {
-			payload["cpu_time_seconds"] = *cpu
-		} else {
-			payload["disable_cpu_limit"] = true
-		}
+		payload["cpu_time_seconds"] = *cpu
 	}
 	if mem != nil {
-		if *mem > 0 {
-			payload["memory_bytes"] = *mem
-		} else {
-			payload["disable_memory_limit"] = true
-		}
+		payload["memory_bytes"] = *mem
 	}
 	res, err := s.client.Invoke("sandbox.process.execute", payload)
 	if err != nil {
@@ -1027,27 +821,21 @@ func (s *Sandbox) execProc(command string, timeout time.Duration, cpu *uint64, m
 }
 
 func (s *Sandbox) AssessProfile(profile any, capabilities any) (map[string]any, error) {
-	if s.closed {
-		return nil, errors.New("Sandbox is closed")
-	}
 	return s.client.Invoke("sandbox.assess", map[string]any{"profile": profile, "capabilities": capabilities})
 }
 
 func (s *Sandbox) RunWasiModule(module []byte, profile any, args []string, env map[string]string, stdin []byte, fuelLimit *uint64) (WasiResult, error) {
-	if s.closed {
-		return WasiResult{}, errors.New("Sandbox is closed")
-	}
-	if args == nil {
-		args = []string{}
-	}
-	if env == nil {
-		env = map[string]string{}
-	}
 	payload := map[string]any{
 		"module_b64": base64.StdEncoding.EncodeToString(module),
-		"args":       args,
-		"env":        env,
-		"stdin_b64":  base64.StdEncoding.EncodeToString(stdin),
+	}
+	if args != nil {
+		payload["args"] = args
+	}
+	if env != nil {
+		payload["env"] = env
+	}
+	if len(stdin) > 0 {
+		payload["stdin_b64"] = base64.StdEncoding.EncodeToString(stdin)
 	}
 	if profile != nil {
 		payload["profile"] = profile
@@ -1073,9 +861,6 @@ func (s *Sandbox) RunWasiModule(module []byte, profile any, args []string, env m
 }
 
 func (s *Sandbox) output(op string, payload map[string]any) (string, error) {
-	if s.closed {
-		return "", errors.New("Sandbox is closed")
-	}
 	res, err := s.client.Invoke(op, payload)
 	if err != nil {
 		return "", err
@@ -1363,142 +1148,11 @@ func (e *EvaluationClient) ListRuns(persistenceHandle string, limit int) ([]map[
 	return toMapSlice(res["runs"]), nil
 }
 
-// AgentEvaluator executes evaluation cases through a Go agent callback and scores results in Rust.
-type AgentEvaluator struct {
-	evaluation *EvaluationClient
-	runAgent   func(ctx context.Context, input string) (map[string]any, error)
-}
-
-func NewAgentEvaluator(evaluation *EvaluationClient, runAgent func(ctx context.Context, input string) (map[string]any, error)) (*AgentEvaluator, error) {
-	if evaluation == nil || runAgent == nil {
-		return nil, errors.New("evaluation and runAgent are required")
-	}
-	return &AgentEvaluator{evaluation: evaluation, runAgent: runAgent}, nil
-}
-
-func (ev *AgentEvaluator) RunJsonl(ctx context.Context, path string, concurrency int) (map[string]any, error) {
-	text, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	cases, err := ev.evaluation.ParseJsonl(string(text))
-	if err != nil {
-		return nil, err
-	}
-	return ev.RunCases(ctx, cases, concurrency, false, false, "", "")
-}
-
-func (ev *AgentEvaluator) RunCases(ctx context.Context, cases []EvalCase, concurrency int, captureArtifact bool, captureInputs bool, persistenceHandle string, runID string) (map[string]any, error) {
-	prepareRequest := map[string]any{
-		"cases": cases, "concurrency": concurrency,
-		"capture_artifact": captureArtifact, "capture_inputs": captureInputs,
-		"scheduler": true,
-	}
-	if persistenceHandle != "" || runID != "" {
-		prepareRequest["handle"], prepareRequest["run_id"] = persistenceHandle, runID
-	}
-	prepared, err := ev.evaluation.client.Invoke("eval.run.prepare", prepareRequest)
-	if err != nil {
-		return nil, err
-	}
-	runHandle := asString(prepared["run_handle"])
-	assignments, _ := prepared["assignments"].([]any)
-	errs := make(chan error, len(assignments))
-	var wg sync.WaitGroup
-	for _, initial := range assignments {
-		wg.Add(1)
-		go func(initial map[string]any) {
-			defer wg.Done()
-			current := initial
-			for current != nil {
-				encoded, encodeErr := encodeJSONValue(current["case"])
-				if encodeErr != nil {
-					errs <- encodeErr
-					return
-				}
-				var item EvalCase
-				if decodeErr := json.Unmarshal([]byte(encoded), &item); decodeErr != nil {
-					errs <- decodeErr
-					return
-				}
-				timer, timerErr := ev.evaluation.client.Invoke("eval.run.record_case", map[string]any{"start_timer": true})
-				if timerErr != nil {
-					errs <- timerErr
-					return
-				}
-				timerHandle := asString(timer["timer_handle"])
-				agentResult, runErr := ev.runAgent(ctx, item.Input)
-				if ctx.Err() != nil {
-					_, _ = ev.evaluation.client.Invoke("eval.run.record_case", map[string]any{
-						"run_handle": runHandle, "assignment_id": current["assignment_id"], "case": item,
-						"agent_result": map[string]any{"cancelled": true}, "timer_handle": timerHandle,
-					})
-					errs <- ctx.Err()
-					return
-				}
-				rawResult := agentResult
-				if runErr != nil {
-					rawResult = map[string]any{"execution_error": runErr.Error()}
-				}
-				recorded, recordErr := ev.evaluation.client.Invoke("eval.run.record_case", map[string]any{
-					"run_handle": runHandle, "assignment_id": current["assignment_id"], "case": item,
-					"agent_result": rawResult, "timer_handle": timerHandle,
-				})
-				if recordErr != nil {
-					errs <- recordErr
-					return
-				}
-				current = asMapValue(recorded["next_assignment"])
-				if len(current) == 0 {
-					current = nil
-				}
-			}
-		}(asMapValue(initial))
-	}
-	wg.Wait()
-	close(errs)
-	var firstErr error
-	for runErr := range errs {
-		if firstErr == nil {
-			firstErr = runErr
-		}
-	}
-	if firstErr != nil {
-		status := "failed"
-		if errors.Is(firstErr, context.Canceled) || errors.Is(firstErr, context.DeadlineExceeded) || ctx.Err() != nil {
-			status = "cancelled"
-		}
-		_, terminalizationErr := ev.evaluation.client.Invoke("eval.run.finish", map[string]any{"run_handle": runHandle, "status": status})
-		if terminalizationErr != nil {
-			firstErr = errors.Join(firstErr, fmt.Errorf("Rust failed to terminalize evaluation run: %w", terminalizationErr))
-		}
-		return nil, firstErr
-	}
-	finished, err := ev.evaluation.client.Invoke("eval.run.finish", map[string]any{"run_handle": runHandle, "status": "completed"})
-	if err != nil {
-		_, terminalizationErr := ev.evaluation.client.Invoke("eval.run.finish", map[string]any{"run_handle": runHandle, "status": "failed"})
-		if terminalizationErr != nil {
-			err = errors.Join(err, fmt.Errorf("Rust failed to terminalize evaluation run: %w", terminalizationErr))
-		}
-		return nil, err
-	}
-	return asMapValue(finished["result"]), nil
-}
-
 func asMapValue(value any) map[string]any {
 	if result, ok := value.(map[string]any); ok {
 		return result
 	}
 	return map[string]any{}
-}
-
-// EventBusEvent is delivered to EventBus Go handlers.
-type EventBusEvent struct {
-	EventID   string
-	Topic     string
-	Source    string
-	Payload   any
-	Timestamp float64
 }
 
 // EventDeliveryFailure captures a bounded diagnostic record when an EventBus handler fails.
@@ -1510,29 +1164,20 @@ type EventDeliveryFailure struct {
 	Timestamp float64
 }
 
-type eventRegistration struct {
-	registrationID string
-	callbackID     string
-	handlerLabel   string
-	handler        func(EventBusEvent) error
-}
-
-// EventBus wraps Rust's events.* pub/sub and bridges planned Rust callback IDs to Go handlers.
+// EventBus wraps Rust's events.* publish/subscribe operations.
 type EventBus struct {
-	client        *IshClient
-	Handle        string
-	mu            sync.Mutex
-	registrations []eventRegistration
-	closed        bool
+	client *IshClient
+	Handle string
+	closed bool
 }
 
-func NewEventBus(client *IshClient, topicGrammar *string, diagnosticCapacity int) (*EventBus, error) {
+func NewEventBus(client *IshClient, topicGrammar *string, diagnosticCapacity *int) (*EventBus, error) {
 	if client == nil {
 		return nil, errors.New("client must not be nil")
 	}
 	payload := map[string]any{}
-	if diagnosticCapacity != 0 {
-		payload["diagnostic_capacity"] = diagnosticCapacity
+	if diagnosticCapacity != nil {
+		payload["diagnostic_capacity"] = *diagnosticCapacity
 	}
 	if topicGrammar != nil {
 		payload["grammar"] = *topicGrammar
@@ -1547,21 +1192,22 @@ func NewEventBus(client *IshClient, topicGrammar *string, diagnosticCapacity int
 	}, nil
 }
 
-func (b *EventBus) DeliveryFailures() []EventDeliveryFailure {
+func (b *EventBus) DeliveryFailures() ([]EventDeliveryFailure, error) {
 	res, err := b.client.Invoke("events.failures", map[string]any{"handle": b.Handle})
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	rows := toMapSlice(res["failures"])
 	out := make([]EventDeliveryFailure, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, EventDeliveryFailure{EventID: asString(row["event_id"]), Topic: asString(row["topic"]), Handler: asString(row["handler"]), ErrorType: asString(row["error_type"]), Timestamp: toFloat64(row["timestamp"])})
 	}
-	return out
+	return out, nil
 }
 
-func (b *EventBus) ClearDeliveryFailures() {
-	_, _ = b.client.Invoke("events.clear_failures", map[string]any{"handle": b.Handle})
+func (b *EventBus) ClearDeliveryFailures() error {
+	_, err := b.client.Invoke("events.clear_failures", map[string]any{"handle": b.Handle})
+	return err
 }
 
 // AgentTools returns the Rust-owned schemas for EventBus tools.
@@ -1579,9 +1225,6 @@ func (b *EventBus) AgentTools(agentName *string) ([]map[string]any, error) {
 
 // RunTool executes one Rust-defined EventBus agent tool action.
 func (b *EventBus) RunTool(name string, arguments map[string]any, agentName *string) (string, error) {
-	if b.closed {
-		return "", errors.New("EventBus is closed")
-	}
 	payload := map[string]any{"handle": b.Handle, "name": name, "arguments": arguments}
 	if agentName != nil {
 		payload["agent_name"] = *agentName
@@ -1594,9 +1237,6 @@ func (b *EventBus) RunTool(name string, arguments map[string]any, agentName *str
 }
 
 func (b *EventBus) Publish(topic string, payload any, source *string) (map[string]any, error) {
-	if b.closed {
-		return nil, errors.New("EventBus is closed")
-	}
 	req := map[string]any{"handle": b.Handle, "topic": topic, "payload": payload}
 	if source != nil {
 		req["source"] = *source
@@ -1606,14 +1246,10 @@ func (b *EventBus) Publish(topic string, payload any, source *string) (map[strin
 		return nil, err
 	}
 	evt, _ := res["event"].(map[string]any)
-	b.deliverCallbacks([]map[string]any{evt})
 	return evt, nil
 }
 
 func (b *EventBus) PublishBatch(events []map[string]any, source *string) ([]map[string]any, error) {
-	if b.closed {
-		return nil, errors.New("EventBus is closed")
-	}
 	req := map[string]any{"handle": b.Handle, "events": events}
 	if source != nil {
 		req["source"] = *source
@@ -1622,15 +1258,10 @@ func (b *EventBus) PublishBatch(events []map[string]any, source *string) ([]map[
 	if err != nil {
 		return nil, err
 	}
-	published := toMapSlice(res["events"])
-	b.deliverCallbacks(published)
-	return published, nil
+	return toMapSlice(res["events"]), nil
 }
 
 func (b *EventBus) Subscribe(pattern *string) (string, error) {
-	if b.closed {
-		return "", errors.New("EventBus is closed")
-	}
 	payload := map[string]any{"handle": b.Handle}
 	if pattern != nil {
 		payload["pattern"] = *pattern
@@ -1642,123 +1273,7 @@ func (b *EventBus) Subscribe(pattern *string) (string, error) {
 	return asString(res["subscription"]), nil
 }
 
-func (b *EventBus) SubscribeCallback(pattern *string, handler func(EventBusEvent) error) (func(), error) {
-	if handler == nil {
-		return nil, errors.New("handler must not be nil")
-	}
-	return b.subscribeCallback(pattern, fmt.Sprintf("go-func:%p", handler), "handler", handler)
-}
-
-func (b *EventBus) SubscribeCallbackID(pattern *string, handlerKey string, handler func(EventBusEvent) error) (func(), error) {
-	if handler == nil {
-		return nil, errors.New("handler must not be nil")
-	}
-	if strings.TrimSpace(handlerKey) == "" {
-		return nil, errors.New("handlerKey must not be blank")
-	}
-	return b.subscribeCallback(pattern, "go-key:"+handlerKey, handlerKey, handler)
-}
-
-func (b *EventBus) subscribeCallback(pattern *string, callbackID, handlerLabel string, handler func(EventBusEvent) error) (func(), error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.closed {
-		return nil, errors.New("EventBus is closed")
-	}
-	payload := map[string]any{
-		"handle": b.Handle, "callback_id": callbackID, "handler_label": handlerLabel,
-	}
-	if pattern != nil {
-		payload["pattern"] = *pattern
-	}
-	registered, err := b.client.Invoke("events.callback.register", payload)
-	if err != nil {
-		return nil, err
-	}
-	registrationID := asString(registered["registration_id"])
-	if registrationID == "" {
-		return nil, errors.New("Rust did not return an event callback registration ID")
-	}
-	b.registrations = append(b.registrations, eventRegistration{
-		registrationID: registrationID, callbackID: callbackID,
-		handlerLabel: handlerLabel, handler: handler,
-	})
-	return func() {
-		b.mu.Lock()
-		defer b.mu.Unlock()
-		if b.closed {
-			return
-		}
-		_, _ = b.client.Invoke("events.callback.unregister", map[string]any{
-			"handle": b.Handle, "registration_id": registrationID,
-		})
-		filtered := b.registrations[:0]
-		for _, registration := range b.registrations {
-			if registration.registrationID != registrationID {
-				filtered = append(filtered, registration)
-			}
-		}
-		b.registrations = filtered
-	}, nil
-}
-
-func (b *EventBus) deliverCallbacks(events []map[string]any) {
-	b.mu.Lock()
-	regs := append([]eventRegistration(nil), b.registrations...)
-	b.mu.Unlock()
-	if len(regs) == 0 {
-		return
-	}
-	for _, raw := range events {
-		if raw == nil {
-			continue
-		}
-		payload := raw["payload"]
-		if s, ok := payload.(string); ok {
-			var parsed any
-			if err := decodeJSONString(s, &parsed); err == nil {
-				payload = parsed
-			}
-		}
-		item := EventBusEvent{
-			EventID:   asString(raw["event_id"]),
-			Topic:     asString(raw["topic"]),
-			Source:    asString(raw["source"]),
-			Payload:   payload,
-			Timestamp: toFloat64(raw["timestamp"]),
-		}
-		planned, err := b.client.Invoke("events.callback.plan", map[string]any{
-			"handle": b.Handle, "topic": item.Topic,
-		})
-		if err != nil {
-			continue
-		}
-		byID := make(map[string]eventRegistration, len(regs))
-		for _, registration := range regs {
-			if _, exists := byID[registration.callbackID]; !exists {
-				byID[registration.callbackID] = registration
-			}
-		}
-		for _, callback := range toMapSlice(planned["callbacks"]) {
-			callbackID := asString(callback["callback_id"])
-			registration, exists := byID[callbackID]
-			if !exists {
-				continue
-			}
-			if err := registration.handler(item); err != nil {
-				_, _ = b.client.Invoke("events.callback.failure", map[string]any{
-					"handle": b.Handle, "event_id": item.EventID, "topic": item.Topic,
-					"handler_label": asString(callback["handler_label"]),
-				})
-			}
-		}
-	}
-}
-
 func (b *EventBus) Poll(subscription string, limit *int) (map[string]any, error) {
-	if b.closed {
-		return nil, errors.New("EventBus is closed")
-	}
 	payload := map[string]any{"subscription": subscription}
 	if limit != nil {
 		payload["limit"] = *limit
@@ -1767,9 +1282,6 @@ func (b *EventBus) Poll(subscription string, limit *int) (map[string]any, error)
 }
 
 func (b *EventBus) History() ([]map[string]any, error) {
-	if b.closed {
-		return nil, errors.New("EventBus is closed")
-	}
 	res, err := b.client.Invoke("events.history", map[string]any{"handle": b.Handle})
 	if err != nil {
 		return nil, err
@@ -1778,9 +1290,6 @@ func (b *EventBus) History() ([]map[string]any, error) {
 }
 
 func (b *EventBus) Inbox(agent string, unreadOnly *bool, sinceTimestamp *float64) ([]map[string]any, error) {
-	if b.closed {
-		return nil, errors.New("EventBus is closed")
-	}
 	payload := map[string]any{"handle": b.Handle, "agent": agent}
 	if unreadOnly != nil {
 		payload["unread_only"] = *unreadOnly
@@ -1796,9 +1305,6 @@ func (b *EventBus) Inbox(agent string, unreadOnly *bool, sinceTimestamp *float64
 }
 
 func (b *EventBus) Unsubscribe(subscription string) (bool, error) {
-	if b.closed {
-		return false, errors.New("EventBus is closed")
-	}
 	res, err := b.client.Invoke("events.unsubscribe", map[string]any{"subscription": subscription})
 	if err != nil {
 		return false, err
@@ -1808,9 +1314,6 @@ func (b *EventBus) Unsubscribe(subscription string) (bool, error) {
 }
 
 func (b *EventBus) ClearHistory() error {
-	if b.closed {
-		return errors.New("EventBus is closed")
-	}
 	_, err := b.client.Invoke("events.clear_history", map[string]any{"handle": b.Handle})
 	return err
 }
@@ -1820,9 +1323,6 @@ func (b *EventBus) Close() error {
 		return nil
 	}
 	b.closed = true
-	b.mu.Lock()
-	b.registrations = nil
-	b.mu.Unlock()
 	_, err := b.client.Invoke("handle.close", map[string]any{"handle": b.Handle})
 	return err
 }
@@ -1865,9 +1365,6 @@ func NewBoundedMailbox(client *IshClient, maxQueueMessages *int, maxQueueBytes *
 }
 
 func (m *BoundedMailbox) Send(topic string, payload any, messageClass string) (int64, error) {
-	if m.closed {
-		return 0, errors.New("BoundedMailbox is closed")
-	}
 	payloadArgs := map[string]any{
 		"handle": m.Handle, "topic": topic, "payload": payload,
 	}
@@ -1882,9 +1379,6 @@ func (m *BoundedMailbox) Send(topic string, payload any, messageClass string) (i
 }
 
 func (m *BoundedMailbox) Pop() (map[string]any, bool, error) {
-	if m.closed {
-		return nil, false, errors.New("BoundedMailbox is closed")
-	}
 	res, err := m.client.Invoke("events.mailbox.pop", map[string]any{"handle": m.Handle})
 	if err != nil {
 		return nil, false, err
@@ -1894,16 +1388,10 @@ func (m *BoundedMailbox) Pop() (map[string]any, bool, error) {
 }
 
 func (m *BoundedMailbox) Stats() (map[string]any, error) {
-	if m.closed {
-		return nil, errors.New("BoundedMailbox is closed")
-	}
 	return m.client.Invoke("events.mailbox.stats", map[string]any{"handle": m.Handle})
 }
 
 func (m *BoundedMailbox) DrainDeliveryGaps() ([]map[string]any, error) {
-	if m.closed {
-		return nil, errors.New("BoundedMailbox is closed")
-	}
 	res, err := m.client.Invoke("events.mailbox.delivery_gaps", map[string]any{"handle": m.Handle})
 	if err != nil {
 		return nil, err
@@ -1912,9 +1400,6 @@ func (m *BoundedMailbox) DrainDeliveryGaps() ([]map[string]any, error) {
 }
 
 func (m *BoundedMailbox) StaticTelemetryTags(messageClass string, status string) (map[string]string, error) {
-	if m.closed {
-		return nil, errors.New("BoundedMailbox is closed")
-	}
 	res, err := m.client.Invoke("events.mailbox.telemetry_tags", map[string]any{"message_class": messageClass, "status": status})
 	if err != nil {
 		return nil, err
@@ -1970,9 +1455,6 @@ func NewDurableMailbox(client *IshClient, path string, maxQueueMessages *int, ma
 }
 
 func (m *DurableMailbox) Send(topic string, payload any) (int64, error) {
-	if m.closed {
-		return 0, errors.New("DurableMailbox is closed")
-	}
 	res, err := m.client.Invoke("events.durable_mailbox.send", map[string]any{"handle": m.Handle, "topic": topic, "payload": payload})
 	if err != nil {
 		return 0, err
@@ -1981,9 +1463,6 @@ func (m *DurableMailbox) Send(topic string, payload any) (int64, error) {
 }
 
 func (m *DurableMailbox) Pop() (map[string]any, bool, error) {
-	if m.closed {
-		return nil, false, errors.New("DurableMailbox is closed")
-	}
 	res, err := m.client.Invoke("events.durable_mailbox.pop", map[string]any{"handle": m.Handle})
 	if err != nil {
 		return nil, false, err
@@ -1993,9 +1472,6 @@ func (m *DurableMailbox) Pop() (map[string]any, bool, error) {
 }
 
 func (m *DurableMailbox) Claim(leaseSeconds float64) (map[string]any, bool, error) {
-	if m.closed {
-		return nil, false, errors.New("DurableMailbox is closed")
-	}
 	res, err := m.client.Invoke("events.durable_mailbox.claim", map[string]any{"handle": m.Handle, "lease_seconds": leaseSeconds})
 	if err != nil {
 		return nil, false, err
@@ -2005,9 +1481,6 @@ func (m *DurableMailbox) Claim(leaseSeconds float64) (map[string]any, bool, erro
 }
 
 func (m *DurableMailbox) Ack(sequence int64, leaseToken string) (bool, error) {
-	if m.closed {
-		return false, errors.New("DurableMailbox is closed")
-	}
 	res, err := m.client.Invoke("events.durable_mailbox.ack", map[string]any{
 		"handle": m.Handle, "seq": sequence, "lease_token": leaseToken,
 	})
@@ -2019,9 +1492,6 @@ func (m *DurableMailbox) Ack(sequence int64, leaseToken string) (bool, error) {
 }
 
 func (m *DurableMailbox) Stats() (map[string]any, error) {
-	if m.closed {
-		return nil, errors.New("DurableMailbox is closed")
-	}
 	return m.client.Invoke("events.durable_mailbox.stats", map[string]any{"handle": m.Handle})
 }
 
@@ -2061,9 +1531,6 @@ func (s *AsyncJobStore) Launch(subagentName string, prompt string) (map[string]a
 }
 
 func (s *AsyncJobStore) Get(jobID string) (map[string]any, bool, error) {
-	if s.closed {
-		return nil, false, errors.New("AsyncJobStore is closed")
-	}
 	res, err := s.client.Invoke("async_jobs.get", map[string]any{"handle": s.Handle, "job_id": jobID})
 	if err != nil {
 		return nil, false, err
@@ -2073,9 +1540,6 @@ func (s *AsyncJobStore) Get(jobID string) (map[string]any, bool, error) {
 }
 
 func (s *AsyncJobStore) List() ([]map[string]any, error) {
-	if s.closed {
-		return nil, errors.New("AsyncJobStore is closed")
-	}
 	res, err := s.client.Invoke("async_jobs.list", map[string]any{"handle": s.Handle})
 	if err != nil {
 		return nil, err
@@ -2096,9 +1560,6 @@ func (s *AsyncJobStore) Cancel(jobID string) (map[string]any, error) {
 	return s.job("async_jobs.cancel", map[string]any{"job_id": jobID})
 }
 func (s *AsyncJobStore) callbackResult(jobID string, result string, callbackErr error, cancelled bool) (map[string]any, error) {
-	if s.closed {
-		return nil, errors.New("AsyncJobStore is closed")
-	}
 	payload := map[string]any{"handle": s.Handle, "job_id": jobID, "cancelled": cancelled}
 	if callbackErr != nil {
 		payload["error"] = callbackErr.Error()
@@ -2111,9 +1572,6 @@ func (s *AsyncJobStore) Reconcile(jobID string, outcome string, detail string) (
 	return s.job("async_jobs.reconcile", map[string]any{"job_id": jobID, "outcome": outcome, "detail": detail})
 }
 func (s *AsyncJobStore) Claim(workerID string, leaseSeconds float64) (map[string]any, bool, error) {
-	if s.closed {
-		return nil, false, errors.New("AsyncJobStore is closed")
-	}
 	res, err := s.client.Invoke("async_jobs.claim", map[string]any{"handle": s.Handle, "worker_id": workerID, "lease_seconds": leaseSeconds})
 	if err != nil {
 		return nil, false, err
@@ -2125,9 +1583,6 @@ func (s *AsyncJobStore) Renew(jobID string, workerID string, claimToken string, 
 	return s.job("async_jobs.renew", map[string]any{"job_id": jobID, "worker_id": workerID, "claim_token": claimToken, "lease_seconds": leaseSeconds})
 }
 func (s *AsyncJobStore) Release(jobID string, workerID string, claimToken string) error {
-	if s.closed {
-		return errors.New("AsyncJobStore is closed")
-	}
 	_, err := s.client.Invoke("async_jobs.release", map[string]any{"handle": s.Handle, "job_id": jobID, "worker_id": workerID, "claim_token": claimToken})
 	return err
 }
@@ -2145,9 +1600,6 @@ func (s *AsyncJobStore) UpdateClaimed(jobID string, workerID string, claimToken 
 }
 
 func (s *AsyncJobStore) job(op string, payload map[string]any) (map[string]any, error) {
-	if s.closed {
-		return nil, errors.New("AsyncJobStore is closed")
-	}
 	payload["handle"] = s.Handle
 	res, err := s.client.Invoke(op, payload)
 	if err != nil {
@@ -2174,261 +1626,6 @@ func asyncJobSlice(value any) []any {
 func asyncJobMap(value any) map[string]any {
 	item, _ := value.(map[string]any)
 	return item
-}
-
-// AsyncDelegationFleet schedules Go subagent goroutines while Rust manages durable job state.
-type AsyncDelegationFleet struct {
-	mu            sync.Mutex
-	jobs          *AsyncJobStore
-	subagents     map[string]func(ctx context.Context, prompt string) (string, error)
-	cancels       map[string]context.CancelFunc
-	wg            sync.WaitGroup
-	closed        bool
-	transitionErr error
-}
-
-func NewAsyncDelegationFleet(client *IshClient, databasePath string) (*AsyncDelegationFleet, error) {
-	jobs, err := NewAsyncJobStore(client, databasePath)
-	if err != nil {
-		return nil, err
-	}
-	return &AsyncDelegationFleet{
-		jobs:      jobs,
-		subagents: make(map[string]func(context.Context, string) (string, error)),
-		cancels:   make(map[string]context.CancelFunc),
-	}, nil
-}
-
-func (f *AsyncDelegationFleet) RegisterSubagent(name string, execute func(ctx context.Context, prompt string) (string, error)) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.closed {
-		return errors.New("AsyncDelegationFleet is closed")
-	}
-	if execute == nil {
-		return errors.New("execute callback must not be nil")
-	}
-	if _, err := f.jobs.client.Invoke("async_job.format", map[string]any{
-		"action": "validate_name", "subagent_name": name,
-	}); err != nil {
-		return err
-	}
-	f.subagents[name] = execute
-	return nil
-}
-
-func (f *AsyncDelegationFleet) Launch(subagentName string, prompt string) (string, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.closed {
-		return "", errors.New("AsyncDelegationFleet is closed")
-	}
-	execFn, ok := f.subagents[subagentName]
-	if !ok {
-		names := make([]string, 0, len(f.subagents))
-		for name := range f.subagents {
-			names = append(names, name)
-		}
-		return f.format("unknown_subagent", map[string]any{"subagent_name": subagentName, "available": names})
-	}
-	job, err := f.jobs.Launch(subagentName, prompt)
-	if err != nil {
-		return "", err
-	}
-	jobID := asString(job["job_id"])
-	jobPrompt := asString(job["prompt"])
-	ctx, cancel := context.WithCancel(context.Background())
-	f.cancels[jobID] = cancel
-	f.wg.Add(1)
-	go func() {
-		defer f.wg.Done()
-		defer func() {
-			f.mu.Lock()
-			delete(f.cancels, jobID)
-			f.mu.Unlock()
-		}()
-		var res string
-		var runErr error
-		func() {
-			defer func() {
-				if recovered := recover(); recovered != nil {
-					runErr = fmt.Errorf("subagent callback panicked: %v", recovered)
-				}
-			}()
-			res, runErr = execFn(ctx, jobPrompt)
-		}()
-		_, transitionErr := f.jobs.callbackResult(jobID, res, runErr, runErr != nil && ctx.Err() != nil)
-		if transitionErr != nil {
-			f.mu.Lock()
-			if f.transitionErr == nil {
-				f.transitionErr = fmt.Errorf("persist async job callback result %s: %w", jobID, transitionErr)
-			}
-			f.mu.Unlock()
-		}
-	}()
-	return f.format("launch", map[string]any{"subagent_name": subagentName, "job_id": jobID})
-}
-
-func (f *AsyncDelegationFleet) Get(jobID string) (map[string]any, bool, error) {
-	return f.jobs.Get(jobID)
-}
-func (f *AsyncDelegationFleet) List() ([]map[string]any, error) {
-	return f.jobs.List()
-}
-func (f *AsyncDelegationFleet) Update(jobID string, message string) (map[string]any, error) {
-	return f.jobs.Update(jobID, message)
-}
-func (f *AsyncDelegationFleet) Reconcile(jobID string, outcome string, detail string) (map[string]any, error) {
-	return f.jobs.Reconcile(jobID, outcome, detail)
-}
-func (f *AsyncDelegationFleet) Cancel(jobID string) (string, error) {
-	f.mu.Lock()
-	cancel := f.cancels[jobID]
-	f.mu.Unlock()
-	result, err := f.jobs.callbackResult(jobID, "", nil, true)
-	if err != nil {
-		return "", err
-	}
-	job := asyncJobMap(result["job"])
-	if job == nil {
-		return f.format("describe", map[string]any{"job_id": jobID, "job": nil})
-	}
-	if result["updated"] != true || cancel == nil {
-		return f.format("already_finished", map[string]any{"job_id": jobID, "status": asString(result["status"])})
-	}
-	cancel()
-	return f.format("cancelled", map[string]any{"job_id": jobID})
-}
-
-func (f *AsyncDelegationFleet) format(action string, payload map[string]any) (string, error) {
-	payload["action"] = action
-	payload["now"] = float64(time.Now().UnixNano()) / 1e9
-	result, err := f.jobs.client.Invoke("async_job.format", payload)
-	if err != nil {
-		return "", err
-	}
-	return asString(result["text"]), nil
-}
-
-func (f *AsyncDelegationFleet) GetTools() []AgentTool {
-	toolDefinitions, _ := f.jobs.client.Invoke("async_job.tool_definitions", map[string]any{})
-	shared := map[string]map[string]any{}
-	for _, item := range asyncJobSlice(toolDefinitions["tools"]) {
-		definition := item.(map[string]any)
-		shared[asString(definition["name"])] = definition
-	}
-	definition := func(name string) map[string]any { return shared[name] }
-	return []AgentTool{
-		{
-			Name:        "launch_subagent",
-			Description: asString(definition("launch_subagent")["description"]),
-			Parameters:  asyncJobMap(definition("launch_subagent")["parameters"]),
-			Execute: func(_ context.Context, args map[string]any) (any, error) {
-				return f.Launch(asString(args["subagent_name"]), asString(args["prompt"]))
-			},
-		},
-		{
-			Name:        "check_subagent",
-			Description: asString(definition("check_subagent")["description"]),
-			Parameters:  asyncJobMap(definition("check_subagent")["parameters"]),
-			Execute: func(_ context.Context, args map[string]any) (any, error) {
-				return f.describe(asString(args["job_id"]))
-			},
-		},
-		{
-			Name:        "update_subagent",
-			Description: asString(definition("update_subagent")["description"]),
-			Parameters:  asyncJobMap(definition("update_subagent")["parameters"]),
-			Execute: func(_ context.Context, args map[string]any) (any, error) {
-				u, err := f.Update(asString(args["job_id"]), asString(args["message"]))
-				if err != nil {
-					return nil, err
-				}
-				return encodeJSONValue(u)
-			},
-		},
-		{
-			Name:        "cancel_subagent",
-			Description: asString(definition("cancel_subagent")["description"]),
-			Parameters:  asyncJobMap(definition("cancel_subagent")["parameters"]),
-			Execute: func(_ context.Context, args map[string]any) (any, error) {
-				return f.Cancel(asString(args["job_id"]))
-			},
-		},
-		{
-			Name:        "list_subagents",
-			Description: asString(definition("list_subagents")["description"]),
-			Parameters:  asyncJobMap(definition("list_subagents")["parameters"]),
-			Execute: func(_ context.Context, _ map[string]any) (any, error) {
-				return f.describeAll()
-			},
-		},
-		{
-			Name:        "reconcile_subagent",
-			Description: asString(definition("reconcile_subagent")["description"]),
-			Parameters:  asyncJobMap(definition("reconcile_subagent")["parameters"]),
-			Execute: func(_ context.Context, args map[string]any) (any, error) {
-				r, err := f.Reconcile(asString(args["job_id"]), asString(args["outcome"]), asString(args["detail"]))
-				if err != nil {
-					return nil, err
-				}
-				return encodeJSONValue(r)
-			},
-		},
-	}
-}
-
-func (f *AsyncDelegationFleet) describe(jobID string) (string, error) {
-	job, found, err := f.jobs.Get(jobID)
-	if err != nil {
-		return "", err
-	}
-	if !found {
-		job = nil
-	}
-	return f.format("describe", map[string]any{"job_id": jobID, "job": job})
-}
-
-func (f *AsyncDelegationFleet) describeAll() (string, error) {
-	jobs, err := f.jobs.List()
-	if err != nil {
-		return "", err
-	}
-	return f.format("describe_all", map[string]any{"jobs": jobs})
-}
-
-func (f *AsyncDelegationFleet) Close() error {
-	f.mu.Lock()
-	if f.closed {
-		f.mu.Unlock()
-		return nil
-	}
-	f.closed = true
-	cancels := maps.Clone(f.cancels)
-	f.mu.Unlock()
-	for jobID, cancel := range cancels {
-		result, err := f.jobs.callbackResult(jobID, "", nil, true)
-		if err != nil {
-			f.mu.Lock()
-			if f.transitionErr == nil {
-				f.transitionErr = fmt.Errorf("cancel async job %s during close: %w", jobID, err)
-			}
-			f.mu.Unlock()
-		} else if result["updated"] == true {
-			cancel()
-			continue
-		}
-		cancel()
-	}
-	f.wg.Wait()
-	closeErr := f.jobs.Close()
-	f.mu.Lock()
-	transitionErr := f.transitionErr
-	f.mu.Unlock()
-	if closeErr != nil {
-		return closeErr
-	}
-	return transitionErr
 }
 
 // SubagentSupport wraps Rust's subagent.* task schema and context scoping operations.
@@ -2493,7 +1690,10 @@ type McpProtocol struct {
 func NewMcpProtocol(client *IshClient) *McpProtocol { return &McpProtocol{client: client} }
 
 func (m *McpProtocol) ClientRequest(id any, method string, params any, protocolVersion string, clientName string, clientVersion string) (map[string]any, error) {
-	payload := map[string]any{"id": id, "method": method, "params": params}
+	payload := map[string]any{"id": id, "method": method}
+	if params != nil {
+		payload["params"] = params
+	}
 	if protocolVersion != "" {
 		payload["protocol_version"] = protocolVersion
 	}
@@ -2507,7 +1707,11 @@ func (m *McpProtocol) ClientRequest(id any, method string, params any, protocolV
 }
 
 func (m *McpProtocol) ClientNotification(method string, params any) (map[string]any, error) {
-	return m.client.Invoke("mcp.client.notification", map[string]any{"method": method, "params": params})
+	payload := map[string]any{"method": method}
+	if params != nil {
+		payload["params"] = params
+	}
+	return m.client.Invoke("mcp.client.notification", payload)
 }
 
 func (m *McpProtocol) ClientResult(response map[string]any, expectedID any) (map[string]any, error) {
@@ -2562,21 +1766,18 @@ func (m *McpProtocol) ToolText(result map[string]any) (string, error) {
 }
 
 func (m *McpProtocol) ServerDispatch(request map[string]any, tools []map[string]any, resources []map[string]any, templates []map[string]any, prompts []map[string]any, instructions *string, serverName string, serverVersion string) (map[string]any, error) {
-	if tools == nil {
-		tools = []map[string]any{}
+	payload := map[string]any{"request": request}
+	if tools != nil {
+		payload["tools"] = tools
 	}
-	if resources == nil {
-		resources = []map[string]any{}
+	if resources != nil {
+		payload["resources"] = resources
 	}
-	if templates == nil {
-		templates = []map[string]any{}
+	if templates != nil {
+		payload["resource_templates"] = templates
 	}
-	if prompts == nil {
-		prompts = []map[string]any{}
-	}
-	payload := map[string]any{
-		"request": request, "tools": tools, "resources": resources,
-		"resource_templates": templates, "prompts": prompts,
+	if prompts != nil {
+		payload["prompts"] = prompts
 	}
 	if serverName != "" {
 		payload["server_name"] = serverName
@@ -2621,11 +1822,11 @@ func (m *McpProtocol) completeToolError(id any, kind string, message string, mod
 }
 
 func (m *McpProtocol) CompleteResult(id any, result any, kind string, modern bool, resourceUri string, promptDescription string, cacheable bool, serverName string, serverVersion string) (map[string]any, error) {
-	if kind == "" {
-		kind = "generic"
-	}
 	payload := map[string]any{
-		"id": id, "result": result, "kind": kind, "modern": modern, "cacheable": cacheable,
+		"id": id, "result": result, "modern": modern, "cacheable": cacheable,
+	}
+	if kind != "" {
+		payload["kind"] = kind
 	}
 	if serverName != "" {
 		payload["server_name"] = serverName
@@ -2691,6 +1892,10 @@ type McpServer struct {
 	name         string
 	version      string
 	instructions *string
+	toolList     []McpServerTool
+	resourceList []McpServerResource
+	templateList []McpServerResourceTemplate
+	promptList   []McpServerPrompt
 	tools        map[string]McpServerTool
 	resources    map[string]McpServerResource
 	templates    map[string]McpServerResourceTemplate
@@ -2701,25 +1906,37 @@ type McpServer struct {
 func NewMcpServer(client *IshClient, name string, version string, instructions *string, tools []McpServerTool, resources []McpServerResource, templates []McpServerResourceTemplate, prompts []McpServerPrompt, completion func(context.Context, any, any, any) (any, error)) *McpServer {
 	tm := make(map[string]McpServerTool, len(tools))
 	for _, t := range tools {
-		tm[t.Name] = t
+		if _, exists := tm[t.Name]; !exists {
+			tm[t.Name] = t
+		}
 	}
 	rm := make(map[string]McpServerResource, len(resources))
 	for _, r := range resources {
-		rm[r.URI] = r
+		if _, exists := rm[r.URI]; !exists {
+			rm[r.URI] = r
+		}
 	}
 	rtm := make(map[string]McpServerResourceTemplate, len(templates))
 	for _, rt := range templates {
-		rtm[rt.URITemplate] = rt
+		if _, exists := rtm[rt.URITemplate]; !exists {
+			rtm[rt.URITemplate] = rt
+		}
 	}
 	pm := make(map[string]McpServerPrompt, len(prompts))
 	for _, p := range prompts {
-		pm[p.Name] = p
+		if _, exists := pm[p.Name]; !exists {
+			pm[p.Name] = p
+		}
 	}
 	return &McpServer{
 		protocol:     NewMcpProtocol(client),
 		name:         name,
 		version:      version,
 		instructions: instructions,
+		toolList:     append([]McpServerTool(nil), tools...),
+		resourceList: append([]McpServerResource(nil), resources...),
+		templateList: append([]McpServerResourceTemplate(nil), templates...),
+		promptList:   append([]McpServerPrompt(nil), prompts...),
 		tools:        tm,
 		resources:    rm,
 		templates:    rtm,
@@ -2729,8 +1946,8 @@ func NewMcpServer(client *IshClient, name string, version string, instructions *
 }
 
 func (s *McpServer) HandleRequest(ctx context.Context, request map[string]any) (map[string]any, error) {
-	toolDescs := make([]map[string]any, 0, len(s.tools))
-	for _, t := range s.tools {
+	toolDescs := make([]map[string]any, 0, len(s.toolList))
+	for _, t := range s.toolList {
 		m := map[string]any{"name": t.Name}
 		if t.Description != "" {
 			m["description"] = t.Description
@@ -2743,8 +1960,8 @@ func (s *McpServer) HandleRequest(ctx context.Context, request map[string]any) (
 		}
 		toolDescs = append(toolDescs, m)
 	}
-	resDescs := make([]map[string]any, 0, len(s.resources))
-	for _, r := range s.resources {
+	resDescs := make([]map[string]any, 0, len(s.resourceList))
+	for _, r := range s.resourceList {
 		m := map[string]any{"uri": r.URI, "name": r.Name}
 		if r.Description != "" {
 			m["description"] = r.Description
@@ -2754,8 +1971,8 @@ func (s *McpServer) HandleRequest(ctx context.Context, request map[string]any) (
 		}
 		resDescs = append(resDescs, m)
 	}
-	tmplDescs := make([]map[string]any, 0, len(s.templates))
-	for _, rt := range s.templates {
+	tmplDescs := make([]map[string]any, 0, len(s.templateList))
+	for _, rt := range s.templateList {
 		m := map[string]any{"uriTemplate": rt.URITemplate, "name": rt.Name}
 		if rt.Description != "" {
 			m["description"] = rt.Description
@@ -2765,13 +1982,12 @@ func (s *McpServer) HandleRequest(ctx context.Context, request map[string]any) (
 		}
 		tmplDescs = append(tmplDescs, m)
 	}
-	promptDescs := make([]map[string]any, 0, len(s.prompts))
-	for _, p := range s.prompts {
-		args := p.Arguments
-		if args == nil {
-			args = []map[string]any{}
+	promptDescs := make([]map[string]any, 0, len(s.promptList))
+	for _, p := range s.promptList {
+		m := map[string]any{"name": p.Name}
+		if p.Arguments != nil {
+			m["arguments"] = p.Arguments
 		}
-		m := map[string]any{"name": p.Name, "arguments": args}
 		if p.Description != "" {
 			m["description"] = p.Description
 		}
@@ -2793,13 +2009,12 @@ func (s *McpServer) HandleRequest(ctx context.Context, request map[string]any) (
 	modern, _ := action["modern"].(bool)
 	switch actionName {
 	case "complete":
-		var compRes any = map[string]any{"completion": map[string]any{"values": []string{}}}
-		if s.completion != nil {
-			v, cErr := s.completion(ctx, action["reference"], action["argument"], action["context"])
-			if cErr != nil {
-				return s.protocol.callbackError(id, "completion")
-			}
-			compRes = v
+		if s.completion == nil {
+			return s.protocol.callbackError(id, "completion")
+		}
+		compRes, cErr := s.completion(ctx, action["reference"], action["argument"], action["context"])
+		if cErr != nil {
+			return s.protocol.callbackError(id, "completion")
 		}
 		return s.protocol.CompleteResult(id, compRes, "completion", modern, "", "", false, s.name, s.version)
 	case "read_resource":
@@ -2921,15 +2136,11 @@ func StartMcpHTTPTransportWithClientInfo(client *IshClient, url string, headers 
 }
 
 func (c *McpTransportClient) call(action string, params any) (map[string]any, error) {
-	if c.closed {
-		return nil, errors.New("McpTransportClient is closed")
+	payload := map[string]any{"handle": c.Handle, "action": action}
+	if params != nil {
+		payload["params"] = params
 	}
-	if params == nil {
-		params = map[string]any{}
-	}
-	return c.client.Invoke("mcp.transport.call", map[string]any{
-		"handle": c.Handle, "action": action, "params": params,
-	})
+	return c.client.Invoke("mcp.transport.call", payload)
 }
 
 func (c *McpTransportClient) ListTools() ([]map[string]any, error) {
@@ -2941,9 +2152,6 @@ func (c *McpTransportClient) ListTools() ([]map[string]any, error) {
 }
 
 func (c *McpTransportClient) CallTool(name string, args any) (string, error) {
-	if args == nil {
-		args = map[string]any{}
-	}
 	res, err := c.call("call_tool", map[string]any{"name": name, "arguments": args})
 	if err != nil {
 		return "", err
@@ -2976,9 +2184,6 @@ func (c *McpTransportClient) ListPrompts() ([]map[string]any, error) {
 }
 
 func (c *McpTransportClient) GetPrompt(name string, args any) (any, error) {
-	if args == nil {
-		args = map[string]any{}
-	}
 	res, err := c.call("get_prompt", map[string]any{"name": name, "arguments": args})
 	if err != nil {
 		return nil, err
@@ -2987,9 +2192,6 @@ func (c *McpTransportClient) GetPrompt(name string, args any) (any, error) {
 }
 
 func (c *McpTransportClient) Request(method string, params any) (any, error) {
-	if params == nil {
-		params = map[string]any{}
-	}
 	res, err := c.call("request", map[string]any{"method": method, "params": params})
 	if err != nil {
 		return nil, err
@@ -2998,13 +2200,11 @@ func (c *McpTransportClient) Request(method string, params any) (any, error) {
 }
 
 func (c *McpTransportClient) Notify(method string, params any) error {
-	if c.closed {
-		return errors.New("McpTransportClient is closed")
+	payload := map[string]any{"handle": c.Handle, "method": method}
+	if params != nil {
+		payload["params"] = params
 	}
-	if params == nil {
-		params = map[string]any{}
-	}
-	_, err := c.client.Invoke("mcp.transport.notify", map[string]any{"handle": c.Handle, "method": method, "params": params})
+	_, err := c.client.Invoke("mcp.transport.notify", payload)
 	return err
 }
 
@@ -3017,210 +2217,13 @@ func (c *McpTransportClient) Close() error {
 	return err
 }
 
-// AcpServer wraps Rust's acp.* JSON-RPC session operations.
-type AcpServer struct {
-	client   *IshClient
-	Handle   string
-	runAgent func(ctx context.Context, prompt string) (string, error)
-	closed   bool
-}
-
-func NewAcpServer(client *IshClient, runAgent func(ctx context.Context, prompt string) (string, error)) (*AcpServer, error) {
-	if client == nil || runAgent == nil {
-		return nil, errors.New("client and runAgent are required")
-	}
-	res, err := client.Invoke("acp.create", map[string]any{})
-	if err != nil {
-		return nil, err
-	}
-	return &AcpServer{client: client, Handle: asString(res["handle"]), runAgent: runAgent}, nil
-}
-
-func (a *AcpServer) HandleMessage(ctx context.Context, line string) (map[string]any, error) {
-	if a.closed {
-		return nil, errors.New("AcpServer is closed")
-	}
-	dispatch, err := a.client.Invoke("acp.handle_rpc", map[string]any{"handle": a.Handle, "request": line})
-	if err != nil {
-		return nil, err
-	}
-	if needs, _ := dispatch["needs_agent_prompt"].(bool); !needs {
-		resp, _ := dispatch["response"].(map[string]any)
-		return resp, nil
-	}
-	answer, err := a.runAgent(ctx, asString(dispatch["prompt"]))
-	if err != nil {
-		return nil, err
-	}
-	return a.client.Invoke("acp.complete_turn", map[string]any{
-		"id": dispatch["id"], "response": answer, "session_id": dispatch["session_id"],
-	})
-}
-
-func (a *AcpServer) SessionStatus(sessionID string) (*string, error) {
-	if a.closed {
-		return nil, errors.New("AcpServer is closed")
-	}
-	res, err := a.client.Invoke("acp.session_status", map[string]any{"handle": a.Handle, "session_id": sessionID})
-	if err != nil {
-		return nil, err
-	}
-	s, ok := res["status"].(string)
-	if !ok || res["status"] == nil {
-		return nil, nil
-	}
-	return &s, nil
-}
-
-func (a *AcpServer) Close() error {
-	if a.closed {
-		return nil
-	}
-	a.closed = true
-	_, err := a.client.Invoke("handle.close", map[string]any{"handle": a.Handle})
-	return err
-}
-
-// A2ARouter wraps Rust's a2a.* message history operations with Go endpoint handlers.
-type A2ARouter struct {
-	client    *IshClient
-	Handle    string
-	mu        sync.RWMutex
-	endpoints map[string]func(ctx context.Context, msg map[string]any) (any, error)
-	closed    bool
-}
-
-func NewA2ARouter(client *IshClient, maxMessages *int, maxBytes *int64) (*A2ARouter, error) {
-	if client == nil {
-		return nil, errors.New("client must not be nil")
-	}
-	payload := map[string]any{}
-	if maxMessages != nil {
-		payload["max_messages"] = *maxMessages
-	}
-	if maxBytes != nil {
-		payload["max_bytes"] = *maxBytes
-	}
-	res, err := client.Invoke("a2a.create", payload)
-	if err != nil {
-		return nil, err
-	}
-	return &A2ARouter{
-		client:    client,
-		Handle:    asString(res["handle"]),
-		endpoints: make(map[string]func(context.Context, map[string]any) (any, error)),
-	}, nil
-}
-
-func (r *A2ARouter) RegisterEndpoint(name string, handler func(ctx context.Context, msg map[string]any) (any, error)) error {
-	if r.closed {
-		return errors.New("A2ARouter is closed")
-	}
-	if handler == nil {
-		return errors.New("name and handler are required")
-	}
-	if _, err := r.client.Invoke("a2a.endpoint.register", map[string]any{"handle": r.Handle, "name": name}); err != nil {
-		return err
-	}
-	r.mu.Lock()
-	r.endpoints[name] = handler
-	r.mu.Unlock()
-	return nil
-}
-
-func (r *A2ARouter) CreateMessage(sender string, recipient string, action string, payload any, correlationID string) (map[string]any, error) {
-	if r.closed {
-		return nil, errors.New("A2ARouter is closed")
-	}
-	req := map[string]any{
-		"handle": r.Handle, "sender": sender, "recipient": recipient, "action": action, "payload": payload,
-	}
-	if correlationID != "" {
-		req["correlation_id"] = correlationID
-	}
-	res, err := r.client.Invoke("a2a.message.create", req)
-	if err != nil {
-		return nil, err
-	}
-	msg, _ := res["message"].(map[string]any)
-	return msg, nil
-}
-
-func (r *A2ARouter) Send(ctx context.Context, message map[string]any) (any, error) {
-	if r.closed {
-		return nil, errors.New("A2ARouter is closed")
-	}
-	recipient := asString(message["recipient"])
-	r.mu.RLock()
-	handler := r.endpoints[recipient]
-	r.mu.RUnlock()
-	route, err := r.client.Invoke("a2a.message.route", map[string]any{"handle": r.Handle, "message": message})
-	if err != nil {
-		return nil, err
-	}
-	if status := asString(route["status"]); status != "dispatched" {
-		return nil, errors.New(asString(route["error"]))
-	}
-	if handler == nil {
-		return nil, errors.New("Rust A2A routing accepted an endpoint without a callback")
-	}
-	return handler(ctx, message)
-}
-
-func (r *A2ARouter) Request(ctx context.Context, sender string, recipient string, action string, payload any) (any, error) {
-	msg, err := r.CreateMessage(sender, recipient, action, payload, "")
-	if err != nil {
-		return nil, err
-	}
-	return r.Send(ctx, msg)
-}
-
-func (r *A2ARouter) History(correlationID string, limit *int) ([]map[string]any, error) {
-	if r.closed {
-		return nil, errors.New("A2ARouter is closed")
-	}
-	payload := map[string]any{"handle": r.Handle}
-	if correlationID != "" {
-		payload["correlation_id"] = correlationID
-	}
-	if limit != nil {
-		payload["limit"] = *limit
-	}
-	res, err := r.client.Invoke("a2a.history", payload)
-	if err != nil {
-		return nil, err
-	}
-	return toMapSlice(res["messages"]), nil
-}
-
-func (r *A2ARouter) Clear() error {
-	if r.closed {
-		return errors.New("A2ARouter is closed")
-	}
-	_, err := r.client.Invoke("a2a.clear", map[string]any{"handle": r.Handle})
-	return err
-}
-
-func (r *A2ARouter) Close() error {
-	if r.closed {
-		return nil
-	}
-	r.closed = true
-	r.mu.Lock()
-	r.endpoints = nil
-	r.mu.Unlock()
-	_, err := r.client.Invoke("handle.close", map[string]any{"handle": r.Handle})
-	return err
-}
-
-// HttpRequestValidation represents the Rust-validated auth/body policy check.
+// HttpServerPolicy wraps Rust's server.* bind, request validation, and routing policies.
 type HttpRequestValidation struct {
 	Allowed bool
 	Status  int
 	Error   *string
 }
 
-// HttpRoutePlan holds Rust's server.route decision.
 type HttpRoutePlan struct {
 	Action     string
 	Prompt     *string
@@ -3232,7 +2235,6 @@ type HttpRoutePlan struct {
 	Path       *string
 }
 
-// HttpServerPolicy wraps Rust's server.* bind, request validation, and routing policies.
 type HttpServerPolicy struct {
 	client *IshClient
 }
@@ -3327,357 +2329,6 @@ func (p *HttpServerPolicy) PlanRoute(method string, target string, body string, 
 	}, nil
 }
 
-// HttpAgentAdapter provides callbacks for AgentHttpServer.
-type HttpAgentAdapter interface {
-	Run(ctx context.Context, prompt string) (any, error)
-}
-
-// HttpStreamingAgentAdapter is an optional stream capability used by /stream.
-// Its event callback is synchronous so HTTP backpressure reaches the agent.
-type HttpStreamingAgentAdapter interface {
-	Stream(ctx context.Context, prompt string, onEvent StreamEventHandler) (map[string]any, error)
-}
-
-// HttpAgentEventsAdapter is an optional event-bus stream used by /events.
-type HttpAgentEventsAdapter interface {
-	Events(ctx context.Context, topic string, onEvent StreamEventHandler) error
-}
-
-// HttpAgentApprovalLookupAdapter provides optional approval snapshot lookup.
-type HttpAgentApprovalLookupAdapter interface {
-	LookupApproval(ctx context.Context, snapshotID string) (any, error)
-}
-
-// HttpAgentApprovalResumeAdapter provides optional approval resume handling.
-type HttpAgentApprovalResumeAdapter interface {
-	Resume(ctx context.Context, snapshotID string, approved bool, feedback any) (any, error)
-}
-
-// HttpAgentApprovalNotifier receives approval pauses raised during /run.
-type HttpAgentApprovalNotifier interface {
-	OnApprovalRequired(ctx context.Context, approval *ApprovalRequiredError)
-}
-
-// AgentHttpServer binds a Go net/http server while delegating policy & routing to Rust.
-type AgentHttpServer struct {
-	policy         *HttpServerPolicy
-	agent          HttpAgentAdapter
-	authToken      *string
-	maxBodyBytes   int64
-	timeout        time.Duration
-	server         *http.Server
-	listener       net.Listener
-	host           string
-	webhookURL     string
-	publicBaseURL  string
-	webhookTimeout *time.Duration
-}
-
-func NewAgentHttpServer(client *IshClient, agent HttpAgentAdapter, host string, port int, authToken *string, maxBodyBytes int64, requestTimeout time.Duration) (*AgentHttpServer, error) {
-	if client == nil || agent == nil {
-		return nil, errors.New("client and agent are required")
-	}
-	if host == "" {
-		host = "127.0.0.1"
-	}
-	policy := NewHttpServerPolicy(client)
-	timeoutSeconds := requestTimeout.Seconds()
-	normalizedTimeout, err := policy.validateBindOptions(host, authToken != nil, &timeoutSeconds)
-	if err != nil {
-		return nil, err
-	}
-	requestTimeout = time.Duration(normalizedTimeout * float64(time.Second))
-	ln, err := net.Listen("tcp", fmt.Sprintf("%s:%d", host, port))
-	if err != nil {
-		return nil, err
-	}
-	s := &AgentHttpServer{
-		policy:       policy,
-		agent:        agent,
-		authToken:    authToken,
-		maxBodyBytes: maxBodyBytes,
-		timeout:      requestTimeout,
-		listener:     ln,
-		host:         host,
-	}
-	s.server = &http.Server{
-		Handler:           http.HandlerFunc(s.serveHTTP),
-		ReadHeaderTimeout: requestTimeout,
-	}
-	return s, nil
-}
-
-// SetApprovalWebhook configures best-effort Rust-owned approval webhook delivery.
-func (s *AgentHttpServer) SetApprovalWebhook(url, publicBaseURL string, timeout time.Duration) {
-	s.webhookURL, s.publicBaseURL = url, publicBaseURL
-	s.webhookTimeout = &timeout
-}
-
-func (s *AgentHttpServer) Start() {
-	go func() {
-		_ = s.server.Serve(s.listener)
-	}()
-}
-
-func (s *AgentHttpServer) Addr() string { return s.listener.Addr().String() }
-
-func (s *AgentHttpServer) Close() error {
-	return s.server.Close()
-}
-
-func (s *AgentHttpServer) serveHTTP(w http.ResponseWriter, r *http.Request) {
-	hasCL := r.ContentLength >= 0
-	cl := r.ContentLength
-	if cl < 0 {
-		cl = 0
-	}
-	val, err := s.policy.ValidateRequest(r.Header.Get("Authorization"), s.authToken, cl, s.maxBodyBytes, strings.Join(r.TransferEncoding, ","), hasCL)
-	if err != nil {
-		s.writeAgentJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
-		return
-	}
-	if !val.Allowed {
-		message := "Request rejected"
-		if val.Error != nil {
-			message = *val.Error
-		}
-		s.writeAgentJSON(w, val.Status, map[string]any{"error": message})
-		return
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, s.maxBodyBytes)
-	bodyBytes, readErr := io.ReadAll(r.Body)
-	if readErr != nil {
-		var maxErr *http.MaxBytesError
-		if errors.As(readErr, &maxErr) {
-			s.writeAgentJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"error": "Request body too large"})
-			return
-		}
-		s.writeAgentJSON(w, http.StatusRequestTimeout, map[string]any{"error": "Request timed out"})
-		return
-	}
-	plan, err := s.policy.PlanRoute(r.Method, r.URL.RequestURI(), string(bodyBytes), r.Header.Get("Accept"))
-	if err != nil {
-		s.writeAgentJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
-		return
-	}
-	switch plan.Action {
-	case "health":
-		s.writeAgentJSON(w, http.StatusOK, map[string]any{"status": "ok"})
-	case "run":
-		prompt := ""
-		if plan.Prompt != nil {
-			prompt = *plan.Prompt
-		}
-		out, rErr := s.agent.Run(r.Context(), prompt)
-		if rErr != nil {
-			var approval *ApprovalRequiredError
-			if errors.As(rErr, &approval) {
-				if notifier, ok := s.agent.(HttpAgentApprovalNotifier); ok {
-					notifier.OnApprovalRequired(r.Context(), approval)
-				}
-				port := 0
-				if addr, ok := s.listener.Addr().(*net.TCPAddr); ok {
-					port = addr.Port
-				}
-				approvalRequest := map[string]any{
-					"outcome":     "approval_required",
-					"snapshot_id": approval.SnapshotID, "reason": approval.Reason, "action": approval.Action,
-				}
-				if s.publicBaseURL != "" {
-					approvalRequest["public_base_url"] = s.publicBaseURL
-				}
-				approvalPlan, planErr := s.policy.client.Invoke("server.response_plan", approvalRequest)
-				if planErr != nil {
-					s.writeAgentJSON(w, http.StatusInternalServerError, map[string]any{"error": planErr.Error()})
-					return
-				}
-				if s.webhookURL != "" {
-					webhookRequest := map[string]any{
-						"url": s.webhookURL, "host": s.host, "port": port,
-						"snapshot_id": approval.SnapshotID,
-						"reason":      approval.Reason, "action": approval.Action,
-					}
-					if s.publicBaseURL != "" {
-						webhookRequest["public_base_url"] = s.publicBaseURL
-					}
-					if s.webhookTimeout != nil {
-						webhookRequest["timeout_seconds"] = s.webhookTimeout.Seconds()
-					}
-					_, _ = s.policy.client.Invoke("server.notify_webhook", webhookRequest)
-				}
-				s.writeAgentJSON(w, int(toInt64(approvalPlan["status"])), approvalPlan["data"])
-				return
-			}
-			s.writeAgentJSON(w, http.StatusInternalServerError, map[string]any{"error": rErr.Error()})
-			return
-		}
-		s.writeAgentJSON(w, http.StatusOK, out)
-	case "stream":
-		streamingAgent, ok := s.agent.(HttpStreamingAgentAdapter)
-		if !ok {
-			s.writeAgentJSON(w, http.StatusNotImplemented, map[string]any{"error": "Agent streaming is not configured"})
-			return
-		}
-		format := "sse"
-		if plan.Ndjson {
-			format = "ndjson"
-		}
-		streamPlan, err := s.policy.client.Invoke("server.stream_plan", map[string]any{"format": format})
-		if err != nil {
-			s.writeAgentJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
-			return
-		}
-		w.Header().Set("Content-Type", asString(streamPlan["content_type"]))
-		w.Header().Set("Cache-Control", asString(streamPlan["cache_control"]))
-		w.Header().Set("Connection", asString(streamPlan["connection"]))
-		w.WriteHeader(int(toInt64(streamPlan["status"])))
-		flusher, _ := w.(http.Flusher)
-		if flusher != nil {
-			flusher.Flush()
-		}
-		prompt := ""
-		if plan.Prompt != nil {
-			prompt = *plan.Prompt
-		}
-		var writeErr error
-		_, streamErr := streamingAgent.Stream(r.Context(), prompt, func(event map[string]any) {
-			if writeErr != nil {
-				return
-			}
-			format := "sse"
-			var eventSource any = "agent"
-			if plan.Ndjson {
-				format = "ndjson"
-				eventSource = nil
-			}
-			var encoded map[string]any
-			encoded, writeErr = s.policy.client.Invoke("server.stream_record", map[string]any{
-				"format": format, "event_source": eventSource, "data": event,
-			})
-			frame := asString(encoded["record"])
-			if writeErr == nil {
-				_, writeErr = io.WriteString(w, frame)
-				if writeErr == nil && flusher != nil {
-					flusher.Flush()
-				}
-			}
-		})
-		if writeErr != nil || streamErr != nil {
-			message := "HTTP stream write failed"
-			if streamErr != nil {
-				message = streamErr.Error()
-			}
-			if plan.Ndjson {
-				if frame, frameErr := s.policy.client.Invoke("server.stream_record", map[string]any{
-					"format": "ndjson", "event_source": "error", "data": map[string]any{"error": message},
-				}); frameErr == nil {
-					_, _ = io.WriteString(w, asString(frame["record"]))
-				}
-			} else if frame, frameErr := s.policy.client.Invoke("server.stream_record", map[string]any{
-				"format": "sse", "event_source": "error", "data": map[string]any{"error": message},
-			}); frameErr == nil {
-				_, _ = io.WriteString(w, asString(frame["record"]))
-			}
-			if flusher != nil {
-				flusher.Flush()
-			}
-		}
-	case "events":
-		eventAgent, ok := s.agent.(HttpAgentEventsAdapter)
-		if !ok {
-			s.writeAgentJSON(w, http.StatusNotImplemented, map[string]any{"error": "Agent event stream is not configured"})
-			return
-		}
-		streamPlan, err := s.policy.client.Invoke("server.stream_plan", map[string]any{"format": "sse"})
-		if err != nil {
-			s.writeAgentJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
-			return
-		}
-		w.Header().Set("Content-Type", asString(streamPlan["content_type"]))
-		w.Header().Set("Cache-Control", asString(streamPlan["cache_control"]))
-		w.Header().Set("Connection", asString(streamPlan["connection"]))
-		w.WriteHeader(int(toInt64(streamPlan["status"])))
-		flusher, _ := w.(http.Flusher)
-		if flusher != nil {
-			flusher.Flush()
-		}
-		topic := "*"
-		if plan.Topic != nil {
-			topic = *plan.Topic
-		}
-		var writeErr error
-		_ = eventAgent.Events(r.Context(), topic, func(event map[string]any) {
-			if writeErr != nil {
-				return
-			}
-			encoded, encodeErr := s.policy.client.Invoke("server.stream_record", map[string]any{
-				"format": "sse", "event_source": "bus", "data": event,
-			})
-			if encodeErr != nil {
-				writeErr = encodeErr
-				return
-			}
-			_, writeErr = io.WriteString(w, asString(encoded["record"]))
-			if writeErr == nil && flusher != nil {
-				flusher.Flush()
-			}
-		})
-	case "approval_lookup":
-		approvalAgent, ok := s.agent.(HttpAgentApprovalLookupAdapter)
-		if !ok {
-			s.writeAgentJSON(w, http.StatusNotImplemented, map[string]any{"error": "Approval lookup is not configured"})
-			return
-		}
-		snapshotID := ""
-		if plan.SnapshotID != nil {
-			snapshotID = *plan.SnapshotID
-		}
-		result, lookupErr := approvalAgent.LookupApproval(r.Context(), snapshotID)
-		if lookupErr != nil {
-			s.writeAgentJSON(w, http.StatusNotFound, map[string]any{"error": lookupErr.Error()})
-			return
-		}
-		s.writeAgentJSON(w, http.StatusOK, result)
-	case "approval_resume":
-		approvalAgent, ok := s.agent.(HttpAgentApprovalResumeAdapter)
-		if !ok {
-			s.writeAgentJSON(w, http.StatusNotImplemented, map[string]any{"error": "Approval resume is not configured"})
-			return
-		}
-		snapshotID := ""
-		if plan.SnapshotID != nil {
-			snapshotID = *plan.SnapshotID
-		}
-		result, resumeErr := approvalAgent.Resume(r.Context(), snapshotID, plan.Approved, plan.Feedback)
-		if resumeErr != nil {
-			s.writeAgentJSON(w, http.StatusInternalServerError, map[string]any{"error": resumeErr.Error()})
-			return
-		}
-		s.writeAgentJSON(w, http.StatusOK, result)
-	default:
-		path := r.URL.Path
-		if plan.Path != nil {
-			path = *plan.Path
-		}
-		s.writeAgentJSON(w, http.StatusNotFound, map[string]any{"path": path})
-	}
-}
-
-func (s *AgentHttpServer) writeAgentJSON(w http.ResponseWriter, status int, value any) {
-	encoded, err := s.policy.client.Invoke("server.response_plan", map[string]any{"status": status, "data": value})
-	if err != nil {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.WriteHeader(http.StatusInternalServerError)
-		_, _ = w.Write([]byte(`{"error":"Could not serialize response"}`))
-		return
-	}
-	status = int(toInt64(encoded["status"]))
-	w.Header().Set("Content-Type", asString(encoded["content_type"]))
-	w.Header().Set("Connection", asString(encoded["connection"]))
-	w.WriteHeader(status)
-	_, _ = io.WriteString(w, asString(encoded["body"]))
-}
-
 // Metrics wraps Rust's metrics.* accumulator.
 type Metrics struct {
 	client *IshClient
@@ -3697,9 +2348,6 @@ func NewMetrics(client *IshClient) (*Metrics, error) {
 }
 
 func (m *Metrics) RecordCall(entityType string, durationMs *float64) error {
-	if m.closed {
-		return errors.New("Metrics is closed")
-	}
 	payload := map[string]any{"handle": m.Handle, "entity_type": entityType}
 	if durationMs != nil {
 		payload["duration_ms"] = *durationMs
@@ -3709,25 +2357,16 @@ func (m *Metrics) RecordCall(entityType string, durationMs *float64) error {
 }
 
 func (m *Metrics) RecordError() error {
-	if m.closed {
-		return errors.New("Metrics is closed")
-	}
 	_, err := m.client.Invoke("metrics.record_error", map[string]any{"handle": m.Handle})
 	return err
 }
 
 func (m *Metrics) OnLifecycle(request map[string]any) error {
-	if m.closed {
-		return errors.New("Metrics is closed")
-	}
 	_, err := m.client.Invoke("metrics.on_lifecycle", map[string]any{"handle": m.Handle, "request": request})
 	return err
 }
 
 func (m *Metrics) Snapshot() (map[string]any, error) {
-	if m.closed {
-		return nil, errors.New("Metrics is closed")
-	}
 	return m.client.Invoke("metrics.snapshot", map[string]any{"handle": m.Handle})
 }
 
@@ -3818,6 +2457,8 @@ func NewOTelInterceptor(client *IshClient, options OTelInterceptorOptions, genai
 	return &OTelInterceptor{client: client, handle: asString(created["handle"])}, nil
 }
 
+func (o *OTelInterceptor) Handle() string { return o.handle }
+
 func (o *OTelInterceptor) ExportedSpans() ([]map[string]any, error) {
 	result, err := o.client.Invoke("otel.exporter.spans", map[string]any{"handle": o.handle})
 	if err != nil {
@@ -3867,16 +2508,12 @@ func FormatAGUISSE(client *IshClient, eventType string, data any, timestamp floa
 }
 
 func AssembleSystemPrompt(client *IshClient, baseInstructions string, subagents []SubagentPromptEntry, contextProjections []ContextProjection, contextBlock *string) (string, error) {
-	if subagents == nil {
-		subagents = []SubagentPromptEntry{}
+	payload := map[string]any{"base_instructions": baseInstructions}
+	if subagents != nil {
+		payload["subagents"] = subagents
 	}
-	if contextProjections == nil {
-		contextProjections = []ContextProjection{}
-	}
-	payload := map[string]any{
-		"base_instructions":   baseInstructions,
-		"subagents":           subagents,
-		"context_projections": contextProjections,
+	if contextProjections != nil {
+		payload["context_projections"] = contextProjections
 	}
 	if contextBlock != nil {
 		payload["context_block"] = *contextBlock
@@ -3961,10 +2598,11 @@ func CaptureEnvironmentFingerprint(client *IshClient, baseDir string, maxFiles *
 }
 
 func VerifyEnvironmentIntegrity(client *IshClient, fileHashes map[string]string, baseDir string) (map[string][2]string, error) {
-	if baseDir == "" {
-		baseDir = "."
+	payload := map[string]any{"file_hashes": fileHashes}
+	if baseDir != "" {
+		payload["base_dir"] = baseDir
 	}
-	res, err := client.Invoke("env.verify", map[string]any{"base_dir": baseDir, "file_hashes": fileHashes})
+	res, err := client.Invoke("env.verify", payload)
 	if err != nil {
 		return nil, err
 	}
@@ -3988,12 +2626,11 @@ func ParseTraceContext(client *IshClient, traceparent string, tracestate string)
 }
 
 func FormatTraceContext(client *IshClient, traceID string, parentID string, traceFlags string) (string, error) {
-	if traceFlags == "" {
-		traceFlags = "01"
+	payload := map[string]any{"trace_id": traceID, "parent_id": parentID}
+	if traceFlags != "" {
+		payload["trace_flags"] = traceFlags
 	}
-	res, err := client.Invoke("trace.context.format", map[string]any{
-		"trace_id": traceID, "parent_id": parentID, "trace_flags": traceFlags,
-	})
+	res, err := client.Invoke("trace.context.format", payload)
 	if err != nil {
 		return "", err
 	}
@@ -4020,10 +2657,11 @@ func AcceptsSecretPath(client *IshClient, secretInputPaths []string, schema any,
 }
 
 func ProjectOtelValue(client *IshClient, value any, mode string) (any, error) {
-	if mode == "" {
-		mode = "digest"
+	payload := map[string]any{"value": value}
+	if mode != "" {
+		payload["mode"] = mode
 	}
-	res, err := client.Invoke("otel.project", map[string]any{"value": value, "mode": mode})
+	res, err := client.Invoke("otel.project", payload)
 	if err != nil {
 		return nil, err
 	}
@@ -4032,13 +2670,4 @@ func ProjectOtelValue(client *IshClient, value any, mode string) (any, error) {
 
 func BuildOtlpSpan(client *IshClient, payload map[string]any) (map[string]any, error) {
 	return client.Invoke("otel.build_span", payload)
-}
-
-func DefaultLibraryEnvPath() string {
-	for _, k := range []string{"ISH_CONFORMANCE_NATIVE_LIBRARY", "ISH_NATIVE_LIBRARY", "ISH_CORE_LIBRARY"} {
-		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
-			return v
-		}
-	}
-	return ""
 }

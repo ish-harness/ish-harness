@@ -7,11 +7,11 @@ namespace Ish.Harness;
 public sealed class DecisionsClient
 {
     private readonly IshClient _client;
-    private readonly string _provider;
-    private readonly string _model;
+    private readonly string? _provider;
+    private readonly string? _model;
     private readonly string? _baseUrl;
     private readonly string? _apiKey;
-    public DecisionsClient(IshClient client, string provider = "openai", string model = "gpt-4o-mini",
+    public DecisionsClient(IshClient client, string? provider = null, string? model = null,
         string? baseUrl = null, string? apiKey = null)
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
@@ -21,8 +21,8 @@ public sealed class DecisionsClient
     {
         var payload = new JsonObject { ["input"] = input,
             ["questions"] = JsonNode.Parse(questions.GetRawText()) };
-        if (_provider != "openai") payload["provider"] = _provider;
-        if (_model != "gpt-4o-mini") payload["model"] = _model;
+        if (_provider is not null) payload["provider"] = _provider;
+        if (_model is not null) payload["model"] = _model;
         if (_baseUrl is not null) payload["base_url"] = _baseUrl;
         if (_apiKey is not null) payload["api_key"] = _apiKey;
         if (options is not null) foreach (var item in options) payload[item.Key] = JsonSerializer.SerializeToNode(item.Value);

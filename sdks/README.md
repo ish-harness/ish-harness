@@ -2,13 +2,13 @@
 
 This directory contains the user-facing language SDKs for the Isolated State Harness (`ish`):
 
-The C ABI is synchronized at version 1.99 with 361 operation names and 208
+The C ABI is synchronized at version 1.100 with 372 operation names and 219
 published request schemas. The Rust workspace provides shared execution and
 state operations. SDKs expose typed APIs plus callback, runtime, and
 native transport adapters. The declared six-SDK conformance catalog contains
-157 cases (942 case-and-SDK pairs); see [`conformance/README.md`](conformance/README.md)
-for its coverage and platform-specific limits. The inventories contain 6,490
-SDK declarations with zero unmapped items. The Rust inventory maps all 2,330
+150 cases (900 case-and-SDK pairs); see [`conformance/README.md`](conformance/README.md)
+for its coverage and platform-specific limits. The inventories contain 5,847
+SDK declarations with zero unmapped items. The Rust inventory maps all 2,333
 declarations across 13 crates to portable contracts or explicitly Rust-specific
 API records. CI reports are attached to workflow runs.
 
@@ -101,8 +101,8 @@ operations while the SDK handles its native socket and streaming APIs. The
 Rust SDK exposes the shared policy operations, while the optional `ish-server`
 binary is a separate Control Plane service rather than an agent HTTP adapter.
 
-`ContextOffloader` in TypeScript, C#, Java, and Go calls the same Rust output
-offload routine used by Python's `ContextOffloadInterceptor`. Small outputs are
+`ContextOffloader` in all SDKs calls the same Rust output offload operation.
+Small outputs are
 returned as absent; oversized outputs are written to the configured directory
 and replaced with a bounded preview.
 
@@ -131,10 +131,19 @@ and portable security controls in TypeScript, C#, Java, and Go. Python also
 exposes async evaluation and event APIs. Rust owns the shared scoring, event
 state, quotas, sandbox filesystem behavior, WASI execution, durable lease
 transitions, permission checks, and sanitization. Evaluation run scheduling
-and host callback invocation integrate with the language runtime.
+and host callback invocation integrate with the language runtime. Python's
+`EventBus` uses Rust-backed subscribe/poll and direct publish operations; a
+shared Rust callback dispatcher is future work.
 The `ProcessSandbox` profile defaults (15 CPU seconds and 512 MiB) are resolved
 in Rust and exposed as `ProcessSandbox` in Python and `executeProcessSandbox`
 through the TypeScript, C#, Java, and Go `Sandbox` APIs.
+Shell children do not directly inherit arbitrary application variables; they
+receive a small environment allowlist. This reduces ambient credential
+exposure, but it is not a complete secret boundary because host-shell execution
+can inspect other host resources. Kernel-isolated execution denies network
+access unless enabled, but current profiles still allow host filesystem reads;
+use WASI or a container/VM with minimal mounts when untrusted code must not read
+host files or secrets.
 
 ## Optional Control Plane
 

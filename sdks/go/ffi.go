@@ -432,10 +432,7 @@ func goIshStreamCallback(eventJSON *C.char, userData unsafe.Pointer) {
 func goIshPolicyCheckCallback(requestJSON *C.char, userData unsafe.Pointer) (status C.int32_t) {
 	var state *nativeCallbackState
 	defer func() {
-		if recovered := recover(); recovered != nil {
-			if state != nil {
-				state.setFailure(goCallbackPanic("policy check", recovered))
-			}
+		if recover() != nil {
 			status = -1
 		}
 	}()
@@ -446,12 +443,10 @@ func goIshPolicyCheckCallback(requestJSON *C.char, userData unsafe.Pointer) (sta
 	}
 	var req map[string]any
 	if err := decodeJSONString(C.GoString(requestJSON), &req); err != nil {
-		state.setFailure(err)
 		return -1
 	}
 	allowed, err := state.policyCheck(req)
 	if err != nil {
-		state.setFailure(err)
 		return -1
 	}
 	if allowed {
@@ -464,14 +459,7 @@ func goIshPolicyCheckCallback(requestJSON *C.char, userData unsafe.Pointer) (sta
 func goIshPolicyDecisionCallback(requestJSON *C.char, resultJSON **C.char, userData unsafe.Pointer) (status C.int32_t) {
 	var state *nativeCallbackState
 	defer func() {
-		if recovered := recover(); recovered != nil {
-			err := goCallbackPanic("policy decision", recovered)
-			if state != nil {
-				state.setFailure(err)
-			}
-			if resultJSON != nil {
-				*resultJSON = C.CString(err.Error())
-			}
+		if recover() != nil {
 			status = -1
 		}
 	}()
@@ -485,21 +473,14 @@ func goIshPolicyDecisionCallback(requestJSON *C.char, resultJSON **C.char, userD
 	}
 	var req map[string]any
 	if err := decodeJSONString(C.GoString(requestJSON), &req); err != nil {
-		state.setFailure(err)
 		return -1
 	}
 	dec, err := state.policyDecision(req)
 	if err != nil {
-		if action, _ := req["action"].(string); action == "authorize" && !strings.HasPrefix(err.Error(), "StreamCancelled:") {
-			*resultJSON = C.CString("false")
-			return 0
-		}
-		state.setFailure(err)
 		return -1
 	}
 	encoded, err := encodeJSONString(dec)
 	if err != nil {
-		state.setFailure(err)
 		return -1
 	}
 	*resultJSON = C.CString(encoded)
@@ -633,11 +614,10 @@ func goIshWorkflowStepCallback(stepName *C.char, inputJSON *C.char, resultJSON *
 //export goIshLifecycleCallback
 func goIshLifecycleCallback(requestJSON *C.char, resultContextJSON **C.char, userData unsafe.Pointer) (status C.int32_t) {
 	var state *nativeCallbackState
-	bestEffort := false
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			err := goCallbackPanic("lifecycle", recovered)
-			if state != nil && !bestEffort {
+			if state != nil {
 				state.setFailure(err)
 			}
 			if resultContextJSON != nil {
@@ -659,13 +639,9 @@ func goIshLifecycleCallback(requestJSON *C.char, resultContextJSON **C.char, use
 		state.setFailure(err)
 		return -1
 	}
-	eventName, _ := req["event"].(string)
-	bestEffort = eventName == "model_chunk" || eventName == "model_error"
 	updated, mutated, err := state.lifecycleCall(req)
 	if err != nil {
-		if !bestEffort {
-			state.setFailure(err)
-		}
+		state.setFailure(err)
 		*resultContextJSON = C.CString(err.Error())
 		return -1
 	}
@@ -674,9 +650,7 @@ func goIshLifecycleCallback(requestJSON *C.char, resultContextJSON **C.char, use
 	}
 	encoded, err := encodeJSONString(updated)
 	if err != nil {
-		if !bestEffort {
-			state.setFailure(err)
-		}
+		state.setFailure(err)
 		*resultContextJSON = C.CString(err.Error())
 		return -1
 	}

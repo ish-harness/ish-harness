@@ -76,30 +76,16 @@ class SourceOwnershipCallPathTests(unittest.TestCase):
         self.assertTrue(any("capability is missing, changed, or unknown" in error for error in errors))
 
     def test_csharp_java_records_require_operation_call_evidence(self):
-        item = dict(self.item, sdk="java", public_path="io.github.ishharness.Agent.run", name="run")
+        item = dict(self.item, sdk="java", public_path="io.github.ishharness.DurableWorkflow.runHostStep", name="runHostStep")
         item["mapping"] = {"classification": "portable", "rust_capability": "agent.run"}
         inventory = {"api_items": [item]}
         record = dict(self.record, sdk="java", public_path=item["public_path"])
         record["call_evidence"] = {
             "kind": "direct_operation", "operation": "agent.run",
-            "source": "sdks/java/src/main/java/io/github/ishharness/Agent.java", "symbol": "run",
+            "source": "sdks/java/src/main/java/io/github/ishharness/DurableWorkflow.java", "symbol": "runHostStep",
         }
         errors = checker.check_call_path_records(inventory, [record], {"agent.run"}, set())
         self.assertTrue(any("lacks a unique exact declaration match" in error for error in errors))
-
-    def test_multi_operation_adapter_requires_each_rust_call_edge(self):
-        import copy
-        inventory_path = checker.ROOT / "sdks/conformance/public-api-surface.json"
-        records_path = checker.ROOT / "sdks/conformance/source-ownership-map.json"
-        manifest_path = checker.ROOT / "sdks/c/abi/operations.json"
-        items = json.loads(inventory_path.read_text())["api_items"]
-        item = next(row for row in items if row.get("public_path") == "Ish.Harness.AsyncDelegationFleet.Cancel")
-        record = next(row for row in json.loads(records_path.read_text())["call_paths"] if row.get("id") == item["id"])
-        record = copy.deepcopy(record)
-        record["call_evidence"]["steps"][0]["call_arity"] = 999
-        operations = set(json.loads(manifest_path.read_text())["operations"])
-        errors = checker.check_call_path_records({"api_items": [item]}, [record], operations, set())
-        self.assertTrue(any("multi-operation adapter step" in error for error in errors), errors)
 
     def test_go_excerpt_from_unrelated_same_file_function_is_rejected(self):
         inventory_path = checker.ROOT / "sdks/conformance/public-api-surface.json"

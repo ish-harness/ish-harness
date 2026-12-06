@@ -1,8 +1,8 @@
 {
-  "abi_version": "1.99",
+  "abi_version": "1.100",
   "schema_dialect": "https://json-schema.org/draft/2020-12/schema",
   "coverage": "partial",
-  "covered_operation_count": 208,
+  "covered_operation_count": 219,
   "enforcement": "request validation is available through abi.validate; normal calls retain compatibility defaults",
   "operations": {
     "a2a.endpoint.register": {
@@ -490,6 +490,66 @@
         "title": "ISH agent.run request payload",
         "type": "object",
         "properties": {
+          "lifecycle_observers": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "metrics",
+                    "otel_exporter"
+                  ]
+                },
+                "handle": {
+                  "type": "string"
+                },
+                "events": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "before_model",
+                      "after_model",
+                      "model_error",
+                      "model_chunk",
+                      "before_tool",
+                      "after_tool",
+                      "tool_error"
+                    ]
+                  }
+                },
+                "entity_types": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "agent",
+                      "model",
+                      "tool",
+                      "subagent",
+                      "workflow"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "kind",
+                "handle"
+              ],
+              "additionalProperties": false
+            }
+          },
           "model": {
             "type": "object",
             "properties": {
@@ -1364,6 +1424,187 @@
         "additionalProperties": true
       }
     },
+    "agui.stream.close": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH agui.stream.close request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "handle"
+        ],
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH agui.stream.close response payload",
+        "type": "object",
+        "properties": {
+          "closed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "closed"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "agui.stream.create": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH agui.stream.create request payload",
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH agui.stream.create response payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "handle"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "agui.stream.emit": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH agui.stream.emit request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string"
+          },
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "thought",
+              "token",
+              "tool_call",
+              "tool_result",
+              "todos_updated",
+              "subagent_event",
+              "approval_required",
+              "widget",
+              "status",
+              "done"
+            ]
+          },
+          "data": true,
+          "timestamp": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "handle",
+          "event_type"
+        ],
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH agui.stream.emit response payload",
+        "type": "object",
+        "properties": {
+          "timestamp": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "timestamp"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "agui.stream.receive": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH agui.stream.receive request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string"
+          },
+          "timeout_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 60000,
+            "default": 0
+          }
+        },
+        "required": [
+          "handle"
+        ],
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH agui.stream.receive response payload",
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "event",
+              "empty",
+              "closed"
+            ]
+          },
+          "event": {
+            "type": "object",
+            "properties": {
+              "event_type": {
+                "type": "string",
+                "enum": [
+                  "thought",
+                  "token",
+                  "tool_call",
+                  "tool_result",
+                  "todos_updated",
+                  "subagent_event",
+                  "approval_required",
+                  "widget",
+                  "status",
+                  "done"
+                ]
+              },
+              "data": true,
+              "timestamp": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "event_type",
+              "data",
+              "timestamp"
+            ],
+            "additionalProperties": false
+          },
+          "sse": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "additionalProperties": false
+      }
+    },
     "approval.resume.begin": {
       "request_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1921,6 +2162,9 @@
           "status": {
             "type": "string"
           },
+          "outcome": {
+            "type": "string"
+          },
           "now": {
             "type": "number"
           },
@@ -2358,6 +2602,76 @@
           }
         },
         "additionalProperties": true
+      }
+    },
+    "async_jobs.tool_action": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH async_jobs.tool_action request payload",
+        "type": "object",
+        "required": [
+          "handle",
+          "tool_name",
+          "arguments"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string"
+          },
+          "tool_name": {
+            "type": "string",
+            "enum": [
+              "launch_subagent",
+              "check_subagent",
+              "update_subagent",
+              "cancel_subagent",
+              "list_subagents",
+              "reconcile_subagent"
+            ]
+          },
+          "arguments": {
+            "type": "object"
+          },
+          "subagents": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH async_jobs.tool_action response data",
+        "type": "object",
+        "required": [
+          "action",
+          "text"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "launch",
+              "cancel",
+              "respond"
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "cancel_callback": {
+            "type": "boolean"
+          },
+          "job": {
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
       }
     },
     "async_jobs.update_claimed": {
@@ -3658,6 +3972,280 @@
           }
         },
         "additionalProperties": false
+      }
+    },
+    "document_index.compare": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH document_index.compare request payload",
+        "type": "object",
+        "required": [
+          "handle",
+          "queries"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string"
+          },
+          "queries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "label",
+                "query"
+              ],
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "query": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "limit_each": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH document_index.compare response data",
+        "type": "object",
+        "required": [
+          "output"
+        ],
+        "properties": {
+          "output": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "document_index.create": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH document_index.create request payload",
+        "type": "object",
+        "required": [
+          "source"
+        ],
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "format_hint": {
+            "type": "string"
+          },
+          "handle": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH document_index.create response data",
+        "type": "object",
+        "required": [
+          "handle"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "document_index.inspect": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH document_index.inspect request payload",
+        "type": "object",
+        "required": [
+          "handle"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH document_index.inspect response data",
+        "type": "object",
+        "required": [
+          "output"
+        ],
+        "properties": {
+          "output": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "document_index.read": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH document_index.read request payload",
+        "type": "object",
+        "required": [
+          "handle"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string"
+          },
+          "start_line": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "end_line": {},
+          "path": {
+            "type": "string"
+          },
+          "full": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH document_index.read response data",
+        "type": "object",
+        "required": [
+          "output"
+        ],
+        "properties": {
+          "output": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "document_index.search": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH document_index.search request payload",
+        "type": "object",
+        "required": [
+          "handle",
+          "query"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string"
+          },
+          "query": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH document_index.search response data",
+        "type": "object",
+        "required": [
+          "output"
+        ],
+        "properties": {
+          "output": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "document_index.stats": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH document_index.stats request payload",
+        "type": "object",
+        "required": [
+          "handle"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH document_index.stats response data",
+        "type": "object",
+        "required": [
+          "format",
+          "source_characters",
+          "inspect_calls",
+          "search_calls",
+          "search_no_hits",
+          "read_calls",
+          "full_read_calls",
+          "full_read_characters",
+          "returned_characters",
+          "indexed_passages"
+        ],
+        "properties": {
+          "format": {
+            "type": "string"
+          },
+          "source_characters": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "inspect_calls": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "search_calls": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "search_no_hits": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "read_calls": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "full_read_calls": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "full_read_characters": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "returned_characters": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "indexed_passages": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": true
       }
     },
     "env.fingerprint": {
@@ -8821,6 +9409,10 @@
             "type": "number",
             "exclusiveMinimum": 0,
             "default": 30
+          },
+          "network": {
+            "type": "boolean",
+            "default": false
           }
         },
         "additionalProperties": false

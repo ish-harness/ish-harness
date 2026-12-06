@@ -1,99 +1,81 @@
-"""Thin Python facade for Rust-backed progressive document retrieval."""
+"""Python adapters for Rust-backed document retrieval and Blackboard tools."""
 
 from __future__ import annotations
 
-import json
-import time
 from typing import Any
 
-from ish.context import Context
+from ish.context import Context, _context_operation
+from ish.primitives.base import Tool
 
 
 class DocumentIndex:
-    """Python facade whose parsing, indexing, and retrieval run in Rust."""
+    """A standalone Rust index for an immutable document source."""
 
-    def __init__(self, source: str):
-        self._context: Context | None = Context(initial_data={"document": source})
-        self._key = "document"
-
-    def _require_open(self) -> Context:
-        if self._context is None:
-            raise RuntimeError("DocumentIndex is closed")
-        return self._context
-
-    def close(self) -> None:
-        """Release the Rust-backed context owned by this index."""
-        self._context = None
-
-    def __enter__(self) -> DocumentIndex:
-        self._require_open()
-        return self
-
-    def __exit__(self, exc_type: Any, exc: Any, traceback: Any) -> None:
-        self.close()
+    def __init__(self, source: str, format_hint: str | None = None):
+        options = {"source": source}
+        if format_hint is not None:
+            options["format_hint"] = format_hint
+        self._handle = _context_operation("document_index.create", options)["handle"]
 
     def inspect(self) -> str:
-        return self._require_open().document_inspect(self._key)
+        return self._call("document_index.inspect")["output"]
 
-    def search(self, query: str, limit: int = 6) -> str:
-        return self._require_open().document_search(self._key, query, limit)
+    def search(self, query: str, limit: int | None = None) -> str:
+        return self._call("document_index.search", query=query, limit=limit)["output"]
 
-    def compare(self, queries: list[tuple[str, str]], limit_each: int = 1) -> str:
-        return self._require_open().document_compare(self._key, queries, limit_each)
+    def compare(
+        self, queries: list[tuple[str, str]], limit_each: int | None = None
+    ) -> str:
+        return self._call(
+            "document_index.compare",
+            queries=[{"label": label, "query": query} for label, query in queries],
+            limit_each=limit_each,
+        )["output"]
 
     def read(
         self,
-        start_line: int = 1,
+        start_line: int | None = None,
         end_line: int | None = None,
         path: str | None = None,
-        full: bool = False,
+        full: bool | None = None,
     ) -> str:
-        return self._require_open().document_read(
-            self._key, start_line, end_line, path, full
-        )
+        return self._call(
+            "document_index.read",
+            start_line=start_line,
+            end_line=end_line,
+            path=path,
+            full=full,
+        )["output"]
 
     def stats(self) -> dict[str, Any]:
-        return json.loads(self._require_open().document_stats(self._key))
+        return self._call("document_index.stats")
 
+    def close(self) -> None:
+        self._call("handle.close")
 
-def create_document_tool(
-    context: Context, key: str | None = None, agent_name: str = "agent"
-) -> Any:
-    """Create the Python adapter for the shared Rust progressive-blackboard tool."""
+    def __enter__(self) -> DocumentIndex:
+        return self
 
-    from ish import Tool
+    def __exit__(self, *_exc: object) -> None:
+        self.close()
 
-    async def blackboard(action: str, **arguments: Any) -> str:
-        tool_input = {"action": action, **arguments}
-        payload = json.dumps(
-            {"action": action, **arguments, **({"default_key": key} if key is not None else {})},
-            ensure_ascii=False,
-            allow_nan=False,
-        )
-        output = context._native.blackboard_action_json(payload, agent_name)
-        events = getattr(context, "document_events", None)
-        if events is not None:
-            events.append(
-                {
-                    "time_unix_ns": time.time_ns(),
-                    "tool": "blackboard",
-                    "input": tool_input,
-                    "output": output,
-                }
-            )
-        return output
+    def __del__(self) -> None:
+        try:
+            self.close()
+        except Exception:
+            pass
 
-    tool = Tool(
-        blackboard,
-        name="blackboard",
-        description=context._native.blackboard_tool_description(),
-    )
-    tool.parameters_schema = json.loads(context._native.blackboard_tool_schema_json())
-    return tool
+    def _call(self, operation: str, **options: Any) -> dict[str, Any]:
+        payload = {key: value for key, value in options.items() if value is not None}
+        return _context_operation(operation, {"handle": self._handle, **payload})
 
 
 class ProgressiveContext(Context):
-    """Context variant that mounts one progressive, modality-aware Blackboard tool."""
+    """Context wrapper that asks Rust for only its Blackboard tool descriptor."""
 
-    def get_tools(self, agent_name: str = "agent") -> list[Any]:
-        return [create_document_tool(self, agent_name=agent_name)]
+    def get_tools(
+        self, agent_name: str | None = None, *, default_key: str | None = None
+    ) -> list[Tool]:
+        return super().get_tools(
+            agent_name=agent_name, blackboard_only=True, default_key=default_key
+        )

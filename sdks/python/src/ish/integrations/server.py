@@ -52,20 +52,22 @@ class HTTPServerPolicy:
         authorization: str = "",
         auth_token: Optional[str] = None,
         content_length: int = 0,
-        max_body_bytes: int = 1048576,
+        max_body_bytes: Optional[int] = None,
         transfer_encoding: str = "",
         has_content_length: bool = False,
     ) -> tuple[bool, int, Optional[str]]:
+        payload = {
+            "authorization": authorization,
+            "auth_token": auth_token,
+            "content_length": content_length,
+            "transfer_encoding": transfer_encoding,
+            "has_content_length": has_content_length,
+        }
+        if max_body_bytes is not None:
+            payload["max_body_bytes"] = max_body_bytes
         result = self._invoke(
             "server.validate_request",
-            {
-                "authorization": authorization,
-                "auth_token": auth_token,
-                "content_length": content_length,
-                "max_body_bytes": max_body_bytes,
-                "transfer_encoding": transfer_encoding,
-                "has_content_length": has_content_length,
-            },
+            payload,
         )
         return bool(result["allowed"]), int(result["status"]), result.get("error")
 
@@ -121,11 +123,11 @@ class HTTPServer:
         port=8000,
         webhook_url=None,
         auth_token=None,
-        max_body_bytes=1048576,
+        max_body_bytes=None,
         request_timeout=None,
         public_base_url=None,
         webhook_timeout=None,
-        sse_keepalive_timeout=15.0,
+        sse_keepalive_timeout=None,
     ):
         self.agent = agent
         self.host = host
@@ -135,33 +137,29 @@ class HTTPServer:
         self.auth_token = auth_token
         self.max_body_bytes = max_body_bytes
         self.request_timeout = request_timeout
-        self.public_base_url = public_base_url.rstrip("/") if public_base_url else None
+        self.public_base_url = public_base_url
         self.webhook_timeout = webhook_timeout
-        self.sse_keepalive_timeout = max(0.1, sse_keepalive_timeout)
+        self.sse_keepalive_timeout = sse_keepalive_timeout
 
     def _notify_webhook(self, sig: ApprovalRequired) -> None:
         if not self.webhook_url:
             return
-        try:
-            HTTPServerPolicy._invoke(
-                "server.notify_webhook",
-                {
-                    "url": self.webhook_url,
-                    "host": self.host,
-                    "port": self.port,
-                    "public_base_url": self.public_base_url,
-                    "snapshot_id": sig.snapshot_id,
-                    "reason": sig.reason,
-                    "action": sig.action.model_dump(),
-                    "timeout_seconds": self.webhook_timeout,
-                    "allow_private_hosts": getattr(
-                        self, "_allow_private_webhooks", False
-                    ),
-                },
-            )
-        except Exception:
-            # Webhook delivery is best-effort and must not interrupt approval handling.
-            pass
+        HTTPServerPolicy._invoke(
+            "server.notify_webhook",
+            {
+                "url": self.webhook_url,
+                "host": self.host,
+                "port": self.port,
+                "public_base_url": self.public_base_url,
+                "snapshot_id": sig.snapshot_id,
+                "reason": sig.reason,
+                "action": sig.action.model_dump(),
+                "timeout_seconds": self.webhook_timeout,
+                "allow_private_hosts": getattr(
+                    self, "_allow_private_webhooks", False
+                ),
+            },
+        )
 
     async def start(self) -> None:
         policy = HTTPServerPolicy()
@@ -214,31 +212,21 @@ class HTTPServer:
                     k, v = d.split(":", 1)
                     key = k.strip().lower()
                     value = v.strip()
-                    if key == "content-length" and key in headers:
-                        self._send_json(
-                            writer, 400, json.dumps({"error": "Invalid Content-Length"})
-                        )
-                        return
                     if key in headers:
                         headers[key] += "," + value
                     else:
                         headers[key] = value
-                    if k.strip().lower() == "content-length":
+                    if key == "content-length":
                         try:
                             content_length = int(value)
                         except ValueError:
-                            self._send_json(
-                                writer,
-                                400,
-                                json.dumps({"error": "Invalid Content-Length"}),
-                            )
-                            return
+                            raise
             transfer_encoding = headers.get("transfer-encoding", "")
             chunked = bool(transfer_encoding)
             allowed, status, error = HTTPServerPolicy().validate_request(
                 headers.get("authorization", ""),
                 self.auth_token,
-                content_length,
+                0 if chunked else content_length,
                 self.max_body_bytes,
                 transfer_encoding,
                 "content-length" in headers,
@@ -250,6 +238,17 @@ class HTTPServer:
                 body = await asyncio.wait_for(
                     self._read_chunked_body(reader), timeout=self.request_timeout
                 )
+                allowed, status, error = HTTPServerPolicy().validate_request(
+                    headers.get("authorization", ""),
+                    self.auth_token,
+                    len(body),
+                    self.max_body_bytes,
+                    transfer_encoding,
+                    "content-length" in headers,
+                )
+                if not allowed:
+                    self._send_json(writer, status, json.dumps({"error": error}))
+                    return
             else:
                 body = (
                     await asyncio.wait_for(
@@ -262,13 +261,12 @@ class HTTPServer:
                 method, full_path, body, headers.get("accept", "")
             )
             action = route["action"]
-            path = route.get("path", urllib.parse.urlparse(full_path).path)
             if action == "health":
                 self._send_outcome(writer, "health")
                 return
             if action == "run":
                 try:
-                    res = await self.agent.run(route.get("prompt", ""))
+                    res = await self.agent.run(route["prompt"])
                     if hasattr(res, "model_dump"):
                         result_data = res.model_dump()
                     elif hasattr(res, "model_dump_json"):
@@ -285,8 +283,6 @@ class HTTPServer:
                         reason=sig.reason,
                         action=sig.action.model_dump(),
                     )
-                except Exception as e:
-                    self._send_outcome(writer, "server_error", error=str(e))
                 return
             if action == "stream":
                 prompt, is_nd = route["prompt"], route["ndjson"]
@@ -317,21 +313,6 @@ class HTTPServer:
                         async for chunk in self.agent.stream_sse(prompt):
                             writer.write(chunk.encode("utf-8"))
                             await writer.drain()
-                except Exception as err:
-                    if is_nd:
-                        dl = HTTPServerPolicy()._encode_stream_record(
-                            "ndjson", {"error": str(err)}, event_source="error"
-                        )
-                        writer.write(f"{len(dl):x}\r\n{dl}\r\n0\r\n\r\n".encode("utf-8"))
-                    else:
-                        writer.write(
-                            HTTPServerPolicy()
-                            ._encode_stream_record(
-                                "sse", {"error": str(err)}, event_source="error"
-                            )
-                            .encode("utf-8")
-                        )
-                    await writer.drain()
                 finally:
                     writer.close()
                     await writer.wait_closed()
@@ -359,8 +340,10 @@ class HTTPServer:
                 try:
                     while True:
                         try:
-                            evt = await asyncio.wait_for(
-                                qu.get(), timeout=self.sse_keepalive_timeout
+                            evt = await (
+                                asyncio.wait_for(qu.get(), timeout=self.sse_keepalive_timeout)
+                                if self.sse_keepalive_timeout is not None
+                                else qu.get()
                             )
                             writer.write(
                                 HTTPServerPolicy()
@@ -382,76 +365,21 @@ class HTTPServer:
                                 .encode("utf-8")
                             )
                             await writer.drain()
-                except Exception:
-                    pass
                 finally:
                     unsub()
                     writer.close()
                     await writer.wait_closed()
                 return
-            if action in ("approval_lookup", "approval_resume"):
+            if action == "approval_lookup":
                 sid = route["snapshot_id"]
-                if action == "approval_lookup":
-                    if not (snap := (await self.agent.persistence.get_snapshot(sid))):
-                        self._send_outcome(
-                            writer, "lookup_error", error=f"Snapshot '{sid}' not found"
-                        )
-                        return
-                    self._send_outcome(
-                        writer,
-                        "ok",
-                        data={
-                            "snapshot_id": sid,
-                            "status": snap.get("status", "pending_approval"),
-                            "pending_actions": json.loads(snap.get("pending_actions_json") or "[]"),
-                            "environment_fingerprint": json.loads(snap.get("environment_json") or "{}"),
-                        },
-                    )
-                    return
-                if action == "approval_resume":
-                    try:
-                        res = await self.agent.resume(
-                            snapshot_id=sid,
-                            approved=route["approved"],
-                            feedback=route["feedback"]
-                            if route["feedback"] is not None
-                            else None,
-                        )
-                        self._send_outcome(writer, "ok", data=res.model_dump())
-                    except Exception as e:
-                        self._send_outcome(writer, "resume_error", error=str(e))
-                    return
-            self._send_outcome(writer, "not_found", path=path)
-        except asyncio.TimeoutError:
-            _tc(
-                lambda: self._send_outcome(writer, "timeout"),
-                lambda _e: None,
-                Exception,
-            )
-        except asyncio.IncompleteReadError:
-            _tc(
-                lambda: self._send_outcome(writer, "timeout"),
-                lambda _e: None,
-                Exception,
-            )
-        except ValueError as e:
-            _tc(
-                lambda: self._send_outcome(writer, "bad_request", error=str(e)),
-                lambda _e: None,
-                Exception,
-            )
-        except OverflowError:
-            _tc(
-                lambda: self._send_outcome(writer, "request_too_large"),
-                lambda _e: None,
-                Exception,
-            )
-        except Exception as e:
-            _tc(
-                lambda: self._send_outcome(writer, "server_error", error=str(e)),
-                lambda _e: None,
-                Exception,
-            )
+                snap = await self.agent.persistence.get_snapshot(sid)
+                self._send_outcome(
+                    writer,
+                    "ok",
+                    data=snap,
+                )
+                return
+            self._send_outcome(writer, "not_found", path=route["path"])
         finally:
             try:
                 not writer.is_closing() and (writer.close(), await writer.wait_closed())
@@ -460,7 +388,6 @@ class HTTPServer:
 
     async def _read_chunked_body(self, reader: asyncio.StreamReader) -> bytes:
         chunks = []
-        total = 0
         while True:
             line = await reader.readline()
             if not line.endswith(b"\r\n"):
@@ -479,9 +406,6 @@ class HTTPServer:
                     if not trailer.endswith(b"\r\n") or not trailer.strip():
                         raise ValueError("Invalid chunked request body")
                 return b"".join(chunks)
-            total += size
-            if total > self.max_body_bytes:
-                raise OverflowError
             chunk = await reader.readexactly(size)
             if await reader.readexactly(2) != b"\r\n":
                 raise ValueError("Invalid chunked request body")
@@ -497,14 +421,9 @@ class HTTPServer:
 
     def _send_outcome(self, writer, outcome, **payload):
         if outcome == "approval_required":
-            public_base_url = self.public_base_url
-            if not public_base_url:
-                port = self.port
-                if self.server and self.server.sockets:
-                    port = self.server.sockets[0].getsockname()[1]
-                host = f"[{self.host}]" if ":" in self.host and not self.host.startswith("[") else self.host
-                public_base_url = f"http://{host}:{port}"
-            payload.setdefault("public_base_url", public_base_url)
+            payload.setdefault("public_base_url", self.public_base_url)
+            payload.setdefault("host", self.host)
+            payload.setdefault("port", self.port)
         plan = HTTPServerPolicy._invoke(
             "server.response_plan", {"outcome": outcome, **payload}
         )

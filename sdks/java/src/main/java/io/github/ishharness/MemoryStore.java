@@ -54,7 +54,6 @@ public final class MemoryStore implements AutoCloseable {
   }
 
   public void store(String key, String content, String scope) {
-    ensureOpen();
     Map<String, Object> payload = new LinkedHashMap<>();
     payload.put("handle", handle);
     payload.put("key", key);
@@ -68,7 +67,6 @@ public final class MemoryStore implements AutoCloseable {
   }
 
   public String get(String key, String scope) {
-    ensureOpen();
     Map<String, Object> payload = new LinkedHashMap<>();
     payload.put("handle", handle);
     payload.put("key", key);
@@ -82,7 +80,6 @@ public final class MemoryStore implements AutoCloseable {
   }
 
   public SearchResult search(String query, String scope) {
-    ensureOpen();
     Map<String, Object> payload = new LinkedHashMap<>();
     payload.put("handle", handle);
     payload.put("query", query);
@@ -106,7 +103,6 @@ public final class MemoryStore implements AutoCloseable {
   }
 
   public String recallFormatted(String query, String scope) {
-    ensureOpen();
     Map<String, Object> payload = new LinkedHashMap<>();
     payload.put("handle", handle);
     payload.put("query", query);
@@ -115,18 +111,15 @@ public final class MemoryStore implements AutoCloseable {
   }
 
   public String systemPromptBlock() {
-    ensureOpen();
     return invoke("memory.prompt", Map.of("handle", handle)).path("prompt_block").asText();
   }
 
   public void clear() {
-    ensureOpen();
     invoke("memory.clear", Map.of("handle", handle));
   }
 
   /** Adds Rust-owned recall and persistence tools to an agent request. */
   public IshClient.AgentRequest attachTools(IshClient.AgentRequest request) {
-    ensureOpen();
     Objects.requireNonNull(request, "request");
     invoke("memory.agent_tools", Map.of("handle", handle))
         .path("tools")
@@ -145,7 +138,5 @@ public final class MemoryStore implements AutoCloseable {
     return client.invoke(operation, JSON.valueToTree(payload));
   }
 
-  private void ensureOpen() {
-    if (closed) throw new IllegalStateException("MemoryStore is closed");
-  }
+
 }

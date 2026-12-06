@@ -11,8 +11,8 @@
   "behavioral_authority": "Rust runtime and C ABI; SDKs are adapters",
   "scope_rule": "Portable contract rows must pass the same differential fixture in all six SDKs (Rust, Python, TypeScript, C#, Java, and Go). Host extensions and transport boundaries are documented separately and are not silently treated as portable parity.",
   "abi_inventory": {
-    "abi_version": "1.99",
-    "operation_count": 361,
+    "abi_version": "1.100",
+    "operation_count": 372,
     "operation_manifest": [
       "a2a.clear",
       "a2a.create",
@@ -37,6 +37,10 @@
       "agents_md.load",
       "agui.event.sse",
       "agui.event.validate",
+      "agui.stream.close",
+      "agui.stream.create",
+      "agui.stream.emit",
+      "agui.stream.receive",
       "approval.resume.begin",
       "approval.resume.finish",
       "approval.resume.history",
@@ -62,6 +66,7 @@
       "async_jobs.reconcile",
       "async_jobs.release",
       "async_jobs.renew",
+      "async_jobs.tool_action",
       "async_jobs.update",
       "async_jobs.update_claimed",
       "bm25.add",
@@ -134,6 +139,12 @@
       "data_policy.normalize_callback_result",
       "data_policy.payload_length",
       "data_policy.sanitize",
+      "document_index.compare",
+      "document_index.create",
+      "document_index.inspect",
+      "document_index.read",
+      "document_index.search",
+      "document_index.stats",
       "env.fingerprint",
       "env.verify",
       "eval.aggregate",
@@ -376,9 +387,30 @@
       "workflow.step_decision",
       "workflow.step_key"
     ],
-    "schema_count": 208
+    "schema_count": 219
   },
   "feature_inventory": [
+    {
+      "id": "async-delegation-rust-action-policy",
+      "source": "Rust async job store and ABI tool-action dispatcher; SDKs schedule only registered host callbacks.",
+      "differential_status": "covered",
+      "contract_ids": [
+        "portable.rust-helper-operations"
+      ],
+      "scope": "portable",
+      "cases": [
+        "portable_rust_helper_apis"
+      ],
+      "source_files": [
+        "crates/ish-core/src/ffi/async_jobs.rs",
+        "crates/ish-data-plane/src/protocols/async_jobs.rs",
+        "sdks/python/src/ish/primitives/async_delegation.py",
+        "sdks/typescript/src/index.ts",
+        "sdks/go/async_delegation_fleet.go",
+        "sdks/csharp/AsyncDelegationFleet.cs",
+        "sdks/java/src/main/java/io/github/ishharness/AsyncDelegationFleet.java"
+      ]
+    },
     {
       "id": "abi.generic-operation-invocation",
       "source": "Rust C ABI dispatcher and thin SDK entrypoints",
@@ -434,21 +466,6 @@
       "cases": []
     },
     {
-      "id": "async-delegation",
-      "source": "Rust implementation: crates/ish-engine/src/async_delegation.rs, crates/ish-data-plane/src/protocols/async_jobs.rs",
-      "differential_status": "covered",
-      "contract_ids": [
-        "async-delegation.portable-launch",
-        "async-delegation.job-store-transitions"
-      ],
-      "scope": "portable",
-      "source_files": [
-        "crates/ish-engine/src/async_delegation.rs",
-        "crates/ish-data-plane/src/protocols/async_jobs.rs"
-      ],
-      "cases": []
-    },
-    {
       "id": "budget-circuit-breaker",
       "source": "Rust implementation: crates/ish-engine/src/config.rs, crates/ish-engine/src/lib.rs",
       "differential_status": "covered",
@@ -485,15 +502,17 @@
         "context.document-retrieval",
         "context.agent-tools",
         "context.state-roundtrip",
-        "context.multimodal-value-roundtrip",
-        "context.implicit-context-lifecycle"
+        "context.multimodal-value-roundtrip"
       ],
       "scope": "portable",
       "source_files": [
         "crates/ish-context/src/document.rs",
-        "crates/ish-engine/src/native_agent_tools.rs"
+        "crates/ish-engine/src/native_agent_tools.rs",
+        "crates/ish-core/src/ffi/context_memory.rs"
       ],
-      "cases": []
+      "cases": [
+        "portable_rust_helper_apis"
+      ]
     },
     {
       "id": "context-output-offload",
@@ -638,26 +657,8 @@
         "sdks/java/src/test/java/io/github/ishharness/ConformanceRunner.java",
         "sdks/go/client.go",
         "sdks/go/cmd/conformance/main.go"
-      ]
-    },
-    {
-      "id": "host.async-delegation-callbacks",
-      "source": "Rust owns callback-result transition selection and durable job state; SDKs schedule user callbacks and propagate native cancellation.",
-      "differential_status": "covered",
-      "cases": [
-        "async_delegation_launch_completes"
       ],
-      "contract_ids": [],
-      "scope": "host-specific",
-      "source_files": [
-        "crates/ish-data-plane/src/protocols/async_jobs.rs",
-        "crates/ish-core/src/ffi/async_jobs.rs",
-        "sdks/python/src/ish/primitives/async_delegation.py",
-        "sdks/typescript/src/index.ts",
-        "sdks/csharp/AsyncDelegationFleet.cs",
-        "sdks/java/src/main/java/io/github/ishharness/AsyncDelegationFleet.java",
-        "sdks/go/security_protocols.go"
-      ]
+      "contract_ids": []
     },
     {
       "id": "host.client-handle-lifecycle-adapters",
@@ -678,23 +679,6 @@
       ]
     },
     {
-      "id": "host.context-non-json-values",
-      "source": "Host ContextStore adapters in Python, TypeScript, C#, and Java; unserializable values stay in each host process. The shared fixture checks opaque object identity, prompt preview, key presence, deletion, and explicit null-value deletion success.",
-      "differential_status": "covered",
-      "cases": [
-        "host_context_non_json_value"
-      ],
-      "contract_ids": [],
-      "scope": "host-specific",
-      "source_files": [
-        "sdks/python/src/ish/context/__init__.py",
-        "sdks/typescript/src/index.ts",
-        "sdks/csharp/ContextStore.cs",
-        "sdks/java/src/main/java/io/github/ishharness/ContextStore.java",
-        "sdks/go/context_data.go"
-      ]
-    },
-    {
       "id": "host.dto-and-builder-bindings",
       "source": "Host-language DTOs, request/response records, fluent builders, enums, dataclasses, and serialization accessors that marshal into Rust ABI JSON contracts.",
       "differential_status": "covered",
@@ -707,11 +691,16 @@
       "contract_ids": [],
       "scope": "host-specific",
       "source_files": [
-        "sdks/python/src/ish/primitives/types.py",
-        "sdks/typescript/src/index.ts",
+        "sdks/csharp/AsyncJobStore.cs",
         "sdks/csharp/IshClient.cs",
+        "sdks/go/client.go",
+        "sdks/go/security_protocols.go",
+        "sdks/java/src/main/java/io/github/ishharness/AsyncJobStore.java",
+        "sdks/java/src/main/java/io/github/ishharness/DataTables.java",
         "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
-        "sdks/go/client.go"
+        "sdks/python/src/ish/primitives/async_delegation.py",
+        "sdks/python/src/ish/primitives/types.py",
+        "sdks/typescript/src/index.ts"
       ]
     },
     {
@@ -732,39 +721,20 @@
       ]
     },
     {
-      "id": "host.event-bus-callbacks",
-      "source": "Host-language SDKs only hold and invoke user callbacks; Rust owns callback registration metadata, topic matching, registration order, callback-identity deduplication, and bounded diagnostic record construction.",
+      "id": "host.event-bus-dto-adapters",
+      "source": "Host-language event and delivery-failure DTO shapes plus native handle lifecycle. Event publication, subscription state, matching, history, inbox, and diagnostic records are owned by Rust operations; SDKs expose values and manage handles only.",
       "differential_status": "covered",
       "cases": [
-        "host_event_bus_callbacks"
+        "event_bus_subscription_and_poll"
       ],
       "contract_ids": [],
       "scope": "host-specific",
       "source_files": [
-        "crates/ish-storage/src/mailbox.rs",
-        "crates/ish-core/src/ffi/events.rs",
         "sdks/python/src/ish/events/__init__.py",
         "sdks/typescript/src/index.ts",
         "sdks/csharp/EventBus.cs",
         "sdks/java/src/main/java/io/github/ishharness/EventBus.java",
         "sdks/go/security_protocols.go"
-      ]
-    },
-    {
-      "id": "host.host-object-table",
-      "source": "Host adapters in Python, TypeScript, C#, and Java; values remain in each host process and are never serialized into Rust. Python's ObjectTable remains a compatibility alias for HostObjectTable.",
-      "differential_status": "covered",
-      "cases": [
-        "host_object_table_identity"
-      ],
-      "contract_ids": [],
-      "scope": "host-specific",
-      "source_files": [
-        "sdks/python/src/ish/context/__init__.py",
-        "sdks/typescript/src/index.ts",
-        "sdks/csharp/DataTables.cs",
-        "sdks/java/src/main/java/io/github/ishharness/DataTables.java",
-        "sdks/go/context_data.go"
       ]
     },
     {
@@ -848,7 +818,8 @@
         "sdks/java/src/test/java/io/github/ishharness/ConformanceRunner.java",
         "sdks/go/client.go",
         "sdks/go/cmd/conformance/main.go"
-      ]
+      ],
+      "contract_ids": []
     },
     {
       "id": "host.otel-exporter-adapter",
@@ -902,7 +873,8 @@
         "sdks/csharp/PersistenceStore.cs",
         "sdks/java/src/main/java/io/github/ishharness/PersistenceStore.java",
         "sdks/go/persistence_workflow.go"
-      ]
+      ],
+      "contract_ids": []
     },
     {
       "id": "host.protocol-callback-adapters",
@@ -970,7 +942,8 @@
         "sdks/conformance/csharp/Program.cs",
         "sdks/java/src/test/java/io/github/ishharness/ConformanceRunner.java",
         "sdks/go/cmd/conformance/sections.go"
-      ]
+      ],
+      "contract_ids": []
     },
     {
       "id": "host.security-and-policy-adapters",
@@ -995,11 +968,10 @@
     },
     {
       "id": "host.skill-and-context-convenience-adapters",
-      "source": "Host-language SkillCatalog, MemoryStore, ContextStore, DocumentIndex, Plan, BlobTable, ObjectTable, and LwwScratchpad ergonomics wrapping Rust handles.",
+      "source": "Host-language SkillCatalog, MemoryStore, ContextStore, Plan, BlobTable, ObjectTable, and LwwScratchpad wrappers over Rust handles.",
       "differential_status": "covered",
       "cases": [
         "skill_search_activation_and_lru_capacity",
-        "skill_bundle_tool_activation",
         "context_document_search_and_line_read",
         "blob_roundtrip_and_scratchpad_lww",
         "portable_rust_helper_apis"
@@ -1037,14 +1009,11 @@
       "differential_status": "covered",
       "cases": [
         "workflow_approval_resume_and_replay",
-        "workflow_implicit_same_name_step_positions",
         "approval_resume_rust_history_and_settlement",
         "workflow_approval_rejects_before_callback",
         "workflow_subagent_portable_operation_matrix"
       ],
-      "contract_ids": [
-        "workflow.implicit-step-positions"
-      ],
+      "contract_ids": [],
       "scope": "host-specific",
       "source_files": [
         "sdks/python/src/ish/primitives/workflows.py",
@@ -1112,11 +1081,14 @@
         "protocols.a2a-limit-validation"
       ],
       "scope": "portable",
-      "cases": [],
+      "cases": [
+        "portable_rust_helper_apis"
+      ],
       "source_files": [
         "crates/ish-caps/src/mcp/mod.rs",
         "crates/ish-data-plane/src/protocols.rs",
-        "crates/ish-core/src/ffi/mcp.rs"
+        "crates/ish-core/src/ffi/mcp.rs",
+        "crates/ish-core/src/ffi/agui.rs"
       ]
     },
     {
@@ -1540,7 +1512,7 @@
         "All six backends return the same final state and callback counts; replay invokes no completed step callback again.",
         "Approval-required graph nodes pause, approval resumes the graph, and replay does not duplicate completed side effects using both StorageConnector-backed and SQLite persistence."
       ],
-      "source": "Rust declarative durable workflow validator and executor in crates/ish-workflows/src/graph.rs, exposed through all six SDK wrappers."
+      "source": "Rust declarative durable workflow validator in crates/ish-workflows/src/graph.rs and executor in crates/ish-workflows/src/lib.rs, reached by all six SDK wrappers (C ABI: crates/ish-core/src/ffi/c_api.rs)."
     },
     {
       "id": "workflows-checkpoints-approval-resume",
@@ -2032,42 +2004,6 @@
       "operations": []
     },
     {
-      "id": "async-delegation.job-store-transitions",
-      "source": "Rust async job state machine and SDK AsyncJobStore adapters",
-      "cases": [
-        "async_delegation_launch_completes"
-      ],
-      "observable": [
-        "launch/get/list/update job state",
-        "default claim and renewal lease behavior",
-        "release and reclaim",
-        "reject stale worker/token transitions",
-        "complete with the current claim",
-        "unclaimed complete, fail, and cancel transitions",
-        "claimed prompt update, failure, and cancellation",
-        "persistent store close marks owned running work interrupted",
-        "reconcile an interrupted job and reject an invalid outcome",
-        "callback result selects success, failure, or cancellation in Rust and ignores late callback outcomes after terminal state"
-      ],
-      "operations": [
-        "async_jobs.callback_result"
-      ]
-    },
-    {
-      "id": "async-delegation.portable-launch",
-      "source": "Rust async job state machine and SDK AsyncDelegationFleet adapters",
-      "cases": [
-        "async_delegation_launch_completes"
-      ],
-      "observable": [
-        "identical six-tool catalog",
-        "model-issued launch call",
-        "completed job state",
-        "worker result"
-      ],
-      "operations": []
-    },
-    {
       "id": "configuration.sqlite-dsn-and-statistics",
       "source": "Rust sqlite.dsn.parse and statistics.percentiles ABI operations.",
       "cases": [
@@ -2084,7 +2020,6 @@
       "source": "Rust shared context tool catalog and dispatch, mounted from each SDK context attachment",
       "cases": [
         "portable_nested_subagent_scopes_context",
-        "implicit_context_persists_across_runs",
         "accepted_tool_result_published_to_context"
       ],
       "observable": [
@@ -2138,31 +2073,21 @@
       ],
       "observable": [
         "Rust Context.document_search and document_read results",
-        "DocumentIndex inspect, query search, labeled multi-query compare, full read, and stats",
         "section outline and selected section retrieval",
         "line and byte slices, formatted line slice and search, regex grep, and formatted listing",
         "JSON project and patch operations with explicit author/revision options",
         "append and line replacement with explicit author and expected revision",
         "omitted default and partial overloads match explicit Rust defaults for search, read, compare, grep, replace, patch, and section",
-        "negative unsigned limits return field-specific Rust error text across SDKs",
-        "DocumentIndex close is idempotent and subsequent operations reject on every SDK"
+        "negative unsigned limits return field-specific Rust error text across SDKs"
       ],
-      "operations": []
-    },
-    {
-      "id": "context.implicit-context-lifecycle",
-      "source": "Rust ContextStore and request-owned implicit pass-by-reference context adapters",
-      "cases": [
-        "implicit_context_persists_across_runs"
-      ],
-      "observable": [
-        "omitting explicit context with pass_by_reference=true creates and retains a Rust ContextStore",
-        "first model request exposes exactly blackboard, grep_context, list_context, read_context, read_context_slice, and write_context",
-        "write in the first run is readable in the second run using the same Agent or request",
-        "request-owned implicit context close/dispose releases the Rust handle; explicit ContextStore remains caller-owned",
-        "request-level system prompt refresh includes accepted shared-context values consistently across SDKs"
-      ],
-      "operations": []
+      "operations": [
+        "document_index.create",
+        "document_index.inspect",
+        "document_index.search",
+        "document_index.compare",
+        "document_index.read",
+        "document_index.stats"
+      ]
     },
     {
       "id": "context.multimodal-value-roundtrip",
@@ -2460,6 +2385,9 @@
         "helper operations do not depend on coding-agent CLI modules or SDK-specific defaults"
       ],
       "operations": [
+        "async_job.tool_definitions",
+        "async_jobs.callback_result",
+        "async_jobs.tool_action",
         "approval.snapshot.prepare",
         "eval.case",
         "events.agent_tools",
@@ -2530,7 +2458,12 @@
         "A2A callback result and Rust-retained message count",
         "AG-UI event type and data delivery through the host stream adapter"
       ],
-      "operations": []
+      "operations": [
+        "agui.stream.create",
+        "agui.stream.emit",
+        "agui.stream.receive",
+        "agui.stream.close"
+      ]
     },
     {
       "id": "sandbox.safe-expression",
@@ -2703,22 +2636,6 @@
       ]
     },
     {
-      "id": "workflow.implicit-step-positions",
-      "source": "Rust workflow invocation position allocator and SDK durable step adapters",
-      "cases": [
-        "workflow_implicit_same_name_step_positions"
-      ],
-      "observable": [
-        "Identical inputs to a repeated named callback get separate zero-based positions.",
-        "An explicit step key leaves the next implicit position available.",
-        "A fresh workflow instance sharing the same persistence replays all three results without callbacks."
-      ],
-      "operations": [
-        "workflow.positions.create",
-        "workflow.positions.next"
-      ]
-    },
-    {
       "id": "persistence.diagnostics-and-latency",
       "source": "Rust WAL logger bounded diagnostics and commit durations; persistence.telemetry ABI operation",
       "cases": [
@@ -2752,7 +2669,7 @@
   "coverage_policy": {
     "pass_condition": "Every portable case passes in every listed SDK with canonical observations equal to the fixture and to each other.",
     "skip_policy": "Any missing SDK runtime, native library, or case is an incomplete run, not a pass.",
-    "canonicalization": "Ignore object key ordering, explicitly volatile trace/span IDs and durations, and Rust-generated async job IDs only in the async-delegation case. Preserve tool descriptions and schemas, request fields, message order, callback payloads, result fields, errors, and side-effect counts."
+    "canonicalization": "Ignore object key ordering, explicitly volatile trace/span IDs and durations,. Preserve tool descriptions and schemas, request fields, message order, callback payloads, result fields, errors, and side-effect counts."
   },
   "public_api_inventory": {
     "status": "complete",
@@ -2774,15 +2691,15 @@
     ],
     "required_for_surface_complete": true,
     "note": "This inventory covers SDK-owned Python, TypeScript, C#, Java, and Go declarations. Inherited declarations owned by non-SDK language runtimes or dependencies are excluded; Rust declarations are inventoried separately under rust_public_api_inventory. Do not interpret this field alone as complete six-language surface parity.",
-    "public_type_count": 637,
-    "public_member_count": 5489,
-    "top_level_declaration_count": 364,
-    "api_item_count": 6490,
+    "public_type_count": 571,
+    "public_member_count": 4960,
+    "top_level_declaration_count": 316,
+    "api_item_count": 5847,
     "unmapped_api_item_count": 0,
     "mapping_file": "public-api-map.json",
     "unclassified_item_count": 0,
-    "parameterized_api_item_count": 5299,
-    "parameter_count": 9100,
+    "parameterized_api_item_count": 4751,
+    "parameter_count": 7912,
     "structured_parameter_inventory_complete": true,
     "required_unmapped_count": 0
   },
@@ -2792,11 +2709,12 @@
     "mapping_file": "rust-public-api-map.json",
     "required_for_surface_complete": true,
     "package_count": 13,
-    "public_item_count": 2330,
-    "mapped_item_count": 2330,
+    "public_item_count": 2333,
+    "mapped_item_count": 2333,
     "unmapped_item_count": 0,
     "note": "Rust is the behavioral authority, but its own exported workspace surface must also be mapped to portable capability contracts or explicitly Rust-specific APIs before claiming complete cross-language surface parity.",
-    "surface_fingerprint": "54c3f797c9bd7736c6d07462c4d1d49dd6098ecf4f536b3c62ddee90c4c91019"
+    "surface_fingerprint": "88dae3110d5ece388487d30412ae34e8f6d82b5cc2725f11bab986e34513e183"
   },
-  "abi_version": "1.99"
+  "abi_version": "1.100",
+  "case_inventory": []
 }

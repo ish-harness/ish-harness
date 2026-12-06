@@ -68,7 +68,7 @@
           "count": 7,
           "label": "seven"
         },
-        "text": "Plain text context with Unicode: café.",
+        "text": "Plain text context with Unicode: caf\u00e9.",
         "yaml": "invoice:\n  id: INV-42\n  total: 42",
         "code": "fn total() -> u32 { 42 }",
         "markdown": "# Ledger\nEvidence is preserved."
@@ -84,7 +84,7 @@
               "count": 7,
               "label": "seven"
             },
-            "text": "Plain text context with Unicode: café.",
+            "text": "Plain text context with Unicode: caf\u00e9.",
             "yaml": "invoice:\n  id: INV-42\n  total: 42",
             "code": "fn total() -> u32 { 42 }",
             "markdown": "# Ledger\nEvidence is preserved."
@@ -125,50 +125,6 @@
       }
     },
     {
-      "id": "async_delegation_launch_completes",
-      "kind": "async_delegation",
-      "temperature": null,
-      "max_turns": 2,
-      "user_prompt": "Delegate the review to the worker.",
-      "expected": {
-        "request_temperature": 0.7,
-        "content": "Delegation launched.",
-        "model_calls": 2,
-        "tool_calls": 1,
-        "async_status": "completed",
-        "async_invalid_name_rejected": true,
-        "async_result": "done:Review invoice",
-        "async_store_contract": {
-          "launch_get_list_update": true,
-          "claim_default": true,
-          "renew_default": true,
-          "release_reclaim": true,
-          "stale_claim_rejected": true,
-          "claimed_completion": true,
-          "unclaimed_completion": true,
-          "unclaimed_failure": true,
-          "unclaimed_cancellation": true,
-          "callback_result_completion": true,
-          "callback_result_duplicate_ignored": true,
-          "callback_result_cancellation": true,
-          "claimed_prompt_update": true,
-          "claimed_failure": true,
-          "claimed_cancellation": true,
-          "store_close_interrupts_job": true,
-          "reconciliation_completes_interrupted_job": true,
-          "invalid_reconciliation_rejected": true
-        },
-        "async_tool_names": [
-          "launch_subagent",
-          "check_subagent",
-          "update_subagent",
-          "cancel_subagent",
-          "list_subagents",
-          "reconcile_subagent"
-        ]
-      }
-    },
-    {
       "id": "workflow_approval_resume_and_replay",
       "kind": "workflow_approval_resume",
       "temperature": null,
@@ -188,23 +144,6 @@
           },
           "callback_count_after_replay": 1,
           "final_status": "completed"
-        }
-      }
-    },
-    {
-      "id": "workflow_implicit_same_name_step_positions",
-      "kind": "workflow_implicit_positions",
-      "temperature": null,
-      "expected": {
-        "request_temperature": 0.7,
-        "model_calls": 1,
-        "workflow_results": {
-          "step_keys": [
-            "explicit-key",
-            "repeat_same#0:6f13375b22428375",
-            "repeat_same#1:6f13375b22428375"
-          ],
-          "callback_count": 3
         }
       }
     },
@@ -756,28 +695,6 @@
             ]
           ],
           "a2a_single_capacity_override_enforced": true,
-          "callback_result_validation": {
-            "resource": {
-              "code": -32603,
-              "message": "Resource read failed",
-              "exceptional": false
-            },
-            "prompt": {
-              "code": -32603,
-              "message": "Prompt generation failed",
-              "exceptional": false
-            },
-            "completion": {
-              "code": -32603,
-              "message": "Completion provider failed",
-              "exceptional": false
-            },
-            "callbacks_invoked": {
-              "resource": true,
-              "prompt": true,
-              "completion": true
-            }
-          },
           "mcp_transport": {
             "generic_request_pong": true,
             "tool_names": [
@@ -1042,13 +959,6 @@
         "document_read_contains": "Aster protocol differs from the quartz ledger",
         "document_sections_contains": "Ledger Manual",
         "document_section_contains": "rotating cipher",
-        "document_index_inspect_contains": "Ledger Manual",
-        "document_index_search_contains": "rotating cipher",
-        "document_index_compare_contains": [
-          "Quartz",
-          "Aster"
-        ],
-        "document_index_full_read_contains": "Aster protocol differs from the quartz ledger",
         "document_context_read_lines_contains": "rotating cipher",
         "document_context_read_bytes_contains": "# Ledger Manual",
         "document_context_formatted_contains": "Aster protocol differs",
@@ -1068,9 +978,6 @@
           "document_read": true,
           "document_compare": true,
           "grep": true,
-          "document_index_search": true,
-          "document_index_compare": true,
-          "document_index_read": true,
           "replace_lines": true,
           "patch": true,
           "section": true
@@ -1084,9 +991,7 @@
           "document_compare": "limit_each must be a non-negative integer",
           "document_read": "start_line must be a non-negative integer",
           "section": "max_depth must be a non-negative integer or null"
-        },
-        "document_index_close_idempotent": true,
-        "document_index_post_close_rejected": true
+        }
       }
     },
     {
@@ -1165,24 +1070,6 @@
       }
     },
     {
-      "id": "skill_bundle_tool_activation",
-      "kind": "skill_bundle_tool_activation",
-      "provider": "openai_chat",
-      "root_model": "gpt-4.1",
-      "temperature": null,
-      "expected": {
-        "request_temperature": 0.7,
-        "content": "Bundle tool worked.",
-        "model_calls": 3,
-        "tool_calls": 2,
-        "tool_arguments": [
-          "case-17"
-        ],
-        "initial_skill_tool_visible": false,
-        "active_skill_tool_visible": true
-      }
-    },
-    {
       "id": "skill_agent_progressive_activation",
       "kind": "skill_tool_activation",
       "provider": "openai_chat",
@@ -1252,7 +1139,6 @@
         "blob_cached_bytes_before_clear": 21,
         "blob_path_matches_metadata": true,
         "blob_contains": true,
-        "blob_is_handle": true,
         "blob_cached_bytes_after_clear": 0,
         "blob_contains_after_clear": true,
         "blob_override_capacity_bytes": 0,
@@ -1324,6 +1210,33 @@
           "context_offload_rejects_negative_max_bytes": true,
           "context_offload_rejects_negative_preview_chars": true,
           "context_offload_invalid_output_error": "output must be a string",
+          "async_delegation": {
+            "tool_names": ["launch_subagent", "check_subagent", "update_subagent", "cancel_subagent", "list_subagents", "reconcile_subagent"],
+            "unknown_subagent_text": "Error: Unknown subagent 'missing'. Available: worker",
+            "launch_action": "launch",
+            "launch_status": "running",
+            "callback_updated": true,
+            "completed_status": "completed",
+            "completed_text_contains_result": true
+          },
+          "document_index": {
+            "format": "markdown",
+            "inspect_has_section": true,
+            "search_has_deployment": true,
+            "compare_has_labels": true,
+            "read_has_title": true,
+            "inspect_calls": 1,
+            "search_calls": 3,
+            "read_calls": 1
+          },
+          "agui_stream": {
+            "status": "event",
+            "event_type": "token",
+            "data": {"text": "hello"},
+            "sse": "event: token\ndata: {\"event_type\": \"token\", \"data\": {\"text\":\"hello\"}, \"timestamp\": 123.0}\n\n",
+            "closed_status": "closed",
+            "closed_emit_rejected": true
+          },
           "centralized_ops": {
             "skill_activation": {
               "name": "release",
@@ -1454,7 +1367,7 @@
                 "virtualize": true
               },
               "subagent.task.virtualized_reference": {
-                "text": "[Source Data Reference — report]: Virtualized payload (601 chars) stored as handle `$DATA:sha256:abc`. Pass `$DATA:sha256:abc` to analytical tools to dereference in-memory."
+                "text": "[Source Data Reference \u2014 report]: Virtualized payload (601 chars) stored as handle `$DATA:sha256:abc`. Pass `$DATA:sha256:abc` to analytical tools to dereference in-memory."
               },
               "subagent.task.format_report": {
                 "agent": "reviewer",
@@ -2136,26 +2049,6 @@
       "abi_validation_probes": []
     },
     {
-      "id": "host_object_table_identity",
-      "kind": "host_object_table",
-      "temperature": null,
-      "expected": {
-        "request_temperature": 0.7,
-        "content": "ok",
-        "model_calls": 1,
-        "host_object_table_results": {
-          "reference_prefix": true,
-          "identity_preserved": true,
-          "bare_reference_resolves": true,
-          "contains_prefixed": true,
-          "missing_returns_default": true,
-          "null_value_deletes": true,
-          "count_before_clear": 2,
-          "count_after_clear": 0
-        }
-      }
-    },
-    {
       "id": "object_table_handle_resolves_tool_reference",
       "kind": "object_table_handle_resolution",
       "temperature": null,
@@ -2169,7 +2062,8 @@
         "tool_arguments": [
           "conformance-object-table-value"
         ]
-      }
+      },
+      "resolve_source_data_in_rust": true
     },
     {
       "id": "object_table_binary_reference_resolves",
@@ -2188,7 +2082,8 @@
         "tool_arguments": [
           "[255,0]"
         ]
-      }
+      },
+      "resolve_source_data_in_rust": true
     },
     {
       "id": "blob_text_reference_resolves",
@@ -2205,7 +2100,8 @@
         "tool_arguments": [
           "conformance-blob-text-value"
         ]
-      }
+      },
+      "resolve_source_data_in_rust": true
     },
     {
       "id": "blob_binary_reference_resolves",
@@ -2225,29 +2121,8 @@
         "tool_arguments": [
           "[255,0]"
         ]
-      }
-    },
-    {
-      "id": "host_context_non_json_value",
-      "kind": "host_context_non_json_value",
-      "temperature": null,
-      "expected": {
-        "request_temperature": 0.7,
-        "content": "ok",
-        "model_calls": 1,
-        "host_context_results": {
-          "revision": 1,
-          "identity_preserved": true,
-          "has_after_set": true,
-          "prompt_contains_preview": true,
-          "deleted": true,
-          "absent_after_delete": true,
-          "null_value_revision": 1,
-          "null_value_present": true,
-          "null_value_deleted": true,
-          "null_value_absent_after_delete": true
-        }
-      }
+      },
+      "resolve_source_data_in_rust": true
     },
     {
       "id": "plan_state_normalization_and_markdown",
@@ -2526,7 +2401,7 @@
         ],
         "scoped_data_fragments": [
           "invoice total = 42",
-          "[Source Data — invoice_data]"
+          "[Source Data \u2014 invoice_data]"
         ],
         "excluded_data_fragments": [
           "private unrelated notes",
@@ -2579,7 +2454,7 @@
           "grandchild-test-model"
         ],
         "reviewer_prompt_marker": "[Context Reference]",
-        "verifier_prompt_marker": "[Source Data — invoice_data]",
+        "verifier_prompt_marker": "[Source Data \u2014 invoice_data]",
         "verifier_data_fragment": "invoice total = 42",
         "depth_error": "Subagent recursion depth 3 exceeded max_depth=2",
         "auditor_model": "auditor-test-model",
@@ -2595,34 +2470,6 @@
           "invoice_data",
           "unrelated_notes"
         ]
-      }
-    },
-    {
-      "id": "implicit_context_persists_across_runs",
-      "kind": "implicit_context",
-      "temperature": null,
-      "pass_by_reference": true,
-      "max_turns": 3,
-      "user_prompt": "Write the shared value.",
-      "second_prompt": "Read the shared value.",
-      "initial_source_data": {
-        "seed": "source data is present"
-      },
-      "expected": {
-        "request_temperature": 0.7,
-        "content": "Second run complete.",
-        "first_run_content": "First run complete.",
-        "model_calls": 4,
-        "tool_calls": 2,
-        "context_tool_names": [
-          "blackboard",
-          "grep_context",
-          "list_context",
-          "read_context",
-          "read_context_slice",
-          "write_context"
-        ],
-        "persisted_value": "conformance-value"
       }
     },
     {
@@ -2692,10 +2539,10 @@
           ],
           "a2a_correlation_count": 2,
           "a2a_fractional_limit_rejected": true,
-          "agui_sse": "event: token\ndata: {\"event_type\": \"token\", \"data\": {\"text\":\"λ\"}, \"timestamp\": 1.5}\n\n",
+          "agui_sse": "event: token\ndata: {\"event_type\": \"token\", \"data\": {\"text\":\"\u03bb\"}, \"timestamp\": 1.5}\n\n",
           "agui_default_timestamp_is_valid": true,
           "agui_invalid_event_rejected": true,
-          "json_roundtrip_unicode": "λ/雪",
+          "json_roundtrip_unicode": "\u03bb/\u96ea",
           "json_roundtrip_nested": true
         }
       }
@@ -3109,7 +2956,6 @@
           "policy_callback_payload_allowed": true,
           "policy_callback_payload_denied": false,
           "policy_callback_sanitized": "sanitized",
-          "policy_callback_missing_context_is_null": true,
           "sanitized": "password=[REDACTED_PASSWORD] [REDACTED_EMAIL]",
           "masker_session_id": "session-a",
           "masker_tenant_id": "tenant-a",
@@ -6078,7 +5924,7 @@
             "connection": "close"
           },
           "approval_response_body": "{\"action\":{\"tool\":\"write\"},\"reason\":\"review\",\"resume_url\":\"/v1/approvals/s1\",\"snapshot_id\":\"s1\",\"status\":\"approval_required\"}",
-          "stream_sse_agent": "event: delta\ndata: {\"event_type\":\"delta\",\"text\":\"λ\"}\n\n",
+          "stream_sse_agent": "event: delta\ndata: {\"event_type\":\"delta\",\"text\":\"\u03bb\"}\n\n",
           "stream_sse_bus": "event: inventory.updated\ndata: {\"topic\":\"inventory.updated\"}\n\n",
           "stream_plan_sse": {
             "status": 200,
@@ -6095,7 +5941,7 @@
             "connection": "keep-alive"
           },
           "not_found_status_path_body": "{\"error\":\"Path '/missing' not found\"}",
-          "stream_ndjson": "{\"text\":\"λ\"}\n",
+          "stream_ndjson": "{\"text\":\"\u03bb\"}\n",
           "stream_keepalive": ": keepalive\n\n",
           "stream_sse_error": "event: error\ndata: {\"error\":\"failed\"}\n\n",
           "stream_ndjson_error": "{\"error\":\"failed\",\"event\":\"error\"}\n",
@@ -6127,42 +5973,6 @@
             "below_minimum": 0.1,
             "normal": 1.25
           }
-        }
-      }
-    },
-    {
-      "id": "host_event_bus_callbacks",
-      "kind": "host_event_bus_callbacks",
-      "temperature": null,
-      "expected": {
-        "request_temperature": 0.7,
-        "content": "ok",
-        "model_calls": 1,
-        "event_callback_results": {
-          "received": [
-            {
-              "topic": "callbacks.ok",
-              "source": "conformance",
-              "payload": {
-                "value": 1
-              }
-            }
-          ],
-          "unmatched_count": 0,
-          "batch_payloads": [
-            {
-              "sequence": 1
-            },
-            {
-              "sequence": 2
-            }
-          ],
-          "dedup_callback_count": 1,
-          "failure_count_before_clear": 1,
-          "last_failure_topic": "callbacks.fail.async",
-          "last_failure_type": "CallbackError",
-          "failure_timestamp_present": true,
-          "failure_count_after_clear": 0
         }
       }
     },

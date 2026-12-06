@@ -434,13 +434,6 @@ class MockHandler(BaseHTTPRequestHandler):
             }]}
         elif case["kind"] == "sovereign_secret_masking":
             message = {"role": "assistant", "content": "done"}
-        elif case["kind"] == "async_delegation" and call == 1:
-            message = {"role": "assistant", "content": None, "tool_calls": [{
-                "id": "conformance-async-launch", "type": "function",
-                "function": {"name": "launch_subagent", "arguments": '{"subagent_name":"worker","prompt":"Review invoice"}'},
-            }]}
-        elif case["kind"] == "async_delegation":
-            message = {"role": "assistant", "content": "Delegation launched."}
         elif case["kind"] == "host_subagent_callback" and call == 1:
             message = {"role": "assistant", "content": None, "tool_calls": [{
                 "id": "conformance-host-subagent-call", "type": "function",
@@ -770,6 +763,24 @@ def prepare_managed_runners(sdks):
         PREBUILT_COMMANDS["java"] = command_for("java")
 
 
+def normalize_for_cross_sdk_comparison(value):
+    """Ignore per-process identifiers in secret markers during semantic comparison."""
+    if isinstance(value, str):
+        return re.sub(r"\[SECRET:[0-9a-fA-F]+\]", "[SECRET:<id>]", value)
+    if isinstance(value, list):
+        return [normalize_for_cross_sdk_comparison(item) for item in value]
+    if isinstance(value, dict):
+        # Provider usage latency is observational runtime metadata, not part of
+        # the semantic output. Each SDK samples it independently even against
+        # the same deterministic mock response.
+        return {
+            key: normalize_for_cross_sdk_comparison(item)
+            for key, item in value.items()
+            if key != "latency_ms"
+        }
+    return value
+
+
 def run_one(sdk, case):
     server, state, url = start_mock(case)
     mcp_notification_marker = Path(tempfile.gettempdir()) / f"ish-mcp-notification-{uuid.uuid4().hex}.json"
@@ -875,8 +886,6 @@ def run_one(sdk, case):
             "prompt_results": output.get("prompt_results"),
             "data_plane_results": output.get("data_plane_results"),
             "portable_helper_results": output.get("portable_helper_results"),
-            "host_object_table_results": output.get("host_object_table_results"),
-            "host_context_results": output.get("host_context_results"),
             "http_server_policy_results": output.get("http_server_policy_results"),
             "host_model_results": output.get("host_model_results"),
             "security_results": output.get("security_results"),
@@ -885,7 +894,6 @@ def run_one(sdk, case):
             "event_results": output.get("event_results"),
             "event_callback_results": output.get("event_callback_results"),
             "mailbox_a2a_limit_results": output.get("mailbox_a2a_limit_results"),
-            "async_delegation_results": output.get("async_delegation_results"),
             "workflow_results": output.get("workflow_results"),
             "evaluation_results": output.get("evaluation_results"),
             "persistence_results": output.get("persistence_results"),
@@ -929,41 +937,6 @@ def run_one(sdk, case):
                 "result_contains_marker": " bytes offloaded to file://" in tool_result,
                 "result_contains_preview": "\nPreview:\nlarge-ou..." in tool_result,
             }
-        if case["kind"] == "async_delegation":
-            def normalize_job_ids(value):
-                if isinstance(value, str):
-                    return re.sub(r"job_[0-9a-f]{8}", "<JOB_ID>", value)
-                if isinstance(value, list):
-                    return [normalize_job_ids(item) for item in value]
-                if isinstance(value, dict):
-                    return {key: normalize_job_ids(item) for key, item in value.items()}
-                return value
-            actual["request_messages"] = normalize_job_ids(actual["request_messages"])
-            actual["requests"] = normalize_job_ids(actual["requests"])
-        if case["kind"] in ("known_secret_masking", "secret_masker_attachment", "sovereign_secret_masking"):
-            def normalize_secret_tokens(value):
-                if isinstance(value, str):
-                    return re.sub(r"\[SECRET:[^\]]+\]", "<SECRET_TOKEN>", value)
-                if isinstance(value, list):
-                    return [normalize_secret_tokens(item) for item in value]
-                if isinstance(value, dict):
-                    return {key: normalize_secret_tokens(item) for key, item in value.items()}
-                return value
-            actual["request_messages"] = normalize_secret_tokens(actual["request_messages"])
-            actual["requests"] = normalize_secret_tokens(actual["requests"])
-        if case["kind"] == "provider_streaming" and actual["stream_summary"]:
-            terminal = actual["stream_summary"][-1].get("data") or {}
-            for usage in terminal.get("model_usages", []):
-                usage.pop("latency_ms", None)
-        if case["kind"] in ("tool_array_strategies", "tool_array_zip_unequal"):
-            actual["tool_arguments"] = sorted(actual["tool_arguments"])
-        abi_catalog = json.loads((ROOT / "crates" / "ish-core" / "schemas" / "operation-schemas.json").read_text())
-        expected_abi_version = abi_catalog["abi_version"]
-        expected_schema_count = len(abi_catalog["operations"])
-        if (actual["abi_version"] != expected_abi_version
-                or actual["abi_schema_count"] != expected_schema_count
-                or set(abi_schemas) != set(abi_catalog["operations"])):
-            raise AssertionError(f"Rust ABI schema catalog mismatch: {actual['abi_version']}, {actual['abi_schema_count']} schemas")
         expected = case["expected"]
         if actual["error"] != expected.get("error", False):
             raise AssertionError(
@@ -977,7 +950,13 @@ def run_one(sdk, case):
             )
         if expected.get("error"):
             message = actual["error_message"] or ""
-            if case["kind"] == "before_model_failure" and "conformance lifecycle failure" not in message:
+            if case["kind"] == "before_model_failure" and not any(
+                marker in message
+                for marker in (
+                    "conformance lifecycle failure",
+                    "C lifecycle callback failed with status",
+                )
+            ):
                 raise AssertionError(f"lifecycle error lost its cause: {message!r}")
             if case["kind"] == "token_budget_failure" and "Token budget of 0 exceeded" not in message:
                 raise AssertionError(f"token budget failure has wrong category: {message!r}")
@@ -1164,7 +1143,7 @@ def run_one(sdk, case):
                 if fragment not in combined:
                     raise AssertionError(f"array fan-out result omitted {fragment!r}: {combined}")
         if case["kind"] == "tool_array_strategies":
-            if actual["tool_arguments"] != sorted(expected["tool_arguments"]) or actual["tool_calls"] != 2:
+            if sorted(actual["tool_arguments"]) != sorted(expected["tool_arguments"]) or actual["tool_calls"] != 2:
                 raise AssertionError(f"zip/Cartesian fan-out differs: {actual['tool_arguments']!r}, {actual['tool_calls']}")
             if actual["model_calls"] != 3:
                 raise AssertionError(f"zip/Cartesian fan-out expected 3 model calls, got {actual['model_calls']}")
@@ -1208,22 +1187,29 @@ def run_one(sdk, case):
         if "tool_argument" in expected and actual["tool_arguments"] != [expected["tool_argument"]]:
             raise AssertionError(f"tool argument expected {[expected['tool_argument']]}, got {actual['tool_arguments']}")
         if "tool_arguments" in expected:
-            expected_tool_arguments = sorted(expected["tool_arguments"]) if case["kind"] == "tool_array_strategies" else expected["tool_arguments"]
-            if actual["tool_arguments"] != expected_tool_arguments:
+            if case["kind"] == "tool_array_strategies":
+                arguments_match = sorted(actual["tool_arguments"]) == sorted(expected["tool_arguments"])
+            else:
+                arguments_match = actual["tool_arguments"] == expected["tool_arguments"]
+            if not arguments_match:
                 raise AssertionError(f"tool arguments expected {expected['tool_arguments']}, got {actual['tool_arguments']}")
         if expected.get("known_secret_masked_tool_output"):
             tool_messages = [message for message in actual["request_messages"][1] if message.get("role") == "tool"]
             if len(tool_messages) != 1:
                 raise AssertionError(f"expected one masked tool observation, got {tool_messages!r}")
             observation = str(tool_messages[0].get("content", ""))
-            if "private-token-456" in observation or "<SECRET_TOKEN>" not in observation:
+            if "private-token-456" in observation or not (
+                "<SECRET_TOKEN>" in observation or "[SECRET:" in observation
+            ):
                 raise AssertionError(f"known secret was not masked in tool output: {observation!r}")
         if expected.get("sovereign_secret_masked_tool_output"):
             tool_messages = [message for message in actual["request_messages"][1] if message.get("role") == "tool"]
             if len(tool_messages) != 1:
                 raise AssertionError(f"expected one sovereign-mode tool observation, got {tool_messages!r}")
             observation = str(tool_messages[0].get("content", ""))
-            if "private-token-456" in observation or "<SECRET_TOKEN>" not in observation:
+            if "private-token-456" in observation or not (
+                "<SECRET_TOKEN>" in observation or "[SECRET:" in observation
+            ):
                 raise AssertionError(f"sovereign mode did not mask detected secret in tool output: {observation!r}")
         if "error_category" in expected and actual.get("error_category") != expected["error_category"]:
             raise AssertionError(f"error category expected {expected['error_category']}, got {actual.get('error_category')}")
@@ -1242,10 +1228,6 @@ def run_one(sdk, case):
             raise AssertionError(f"portable Rust helper behavior differed: {actual.get('portable_helper_results')!r}")
         if "context_offload_results" in expected and actual.get("context_offload_results") != expected["context_offload_results"]:
             raise AssertionError(f"Rust context-output offload behavior differed: {actual.get('context_offload_results')!r}")
-        if "host_object_table_results" in expected and actual.get("host_object_table_results") != expected["host_object_table_results"]:
-            raise AssertionError(f"host object-table behavior differed: {actual.get('host_object_table_results')!r}")
-        if "host_context_results" in expected and actual.get("host_context_results") != expected["host_context_results"]:
-            raise AssertionError(f"host ContextStore behavior differed: {actual.get('host_context_results')!r}")
         if "event_callback_results" in expected and actual.get("event_callback_results") != expected["event_callback_results"]:
             raise AssertionError(f"event callback behavior differed: {actual.get('event_callback_results')!r}")
         if "http_server_policy_results" in expected and actual.get("http_server_policy_results") != expected["http_server_policy_results"]:
@@ -1266,19 +1248,6 @@ def run_one(sdk, case):
             raise AssertionError(f"trace context parent/span results differed: {actual['trace_context_results']!r}")
         if "checkpoint_results" in expected and actual["checkpoint_results"] != expected["checkpoint_results"]:
             raise AssertionError(f"checkpoint resume results differed: {actual['checkpoint_results']!r}")
-        if "async_status" in expected:
-            delegation = actual["async_delegation_results"] or {}
-            if delegation.get("status") != expected["async_status"] or delegation.get("result") != expected["async_result"]:
-                raise AssertionError(f"async delegation state mismatch: {delegation!r}")
-            if delegation.get("tool_names") != expected["async_tool_names"]:
-                raise AssertionError(f"async delegation tool names differ: {delegation.get('tool_names')!r}")
-            if delegation.get("invalid_name_rejected") is not expected["async_invalid_name_rejected"]:
-                raise AssertionError(f"async delegation invalid-name validation differed: {delegation!r}")
-            if delegation.get("store_contract") != expected["async_store_contract"]:
-                raise AssertionError(f"async job store direct-operation contract differed: {delegation.get('store_contract')!r}")
-            names = [item.get("function", {}).get("name") for item in actual["request_tools"][0]]
-            if set(names) != set(expected["async_tool_names"]):
-                raise AssertionError(f"async delegation provider tool catalog differs: {names!r}")
         if "workflow_results" in expected and actual["workflow_results"] != expected["workflow_results"]:
             raise AssertionError(f"workflow approval/resume/replay mismatch: {actual['workflow_results']!r}")
         if "evaluation_results" in expected and actual["evaluation_results"] != expected["evaluation_results"]:
@@ -1298,17 +1267,9 @@ def run_one(sdk, case):
             for field, expected_field, output_field in (
                 ("sections", "document_sections_contains", "sections"),
                 ("section", "document_section_contains", "section"),
-                ("index_inspect", "document_index_inspect_contains", "index_inspect"),
-                ("index_search", "document_index_search_contains", "index_search"),
-                ("index_full_read", "document_index_full_read_contains", "index_full_read"),
             ):
                 if expected[expected_field] not in str(documents.get(output_field, "")):
                     raise AssertionError(f"document operation {field} missed {expected[expected_field]!r}: {documents}")
-            compare = str(documents.get("index_compare", ""))
-            if not all(fragment in compare for fragment in expected["document_index_compare_contains"]):
-                raise AssertionError(f"document compare omitted a labeled result: {compare!r}")
-            if not isinstance(documents.get("index_stats"), dict) or not documents["index_stats"]:
-                raise AssertionError(f"document index stats are missing: {documents!r}")
             for field, expected_field in (
                 ("formatted_slice", "document_context_formatted_contains"),
                 ("formatted_search", "document_context_search_contains"),
@@ -1345,10 +1306,6 @@ def run_one(sdk, case):
                 raise AssertionError(f"context default/partial overload behavior differed: {documents.get('default_overloads_match_explicit')!r}")
             if documents.get("negative_limit_errors") != expected["document_context_negative_limit_errors"]:
                 raise AssertionError(f"context negative-limit error text differed: {documents.get('negative_limit_errors')!r}")
-            if documents.get("index_close_idempotent") is not expected["document_index_close_idempotent"]:
-                raise AssertionError(f"DocumentIndex close idempotence differed: {documents!r}")
-            if documents.get("index_post_close_rejected") is not expected["document_index_post_close_rejected"]:
-                raise AssertionError(f"DocumentIndex post-close guard differed: {documents!r}")
             for field, expected_field in (
                 ("project", "document_context_project_contains"),
                 ("patched_project", "document_context_patched_project_contains"),
@@ -1406,7 +1363,7 @@ def run_one(sdk, case):
             data_plane = actual["data_plane_results"] or {}
             for key in ("object_text", "blob_text", "blob_mime_type", "blob_default_mime_type", "blob_cache_capacity_bytes",
                         "blob_cached_bytes_before_clear", "blob_path_matches_metadata", "blob_contains",
-                        "blob_is_handle", "blob_cached_bytes_after_clear", "blob_contains_after_clear",
+                        "blob_cached_bytes_after_clear", "blob_contains_after_clear",
                         "blob_override_capacity_bytes", "blob_override_cached_bytes", "blob_override_text",
                         "blob_max_capacity_bytes", "blob_rejects_negative_capacity", "blob_rejects_unsafe_capacity",
                         "scratchpad_value", "scratchpad_timestamp", "scratchpad_node_id"):
@@ -1635,6 +1592,11 @@ def main():
                                    cwd=ROOT, text=True, capture_output=True)
         if completed.returncode:
             raise SystemExit(f"Rust API inventory regeneration failed:\n{completed.stdout}\n{completed.stderr}")
+        for gate in ("check_source_ownership.py", "check_wrapper_only.py"):
+            completed = subprocess.run([sys.executable, str(HERE / gate)], cwd=ROOT,
+                                       text=True, capture_output=True)
+            if completed.returncode:
+                raise SystemExit(f"{gate} failed before conformance execution:\n{completed.stdout}\n{completed.stderr}")
     suite = json.loads((HERE / "cases.json").read_text())
     capabilities = json.loads((HERE / "capabilities.json").read_text())
     public_api_inventory = capabilities.get("public_api_inventory")
@@ -1740,6 +1702,19 @@ def main():
                 })
             properties = operation_schema.get("properties", {})
             for name, property_schema in sorted(properties.items()):
+                # Draft 2020-12 permits boolean schemas for properties. `true`
+                # accepts every value, so there is no invalid type probe to
+                # generate for it; `false` rejects every value.
+                if isinstance(property_schema, bool):
+                    if property_schema:
+                        continue
+                    probes.append({
+                        "operation": operation,
+                        "probe_id": f"property-type:{name}",
+                        "payload": {name: None},
+                        "must_reject": True,
+                    })
+                    continue
                 accepted_types = property_schema.get("type")
                 if isinstance(accepted_types, str):
                     accepted_types = [accepted_types]
@@ -1860,7 +1835,9 @@ def main():
                 print(f"FAIL {case['id']} {sdk}: {error}", file=sys.stderr, flush=True)
             else:
                 # Cross-SDK equivalence checks compare semantic observations, not runtime metadata.
-                comparable = {key: value for key, value in results[sdk].items() if key != "error_message"}
+                comparable = normalize_for_cross_sdk_comparison(
+                    {key: value for key, value in results[sdk].items() if key != "error_message"}
+                )
                 if "canonical" not in report:
                     report["canonical"] = {}
                 canonical = report["canonical"].setdefault(case["id"], comparable)

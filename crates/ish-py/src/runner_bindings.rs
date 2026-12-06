@@ -280,7 +280,7 @@ impl Default for PyCancellationToken {
 #[pymethods]
 impl PyNativeRunner {
     #[new]
-    #[pyo3(signature = (model, tools, max_turns=None, artifact_barrier=false, expected_artifacts=None, max_artifact_retries=2, config_json=None, secret_masker=None, policy=None, blob_table=None, object_table=None, policy_engine=None, persistence=None, speculative_draft_model=None, lifecycle_observer=None))]
+    #[pyo3(signature = (model, tools, max_turns=None, artifact_barrier=false, expected_artifacts=None, max_artifact_retries=2, config_json=None, secret_masker=None, policy=None, blob_table=None, object_table=None, policy_engine=None, persistence=None, speculative_draft_model=None, lifecycle_observer=None, context_store=None))]
     pub fn new(
         model: Py<PyAny>,
         tools: Vec<Py<PyAny>>,
@@ -297,6 +297,7 @@ impl PyNativeRunner {
         persistence: Option<&PySqliteWalLogger>,
         speculative_draft_model: Option<Py<PyAny>>,
         lifecycle_observer: Option<Py<PyAny>>,
+        context_store: Option<&PyContextStore>,
     ) -> PyResult<Self> {
         let shared_err: Arc<Mutex<Option<PyErr>>> = Arc::new(Mutex::new(None));
         let allow_event_loop_sync = config_json
@@ -634,48 +635,49 @@ impl PyNativeRunner {
                 PyAsyncLifecycleObserver::new(py, callback)
             })));
         }
+        let runner_options = config_json
+            .as_deref()
+            .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
+            .unwrap_or_default();
+        ish_core::ffi::configure_agent_lifecycle_observers(
+            &runner_options,
+            ish_core::ffi::global_registry(),
+            &mut runner_cfg,
+        )
+        .map_err(pyo3::exceptions::PyValueError::new_err)?;
         if let Some(logger) = persistence {
             runner_cfg.wal_logger = Some(logger.inner.clone());
+        }
+        if let Some(context) = context_store {
+            runner_cfg.context_store = Some(context.inner.clone());
         }
 
         if let Some(max_turns) = max_turns {
             runner_cfg.max_turns = max_turns;
         }
-        let configured_subagents = config_json
-            .as_deref()
-            .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
-            .and_then(|value| {
-                value
-                    .get("subagents")
-                    .filter(|definitions| {
-                        definitions
-                            .as_array()
-                            .is_some_and(|definitions| !definitions.is_empty())
-                    })
-                    .cloned()
-            });
+        let configured_subagents = runner_options.get("subagents").filter(|definitions| {
+            definitions
+                .as_array()
+                .is_some_and(|definitions| !definitions.is_empty())
+        });
         if let Some(definitions) = configured_subagents {
             if !tool_backends.is_empty() && tool_backends.iter().any(|tool| tool.name() == "task") {
                 return Err(pyo3::exceptions::PyValueError::new_err(
                     "Portable subagents reserve the model-facing tool name 'task'",
                 ));
             }
-            let options = config_json
-                .as_deref()
-                .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
-                .unwrap_or_default();
             match ish_core::engine::subagents::build_dispatch_tool(
-                &definitions,
+                definitions,
                 &model_backend,
                 &tool_backends,
                 &runner_cfg,
                 0,
                 Vec::new(),
-                options
+                runner_options
                     .get("max_depth")
                     .and_then(serde_json::Value::as_i64)
                     .unwrap_or(3),
-                options
+                runner_options
                     .get("pass_by_reference")
                     .and_then(serde_json::Value::as_bool)
                     .unwrap_or(false),

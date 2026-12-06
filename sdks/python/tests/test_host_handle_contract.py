@@ -1,9 +1,9 @@
 """Regression tests for the Python host-object handle boundary."""
 
+from mock_model import MockModel
+
 import asyncio
 import contextvars
-import gc
-import weakref
 from typing import Any
 
 import pytest
@@ -20,11 +20,9 @@ from ish import (
     GuardrailViolationError,
     HostModelProvider,
     HostModelRequest,
-    InterceptorRegistry,
-    MockModel,
     ModelResponse,
     OpenAICompatibleModel,
-    ObjectTable,
+    NativeObjectTable,
     PolicyDecision,
     RegisterAccessRule,
     SecretMasker,
@@ -36,6 +34,13 @@ from ish.primitives.permissions import (
     MissingHandleError,
     SecurityPolicyError,
 )
+
+
+def test_runner_rejects_python_owned_object_and_blob_stores():
+    with pytest.raises(TypeError, match="Rust-backed NativeObjectTable"):
+        Agent(object_table={})
+    with pytest.raises(TypeError, match="Rust-backed NativeBlobTable"):
+        Agent(blob_table={})
 
 
 def _model_for_arguments(arguments: dict[str, Any]) -> MockModel:
@@ -101,7 +106,7 @@ async def test_host_model_provider_receives_shared_rust_request():
             completion_tokens=2,
         )
 
-    @tool(name="lookup", description="Look up a parity fixture.")
+    @tool(name='lookup', description='Look up a parity fixture.')
     async def lookup(key: str) -> str:
         return f"value:{key}"
 
@@ -110,21 +115,12 @@ async def test_host_model_provider_receives_shared_rust_request():
         "properties": {"answer": {"type": "string"}},
         "required": ["answer"],
     }
-    interceptors = InterceptorRegistry()
-
-    def rewrite_model_messages(context):
-        context.input_payload["messages"][-1] = ChatMessage(
-            role="user", content="Rewritten by the shared lifecycle hook."
-        )
-
-    interceptors.before()(rewrite_model_messages)
     agent = Agent(
         model=HostModelProvider(
             generate,
             options={"temperature": 0.25, "name": "host-fixture"},
         ),
         tools=[lookup],
-        interceptors=interceptors,
         structured_output_schema=schema,
     )
     try:
@@ -132,10 +128,7 @@ async def test_host_model_provider_receives_shared_rust_request():
         assert result.content == '{"answer":"host provider worked"}'
         assert result.tool_calls_count == 1
         assert len(requests) == 2
-        assert (
-            requests[0].messages[-1].content
-            == "Rewritten by the shared lifecycle hook."
-        )
+        assert requests[0].messages[-1].content == "Use lookup and return a JSON answer."
         assert any(
             tool_schema.get("function", {}).get("name") == "lookup"
             for tool_schema in requests[0].tools
@@ -265,7 +258,7 @@ def test_native_forged_secret_scan_reports_nested_path_and_skips_opaque_values()
 async def test_rust_rejects_nested_forged_secret_with_typed_path_before_host_callback():
     called: list[dict[str, Any]] = []
 
-    @tool(name="consume_ref", raw_handles=True)
+    @tool(name='consume_ref', raw_handles=True, description='Test helper for consume_ref.')
     async def consume_secret(payload: dict[str, Any]) -> str:
         called.append(payload)
         return "must not run"
@@ -326,81 +319,15 @@ def test_unmask_runs_custom_sanitizer_when_only_pii_masking_is_enabled():
     assert len(sanitize_requests) == 1
 
 
-@pytest.mark.asyncio
-async def test_nested_host_references_preserve_exact_object_identity():
-    table = ObjectTable()
-    first = {"value": 1}
-    second = object()
-    first_handle = table.store(first)
-    second_handle = table.store(second)
-    received: list[Any] = []
-
-    @tool(name="consume_ref")
-    async def consume_ref(payload: Any) -> str:
-        received.extend([payload["items"][0], payload["items"][1]["nested"]])
-        return "consumed"
-
-    agent = Agent(
-        name="nested_handle_agent",
-        tools=[consume_ref],
-        model=_model_for_arguments(
-            {"payload": {"items": [first_handle, {"nested": second_handle}]}}
-        ),
-        object_table=table,
-    )
-
-    try:
-        result = await agent.run("Resolve nested host refs")
-    finally:
-        agent.runner.close()
-
-    assert result.content == "Done."
-    assert received[0] is first
-    assert received[1] is second
 
 
-@pytest.mark.asyncio
-async def test_before_hook_observes_normalized_ref_and_typed_arguments():
-    table = ObjectTable()
-    host_value = object()
-    ref = table.store(host_value)
-    observed: list[tuple[Any, Any]] = []
-    received: list[tuple[int, Any]] = []
-    interceptors = InterceptorRegistry()
-
-    @interceptors.before()
-    async def inspect_normalized(ctx: Any) -> None:
-        if ctx.entity_type == EntityType.TOOL:
-            observed.append((ctx.input_payload["payload"], ctx.input_payload["count"]))
-
-    @tool(name="consume_ref")
-    async def consume_ref(count: int, payload: Any) -> str:
-        received.append((count, payload))
-        return "ok"
-
-    agent = Agent(
-        name="normalized_invocation_agent",
-        tools=[consume_ref],
-        model=_model_for_arguments({"count": "7", "payload": ref}),
-        object_table=table,
-        interceptors=interceptors,
-    )
-
-    try:
-        result = await agent.run("Normalize host arguments")
-    finally:
-        agent.runner.close()
-
-    assert result.content == "Done."
-    assert observed == [(host_value, 7)]
-    assert received == [(7, host_value)]
 
 
 @pytest.mark.asyncio
 async def test_nested_json_arguments_are_recursively_sanitized():
     received: list[dict[str, Any]] = []
 
-    @tool(name="consume_ref")
+    @tool(name='consume_ref', description='Test helper for consume_ref.')
     async def consume_ref(payload: dict[str, Any]) -> str:
         received.append(payload)
         return "consumed"
@@ -439,7 +366,7 @@ async def test_shared_rust_lifecycle_callback_supports_async_mutation():
     lifecycle_context = contextvars.ContextVar("ish_lifecycle_context", default=None)
     lifecycle_context.set("context-preserved")
 
-    @tool(name="consume_ref")
+    @tool(name='consume_ref', description='Test helper for consume_ref.')
     async def consume_ref(payload: dict[str, Any]) -> str:
         received.append(payload)
         return "consumed"
@@ -529,7 +456,7 @@ async def test_tool_lifecycle_failures_match_dispatch_boundary():
 
     tool_calls: list[str] = []
 
-    @tool(name="effect")
+    @tool(name='effect', description='Test helper for effect.')
     async def effect() -> str:
         tool_calls.append("ran")
         return "effect recorded"
@@ -627,7 +554,7 @@ async def test_custom_literal_sanitizer_runs_in_shared_rust_dispatch():
     received: list[dict[str, Any]] = []
     policy_requests: list[dict[str, Any]] = []
 
-    @tool(name="consume_ref")
+    @tool(name='consume_ref', description='Test helper for consume_ref.')
     async def consume_ref(payload: dict[str, Any]) -> str:
         received.append(payload)
         return "consumed"
@@ -669,7 +596,7 @@ async def test_async_custom_policy_callback_runs_on_the_python_event_loop():
     policy_context = contextvars.ContextVar("ish_policy_context", default=None)
     policy_context.set("context-preserved")
 
-    @tool(name="consume_ref")
+    @tool(name='consume_ref', description='Test helper for consume_ref.')
     async def consume_ref(payload: dict[str, Any]) -> str:
         received.append(payload)
         return "consumed"
@@ -711,7 +638,7 @@ async def test_task_cancellation_interrupts_pending_async_policy_callback():
     tool_calls: list[str] = []
     policy_started = asyncio.Event()
 
-    @tool(name="consume_ref")
+    @tool(name='consume_ref', description='Test helper for consume_ref.')
     async def consume_ref(payload: str) -> str:
         tool_calls.append(payload)
         return "consumed"
@@ -748,7 +675,7 @@ async def test_task_cancellation_interrupts_pending_async_host_tool():
     tool_cancelled = asyncio.Event()
     release_tool = asyncio.Event()
 
-    @tool(name="wait_for_cancel")
+    @tool(name='wait_for_cancel', description='Test helper for wait_for_cancel.')
     async def wait_for_cancel() -> str:
         tool_started.set()
         try:
@@ -785,7 +712,7 @@ async def test_custom_literal_sanitizer_keeps_secret_masker_order():
     masker = SecretMasker()
     secret_token = masker.register("vault-secret", provenance="vault")
 
-    @tool(name="consume_ref", secret_inputs=["payload.vault"])
+    @tool(name='consume_ref', secret_inputs=['payload.vault'], description='Test helper for consume_ref.')
     async def consume_ref(payload: dict[str, Any]) -> str:
         received.append(payload)
         return "consumed"
@@ -837,51 +764,14 @@ async def test_custom_literal_sanitizer_keeps_secret_masker_order():
     ], policy_requests
 
 
-@pytest.mark.asyncio
-async def test_recursive_sanitization_preserves_nested_host_object_identity():
-    table = ObjectTable()
-    original = {"email": "alice@example.com", "nested": ["secret"]}
-    handle = table.store(original)
-    received: list[Any] = []
-
-    @tool(name="consume_ref")
-    async def consume_ref(payload: Any) -> str:
-        received.append(payload["records"][0])
-        return "consumed"
-
-    agent = Agent(
-        name="opaque_ref_sanitization_agent",
-        tools=[consume_ref],
-        model=_model_for_arguments({"payload": {"records": [handle]}}),
-        object_table=table,
-        data_plane_policy=DataPlanePolicy(mask_pii=True),
-        secret_masker=SecretMasker(),
-    )
-
-    try:
-        await agent.run("Preserve opaque host object")
-    finally:
-        agent.runner.close()
-
-    assert received[0] is original
-    assert original["email"] == "alice@example.com"
 
 
 @pytest.mark.asyncio
-async def test_policy_denial_happens_before_host_object_lookup():
-    class CountingObjectTable(ObjectTable):
-        def __init__(self):
-            super().__init__()
-            self.get_calls = 0
+async def test_policy_denial_prevents_native_object_callback():
+    table = NativeObjectTable()
+    handle = table.store(b'{"secret": true}')
 
-        def get(self, ref: str, default: Any = None) -> Any:
-            self.get_calls += 1
-            return super().get(ref, default)
-
-    table = CountingObjectTable()
-    handle = table.store({"secret": True})
-
-    @tool(name="consume_ref")
+    @tool(name='consume_ref', description='Test helper for consume_ref.')
     async def consume_ref(payload: Any) -> str:
         return "must not run"
 
@@ -889,7 +779,7 @@ async def test_policy_denial_happens_before_host_object_lookup():
         rules=[
             RegisterAccessRule(
                 agent_pattern="*",
-                source_tool_pattern="$REF:*",
+                source_tool_pattern="$DATA:*",
                 target_tool_pattern="consume_ref",
                 mode="deny",
             )
@@ -905,93 +795,23 @@ async def test_policy_denial_happens_before_host_object_lookup():
     )
 
     try:
-        with pytest.raises(DataPlanePolicyViolationError) as error:
+        with pytest.raises(RuntimeError, match="Access denied: policy_agent calling consume_ref") as error:
             await agent.run("Attempt denied host ref")
     finally:
         agent.runner.close()
 
     assert str(error.value) == (
+        "DataPlanePolicyViolationError: "
         f"Access denied: policy_agent calling consume_ref cannot access handle '{handle}'"
     )
-    assert error.value.agent_name == "policy_agent"
-    assert error.value.source_tool == handle
-    assert table.get_calls == 0
 
 
-@pytest.mark.asyncio
-async def test_tool_input_guardrail_checks_resolved_host_ref_without_mutating_it():
-    table = ObjectTable()
-    original = {"nested": ["blocked-host-value"]}
-    handle = table.store(original)
-    called: list[Any] = []
-
-    @tool(name="consume_ref")
-    async def consume_ref(payload: Any) -> str:
-        called.append(payload)
-        return "must not run"
-
-    agent = Agent(
-        name="host_ref_guardrail_agent",
-        tools=[consume_ref],
-        model=_model_for_arguments({"payload": {"host": handle}}),
-        object_table=table,
-        guardrails={"tool_input": [{"blocked_keywords": ["blocked-host-value"]}]},
-    )
-
-    try:
-        with pytest.raises(GuardrailViolationError) as error:
-            await agent.run("Inspect the host value")
-    finally:
-        agent.runner.close()
-
-    assert error.value.stage == "tool_input"
-    assert called == []
-    assert table.get(handle) is original
-    assert original == {"nested": ["blocked-host-value"]}
-
-
-@pytest.mark.asyncio
-async def test_core_tool_input_guardrail_blocks_before_python_hooks():
-    interceptors = InterceptorRegistry()
-    hook_calls: list[Any] = []
-    tool_calls: list[Any] = []
-
-    @interceptors.before()
-    def before_tool(context: Any) -> None:
-        if context.entity_type == EntityType.TOOL:
-            hook_calls.append(context.input_payload)
-
-    @tool(name="consume_ref")
-    async def consume_ref(payload: Any) -> str:
-        tool_calls.append(payload)
-        return "must not run"
-
-    agent = Agent(
-        name="core_guardrail_agent",
-        tools=[consume_ref],
-        model=_model_for_arguments({"payload": "blocked-model-input"}),
-        interceptors=interceptors,
-        guardrails={"tool_input": [{"blocked_keywords": ["blocked-model-input"]}]},
-    )
-
-    try:
-        with pytest.raises(GuardrailViolationError) as error:
-            await agent.run("Do not dispatch blocked arguments")
-    finally:
-        agent.runner.close()
-
-    assert error.value.stage == "tool_input"
-    assert hook_calls == []
-    assert tool_calls == []
-
-
-@pytest.mark.asyncio
 async def test_tool_input_guardrail_rechecks_values_restored_from_secret_tokens():
     masker = SecretMasker()
     token = masker.register("blocked-restored-value", provenance="vault")
     called: list[Any] = []
 
-    @tool(name="consume_ref", secret_inputs=["payload"])
+    @tool(name='consume_ref', secret_inputs=['payload'], description='Test helper for consume_ref.')
     async def consume_ref(payload: Any) -> str:
         called.append(payload)
         return "must not run"
@@ -1014,199 +834,95 @@ async def test_tool_input_guardrail_rechecks_values_restored_from_secret_tokens(
     assert called == []
 
 
-@pytest.mark.asyncio
-async def test_tool_input_guardrail_rechecks_payload_changed_by_before_hook():
-    interceptors = InterceptorRegistry()
-    called: list[Any] = []
-
-    @interceptors.before()
-    def inject_blocked_value(context: Any) -> None:
-        context.input_payload["payload"] = "blocked-by-hook"
-
-    @tool(name="consume_ref")
-    async def consume_ref(payload: Any) -> str:
-        called.append(payload)
-        return "must not run"
-
-    agent = Agent(
-        name="hook_guardrail_agent",
-        tools=[consume_ref],
-        model=_model_for_arguments({"payload": "initially-safe"}),
-        interceptors=interceptors,
-        guardrails={"tool_input": [{"blocked_keywords": ["blocked-by-hook"]}]},
-    )
-
-    try:
-        with pytest.raises(GuardrailViolationError) as error:
-            await agent.run("Do not execute changed tool input")
-    finally:
-        agent.runner.close()
-
-    assert error.value.stage == "tool_input"
-    assert called == []
-
-
-@pytest.mark.asyncio
-async def test_tool_output_guardrail_prevents_publishing_after_hook_transform():
-    from ish import Context
-
-    context = Context()
-    interceptors = InterceptorRegistry()
-    published: list[tuple[str, str]] = []
-
-    @interceptors.after()
-    async def rewrite_tool_output(ctx: Any) -> None:
-        if ctx.entity_type.value == "tool":
-            ctx.output_payload = "blocked-after-hook"
-
-    @tool(name="safe_tool")
-    async def safe_tool() -> str:
-        return "safe-before-hook"
-
-    agent = Agent(
-        name="post_transform_output_guardrail_agent",
-        tools=[safe_tool],
-        model=MockModel(
-            [
-                ModelResponse(
-                    content="Calling safe tool",
-                    tool_calls=[ToolCall(name="safe_tool", arguments={})],
-                ),
-            ]
-        ),
-        interceptors=interceptors,
-        context=context,
-        guardrails={"tool_output": [{"blocked_keywords": ["blocked-after-hook"]}]},
-    )
-    original_publish = agent.runner.on_source_data
-    agent.runner.on_source_data = lambda name, value: (
-        published.append((name, value)),
-        original_publish and original_publish(name, value),
-    )
-
-    try:
-        with pytest.raises(GuardrailViolationError) as error:
-            await agent.run("Run the safe tool")
-    finally:
-        agent.runner.close()
-
-    assert error.value.stage == "tool_output"
-    assert published == []
-    assert "safe_tool" not in agent.runner.source_data
-    assert not context.has("safe_tool")
-
-
-@pytest.mark.asyncio
-async def test_tool_output_hook_keeps_source_value_separate_from_observation():
-    from ish import Context
-
-    context = Context()
-    interceptors = InterceptorRegistry()
-
-    @interceptors.after()
-    async def rewrite_tool_output(ctx: Any) -> None:
-        if ctx.entity_type.value == "tool":
-            ctx.output_payload = "transformed-safe-output"
-
-    @tool(name="safe_tool")
-    async def safe_tool() -> str:
-        return "safe-before-hook"
-
-    agent = Agent(
-        name="post_transform_source_value_agent",
-        tools=[safe_tool],
-        model=MockModel(
-            [
-                ModelResponse(
-                    content="Calling safe tool",
-                    tool_calls=[ToolCall(name="safe_tool", arguments={})],
-                ),
-                ModelResponse(content="done"),
-            ]
-        ),
-        interceptors=interceptors,
-        context=context,
-    )
-
-    try:
-        result = await agent.run("Run the safe tool")
-    finally:
-        agent.runner.close()
-
-    tool_result = next(message for message in result.history if message.role == "tool")
-    assert tool_result.content == "transformed-safe-output"
-    assert context.get("safe_tool") == "safe-before-hook"
-
-
-def test_wrapped_tool_parallel_safe_requires_hooks_and_publisher_to_be_absent():
+def test_wrapped_tool_preserves_explicit_empty_parameters_schema():
     from ish.primitives.runner import Runner, _WrappedTool
 
-    def callback() -> str:
-        return "value"
-
-    callback.read_only = True
-    runner = Runner(model=MockModel(), on_source_data=None)
-    safe = _WrappedTool("safe", "", callback, runner, False, read_only=True)
-    unsafe_callback = _WrappedTool(
-        "unsafe", "", callback, runner, False, read_only=False
-    )
-
-    hooks = InterceptorRegistry()
-    hooks.after()(lambda _context: None)
-    runner_with_hooks = Runner(
-        model=MockModel(), interceptors=hooks, on_source_data=None
-    )
-    hooked = _WrappedTool(
-        "hooked", "", callback, runner_with_hooks, False, read_only=True
-    )
-
-    runner_with_publisher = Runner(
-        model=MockModel(), on_source_data=lambda _name, _value: None
-    )
-    published = _WrappedTool(
-        "published", "", callback, runner_with_publisher, False, read_only=True
-    )
-
+    runner = Runner(model=MockModel())
     try:
-        assert safe.parallel_safe is True
-        assert unsafe_callback.parallel_safe is False
-        assert hooked.parallel_safe is False
-        assert published.parallel_safe is False
+        wrapped = _WrappedTool(
+            "empty_schema",
+            "An explicit empty schema",
+            lambda: "ok",
+            runner,
+            False,
+            parameters_schema={},
+        )
+        assert wrapped.to_openai_tool()["function"]["parameters"] == {}
     finally:
         runner.close()
-        runner_with_hooks.close()
-        runner_with_publisher.close()
 
 
-def test_agent_only_publishes_source_data_when_context_exists():
+def test_wrapped_tool_does_not_infer_or_inject_secret_metadata_from_callback():
+    from ish.primitives.runner import Runner, _WrappedTool
+
+    schema = {
+        "type": "function",
+        "function": {
+            "name": "custom",
+            "parameters": {
+                "type": "object",
+                "properties": {"customer_id": {"type": "string"}},
+            },
+        },
+    }
+
+    def callback():
+        return "ok"
+
+    callback.to_openai_tool = lambda **_kwargs: schema
+    callback.secret_input_paths = ["customer_id"]
+    runner = Runner(model=MockModel())
+    try:
+        wrapped = _WrappedTool("custom", "", callback, runner, False)
+        assert wrapped.to_openai_tool() == schema
+        assert wrapped.accepts_secret_at_path("customer_id") is False
+    finally:
+        runner.close()
+
+
+def test_wrapped_tool_passes_json_values_without_python_annotation_coercion():
+    received = []
+
+    def callback(count: int, enabled: bool, ratio: float, data: bytes):
+        received.append((count, enabled, ratio, data))
+        return "received"
+
+    agent = Agent(model=MockModel(), tools=[tool(callback, name="typed_values")])
+    try:
+        result = agent.runner._wrapped_tools()["typed_values"](
+            {"count": "42", "enabled": "false", "ratio": "2.5", "data": [65]}
+        )
+        assert result == "received"
+        assert received == [("42", "false", "2.5", [65])]
+    finally:
+        agent.close()
+
+
+def test_wrapped_tool_json_encodes_non_string_callback_results():
+    from ish.primitives.runner import Runner, _WrappedTool
+
+    runner = Runner(model=MockModel())
+    try:
+        wrapped = _WrappedTool(
+            "json_result", "", lambda: {"enabled": True, "items": [1, 2]}, runner, False
+        )
+        assert wrapped({}) == '{"enabled":true,"items":[1,2]}'
+    finally:
+        runner.close()
+
+
+def test_agent_context_is_not_implicitly_populated_by_tool_results():
     from ish.primitives.runner import _WrappedTool
 
     def lookup() -> str:
         return "value"
 
     lookup_tool = tool(lookup, name="lookup", read_only=True)
-    isolated = Agent(model=MockModel([]), tools=[lookup_tool])
-    assert isolated.runner.on_source_data is None
-    isolated_wrapped = isolated.runner._wrapped_tools()["lookup"]
-    assert isinstance(isolated_wrapped, _WrappedTool)
-    assert isolated_wrapped.parallel_safe is True
-
     context = Context()
     contextual = Agent(model=MockModel([]), tools=[lookup_tool], context=context)
-    assert callable(contextual.runner.on_source_data)
-    contextual.runner.on_source_data("lookup", "value")
-    assert context.get("lookup") == "value"
     contextual_wrapped = contextual.runner._wrapped_tools()["lookup"]
-    assert contextual_wrapped.parallel_safe is False
-
-    late_context = Context()
-    late_attached = Agent(model=MockModel([]), tools=[lookup_tool])
-    assert late_attached.runner.on_source_data is None
-    late_attached.attach_context(late_context)
-    assert callable(late_attached.runner.on_source_data)
-    late_attached.runner.on_source_data("lookup", "late value")
-    assert late_context.get("lookup") == "late value"
-    assert late_attached.runner._wrapped_tools()["lookup"].parallel_safe is False
+    assert contextual_wrapped.parallel_safe is True
+    assert context.get("lookup") is None
 
 
 def test_parallel_safe_wrapped_tools_keep_distinct_source_updates():
@@ -1220,7 +936,7 @@ def test_parallel_safe_wrapped_tools_keep_distinct_source_updates():
         _current_register_state,
     )
 
-    runner = Runner(model=MockModel(), on_source_data=None)
+    runner = Runner(model=MockModel())
     rendezvous = Barrier(2)
 
     def make_tool(name: str) -> _WrappedTool:
@@ -1228,7 +944,6 @@ def test_parallel_safe_wrapped_tools_keep_distinct_source_updates():
             rendezvous.wait(timeout=2)
             return name
 
-        callback.read_only = True
         return _WrappedTool(name, "", callback, runner, False, read_only=True)
 
     tools = [make_tool("first"), make_tool("second")]
@@ -1252,97 +967,15 @@ def test_parallel_safe_wrapped_tools_keep_distinct_source_updates():
 
 
 @pytest.mark.asyncio
-async def test_approved_resume_applies_rust_guardrail_before_host_callback(tmp_path):
-    from ish import SQLiteLogger, _ish_core
-
-    table = ObjectTable()
-    original = {"nested": ["blocked-approved-value"]}
-    handle = table.store(original)
-    called: list[Any] = []
-    before_hook_calls: list[str] = []
-    interceptors = InterceptorRegistry()
-
-    @interceptors.before()
-    async def observe_before(ctx: Any) -> None:
-        if ctx.entity_type == EntityType.TOOL:
-            before_hook_calls.append(ctx.entity_name)
-
-    @tool(name="consume_ref", requires_approval=True)
-    async def consume_ref(payload: Any) -> str:
-        called.append(payload)
-        return "must not run"
-
-    logger = SQLiteLogger(db_path=str(tmp_path / "approved-host-guardrail.db"))
-
-    class DirectResumePersistence:
-        """Expose snapshot APIs while taking the direct dispatcher resume path."""
-
-        def __getattr__(self, name: str) -> Any:
-            if name in {
-                "execute_transactional_side_effect_sync",
-                "execute_transactional_side_effect",
-            }:
-                raise AttributeError(name)
-            return getattr(logger, name)
-
-    agent = Agent(
-        name="approved_host_guardrail_agent",
-        tools=[consume_ref],
-        model=MockModel(
-            [
-                ModelResponse(
-                    content="",
-                    tool_calls=[
-                        ToolCall(
-                            name="consume_ref",
-                            arguments={"payload": {"host": handle}},
-                            id="call-approval-host-ref",
-                        )
-                    ],
-                ),
-                ModelResponse(content="Done."),
-            ]
-        ),
-        object_table=table,
-        persistence=DirectResumePersistence(),
-        interceptors=interceptors,
-    )
-
-    try:
-        with pytest.raises(ApprovalRequired) as approval:
-            await agent.run("Pause before consuming the host value")
-
-        assert approval.value.reason == "Action 'consume_ref' requires manual approval"
-        assert approval.value.snapshot_id.startswith("snap_")
-        assert approval.value.action.name == "consume_ref"
-        assert approval.value.action.arguments == {"payload": {"host": handle}}
-        assert approval.value.action.id == "call-approval-host-ref"
-        assert called == []
-        assert before_hook_calls == []
-
-        # Simulate a policy tightened between pause and approval resume. This
-        # direct dispatcher path must use the same Rust-backed checker.
-        agent.runner._tool_input_guardrails.append(
-            _ish_core.NativeGuardrailChecker([], ["blocked-approved-value"])
-        )
-        with pytest.raises(GuardrailViolationError) as error:
-            await agent.resume(approval.value.snapshot_id, approved=True)
-    finally:
-        agent.runner.close()
-
-    assert error.value.stage == "tool_input"
-    assert called == []
-    assert table.get(handle) is original
-    assert original == {"nested": ["blocked-approved-value"]}
 
 
 @pytest.mark.asyncio
 async def test_deleted_host_reference_fails_closed():
-    table = ObjectTable()
-    handle = table.store({"payload": "gone"})
+    table = NativeObjectTable()
+    handle = table.store(b'{"payload": "gone"}')
     assert table.delete(handle)
 
-    @tool(name="consume_ref")
+    @tool(name='consume_ref', description='Test helper for consume_ref.')
     async def consume_ref(payload: Any) -> str:
         return "must not run"
 
@@ -1359,76 +992,6 @@ async def test_deleted_host_reference_fails_closed():
         agent.runner.close()
 
 
-@pytest.mark.asyncio
-async def test_rust_staged_before_hook_preserves_nested_host_object_identity():
-    table = ObjectTable()
-    original = {"records": [{"id": 7}], "metadata": {"source": "memory"}}
-    handle = table.store(original)
-    hook_seen: list[Any] = []
-    callback_seen: list[Any] = []
-    interceptors = InterceptorRegistry()
-
-    @interceptors.before()
-    async def inspect_tool_arguments(ctx: Any) -> None:
-        if ctx.entity_type == EntityType.TOOL:
-            nested = ctx.input_payload["payload"]["nested"]
-            hook_seen.append(nested)
-            nested["metadata"]["hook"] = "ran"
-
-    @tool(name="consume_ref")
-    async def consume_ref(payload: dict[str, Any]) -> str:
-        callback_seen.append(payload["nested"])
-        return "consumed"
-
-    agent = Agent(
-        name="staged_identity_agent",
-        tools=[consume_ref],
-        model=_model_for_arguments({"payload": {"nested": handle}}),
-        object_table=table,
-        interceptors=interceptors,
-    )
-    try:
-        result = await agent.run("Run before hook with nested host identity")
-    finally:
-        agent.runner.close()
-
-    assert result.content == "Done."
-    assert hook_seen == [original]
-    assert callback_seen == [original]
-    assert hook_seen[0] is original
-    assert callback_seen[0] is original
-    assert original["metadata"]["hook"] == "ran"
-
-
-@pytest.mark.asyncio
-async def test_staged_prepare_error_preserves_missing_host_reference_exception():
-    hook_calls: list[str] = []
-    interceptors = InterceptorRegistry()
-
-    @interceptors.before()
-    async def count_before(ctx: Any) -> None:
-        if ctx.entity_type == EntityType.TOOL:
-            hook_calls.append(ctx.entity_name)
-
-    @tool(name="consume_ref")
-    async def consume_ref(payload: Any) -> str:
-        return "must not run"
-
-    agent = Agent(
-        name="staged_missing_ref_agent",
-        tools=[consume_ref],
-        model=_model_for_arguments({"payload": {"nested": "$REF:missing"}}),
-        object_table=ObjectTable(),
-        interceptors=interceptors,
-    )
-    try:
-        with pytest.raises(MissingHandleError) as error:
-            await agent.run("Reject the expired host reference")
-    finally:
-        agent.runner.close()
-
-    assert error.value.handle == "$REF:missing"
-    assert hook_calls == []
 
 
 @pytest.mark.asyncio
@@ -1469,7 +1032,7 @@ async def test_source_register_resolution_errors_keep_typed_python_details(
 ):
     called: list[dict[str, Any]] = []
 
-    @tool(name="consume_ref", raw_handles=True)
+    @tool(name='consume_ref', raw_handles=True, description='Test helper for consume_ref.')
     async def consume_ref(payload: dict[str, Any]) -> str:
         called.append(payload)
         return "must not run"
@@ -1498,80 +1061,8 @@ async def test_source_register_resolution_errors_keep_typed_python_details(
     assert called == []
 
 
-@pytest.mark.asyncio
-async def test_object_table_pins_object_until_callback_receives_it():
-    class Payload:
-        __slots__ = ("value", "__weakref__")
-
-        def __init__(self, value: str):
-            self.value = value
-
-    table = ObjectTable()
-    original = Payload("kept alive")
-    original_ref = weakref.ref(original)
-    handle = table.store(original)
-    del original
-    gc.collect()
-    assert original_ref() is not None
-
-    received_ref: list[weakref.ReferenceType[Payload]] = []
-
-    @tool(name="consume_ref")
-    async def consume_ref(payload: Any) -> str:
-        received_ref.append(weakref.ref(payload))
-        assert payload is original_ref()
-        return payload.value
-
-    agent = Agent(
-        name="pinned_handle_agent",
-        tools=[consume_ref],
-        model=_model_for_arguments({"payload": handle}),
-        object_table=table,
-    )
-    try:
-        result = await agent.run("Use retained host ref")
-    finally:
-        agent.runner.close()
-
-    tool_result = next(message for message in result.history if message.role == "tool")
-    assert tool_result.content == "kept alive"
-    assert received_ref[0]() is original_ref()
 
 
-@pytest.mark.asyncio
-async def test_native_runner_evaluates_dynamic_approval_policy_once():
-    policy_checks: list[str] = []
-    callback_calls: list[str] = []
-
-    def approval_policy(tool_name: str) -> bool:
-        policy_checks.append(tool_name)
-        return False
-
-    @tool(name="approval_probe")
-    async def approval_probe(value: str) -> str:
-        callback_calls.append(value)
-        return value
-
-    agent = Agent(
-        name="approval_probe_agent",
-        tools=[approval_probe],
-        model=MockModel(
-            [
-                ModelResponse(
-                    content="",
-                    tool_calls=[
-                        ToolCall(name="approval_probe", arguments={"value": "ok"})
-                    ],
-                ),
-                ModelResponse(content="done"),
-            ]
-        ),
-        require_approval=approval_policy,
-    )
-    try:
-        await agent.run("Run the harmless approval probe")
-    finally:
-        agent.runner.close()
-
-    assert policy_checks == ["approval_probe"]
-    assert callback_calls == ["ok"]
+def test_agent_rejects_python_only_require_approval_policy_argument():
+    with pytest.raises(TypeError, match="unexpected keyword argument 'require_approval'"):
+        Agent(require_approval=lambda _tool_name: False)

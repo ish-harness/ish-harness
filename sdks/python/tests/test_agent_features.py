@@ -1,3 +1,4 @@
+from mock_model import MockModel
 import asyncio
 import pytest
 from pathlib import Path
@@ -7,34 +8,24 @@ from ish import (
     SubagentDefinition,
     tool,
     EntityType,
-    GuardrailInterceptor,
-    LifecycleContext,
     LocalSandbox,
-    MetricsInterceptor,
-    MockModel,
     ModelResponse,
     ToolCall,
     filesystem_tools,
 )
-from ish.context.document import DocumentIndex
 from ish.context import Context
 from ish.context import _invoke_core
 import ish.primitives.agent as agent_module
 
 
-def test_agent_close_releases_only_implicit_context():
+def test_agent_does_not_create_or_own_context_implicitly():
     implicit = Agent(pass_by_reference=True)
-    owned_context = implicit.context
-    assert owned_context is not None
-    assert implicit._owns_context is True
-    owned_tool_names = set(implicit._context_tool_names)
-    assert owned_tool_names
+    assert implicit.context is None
+    assert implicit._context_tool_names == set()
 
     implicit.close()
     implicit.close()
     assert implicit.context is None
-    assert implicit._context_tool_names == set()
-    assert owned_tool_names.isdisjoint(implicit.primitives)
 
     async def calls_after_close():
         with pytest.raises(RuntimeError, match="Agent is closed"):
@@ -44,7 +35,8 @@ def test_agent_close_releases_only_implicit_context():
 
     asyncio.run(calls_after_close())
 
-    caller_context = Context(initial_data={"owner": "caller"})
+    caller_context = Context()
+    caller_context.set("owner", "caller")
     explicit = Agent(pass_by_reference=True, context=caller_context)
     explicit_tools = set(explicit._context_tool_names)
     explicit.close()
@@ -53,7 +45,8 @@ def test_agent_close_releases_only_implicit_context():
     assert explicit_tools.issubset(explicit.primitives)
 
     replaced = Agent(pass_by_reference=True)
-    replacement_context = Context(initial_data={"owner": "caller"})
+    replacement_context = Context()
+    replacement_context.set("owner", "caller")
     replaced.attach_context(replacement_context)
     replaced.close()
     assert replaced.context is replacement_context
@@ -65,7 +58,7 @@ def test_agent_close_releases_only_implicit_context():
     assert disabled.context is None
 
     with Agent(pass_by_reference=True) as managed:
-        assert managed.context is not None
+        assert managed.context is None
     assert managed.context is None
 
 
@@ -76,19 +69,19 @@ def test_agent_rejects_duplicate_tool_names_at_construction():
     def second(value: str) -> str:
         return value
 
-    first.__name__ = second.__name__ = "duplicate_lookup"
+    first = tool(first, name="duplicate_lookup", description="First duplicate.")
+    second = tool(second, name="duplicate_lookup", description="Second duplicate.")
     with pytest.raises(ValueError, match="Duplicate tool name: duplicate_lookup"):
         Agent(tools=[first, second])
 
 
-def test_agent_context_request_plan_uses_shared_rust_context_and_host_previews(monkeypatch):
-    context = Context(initial_data={"profile": {"name": "Ada", "team": "core"}})
-    context.set_host_value("host_profile", {"region": "west"})
-    context.set_host_value("large_host", "x" * 140)
+def test_agent_context_request_plan_uses_shared_rust_context(monkeypatch):
+    context = Context()
+    context.set("profile", {"name": "Ada", "team": "core"})
     agent = Agent(
         name="context-planner",
         context=context,
-        context_keys=["profile", "host_profile", "large_host"],
+        context_keys=["profile"],
         model=MockModel([ModelResponse(content="done", tool_calls=[])]),
     )
     original = agent_module._invoke_data
@@ -103,15 +96,12 @@ def test_agent_context_request_plan_uses_shared_rust_context_and_host_previews(m
     prompt = agent._assemble_instructions()
 
     assert captured["context_handle"] == context._handle
-    assert captured["context_keys"] == ["profile", "host_profile", "large_host"]
+    assert captured["context_keys"] == ["profile"]
     assert "context_tools" not in captured
     assert "context_prompt" not in captured
     assert "context_projections" not in captured
     assert "### Shared Context: `profile`" in prompt
     assert "'name': 'Ada'" in prompt
-    assert "### Shared Context: `host_profile`" in prompt
-    assert "{'region': 'west'}" in prompt
-    assert f"### Shared Context: `large_host`\n{'x' * 120}..." in prompt
 
     rust_tools = _invoke_core(
         "context.agent_tools", {"handle": context._handle, "agent_name": agent.name}
@@ -125,8 +115,29 @@ def test_agent_context_request_plan_uses_shared_rust_context_and_host_previews(m
         assert tool.mutates == descriptor["mutates"]
 
 
+def test_agent_request_omits_an_unspecified_tool_schema(monkeypatch):
+    @tool(name="no_schema", description="Tool without a schema DTO.")
+    def no_schema(value):
+        return value
+
+    agent = Agent(model=MockModel(), tools=[no_schema])
+    original = agent_module._invoke_data
+    captured = {}
+
+    def capture(operation, payload):
+        if operation == "agent.request.plan":
+            captured.update(payload)
+        return original(operation, payload)
+
+    monkeypatch.setattr(agent_module, "_invoke_data", capture)
+    agent._assemble_instructions()
+
+    assert "parameters" not in captured["tools"][0]
+
+
 def test_python_context_store_and_ffi_context_operations_share_one_store():
-    context = Context(initial_data={"first": "python"})
+    context = Context()
+    context.set("first", "python")
     _invoke_core(
         "context.set",
         {
@@ -180,42 +191,20 @@ async def test_filesystem_tool_applies_rust_recursive_delete_default(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_zero_process_timeout_uses_rust_validation(tmp_path):
+async def test_zero_process_timeout_propagates_rust_validation(tmp_path):
     sandbox = LocalSandbox(root_dir=tmp_path)
-    result = await sandbox.execute("sleep 1", timeout=0)
-    assert "timeout must be greater than zero" in result
+    with pytest.raises(RuntimeError, match="timeout must be greater than zero"):
+        await sandbox.execute("sleep 1", timeout=0)
 
 
 @pytest.mark.asyncio
-async def test_negative_sandbox_and_document_limits_are_rejected_at_rust_binding(
-    tmp_path,
-):
+async def test_negative_sandbox_limits_are_rejected_at_rust_binding(tmp_path):
     sandbox = LocalSandbox(root_dir=tmp_path)
     (tmp_path / "sample.txt").write_text("one\ntwo\n", encoding="utf-8")
     with pytest.raises(ValueError, match="offset must be a non-negative integer"):
         await sandbox.read_file("sample.txt", offset=-1)
     with pytest.raises(ValueError, match="limit must be a non-negative integer"):
         await sandbox.read_file("sample.txt", limit=-1)
-    index = DocumentIndex("first paragraph\nsecond paragraph")
-    with pytest.raises(ValueError, match="limit must be a non-negative integer"):
-        index.search("paragraph", -1)
-    with pytest.raises(ValueError, match="start_line must be a non-negative integer"):
-        index.read(start_line=-1)
-
-
-def test_document_index_close_releases_owned_context_and_is_idempotent():
-    index = DocumentIndex("first paragraph\nsecond paragraph")
-    assert "format=text" in index.inspect()
-    index.close()
-    index.close()
-    for operation in (index.inspect, lambda: index.search("paragraph"), index.stats):
-        with pytest.raises(RuntimeError, match="DocumentIndex is closed"):
-            operation()
-
-    with DocumentIndex("context manager") as managed:
-        assert "format=text" in managed.inspect()
-    with pytest.raises(RuntimeError, match="DocumentIndex is closed"):
-        managed.stats()
 
 
 @pytest.mark.asyncio
@@ -232,6 +221,21 @@ async def test_agent_cost_rate_defaults_are_owned_by_rust():
         assert result.total_cost_usd == pytest.approx(20 / 1_000_000)
     finally:
         agent.runner.close()
+
+
+def test_agent_constructor_does_not_apply_python_only_cost_rate_validation():
+    agent = Agent(model=MockModel(), prompt_cost_per_million_tokens=-1.0)
+    try:
+        assert agent.prompt_cost_per_million_tokens == -1.0
+    finally:
+        agent.close()
+
+
+def test_agent_does_not_accept_python_only_interceptor_or_permission_adapters():
+    with pytest.raises(TypeError, match="interceptors"):
+        Agent(interceptors=[])
+    with pytest.raises(TypeError, match="permissions"):
+        Agent(permissions=[])
 
 
 @pytest.mark.asyncio
@@ -328,104 +332,6 @@ async def test_agent_with_inbuilt_filesystem_tools(tmp_path):
     assert (tmp_path / "calc.py").read_text() == "print(2 + 2)"
 
 
-@pytest.mark.asyncio
-async def test_interceptors_metrics_and_guardrails():
-    metrics = MetricsInterceptor()
-    guardrail = GuardrailInterceptor(denied_commands=["rm -rf", "drop table"])
-
-    @tool
-    async def run_query(sql: str) -> str:
-        return f"Ran {sql}"
-
-    mock_model = MockModel(
-        [
-            ModelResponse(
-                content="Running safe query...",
-                tool_calls=[
-                    ToolCall(name="run_query", arguments={"sql": "select * from users"})
-                ],
-            ),
-            ModelResponse(content="Done.", tool_calls=[]),
-        ]
-    )
-
-    agent = Agent(
-        name="db_agent",
-        model=mock_model,
-        tools=[run_query],
-        interceptors=[metrics, guardrail],
-    )
-
-    res = await agent.run("Show users")
-    assert res.content == "Done."
-    assert metrics.metrics["calls"]["tool"] == 1
-    assert metrics.metrics["calls"]["model"] == 2
-    await metrics.on_error(
-        LifecycleContext("trace-metrics-error", EntityType.MODEL, "test-model")
-    )
-    assert metrics.metrics["errors"] == 1
-
-    # Test guardrail interception
-    violating_model = MockModel(
-        [
-            ModelResponse(
-                content="Dropping table...",
-                tool_calls=[
-                    ToolCall(name="run_query", arguments={"sql": "drop table users"})
-                ],
-            ),
-            ModelResponse(content="Recovered after error", tool_calls=[]),
-        ]
-    )
-
-    agent_violating = Agent(
-        name="guarded_agent",
-        model=violating_model,
-        tools=[run_query],
-        interceptors=[guardrail],
-    )
-
-    res_v = await agent_violating.run("Delete users")
-    # The runner catches the PermissionError and feeds it back as tool observation
-    assert "Recovered after error" in res_v.content
-
-
-@pytest.mark.asyncio
-async def test_agent_lifecycle_hooks():
-    before_calls = []
-    after_calls = []
-
-    @tool
-    async def add(a: int, b: int) -> int:
-        return a + b
-
-    mock_model = MockModel(
-        [
-            ModelResponse(
-                content="Calculating...",
-                tool_calls=[ToolCall(name="add", arguments={"a": 5, "b": 3})],
-            ),
-            ModelResponse(content="Result is 8.", tool_calls=[]),
-        ]
-    )
-
-    agent = Agent(name="hook_bot", model=mock_model, tools=[add])
-
-    # Register inline hooks via agent.hook
-    @agent.hook.before(EntityType.TOOL)
-    async def on_tool_start(ctx: LifecycleContext):
-        before_calls.append(ctx.entity_name)
-
-    @agent.hook.after(EntityType.TOOL)
-    async def on_tool_end(ctx: LifecycleContext):
-        after_calls.append(ctx.entity_name)
-
-    await agent.run("5 + 3")
-    assert before_calls == ["add"]
-    assert after_calls == ["add"]
-
-
-@pytest.mark.asyncio
 async def test_unified_subagent_task_delegation():
     # Define specialized subagent
     coder_model = MockModel(
@@ -473,7 +379,7 @@ async def test_unified_subagent_task_delegation():
 
 @pytest.mark.asyncio
 async def test_portable_subagent_source_scoping_uses_shared_rust_dispatch():
-    from ish.integrations.persistence import InMemoryPersistence
+    from ish.integrations.persistence import SQLiteLogger
 
     model = MockModel(
         [
@@ -504,7 +410,7 @@ async def test_portable_subagent_source_scoping_uses_shared_rust_dispatch():
             ModelResponse(content="Child reviewed invoice_data.", tool_calls=[]),
         ]
     )
-    persistence = InMemoryPersistence()
+    persistence = SQLiteLogger(db_path=":memory:")
     agent = Agent(
         name="source_scoping_parent",
         model=model,

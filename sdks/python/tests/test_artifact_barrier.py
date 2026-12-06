@@ -1,6 +1,7 @@
+from mock_model import MockModel
 import os
 import pytest
-from ish import Agent, tool, MockModel, ModelResponse, ToolCall, SQLiteLogger
+from ish import Agent, tool, ModelResponse, ToolCall, SQLiteLogger
 
 
 @pytest.mark.asyncio
@@ -59,7 +60,7 @@ async def test_artifact_barrier_passes_when_artifact_already_exists(tmp_path):
 async def test_artifact_barrier_self_heals_missing_artifact(tmp_path):
     target_file = str(tmp_path / "manifest.json")
 
-    @tool
+    @tool(name='write_manifest', description='Write content to manifest.json.')
     def write_manifest(content: str) -> str:
         """Write content to manifest.json."""
         with open(target_file, "w") as f:
@@ -145,7 +146,7 @@ async def test_artifact_barrier_bounded_retries_prevent_infinite_loop(tmp_path):
 async def test_artifact_barrier_per_run_override(tmp_path):
     dynamic_file = str(tmp_path / "dynamic_log.txt")
 
-    @tool
+    @tool(name='create_log', description='Test helper for create_log.')
     def create_log(msg: str) -> str:
         with open(dynamic_file, "w") as f:
             f.write(msg)
@@ -186,7 +187,7 @@ async def test_artifact_barrier_per_run_override(tmp_path):
 async def test_artifact_barrier_streaming_support(tmp_path):
     stream_file = str(tmp_path / "streamed_artifact.csv")
 
-    @tool
+    @tool(name='save_csv', description='Test helper for save_csv.')
     def save_csv(content: str) -> str:
         with open(stream_file, "w") as f:
             f.write(content)

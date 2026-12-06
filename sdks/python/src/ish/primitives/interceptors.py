@@ -1,132 +1,33 @@
-import asyncio, inspect, json, math, time
+import json
 
 
-def _tc(fn, hdl=lambda _e: None, exc=BaseException):
-    try:
-        return fn()
-    except exc as e:
-        return hdl(e)
-
-
-def _w(cm, fn):
-    with cm:
-        return fn()
-
-
-async def _c(_v=None):
-    return _v
-
-
-from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any, Literal, Optional
+from typing import Any, Literal, NotRequired, Optional, TypedDict
 from ish import _ish_core
-from .types import EntityType, LifecycleContext, _BaseTypeMixin
-from .base import Tool, tool
+from .types import _BaseTypeMixin
 
-HookFn = Callable[[LifecycleContext], Any | Awaitable[Any]]
-StreamChunkHookFn = Callable[[LifecycleContext, str], Any | Awaitable[Any]]
-
-
-class BaseInterceptor:
-    async def before(self, ctx: LifecycleContext) -> None:
-        await self.before_llm(
-            ctx
-        ) if ctx.entity_type == EntityType.MODEL else await self.before_tool(
-            ctx
-        ) if ctx.entity_type in (EntityType.TOOL, EntityType.WORKFLOW) else None
-
-    async def after(self, ctx: LifecycleContext) -> None:
-        await self.after_llm(
-            ctx
-        ) if ctx.entity_type == EntityType.MODEL else await self.after_tool(
-            ctx
-        ) if ctx.entity_type in (EntityType.TOOL, EntityType.WORKFLOW) else None
-
-    before_llm = lambda self, ctx: _c((None, None)[-1])
-    after_llm = lambda self, ctx: _c((None, None)[-1])
-    before_tool = lambda self, ctx: _c((None, None)[-1])
-    after_tool = lambda self, ctx: _c((None, None)[-1])
-    on_error = lambda self, ctx: _c((None, None)[-1])
-    on_stream_chunk = lambda self, ctx, chunk: _c((None, None)[-1])
+class LifecycleObserver(TypedDict):
+    kind: Literal["metrics", "otel_exporter"]
+    handle: str
+    events: NotRequired[list[Literal[
+        "before_model", "after_model", "model_error", "model_chunk",
+        "before_tool", "after_tool", "tool_error",
+    ]]]
+    entity_types: NotRequired[list[Literal["agent", "model", "tool", "subagent", "workflow"]]]
 
 
-class InterceptorRegistry:
-    __init__ = lambda self: (
-        (
-            setattr(self, "_interceptors", []),
-            setattr(self, "_before_hooks", []),
-            setattr(self, "_after_hooks", []),
-            setattr(self, "_error_hooks", []),
-            setattr(self, "_stream_chunk_hooks", []),
-        ),
-        None,
-    )[-1]
-    register = lambda self, interceptor: (
-        self._interceptors.append(interceptor),
-        self._before_hooks.append((None, interceptor.before)),
-        self._after_hooks.append((None, interceptor.after)),
-        self._error_hooks.append((None, interceptor.on_error)),
-        self._stream_chunk_hooks.append(interceptor.on_stream_chunk),
-        None,
-    )[-1]
-
-    def before(self, entity_type: Optional[EntityType] = None):
-        def dec(f: HookFn) -> HookFn:
-            self._before_hooks.append((entity_type, f))
-            return f
-
-        return dec
-
-    def after(self, entity_type: Optional[EntityType] = None):
-        def dec(f: HookFn) -> HookFn:
-            self._after_hooks.append((entity_type, f))
-            return f
-
-        return dec
-
-    def on_error(self, entity_type: Optional[EntityType] = None):
-        def dec(f: HookFn) -> HookFn:
-            self._error_hooks.append((entity_type, f))
-            return f
-
-        return dec
-
-    on_stream_chunk = lambda self, func: (self._stream_chunk_hooks.append(func), func)[
-        -1
-    ]
-
-    async def _emit(self, hooks: list, ctx: LifecycleContext) -> None:
-        for t, h in hooks:
-            if (t is None or t == ctx.entity_type) and inspect.isawaitable(
-                (res := h(ctx))
-            ):
-                await res
-
-    async def emit_before(self, ctx: LifecycleContext) -> None:
-        await self._emit(self._before_hooks, ctx)
-
-    async def emit_after(self, ctx: LifecycleContext) -> None:
-        await self._emit(self._after_hooks, ctx)
-
-    async def emit_error(self, ctx: LifecycleContext) -> None:
-        await self._emit(self._error_hooks, ctx)
-
-    def emit_stream_chunk(self, ctx: LifecycleContext, chunk: str) -> None:
-        for h in self._stream_chunk_hooks:
-            _tc(
-                lambda: asyncio.ensure_future(r, loop=asyncio.get_running_loop()),
-                lambda _e: inspect.iscoroutine(r) and r.close(),
-                RuntimeError,
-            ) if inspect.isawaitable((r := h(ctx, chunk))) else None
-
-
-class MetricsInterceptor(BaseInterceptor):
+class MetricsInterceptor:
     __init__ = lambda self: (setattr(self, "_native", _ish_core.NativeMetrics()), None)[
         -1
     ]
-    after = lambda self, ctx: _c((self._native.on_lifecycle_json(json.dumps({"phase": "after", "context": {"entity_type": ctx.entity_type.value, "duration_ms": ctx.duration_ms}})), None)[-1])
-    on_error = lambda self, ctx: _c((self._native.on_lifecycle_json(json.dumps({"phase": "error", "context": {}})), None)[-1])
+    @property
+    def handle(self) -> str:
+        return self._native.handle
+
+    def on_lifecycle(self, request: dict[str, Any]) -> None:
+        self._native.on_lifecycle_json(
+            json.dumps(request, separators=(",", ":"), allow_nan=False)
+        )
     call_counts = property(lambda self: self.metrics["calls"])
     errors_count = property(lambda self: self.metrics["errors"])
     total_duration_ms = property(lambda self: self.metrics["total_duration_ms"])
@@ -139,6 +40,11 @@ class Metrics:
     def __init__(self):
         self._native = _ish_core.NativeMetrics()
         self._closed = False
+
+    @property
+    def handle(self) -> str:
+        self._ensure_open()
+        return self._native.handle
 
     def record_call(self, entity_type: str, duration_ms: Optional[float] = None) -> None:
         self._ensure_open()
@@ -153,6 +59,7 @@ class Metrics:
         return json.loads(self._native.snapshot_json())
 
     def close(self) -> None:
+        self._native.release_handle()
         self._closed = True
 
     def _ensure_open(self) -> None:
@@ -160,85 +67,7 @@ class Metrics:
             raise RuntimeError("Metrics is closed")
 
 
-class GuardrailInterceptor(BaseInterceptor):
-    __init__ = lambda self, denied_commands=None, blocked_keywords=None: (
-        setattr(
-            self,
-            "_native",
-            _ish_core.NativeGuardrailChecker(
-                list(denied_commands or []), list(blocked_keywords or [])
-            ),
-        ),
-        None,
-    )[-1]
-    before_tool = lambda self, ctx: _c(
-        (
-            (hit := self._native.check(str(ctx.input_payload or "")))
-            and (_ for _ in ()).throw(
-                PermissionError(hit[1])
-                if hit[0] == "PermissionError"
-                else ValueError(hit[1])
-            ),
-            None,
-        )[-1]
-    )
-
-
-class CycleDetectedError(RuntimeError):
-    def __init__(self, message: str, tool_name: str, count: int, payload: Any = None):
-        super().__init__(message)
-        self.tool_name, self.count, self.payload = (tool_name, count, payload)
-
-
-class CycleDetectionInterceptor(BaseInterceptor):
-    __init__ = (
-        lambda self, max_repeated_calls=3, window_size=8, action="raise", on_cycle=None: (
-            (
-                (
-                    setattr(self, "max_repeated_calls", max_repeated_calls),
-                    setattr(self, "window_size", window_size),
-                    setattr(self, "action", action),
-                    setattr(self, "on_cycle", on_cycle),
-                ),
-                setattr(self, "_cycle_handle", json.loads(_ish_core.ish_invoke_json_py("cycle_detector.create", json.dumps({"max_repeated_calls": max_repeated_calls, "window_size": window_size}))) ["data"]["handle"]),
-                None,
-            )[-1]
-        )
-    )
-    detected_cycles = property(
-        lambda self: json.loads(_ish_core.ish_invoke_json_py("cycle_detector.history", json.dumps({"handle": self._cycle_handle}))) ["data"]["cycles"]
-    )
-    async def before_tool(self, ctx: LifecycleContext) -> None:
-        tn = ctx.entity_name
-        envelope = json.loads(_ish_core.ish_invoke_json_py(
-            "cycle_detector.before_tool",
-            json.dumps({"handle": self._cycle_handle, "tool_name": tn,
-                        "payload": ctx.input_payload, "action": self.action}, sort_keys=True, default=str),
-        ))
-        if not envelope.get("ok"):
-            raise RuntimeError(envelope.get("error", "Cycle detector operation failed"))
-        result = envelope["data"]
-        if result["cycle"]:
-            total = result["repeated_calls"]
-            if self.on_cycle and inspect.isawaitable(
-                (r := self.on_cycle(result["record"]))
-            ):
-                await r
-            self.action == "raise" and (_ for _ in ()).throw(
-                CycleDetectedError(
-                    result["message"],
-                    tool_name=tn,
-                    count=total,
-                    payload=ctx.input_payload,
-                )
-            )
-            self.action == "warn" and ctx.metadata.__setitem__(
-                "cycle_warning",
-                result["message"],
-            )
-
-
-class OTelInterceptor(BaseInterceptor):
+class OTelInterceptor:
     def __init__(
         self,
         endpoint: Optional[str] = None,
@@ -285,6 +114,10 @@ class OTelInterceptor(BaseInterceptor):
         self._exporter_handle = resolved["handle"]
         self.endpoint = resolved["endpoint"]
         self.headers = resolved["headers"]
+    @property
+    def handle(self) -> str:
+        return self._exporter_handle
+
     exported_spans = property(lambda self: self._rust_otel(
         "otel.exporter.spans", {"handle": self._exporter_handle}
     )["spans"])
@@ -309,15 +142,15 @@ class OTelInterceptor(BaseInterceptor):
             )
         return envelope["data"]
 
-    _on_lifecycle = lambda self, ctx, event: _c(self._rust_otel(
-        "otel.exporter.on_lifecycle", {
+    def on_lifecycle(self, request: dict[str, Any]) -> None:
+        self._rust_otel(
+            "otel.exporter.on_lifecycle",
+            {
             "handle": self._exporter_handle,
-            "request": {"event": event, "context": ctx.model_dump()},
-        }
-    ))
-    after = lambda self, ctx: self._on_lifecycle(ctx, "after_" + ctx.entity_type.value)
-    on_error = lambda self, ctx: self._on_lifecycle(ctx, "model_error" if ctx.entity_type.value == "model" else "tool_error")
-    close = lambda self: _c(self._rust_otel("handle.close", {"handle": self._exporter_handle}))
+            "request": request,
+            },
+        )
+    close = lambda self: self._rust_otel("handle.close", {"handle": self._exporter_handle})
 
 
 class OTelGenAIInterceptor(OTelInterceptor):
@@ -392,29 +225,3 @@ class Plan(_BaseTypeMixin):
     }
     to_markdown = lambda self: self._native.to_markdown()
     format_markdown = lambda self: self.to_markdown()
-
-
-class PlanningInterceptor(BaseInterceptor):
-    __init__ = lambda self, initial_steps=None: (
-        setattr(self, "plan", Plan()),
-        initial_steps and self.update_steps(initial_steps),
-        None,
-    )[-1]
-    current_plan = property(lambda self: self.plan)
-    update_steps = lambda self, steps: (self.plan.update_steps(steps), self.plan.steps)[
-        -1
-    ]
-
-    def get_tool(self) -> Tool:
-        @tool(
-            name="update_plan",
-            description="Create or update the structured execution plan to organize and track multi-step progress.",
-        )
-        async def update_plan(steps: list[dict[str, Any]]) -> str:
-            self.update_steps(steps)
-            return self.plan.to_markdown()
-
-        update_plan.parameters_schema = json.loads(
-            self.plan._native.update_tool_parameters_schema_json()
-        )
-        return update_plan

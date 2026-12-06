@@ -25,21 +25,18 @@ public sealed class DurableMailbox : IDisposable
 
     public long Send(string topic, JsonElement payload)
     {
-        EnsureOpen();
         return _client.Call("events.durable_mailbox.send", new { handle = Handle, topic, payload })
             .GetProperty("sequence").GetInt64();
     }
 
     public JsonElement? Pop()
     {
-        EnsureOpen();
         var message = _client.Call("events.durable_mailbox.pop", new { handle = Handle }).GetProperty("message");
         return message.ValueKind == JsonValueKind.Null ? null : message.Clone();
     }
 
     public JsonElement? Claim(double? leaseSeconds = null)
     {
-        EnsureOpen();
         var payload = new Dictionary<string, object> { ["handle"] = Handle };
         if (leaseSeconds.HasValue) payload["lease_seconds"] = leaseSeconds.Value;
         var claim = _client.Call("events.durable_mailbox.claim", payload)
@@ -49,14 +46,12 @@ public sealed class DurableMailbox : IDisposable
 
     public bool Ack(long sequence, string leaseToken)
     {
-        EnsureOpen();
         return _client.Call("events.durable_mailbox.ack", new { handle = Handle, seq = sequence, lease_token = leaseToken })
             .GetProperty("acknowledged").GetBoolean();
     }
 
     public JsonElement Stats()
     {
-        EnsureOpen();
         return _client.Call("events.durable_mailbox.stats", new { handle = Handle });
     }
 
@@ -67,8 +62,5 @@ public sealed class DurableMailbox : IDisposable
         _closed = true;
     }
 
-    private void EnsureOpen()
-    {
-        if (_closed) throw new ObjectDisposedException(nameof(DurableMailbox));
-    }
+
 }

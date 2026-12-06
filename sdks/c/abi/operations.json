@@ -1,10 +1,10 @@
 {
   "abi_version": {
     "major": 1,
-    "minor": 99,
-    "encoded": 65635
+    "minor": 100,
+    "encoded": 65636
   },
-  "operation_count": 361,
+  "operation_count": 372,
   "operations": [
     "a2a.clear",
     "a2a.create",
@@ -29,6 +29,10 @@
     "agents_md.load",
     "agui.event.sse",
     "agui.event.validate",
+    "agui.stream.close",
+    "agui.stream.create",
+    "agui.stream.emit",
+    "agui.stream.receive",
     "approval.resume.begin",
     "approval.resume.finish",
     "approval.resume.history",
@@ -54,6 +58,7 @@
     "async_jobs.reconcile",
     "async_jobs.release",
     "async_jobs.renew",
+    "async_jobs.tool_action",
     "async_jobs.update",
     "async_jobs.update_claimed",
     "bm25.add",
@@ -126,6 +131,12 @@
     "data_policy.normalize_callback_result",
     "data_policy.payload_length",
     "data_policy.sanitize",
+    "document_index.compare",
+    "document_index.create",
+    "document_index.inspect",
+    "document_index.read",
+    "document_index.search",
+    "document_index.stats",
     "env.fingerprint",
     "env.verify",
     "eval.aggregate",

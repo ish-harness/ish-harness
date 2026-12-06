@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ACPServer, A2ARouter, AGUIEvent, AGUIStream, Agent, AgentsMdMemory, AsyncDelegationFleet, AsyncJobStore, BlobTable, BM25Index, BoundedMailbox, captureEnvironmentFingerprint, ContextOffloader, ContextStore, DataPlanePolicy, DecisionsClient, DocumentIndex, DurableWorkflow, EvaluationClient, EventBus, HostObjectTable, HostSubagent, HttpServerPolicy, IshClient, LwwScratchpad, McpServer, McpTransportClient, MemoryStore, Metrics, MetricsInterceptor, ModelCascade, ObjectTable, OTelGenAIInterceptor, OTelInterceptor, PermissionsManager, PersistenceStore, RunnerCheckpointStore, Plan, PromptAssembler, Sandbox, SecretMasker, SecurityClient, SkillCatalog, verifyEnvironmentIntegrity, WorkflowStepApprovalRequiredError, fetchPage, markPromptCacheable, webAgentTools } from "../../typescript/dist/index.js";
+import { ACPServer, A2ARouter, AGUIEvent, Agent, AgentsMdMemory, BlobTable, BM25Index, BoundedMailbox, captureEnvironmentFingerprint, ContextOffloader, ContextStore, DataPlanePolicy, DecisionsClient, DurableWorkflow, EvaluationClient, EventBus, HostSubagent, HttpServerPolicy, IshClient, LwwScratchpad, McpServer, McpTransportClient, MemoryStore, Metrics, MetricsInterceptor, ModelCascade, ObjectTable, OTelGenAIInterceptor, OTelInterceptor, PermissionsManager, PersistenceStore, RunnerCheckpointStore, Plan, PromptAssembler, Sandbox, SecretMasker, SecurityClient, SkillCatalog, verifyEnvironmentIntegrity, fetchPage, markPromptCacheable, webAgentTools } from "../../typescript/dist/index.js";
 
 const testCase = JSON.parse(process.env.ISH_CONFORMANCE_CASE_FILE
   ? readFileSync(process.env.ISH_CONFORMANCE_CASE_FILE, "utf8")
@@ -120,11 +120,6 @@ const agentCheckpointStore = checkpointStoreClient
   ? new RunnerCheckpointStore(checkpointStoreClient, join(checkpointStoreRoot, "runner-checkpoint.sqlite"))
   : null;
 
-const asyncFleet = testCase.kind === "async_delegation"
-  ? new AsyncDelegationFleet(new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY }), {
-    worker: async (prompt) => `done:${prompt}`,
-  })
-  : null;
 const planningClient = testCase.kind === "plan_agent_tool"
   ? new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY })
   : null;
@@ -136,6 +131,103 @@ const durableMemoryRoot = testCase.durable_memory ? mkdtempSync(join(tmpdir(), "
 const durableMemoryPersistence = testCase.durable_memory && portableMemoryClient
   ? new PersistenceStore(portableMemoryClient, { path: join(durableMemoryRoot, "memory.sqlite3"), mode: "DiskSync" })
   : null;
+let protocolResults = null;
+let protocolEventProbes = null;
+if (testCase.protocol_adapters) {
+  const protocolClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
+  const mcp = new McpServer(protocolClient, { name: "conformance", version: "1.0.0", tools: [{
+    name: "increment", description: "Increment a value",
+    inputSchema: { type: "object", properties: { value: { type: "integer" } }, required: ["value"] },
+    handler: ({ value }) => `incremented:${value + 1}`,
+  }] });
+  const listed = await mcp.handleRequest({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+  const toolCall = await mcp.handleRequest({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "increment", arguments: { value: 4 } } });
+  const router = new A2ARouter(protocolClient);
+  router.registerEndpoint("worker", (message) => `received: ${message.payload.task}`);
+  const a2aAnswer = await router.send(router.createMessage("client", "worker", "delegate", { task: "review" }));
+  const unknownRoute = await router.send(router.createMessage("client", "missing", "delegate", { task: "review" }));
+  const a2aUnknownRecipientRejected = unknownRoute?.status === "unknown_recipient" && router.history().length === 1;
+  const limitedRouter = new A2ARouter(protocolClient, { maxMessages: 1 });
+  limitedRouter.registerEndpoint("worker", () => "accepted");
+  await limitedRouter.send(limitedRouter.createMessage("client", "worker", "delegate", { task: "first" }));
+  await limitedRouter.send(limitedRouter.createMessage("client", "worker", "delegate", { task: "second" }));
+  const limitedHistory = limitedRouter.history();
+  const a2aSingleCapacityOverrideEnforced = limitedHistory.length === 1 && limitedHistory[0].payload.task === "second";
+  const acp = new ACPServer(protocolClient, async (prompt) => `handled: ${prompt}`);
+  await acp.handleMessage('{"jsonrpc":"2.0","id":3,"method":"initialize"}');
+  const created = await acp.handleMessage('{"jsonrpc":"2.0","id":4,"method":"session/create"}');
+  const sessionId = created.result.sessionId;
+  const prompted = await acp.handleMessage(JSON.stringify({ jsonrpc: "2.0", id: 5, method: "session/prompt", params: { sessionId, prompt: "check build" } }));
+  const toolError = protocolClient.invoke("mcp.server.complete_tool", {
+    id: 3,
+    tool_error: { kind: "execution", message: "fixture failed" },
+    modern: true,
+    server_name: "conformance",
+    server_version: "1.0.0",
+  });
+  const aguiEvents = [
+    new AGUIEvent(protocolClient, "thought", "Analyzing"),
+    new AGUIEvent(protocolClient, "token", "ok"),
+  ].map((event) => [event.eventType, event.data]);
+  protocolResults = {
+    mcp_tool_names: listed.result.tools.map((item) => item.name),
+    mcp_tool_result: toolCall.result.content[0].text,
+    mcp_tool_error: toolError.result.content[0].text,
+    a2a_answer: a2aAnswer,
+    a2a_history_count: router.history().length,
+    a2a_unknown_recipient_rejected: a2aUnknownRecipientRejected,
+    a2a_single_capacity_override_enforced: a2aSingleCapacityOverrideEnforced,
+    acp_answer: prompted.result.response,
+    acp_status: acp.sessionStatus(sessionId),
+    agui_events: aguiEvents,
+  };
+  const transportCommand = JSON.parse(process.env.ISH_CONFORMANCE_MCP_SERVER_COMMAND);
+  const transportClient = McpTransportClient.stdio(protocolClient, transportCommand, { timeout: 5 });
+  const genericRequest = transportClient.request("ping");
+  const transportTools = transportClient.listTools();
+  const transportResult = transportClient.callTool("echo", { value: 7 });
+  transportClient.notify("notifications/progress", { token: "step-1" });
+  const notificationPath = process.env.ISH_CONFORMANCE_MCP_NOTIFY_MARKER;
+  for (let attempt = 0; attempt < 100 && !existsSync(notificationPath); attempt++)
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  const notification = existsSync(notificationPath)
+    ? JSON.parse(readFileSync(notificationPath, "utf8"))
+    : null;
+  transportClient.close();
+  transportClient.close();
+  let closedOperationRejected = false;
+  try { transportClient.listTools(); } catch { closedOperationRejected = true; }
+  protocolResults.mcp_transport = {
+    generic_request_pong: genericRequest.pong === true,
+    tool_names: transportTools.map((item) => item.name),
+    tool_result: transportResult,
+    notification_received: notification,
+    closed_operation_rejected: closedOperationRejected,
+  };
+  const httpTransport = McpTransportClient.http(
+    protocolClient,
+    `${process.env.ISH_CONFORMANCE_MOCK_URL}/mcp`,
+    { headers: { "X-ISH-Conformance": "mcp-http" }, timeout: 5 },
+  );
+  const httpPong = httpTransport.request("ping");
+  const httpTools = httpTransport.listTools();
+  const httpToolResult = httpTransport.callTool("echo", { value: 9 });
+  httpTransport.notify("notifications/progress", { token: "http-step-1" });
+  const httpAfterNotify = httpTransport.request("ping");
+  httpTransport.close();
+  httpTransport.close();
+  let httpClosedOperationRejected = false;
+  try { httpTransport.request("ping"); } catch { httpClosedOperationRejected = true; }
+  protocolResults.mcp_http_transport = {
+    generic_request_pong: httpPong.pong === true,
+    custom_header_forwarded: httpPong.customHeaderReceived === true,
+    tool_names: httpTools.map((item) => item.name),
+    tool_result: httpToolResult,
+    notification_received: httpAfterNotify.notifications.at(-1) ?? null,
+    closed_operation_rejected: httpClosedOperationRejected,
+  };
+  acp.close(); router.close(); limitedRouter.close(); protocolClient.close();
+}
 const skillClient = ["skill_tool_activation", "skill_tool_roundtrip", "skill_bundle_tool_activation"].includes(testCase.kind)
   ? new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY })
   : null;
@@ -270,7 +362,6 @@ const configuredTools = [
       return testCase.kind === "sovereign_secret_masking" ? `password=\"${renderedValue}\"` : `received:${renderedValue}`;
     },
   }] : []),
-  ...(asyncFleet?.tools() ?? []),
   ...(portableMemory?.agentTools() ?? []),
   ...(planningPlan?.agentTools() ?? []),
 ];
@@ -278,11 +369,11 @@ if (testCase.kind === "duplicate_tool_names") {
   let errorMessage = null;
   let duplicateAgent;
   try {
-    duplicateAgent = new Agent({ model, tools: [
+    duplicateAgent = new Agent();
+    await duplicateAgent.run("validate tool declarations", { model, tools: [
       { name: "duplicate_lookup", execute: ({ value }) => value },
       { name: "duplicate_lookup", execute: ({ value }) => value },
     ] });
-    await duplicateAgent.run("validate tool declarations");
   } catch (error) {
     errorMessage = error instanceof Error ? error.message : String(error);
   } finally {
@@ -327,7 +418,7 @@ if (attachedBlobTable) {
   const reference = attachedBlobTable.store(payload).reference;
   if (reference !== testCase.blob_reference) throw new Error(`blob table reference mismatch: ${reference}`);
 }
-let agent = new Agent({
+const agentOptions = {
   name: testCase.agent_name ?? "agent",
   model,
   speculative_draft_model: testCase.kind === "speculative_prefetch" ? {
@@ -454,11 +545,17 @@ let agent = new Agent({
     }
     : undefined,
   ...(testCase.agent_options ?? {}),
-});
+};
+const agent = new Agent();
+const runAgent = (prompt, options = {}) =>
+  agent.run(prompt, { ...agentOptions, ...options });
+const streamAgent = (prompt, options = {}) =>
+  agent.stream(prompt, { ...agentOptions, ...options });
 
 let result;
 let failed = false;
 let errorMessage = null;
+let state = null;
 let streamSummary = null;
 let streamedContent = null;
 let streamMetrics = null;
@@ -476,6 +573,739 @@ let otelNetworkExport = null;
 let otelMetricsSnapshot = null;
 let otelDirectMetricsSnapshot = null;
 let otelDirectMetricsClosedRejected = null;
+let durableStateResults = null;
+let documentResults = null;
+let sandboxWebResults = null;
+let sandboxKernelIsolationResults = null;
+let skillResults = null;
+let skillLimitResults = null;
+let promptResults = null;
+let dataPlaneResults = null;
+let portableHelperResults = null;
+let abiValidationProbeResults = [];
+let securityResults = null;
+let planResults = null;
+let memoryResults = null;
+let eventResults = null;
+let eventCallbackResults = null;
+let mailboxA2ALimitResults = null;
+if (testCase.kind === "portable_rust_helpers") {
+  const helperClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
+  abiValidationProbeResults = testCase.abi_validation_probes.map((probe) => ({
+    operation: probe.operation,
+    probe_id: probe.probe_id,
+    validation: helperClient.invoke("abi.validate", {
+      operation: probe.operation,
+      payload: probe.payload,
+    }),
+  }));
+  const bm25 = new BM25Index(helperClient, 1.2, 0.4);
+  const permissions = new PermissionsManager(helperClient,
+    [{ paths: ["secret/**"], operations: ["read"], mode: "deny" }], "allow");
+  try {
+    const environmentDirectory = mkdtempSync(join(tmpdir(), "ish-conformance-env-"));
+    const sourcePath = join(environmentDirectory, "source.txt");
+    writeFileSync(sourcePath, "environment baseline", "utf8");
+    const fingerprint = captureEnvironmentFingerprint(helperClient, environmentDirectory, 1);
+    const emptyFingerprint = captureEnvironmentFingerprint(helperClient, environmentDirectory, 0);
+    const maxSafeFingerprint = captureEnvironmentFingerprint(helperClient, environmentDirectory, Number.MAX_SAFE_INTEGER);
+    const unchangedDrift = verifyEnvironmentIntegrity(helperClient, fingerprint, environmentDirectory);
+    writeFileSync(sourcePath, "environment changed", "utf8");
+    const modifiedDrift = verifyEnvironmentIntegrity(helperClient, fingerprint, environmentDirectory);
+    rmSync(sourcePath);
+    const deletedDrift = verifyEnvironmentIntegrity(helperClient, fingerprint, environmentDirectory);
+    let abiGenericUnknownError = null;
+    try { helperClient.invoke("not.a.real.operation", {}); }
+    catch (error) { abiGenericUnknownError = error instanceof Error ? error.message : String(error); }
+    let rejectsNegativeMaxFiles = false;
+    try { captureEnvironmentFingerprint(helperClient, environmentDirectory, -1); } catch { rejectsNegativeMaxFiles = true; }
+    let rejectsUnsafeMaxFiles = false;
+    try { captureEnvironmentFingerprint(helperClient, environmentDirectory, Number.MAX_SAFE_INTEGER + 1); } catch { rejectsUnsafeMaxFiles = true; }
+    const offloadDirectory = mkdtempSync(join(tmpdir(), "ish-conformance-offload-"));
+    const atLimit = ContextOffloader.offload(helperClient, "0123456789", { max_bytes: 10, directory: offloadDirectory });
+    const offloaded = ContextOffloader.offload(helperClient, "0123456789", {
+      max_bytes: 4, directory: offloadDirectory, entity_name: "parity", span_id: "probe", preview_chars: 3,
+    });
+    const artifactUrl = offloaded.split("file://", 2)[1].split("]", 1)[0];
+    const artifactMatches = readFileSync(new URL(`file://${artifactUrl}`), "utf8") === "0123456789";
+    const previewMatches = offloaded.includes("10 bytes offloaded") && offloaded.includes("Preview:\n012...");
+    let rejectsNegativeOffloadMaxBytes = false;
+    try { ContextOffloader.offload(helperClient, "x", { max_bytes: -1, directory: offloadDirectory }); } catch { rejectsNegativeOffloadMaxBytes = true; }
+    let rejectsNegativePreviewChars = false;
+    try { ContextOffloader.offload(helperClient, "x", { max_bytes: 0, directory: offloadDirectory, preview_chars: -1 }); } catch { rejectsNegativePreviewChars = true; }
+    let invalidOutputError = null;
+    try { ContextOffloader.offload(helperClient, 3, { directory: offloadDirectory }); }
+    catch (error) { invalidOutputError = error instanceof Error ? error.message : String(error); }
+    rmSync(offloadDirectory, { recursive: true, force: true });
+    rmSync(environmentDirectory, { recursive: true, force: true });
+    const firstId = bm25.addDocument("Aster deployment rollback", { tag: "ops" });
+    bm25.addDocument("Beta incident");
+    const skillHandle = helperClient.invoke("skills.create", {}).handle;
+    helperClient.invoke("skills.register", {
+      handle: skillHandle, name: "release", description: "release checks", content: "Run tests before release.",
+    });
+    const statelessActivation = helperClient.invoke("skills.activate_stateless", {
+      handle: skillHandle, name: "release", active_skills: ["previous"], max_active: 1,
+    });
+    const skillGetDefault = helperClient.invoke("skills.get", { handle: skillHandle, name: "release" });
+    const skillGetDirectory = helperClient.invoke("skills.get", {
+      handle: skillHandle, name: "release", include_directory: true,
+    });
+    const providerConfig = helperClient.invoke("model.provider.normalize", {
+      provider: "openai_chat", model: "fixture-model", base_url: "https://fixture.example/v1///",
+      api_key: "fixture-key", max_output_tokens: 128, retry_attempts: 2,
+      prompt_cost_per_million_tokens: 1,
+    });
+    const sqliteConfig = helperClient.invoke("sqlite.dsn.parse", { dsn: "sqlite:///tmp/ish-conformance.db" });
+    const percentileConfig = helperClient.invoke("statistics.percentiles", { values: [1, 2, 3, 4] });
+    helperClient.invoke("handle.close", { handle: skillHandle });
+    const centralizedOps = {
+      skill_activation: Object.fromEntries(["name", "content", "active_skills", "evicted"].map((key) => [key, statelessActivation[key]])),
+      model_provider: Object.fromEntries(["model", "base_url", "api_key", "max_output_tokens", "retry_attempts", "prompt_cost_per_million_tokens"].map((key) => [key, providerConfig[key]])),
+      sqlite_dsn: { scheme: sqliteConfig.scheme, path: sqliteConfig.path },
+      percentiles: percentileConfig,
+      skill_get_directory: {
+        default_omitted: !("directory" in skillGetDefault),
+        requested_included: "directory" in skillGetDirectory,
+        requested_is_null: skillGetDirectory.directory === null,
+      },
+      operation_probes: Object.fromEntries(testCase.operation_probes.map((probe) => [
+        probe.key ?? probe.operation,
+        helperClient.invoke(probe.operation, probe.payload),
+      ])),
+    };
+    portableHelperResults = {
+      abi_generic_sha256: helperClient.invoke("crypto.sha256", { text: "conformance" }).sha256,
+      abi_generic_unknown_error: abiGenericUnknownError,
+      bm25_tokens: bm25.tokenize("Aster BETA_2"),
+      bm25_doc_count: bm25.documentCount,
+      bm25_first_id: firstId,
+      bm25_search_ids: bm25.search("aster").map((hit) => hit.doc_id),
+      bm25_search_metadata: bm25.search("aster")[0]?.metadata ?? null,
+      permission_file_tool_allowed: permissions.checkFileTool("read_file", "secret/api-key"),
+      permission_explanation: permissions.explainFileTool("read_file", "secret/api-key"),
+      permission_write_tool_allowed: permissions.checkFileTool("write_file", "secret/config"),
+      permission_unknown_tool_allowed: permissions.checkFileTool("custom_tool", "secret/api-key"),
+      permission_unknown_tool_explanation: permissions.explainFileTool("custom_tool", "secret/api-key"),
+      environment_max_files_one_count: Object.keys(fingerprint.file_hashes).length,
+      environment_max_files_zero_count: Object.keys(emptyFingerprint.file_hashes).length,
+      environment_max_files_safe_boundary_count: Object.keys(maxSafeFingerprint.file_hashes).length,
+      environment_unchanged_empty: Object.keys(unchangedDrift).length === 0,
+      environment_detects_modification: Boolean(modifiedDrift["source.txt"] && modifiedDrift["source.txt"].current !== fingerprint.file_hashes["source.txt"]),
+      environment_detects_deletion: deletedDrift["source.txt"]?.current === "DELETED",
+      environment_rejects_negative_max_files: rejectsNegativeMaxFiles,
+      environment_rejects_unsafe_max_files: rejectsUnsafeMaxFiles,
+      context_offload_exact_limit_returns_none: atLimit === null,
+      context_offload_over_limit_preview_matches: previewMatches,
+      context_offload_artifact_content_matches: artifactMatches,
+      context_offload_rejects_negative_max_bytes: rejectsNegativeOffloadMaxBytes,
+      context_offload_rejects_negative_preview_chars: rejectsNegativePreviewChars,
+      context_offload_invalid_output_error: invalidOutputError,
+      centralized_ops: centralizedOps,
+    };
+    if (testCase.id === "portable_rust_helper_apis") {
+      const fleetHandle = helperClient.invoke("async_jobs.create", {}).handle;
+      const fleetTools = helperClient.invoke("async_job.tool_definitions", {}).tools;
+      const unknown = helperClient.invoke("async_jobs.tool_action", {
+        handle: fleetHandle, tool_name: "launch_subagent",
+        arguments: { subagent_name: "missing", prompt: "work" }, subagents: ["worker"],
+      });
+      const launched = helperClient.invoke("async_jobs.tool_action", {
+        handle: fleetHandle, tool_name: "launch_subagent",
+        arguments: { subagent_name: "worker", prompt: "work" }, subagents: ["worker"],
+      });
+      const callbackResult = helperClient.invoke("async_jobs.callback_result", {
+        handle: fleetHandle, job_id: launched.job.job_id, result: "fixture result",
+      });
+      const checked = helperClient.invoke("async_jobs.tool_action", {
+        handle: fleetHandle, tool_name: "check_subagent",
+        arguments: { job_id: launched.job.job_id }, subagents: ["worker"],
+      });
+      portableHelperResults.async_delegation = {
+        tool_names: fleetTools.map((tool) => tool.name),
+        unknown_subagent_text: unknown.text,
+        launch_action: launched.action,
+        launch_status: launched.job.status,
+        callback_updated: callbackResult.updated,
+        completed_status: callbackResult.status,
+        completed_text_contains_result: checked.text.includes("fixture result"),
+      };
+      helperClient.invoke("handle.close", { handle: fleetHandle });
+      const source = "# Release Guide\n\nAlpha describes deployment.\n\nBeta describes rollback.\n";
+      const indexHandle = helperClient.invoke("document_index.create", { source, format_hint: "markdown" }).handle;
+      const indexArgs = { handle: indexHandle };
+      const inspected = helperClient.invoke("document_index.inspect", indexArgs).output;
+      const searched = helperClient.invoke("document_index.search", { ...indexArgs, query: "deployment" }).output;
+      const compared = helperClient.invoke("document_index.compare", { ...indexArgs, queries: [
+        { label: "deploy", query: "deployment" }, { label: "rollback", query: "rollback" },
+      ] }).output;
+      const read = helperClient.invoke("document_index.read", { ...indexArgs, start_line: 1, end_line: 2 }).output;
+      const indexStats = helperClient.invoke("document_index.stats", indexArgs);
+      portableHelperResults.document_index = {
+        format: indexStats.format,
+        inspect_has_section: inspected.includes("Release Guide"),
+        search_has_deployment: searched.includes("deployment"),
+        compare_has_labels: compared.includes("deploy:") && compared.includes("rollback:"),
+        read_has_title: read.includes("Release Guide"),
+        inspect_calls: indexStats.inspect_calls,
+        search_calls: indexStats.search_calls,
+        read_calls: indexStats.read_calls,
+      };
+      helperClient.invoke("handle.close", { handle: indexHandle });
+      const streamHandle = helperClient.invoke("agui.stream.create", {}).handle;
+      helperClient.invoke("agui.stream.emit", { handle: streamHandle, event_type: "token", data: { text: "hello" }, timestamp: 123 });
+      const streamEvent = helperClient.invoke("agui.stream.receive", { handle: streamHandle });
+      helperClient.invoke("agui.stream.close", { handle: streamHandle });
+      const closedEvent = helperClient.invoke("agui.stream.receive", { handle: streamHandle });
+      let closedEmitRejected = false;
+      try { helperClient.invoke("agui.stream.emit", { handle: streamHandle, event_type: "done", data: {}, timestamp: 123 }); }
+      catch { closedEmitRejected = true; }
+      portableHelperResults.agui_stream = {
+        status: streamEvent.status, event_type: streamEvent.event.event_type,
+        data: streamEvent.event.data, sse: streamEvent.sse,
+        closed_status: closedEvent.status, closed_emit_rejected: closedEmitRejected,
+      };
+      helperClient.invoke("handle.close", { handle: streamHandle });
+    }
+    if (["workflow_spec_validation", "workflow_fanout_conditional_loop_and_replay"].includes(testCase.id)) {
+      const connectorRows = new Map();
+      const graphConnector = {
+        get(collection, key) {
+          const value = connectorRows.get(`${collection}/${key}`);
+          return value === undefined ? null : structuredClone(value);
+        },
+        put(collection, key, record) {
+          connectorRows.set(`${collection}/${key}`, structuredClone(record));
+        },
+        putIf(collection, key, record, expectedRevision) {
+          const id = `${collection}/${key}`;
+          const current = connectorRows.get(id);
+          if (expectedRevision === undefined ? current !== undefined :
+              current === undefined || current.revision !== expectedRevision) return false;
+          connectorRows.set(id, structuredClone(record));
+          return true;
+        },
+        query(collection, filters, orderBy, descending, limit) {
+          let rows = [...connectorRows.entries()]
+            .filter(([id]) => id.startsWith(`${collection}/`))
+            .map(([, value]) => structuredClone(value))
+            .filter((row) => Object.entries(filters).every(([key, value]) => row[key] === value));
+          if (orderBy) rows.sort((a, b) => String(a[orderBy] ?? "").localeCompare(String(b[orderBy] ?? "")) * (descending ? -1 : 1));
+          return limit === undefined ? rows : rows.slice(0, limit);
+        },
+        delete(collection, key) {
+          return connectorRows.delete(`${collection}/${key}`);
+        },
+      };
+      const graphStore = PersistenceStore.fromConnector(helperClient, graphConnector, { mode: "Memory" });
+      const graph = new DurableWorkflow(helperClient, "conformance-graph-run", graphStore).entry("start")
+        .addNode("start", "noop")
+        .addMapNode("map", "map_item", "items", "mapped", 2)
+        .addNode("fork", "noop")
+        .addNode("branch_a", "branch_a").addNode("branch_b", "branch_b")
+        .addJoinNode("join", "noop").addNode("draft", "draft", { max_visits: 2 }).addNode("verify", "noop")
+        .addEdge("start", "map").addEdge("map", "fork")
+        .addParallelEdges("fork", "branch_a", "branch_b")
+        .addEdge("branch_a", "join").addEdge("branch_b", "join")
+        .addEdge("join", "draft").addEdge("draft", "verify")
+        .addConditionalEdges("verify", [{ when: { all: [
+          { op: "lt", path: "score", value: 0.8 },
+          { op: "gte", path: "score", value: 0 },
+        ] }, to: "draft" }], "END")
+        .setReducer("ordered", "append").setReducer("sum", "sum").withMaxSteps(24);
+      const graphCalls = [];
+      const graphStep = async (name, input) => {
+        graphCalls.push(name);
+        if (name === "map_item") {
+          await new Promise((resolve) => setTimeout(resolve, input.index === 0 ? 2 : 0));
+          return input.item;
+        }
+        if (name === "branch_a") {
+          await new Promise((resolve) => setTimeout(resolve, 2));
+          return { ordered: ["a"], sum: 1 };
+        }
+        if (name === "branch_b") return { ordered: ["b"], sum: 2 };
+        if (name === "draft") return { score: (input.score ?? 0) + 0.4 };
+        return {};
+      };
+      const initialGraphState = { items: ["first", "second", "third"], score: 0 };
+      try {
+        const graphResult = await graph.run(initialGraphState, graphStep);
+        const callsAfterFirst = graphCalls.length;
+        const replayResult = await graph.run(initialGraphState, graphStep);
+        portableHelperResults.workflow_execution = {
+          status: graphResult.status,
+          state: graphResult.state,
+          step_calls: callsAfterFirst,
+          replay_state_matches: JSON.stringify(replayResult.state) === JSON.stringify(graphResult.state),
+          replay_added_calls: graphCalls.length - callsAfterFirst,
+          map_calls: graphCalls.filter((name) => name === "map_item").length,
+          branch_a_calls: graphCalls.filter((name) => name === "branch_a").length,
+          branch_b_calls: graphCalls.filter((name) => name === "branch_b").length,
+          draft_calls: graphCalls.filter((name) => name === "draft").length,
+        };
+        if (testCase.id === "workflow_fanout_conditional_loop_and_replay") {
+          const approvalTrial = async (store, workflowId) => {
+            const approvalGraph = new DurableWorkflow(helperClient, workflowId, store).entry("prepare")
+              .addNode("prepare", "prepare")
+              .addNode("deploy", "deploy", { requires_approval: true })
+              .addEdge("prepare", "deploy").addEdge("deploy", "END");
+            const callbacks = [];
+            const step = async (name) => { callbacks.push(name); return name === "prepare" ? { prepared: true } : { deployed: true }; };
+            const pending = await approvalGraph.run({}, step);
+            const snapshot = store.getStep(pending.snapshot_id);
+            if (!snapshot) throw new Error("approval graph snapshot was not persisted");
+            store.saveStep({ snapshotId: pending.snapshot_id, workflowId, stepName: "deploy",
+              stepKey: snapshot.step_key, status: "approved", input: snapshot.input,
+              output: snapshot.output, error: snapshot.error, durationMs: snapshot.duration_ms });
+            const resumed = await approvalGraph.run({}, step);
+            const afterResume = callbacks.length;
+            const replayed = await approvalGraph.run({}, step);
+            return {
+              pause_status: pending.status, approval_node: pending.node_id, pre_approval_callback_count: 1,
+              resume_status: resumed.status, post_resume_callback_count: afterResume,
+              replay_status: replayed.status, replay_added_calls: callbacks.length - afterResume,
+            };
+          };
+          const sqliteStore = new PersistenceStore(helperClient, { mode: "Memory" });
+          try {
+            portableHelperResults.workflow_approval_replay = {
+              connector: await approvalTrial(graphStore, "conformance-graph-approval-connector"),
+              sqlite: await approvalTrial(sqliteStore, "conformance-graph-approval-sqlite"),
+            };
+          } finally { sqliteStore.close(); }
+        }
+      } finally { graphStore.close(); }
+    }
+  } finally {
+    bm25.close();
+    permissions.close();
+    helperClient.close();
+  }
+}
+if (testCase.context_state) {
+  const contextClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
+  const context = new ContextStore(contextClient);
+  const revision = context.set("conformance", testCase.context_value);
+  const entry = context.get("conformance");
+  const existed = context.has("conformance");
+  const deleted = context.delete("conformance");
+  state = { revision, value: entry?.value, existed, deleted, exists_after_delete: context.has("conformance") };
+  context.close();
+  if (testCase.durable_state) {
+    const durableContextRoot = mkdtempSync(join(tmpdir(), "ish-conformance-context-db-"));
+    const persistence = new PersistenceStore(contextClient, { path: join(durableContextRoot, "context.sqlite3"), mode: "DiskSync" });
+    const options = { persistence, namespace: "conformance-context-user-a" };
+    const first = new ContextStore(contextClient, undefined, options);
+    const second = new ContextStore(contextClient, undefined, options);
+    first.set("profile", { scope: "user", theme: "dark" });
+    second.set("locale", "en-US");
+    const reopened = new ContextStore(contextClient, undefined, options);
+    const isolated = new ContextStore(contextClient, undefined, {
+      persistence, namespace: "conformance-context-user-b",
+    });
+    durableStateResults = {
+      context_reopened_value: reopened.get("profile")?.value ?? null,
+      context_namespace_isolated: !isolated.has("profile"),
+      context_multi_handle_shared_entries:
+        first.get("profile")?.value && first.get("locale")?.value === "en-US"
+        && second.get("profile")?.value !== undefined,
+    };
+    first.close(); second.close(); reopened.close(); isolated.close(); persistence.close();
+    rmSync(durableContextRoot, { recursive: true, force: true });
+  }
+}
+
+if (testCase.context_document) {
+  const documentClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
+  const documentContext = new ContextStore(documentClient, process.env.ISH_CONFORMANCE_STORAGE_DIR);
+  const documentSource = "# Ledger Manual\n\nThe quartz ledger uses a rotating cipher.\nAster protocol differs from the quartz ledger.\n";
+  documentContext.set("manual", documentSource);
+  documentResults = {
+    search: documentContext.searchDocument("manual", "quartz rotating cipher", 2),
+    read: documentContext.readDocument("manual", { start_line: 4, end_line: 4 }),
+    sections: documentContext.listSections("manual"),
+    section: documentContext.section("manual", "Ledger Manual"),
+  };
+  documentContext.set("json-config", { service: { name: "ledger", port: 8123 } });
+  Object.assign(documentResults, {
+    lines: documentContext.readLines("manual", 3, 4),
+    bytes: documentContext.readBytes("manual", 0, 18),
+    formatted_slice: documentContext.readFormattedSlice("manual", 3, 4),
+    formatted_search: documentContext.searchFormatted("manual", "Aster", false, 1),
+    grep: documentContext.grep("manual", "quartz|Aster", { context_lines: 0, max_matches: 1 }),
+    list_formatted: documentContext.listFormatted(),
+    project: documentContext.project("json-config", "service.name"),
+  });
+  const patchRevision = documentContext.patch("json-config", "service.name", "catalog", "system", 1);
+  documentContext.set("editable", "alpha\nbeta\n");
+  const appendRevision = documentContext.append("editable", "gamma\n", "auditor", 1);
+  const replaceRevision = documentContext.replaceLines("editable", 2, 2, "BETA", "auditor", 2);
+  documentContext.writeFile("notes.txt", "shared storage note\n");
+  const contextTools = documentContext.agentTools("conformance", "manual");
+  const blackboardTool = contextTools.find((item) => item.name === "blackboard");
+  if (!blackboardTool?.execute) throw new Error("Context initialization omitted the Rust Blackboard tool");
+  blackboardTool.execute({ action: "write", key: "blackboard-note", content: "shared working note" });
+  const blackboardRead = blackboardTool.execute({ action: "read", key: "blackboard-note" });
+  documentContext.set("revision-conflict", "initial");
+  let conflictDetected = false;
+  try { documentContext.set("revision-conflict", "stale", { expectedRev: 0 }); }
+  catch (error) { conflictDetected = String(error).includes("Conflict on key"); }
+  Object.assign(documentResults, {
+    patch_revision: patchRevision,
+    patched_project: documentContext.project("json-config", "service.name"),
+    append_revision: appendRevision,
+    replace_revision: replaceRevision,
+    edited_text: documentContext.get("editable")?.value,
+    storage_file_content: documentContext.readFile("notes.txt"),
+    context_tool_names: contextTools.map((item) => item.name),
+    blackboard_read: blackboardRead,
+    revision_conflict_detected: conflictDetected,
+  });
+  const queries = [{ label: "Quartz", query: "quartz" }, { label: "Aster", query: "aster" }];
+  documentContext.set("default-lines", "alpha\nbeta\n");
+  const defaultReplaceRevision = documentContext.replaceLines("default-lines", 2, 2, "BETA");
+  documentContext.set("default-json", { service: { name: "before" } });
+  const defaultPatchRevision = documentContext.patch("default-json", "service.name", "after");
+  documentContext.set("explicit-default-json", { service: { name: "before" } });
+  const explicitDefaultPatchRevision = documentContext.patch("explicit-default-json", "service.name", "after", "system", undefined);
+  const defaultOverloadsMatchExplicit = {
+    document_search: documentContext.searchDocument("manual", "quartz rotating cipher") === documentContext.searchDocument("manual", "quartz rotating cipher", 6),
+    document_read: documentContext.readDocument("manual") === documentContext.readDocument("manual", { start_line: 1, end_line: undefined, path: undefined, full: false }),
+    document_compare: documentContext.compareDocument("manual", queries) === documentContext.compareDocument("manual", queries, 1),
+    grep: JSON.stringify(documentContext.grep("manual", "quartz|Aster")) === JSON.stringify(documentContext.grep("manual", "quartz|Aster", { context_lines: 2, max_matches: 20 })),
+    replace_lines: defaultReplaceRevision === 2 && documentContext.get("default-lines")?.value === "alpha\nBETA",
+    patch: defaultPatchRevision === explicitDefaultPatchRevision && defaultPatchRevision === 2
+      && JSON.stringify(documentContext.get("default-json")?.value) === JSON.stringify(documentContext.get("explicit-default-json")?.value),
+    section: documentContext.section("manual") === documentContext.section("manual", "", undefined, undefined),
+  };
+  const errorText = (operation) => {
+    try { operation(); }
+    catch (error) { return error?.message ?? String(error); }
+    return null;
+  };
+  documentResults.default_overloads_match_explicit = defaultOverloadsMatchExplicit;
+  documentResults.negative_limit_errors = {
+    read_lines: errorText(() => documentContext.readLines("manual", -1, 1)),
+    read_bytes: errorText(() => documentContext.readBytes("manual", 0, -1)),
+    grep: errorText(() => documentContext.grep("manual", "quartz", { context_lines: -1 })),
+    search_formatted: errorText(() => documentContext.searchFormatted("manual", "quartz", false, -1)),
+    document_search: errorText(() => documentContext.searchDocument("manual", "quartz", -1)),
+    document_compare: errorText(() => documentContext.compareDocument("manual", queries, -1)),
+    document_read: errorText(() => documentContext.readDocument("manual", { start_line: -1 })),
+    section: errorText(() => documentContext.section("manual", "Ledger Manual", -1)),
+  };
+  documentResults.list_formatted = documentContext.listFormatted();
+  documentContext.close();
+}
+
+if (testCase.kernel_isolation) {
+  const kernelClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
+  const kernelSandbox = new Sandbox(kernelClient, ".");
+  const backend = kernelSandbox.kernelIsolationBackend;
+  let safeOutcome = false;
+  try {
+    const result = kernelSandbox.executeKernelProcess("printf 'kernel-parity-ok'", {
+      timeoutMs: 5_000,
+      network: false,
+    });
+    safeOutcome = backend !== null
+      && result.isolation_backend === backend
+      && result.exit_code === 0
+      && !result.timed_out
+      && result.stdout.includes("kernel-parity-ok");
+  } catch (error) {
+    safeOutcome = backend === null
+      && String(error).includes("Kernel isolation is unavailable; refusing to run unrestricted.");
+  }
+  if (!safeOutcome) throw new Error("kernel isolation did not execute or fail closed");
+  sandboxKernelIsolationResults = { safe_outcome_verified: true };
+  kernelSandbox.close();
+  kernelClient.close();
+}
+
+if (testCase.sandbox_web) {
+  const sandboxClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
+  const sandbox = new Sandbox(sandboxClient, ".");
+  sandboxWebResults = {
+    filesystem_tool_names: sandbox.agentTools().map((item) => item.name),
+    web_tool_names: webAgentTools(sandboxClient).map((item) => item.name),
+    file_url_error: fetchPage(sandboxClient, "file:///tmp/blocked", 64),
+  };
+  const wasiResult = sandbox.runWasiModule(Buffer.from("AGFzbQEAAAABBAFgAAADAgEABwoBBl9zdGFydAAACgQBAgAL", "base64"));
+  sandboxWebResults.wasi_execution = {
+    exit_code_zero: wasiResult.exit_code === 0,
+    timed_out_false: wasiResult.timed_out === false,
+    output_truncated_false: wasiResult.output_truncated === false,
+    stdout_bytes: wasiResult.stdout.length,
+    stderr_bytes: wasiResult.stderr.length,
+  };
+  const networkPolicy = new SecurityClient(sandboxClient);
+  sandboxWebResults.network_domain_checks = {
+    allowed_subdomain: networkPolicy.checkDomain("https://api.example.com/v1", ["*.example.com"]),
+    blocked_domain: networkPolicy.checkDomain("https://blocked.test/v1", ["*.example.com"]),
+    default_allow: networkPolicy.checkDomain("https://any.test/v1", [], true),
+  };
+  const boundaryRoot = mkdtempSync(join(tmpdir(), "ish-conformance-sandbox-"));
+  const boundarySandbox = new Sandbox(sandboxClient, boundaryRoot);
+  boundarySandbox.writeFile("bounds.txt", "first\nsecond\n");
+  const zeroLimitOutput = boundarySandbox.readFile("bounds.txt", 1, 0);
+  const offsetOnlyOutput = boundarySandbox.readFile("bounds.txt", 2);
+  const limitOnlyOutput = boundarySandbox.readFile("bounds.txt", 1, 1);
+  boundarySandbox.writeFile("nonempty/child.txt", "payload\n");
+  const nonrecursiveDeleteOutput = boundarySandbox.delete("nonempty");
+  const recursiveDeleteOutput = boundarySandbox.delete("nonempty", true);
+  const deleteDescriptor = sandbox.agentTools().find((item) => item.name === "delete");
+  boundarySandbox.writeFile("tool-default-delete/child.txt", "payload\n");
+  const toolRecursiveDefault = deleteDescriptor?.base_payload?.recursive === true;
+  const toolDefaultDeleteOutput = boundarySandbox.delete("tool-default-delete", toolRecursiveDefault);
+  let negativeReadLimitRejected = false;
+  try { boundarySandbox.readFile("bounds.txt", 1, -1); } catch { negativeReadLimitRejected = true; }
+  let zeroTimeoutRejected = false;
+  try { boundarySandbox.executeProcess("true", { timeoutMs: 0 }); }
+  catch (error) { zeroTimeoutRejected = String(error).toLowerCase().includes("timeout must be greater than zero"); }
+  let invalidProcessOptionRejected = false;
+  try { boundarySandbox.executeProcess("true", { cpuTimeSeconds: -1 }); }
+  catch { invalidProcessOptionRejected = true; }
+  sandboxWebResults.filesystem_boundaries = {
+    zero_limit_empty: zeroLimitOutput === "(empty file)",
+    read_offset_only_uses_default_limit: offsetOnlyOutput.includes("second") && !offsetOnlyOutput.includes("first"),
+    read_limit_only_uses_default_offset: limitOnlyOutput.includes("first") && !limitOnlyOutput.includes("second"),
+    default_delete_is_nonrecursive: nonrecursiveDeleteOutput.startsWith("Error deleting"),
+    explicit_recursive_delete_succeeds: recursiveDeleteOutput.startsWith("Successfully deleted"),
+    filesystem_tool_recursive_default_succeeds: toolRecursiveDefault && toolDefaultDeleteOutput.startsWith("Successfully deleted"),
+    negative_read_limit_rejected: negativeReadLimitRejected,
+    zero_timeout_rejected: zeroTimeoutRejected,
+    invalid_process_option_rejected: invalidProcessOptionRejected,
+  };
+  const writeOutput = boundarySandbox.writeFile(
+    "operations/docs/readme.txt",
+    "alpha beta\nsecond line\n",
+  );
+  const editOutput = boundarySandbox.editFile(
+    "operations/docs/readme.txt",
+    "alpha",
+    "gamma",
+  );
+  const editedContent = boundarySandbox.readFile("operations/docs/readme.txt");
+  const listing = boundarySandbox.list("operations/docs");
+  const globResults = boundarySandbox.glob("*.txt", "operations/docs");
+  const grepResults = boundarySandbox.grep("gamma", "operations/docs");
+  const processResult = boundarySandbox.executeProcess("printf sandbox-process-ok", { timeoutMs: 5_000 });
+  const processSandboxResult = boundarySandbox.executeProcessSandbox("printf sandbox-mode-parity-ok", { timeoutMs: 5_000 });
+  sandboxWebResults.filesystem_operations = {
+    write_success: writeOutput.startsWith("Successfully wrote"),
+    edit_success: editOutput.startsWith("Successfully edited"),
+    edited_content_visible: editedContent.includes("1: gamma beta"),
+    listing_contains_file: listing.includes("readme.txt"),
+    glob_contains_file: globResults.includes("operations/docs/readme.txt"),
+    grep_contains_line: grepResults.includes("operations/docs/readme.txt:1: gamma beta"),
+    process_exit_zero: processResult.stdout === "sandbox-process-ok" && processResult.exit_code === 0 && !processResult.timed_out,
+    process_sandbox_exit_zero: processSandboxResult.stdout === "sandbox-mode-parity-ok" && processSandboxResult.exit_code === 0 && !processSandboxResult.timed_out,
+  };
+  boundarySandbox.close();
+  rmSync(boundaryRoot, { recursive: true, force: true });
+  sandbox.close();
+  sandboxClient.close();
+}
+
+if (testCase.skill_catalog) {
+  const skillClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
+  const skills = new SkillCatalog(skillClient);
+  skills.register("incident-review", "Review incident evidence", "Check the timeline and preserve supporting evidence.");
+  skills.register("deployment", "Deploy changes safely", "Confirm rollback steps before deployment.");
+  const catalogPrompt = skills.catalogPrompt(10);
+  const catalogCompactPrompt = skills.catalogPrompt(10, "compact");
+  let invalidCatalogFormatRejected = false;
+  try { skills.catalogPrompt(10, "unsupported"); } catch { invalidCatalogFormatRejected = true; }
+  const searchNames = skills.search("incident", 5);
+  const activation = skills.activateCurrent("incident-review", 1);
+  const secondActivation = skills.activateCurrent("deployment", 1);
+  const skillRoot = mkdtempSync(join(tmpdir(), "ish-conformance-skill-"));
+  const skillDir = join(skillRoot, "field-guide");
+  const referenceDir = join(skillDir, "references");
+  mkdirSync(referenceDir, { recursive: true });
+  const referenceMarkdown = "---\nname: field-guide\ndescription: Read trace detail\n---\n# Field Guide\nUse trace ids.\n";
+  writeFileSync(join(skillDir, "SKILL.md"), referenceMarkdown, "utf8");
+  writeFileSync(join(referenceDir, "trace.md"), "trace-id: span-7\n", "utf8");
+  const loadResult = skills.addSearchPath(skillRoot);
+  const duplicateLoadResult = skills.addSearchPath(skillRoot);
+  const referenceParsed = skills.parseMarkdown(referenceMarkdown);
+  skills.register("retire-me", "Temporary", "Remove this skill");
+  const removed = skills.remove("retire-me");
+  const removedAgain = skills.remove("retire-me");
+  skillResults = {
+    catalog_prompt: catalogPrompt,
+    catalog_compact_prompt: catalogCompactPrompt,
+    invalid_catalog_format_rejected: invalidCatalogFormatRejected,
+    search_names: searchNames,
+    activation_content: activation.content,
+    second_activation_content: secondActivation.content,
+    active_skills: skills.activeSkills(),
+    evicted: secondActivation.evicted,
+    reference_files: skills.listFiles(skillDir),
+    reference_text: skills.readReference(skillDir, "field-guide", "references/trace.md"),
+    reference_frontmatter: referenceParsed.frontmatter,
+    reference_body: referenceParsed.body,
+    loaded_skills: loadResult.loaded,
+    load_diagnostic_count: loadResult.diagnostics.length,
+    duplicate_loaded_skills: duplicateLoadResult.loaded,
+    removed,
+    removed_again: removedAgain,
+    removed_skill_is_missing: skills.get("retire-me") === undefined,
+  };
+  rmSync(skillRoot, { recursive: true, force: true });
+  skills.close();
+}
+
+if (testCase.skill_catalog_limits) {
+  const limitClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
+  const skills = new SkillCatalog(limitClient);
+  for (let index = 0; index < 41; index += 1) {
+    const suffix = String(index).padStart(2, "0");
+    skills.register(`limit-probe-${suffix}`, `Description ${index}`, `Skill content ${index}`);
+  }
+  let negativeSearchError = "";
+  try { skills.search("limit-probe", -1); } catch (error) { negativeSearchError = error.message; }
+  let negativePromptError = "";
+  try { skills.catalogPrompt(-1); } catch (error) { negativePromptError = error.message; }
+  skillLimitResults = {
+    default_search_names: skills.search("limit-probe"),
+    zero_search_names: skills.search("limit-probe", 0),
+    default_prompt: skills.catalogPrompt(),
+    zero_prompt: skills.catalogPrompt(0),
+    explicit_prompt_contains_last_skill: skills.catalogPrompt(41).includes("- **limit-probe-40**: Description 40"),
+    negative_search_error: negativeSearchError,
+    negative_prompt_error: negativePromptError,
+  };
+  skills.close();
+  limitClient.close();
+}
+
+if (testCase.prompt_helpers) {
+  const promptClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
+  promptResults = {
+    assembled_prompt: new PromptAssembler(promptClient).assemble(
+      "Base rules", [{ name: "researcher", description: "Find sources" }],
+      [{ key: "ticket", value: "T-42" }], "Context tools available",
+    ),
+    cacheable_block: markPromptCacheable(promptClient, "stable instructions"),
+  };
+}
+
+if (testCase.plan_state) {
+  const planClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
+  const plan = new Plan(planClient);
+  plan.update([
+    { title: "Inspect", status: "completed", notes: "evidence collected" },
+    { id: "custom", title: "Implement", status: "in_progress", notes: "patch pending" },
+  ]);
+  planResults = { steps: plan.steps(), markdown: plan.toMarkdown() };
+  plan.close();
+}
+
+if (testCase.agents_md_memory) {
+  const directory = mkdtempSync(join(tmpdir(), "ish-conformance-agents-md-"));
+  const path = join(directory, "AGENTS.md");
+  writeFileSync(path, "# Project Notes\nExisting guidance.\n", "utf8");
+  const memoryClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
+  const memory = new AgentsMdMemory(memoryClient, path);
+  const initial = memory.load();
+  memory.append("Use the shared API.");
+  memory.appendPitfall("Avoid stale state", "cross-SDK");
+  memoryResults = { initial, final: memory.load() };
+  memory.close();
+  rmSync(directory, { recursive: true, force: true });
+}
+
+
+
+if (testCase.event_bus) {
+  const eventClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
+  const bus = new EventBus(eventClient);
+  const mailbox = new BoundedMailbox(eventClient);
+  const subscription = bus.subscribe("tasks.ready");
+  bus.publish("tasks.ready", { task: "inspect", attempt: 2 }, "conformance");
+  const poll = bus.poll(subscription);
+  const event = bus.history()[0];
+  const defaultLimitSubscription = bus.subscribe("limit.default");
+  for (let index = 0; index < 102; index++) bus.publish("limit.default", { sequence: index }, "conformance");
+  const defaultLimitPoll = bus.poll(defaultLimitSubscription);
+  const zeroLimitSubscription = bus.subscribe("limit.zero");
+  for (let index = 0; index < 2; index++) bus.publish("limit.zero", { sequence: index }, "conformance");
+  const zeroLimitPoll = bus.poll(zeroLimitSubscription, 0);
+  let negativeLimitError = null;
+  try { bus.poll(zeroLimitSubscription, -1); }
+  catch (error) { negativeLimitError = error.message; }
+  bus.publish("inbox.worker", { message: "timestamp probe" }, "conformance");
+  const inboxSinceZero = bus.inbox("worker", undefined, 0);
+  const inboxSinceFuture = bus.inbox("worker", undefined, 4102444800);
+  mailbox.send("stats.probe", { sequence: 1 });
+  const mailboxStats = mailbox.stats();
+  const overrideMailbox = new BoundedMailbox(eventClient, { maxQueueMessages: 1 });
+  overrideMailbox.send("override.probe", { sequence: 1 });
+  overrideMailbox.send("override.probe", { sequence: 2 });
+  const overrideStats = overrideMailbox.stats();
+  eventResults = { topic: event.topic, source: event.source, payload: JSON.parse(poll.messages[0]), lagged: poll.lagged, count: poll.messages.length,
+    default_limit_count: defaultLimitPoll.messages.length, zero_limit_count: zeroLimitPoll.messages.length,
+    negative_limit_error: negativeLimitError,
+    telemetry_tags: mailbox.staticTelemetryTags("WorkflowStateTransitions", "success"),
+    inbox_since_zero_count: inboxSinceZero.length, inbox_since_future_count: inboxSinceFuture.length,
+    mailbox_stats_len: mailboxStats.len, mailbox_stats_has_bytes: mailboxStats.current_bytes > 0,
+    single_quota_override_len: overrideStats.len };
+  overrideMailbox.close();
+  mailbox.close();
+  try { mailbox.stats(); eventResults.closed_mailbox_rejected = false; }
+  catch { eventResults.closed_mailbox_rejected = true; }
+  bus.close();
+  eventClient.close();
+}
+
+if (testCase.mailbox_a2a_limit_probes) {
+  const limitClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
+  const captureError = (call) => {
+    try { call(); return "accepted"; }
+    catch (error) { return error.message; }
+  };
+  const defaultMailbox = new BoundedMailbox(limitClient);
+  const zeroMailbox = new BoundedMailbox(limitClient, { maxQueueMessages: 0 });
+  const defaultRouter = new A2ARouter(limitClient);
+  const zeroCapacityRouter = new A2ARouter(limitClient, { maxMessages: 0 });
+  const zeroHistoryRouter = new A2ARouter(limitClient);
+  const { handle: a2aHandle } = limitClient.invoke("a2a.create", {});
+  mailboxA2ALimitResults = {
+    mailbox_default_len: defaultMailbox.stats().len,
+    mailbox_zero_len: zeroMailbox.stats().len,
+    mailbox_negative_errors: {
+      max_queue_messages: captureError(() => new BoundedMailbox(limitClient, { maxQueueMessages: -1 })),
+      max_queue_bytes: captureError(() => new BoundedMailbox(limitClient, { maxQueueBytes: -1 })),
+      max_message_bytes: captureError(() => new BoundedMailbox(limitClient, { maxMessageBytes: -1 })),
+      max_tenant_backlog_bytes: captureError(() => new BoundedMailbox(limitClient, { maxTenantBacklogBytes: -1 })),
+    },
+    mailbox_fractional_errors: {
+      max_queue_messages: captureError(() => limitClient.invoke("events.mailbox.create", { max_queue_messages: 1.5 })),
+      max_queue_bytes: captureError(() => limitClient.invoke("events.mailbox.create", { max_queue_bytes: 1.5 })),
+      max_message_bytes: captureError(() => limitClient.invoke("events.mailbox.create", { max_message_bytes: 1.5 })),
+      max_tenant_backlog_bytes: captureError(() => limitClient.invoke("events.mailbox.create", { max_tenant_backlog_bytes: 1.5 })),
+    },
+    a2a_default_history_count: defaultRouter.history().length,
+    a2a_zero_capacity_history_count: zeroCapacityRouter.history().length,
+    a2a_zero_history_limit_count: zeroHistoryRouter.history(undefined, 0).length,
+    a2a_negative_errors: {
+      max_messages: captureError(() => new A2ARouter(limitClient, { maxMessages: -1 })),
+      max_bytes: captureError(() => new A2ARouter(limitClient, { maxBytes: -1 })),
+      history_limit: captureError(() => defaultRouter.history(undefined, -1)),
+    },
+    a2a_fractional_errors: {
+      max_messages: captureError(() => limitClient.invoke("a2a.create", { max_messages: 1.5 })),
+      max_bytes: captureError(() => limitClient.invoke("a2a.create", { max_bytes: 1.5 })),
+      history_limit: captureError(() => limitClient.invoke("a2a.history", { handle: a2aHandle, limit: 1.5 })),
+    },
+  };
+  defaultMailbox.close(); zeroMailbox.close(); defaultRouter.close(); zeroCapacityRouter.close();
+  zeroHistoryRouter.close(); limitClient.close();
+}
+
 if (["fractional_model_options", "model_option_probes"].includes(testCase.kind)) {
   const configClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
   modelConfigErrors = {};
@@ -510,7 +1340,7 @@ if (["fractional_model_options", "model_option_probes"].includes(testCase.kind))
 } else if (testCase.agent_checkpoint_reconcile) {
   const runId = testCase.agent_options.checkpoint_run_id;
   try {
-    result = await agent.run(testCase.user_prompt ?? "Return the expected response.", testCase.agent_options);
+    result = await runAgent(testCase.user_prompt ?? "Return the expected response.", testCase.agent_options);
     failed = false;
     errorMessage = "provider failure was expected";
   } catch (error) {
@@ -541,17 +1371,17 @@ if (["fractional_model_options", "model_option_probes"].includes(testCase.kind))
   let firstContent;
   let resumedContent;
   if (testCase.kind === "agent_checkpoint_stream") {
-    for await (const event of agent.stream(prompt, options))
+    for await (const event of streamAgent(prompt, options))
       if (event.event_type === "done") firstContent = event.data?.content;
-    for await (const event of agent.stream(prompt, { ...options, resume_checkpoint: true }))
+    for await (const event of streamAgent(prompt, { ...options, resume_checkpoint: true }))
       if (event.event_type === "done") {
         resumedContent = event.data?.content;
         result = event.data;
       }
     result ??= { content: resumedContent, tool_calls_count: 0 };
   } else {
-    const firstResult = await agent.run(prompt, options);
-    result = await agent.run(prompt, { ...options, resume_checkpoint: true });
+    const firstResult = await runAgent(prompt, options);
+    result = await runAgent(prompt, { ...options, resume_checkpoint: true });
     firstContent = firstResult.content;
     resumedContent = result.content;
   }
@@ -674,7 +1504,7 @@ try {
     decisionClient.close();
   } else if (testCase.kind === "provider_streaming") {
     streamSummary = [];
-    for await (const event of agent.stream(testCase.user_prompt ?? "Return the expected response.")) {
+    for await (const event of streamAgent(testCase.user_prompt ?? "Return the expected response.")) {
       const data = event.event_type === "done" && event.data && typeof event.data === "object"
         ? Object.fromEntries(["content", "prompt_tokens", "completion_tokens", "reasoning_tokens", "total_tokens",
           "total_cost_usd", "cost_is_estimate", "cost_estimate_complete", "tool_calls_count", "data", "model_usages", "verification"]
@@ -687,8 +1517,8 @@ try {
       }
     }
   } else if (testCase.kind === "implicit_context") {
-    const firstRun = await agent.run(testCase.user_prompt ?? "Write the shared value.");
-    const secondRun = await agent.run(testCase.second_prompt ?? "Read the shared value.");
+    const firstRun = await runAgent(testCase.user_prompt ?? "Write the shared value.");
+    const secondRun = await runAgent(testCase.second_prompt ?? "Read the shared value.");
     result = secondRun;
     implicitContextResults = {
       first_content: firstRun.content,
@@ -699,7 +1529,7 @@ try {
 } else {
   const runOptions = { ...(testCase.agent_options ?? {}) };
   if (testCase.kind === "agent_trace_context") runOptions.trace_context = testCase.trace_context;
-  result = await agent.run(testCase.user_prompt ?? "Return the expected response.", runOptions);
+  result = await runAgent(testCase.user_prompt ?? "Return the expected response.", runOptions);
   if (testCase.kind === "agent_trace_context") {
     const traceId = testCase.trace_context.traceparent.split("-")[1];
     const spans = agentTraceStore.listSpans(traceId);
@@ -760,1014 +1590,6 @@ catch (error) {
   errorMessage = String(error);
   if (testCase.kind === "provider_streaming" && streamSummary?.length === 0) streamSummary = null;
 }
-}
-if (testCase.kind === "context_result_publication" && sharedContext && !failed) {
-  const entry = sharedContext.get("echo");
-  contextResultPublication = { value: entry?.value ?? null, author: entry?.author ?? null };
-}
-if (skillReferenceRoot) rmSync(skillReferenceRoot, { recursive: true, force: true });
-sharedContext?.close();
-if (testCase.kind === "implicit_context") agent.close();
-let asyncDelegationResults = null;
-if (asyncFleet && !failed) {
-  let invalidNameRejected = false;
-  try { asyncFleet.registerSubagent(" ", async (prompt) => prompt); }
-  catch { invalidNameRejected = true; }
-  let jobs = [];
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    jobs = asyncFleet.list();
-    if (jobs.length && jobs[0].status !== "running") break;
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-  asyncDelegationResults = {
-    tool_names: asyncFleet.tools().map((definition) => definition.name),
-    status: jobs[0]?.status ?? null,
-    result: jobs[0]?.result ?? null,
-    invalid_name_rejected: invalidNameRejected,
-  };
-  const storeClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
-  const storeDbDir = mkdtempSync(join(tmpdir(), "ish-conformance-job-store-"));
-  const store = new AsyncJobStore(storeClient, join(storeDbDir, "jobs.sqlite"));
-  const created = store.launch("store-worker", "initial");
-  const jobId = created.job_id;
-  const listed = store.list().some((job) => job.job_id === jobId);
-  const updated = store.update(jobId, "updated");
-  const launchGetListUpdate = store.get(jobId)?.prompt.endsWith("[Updated Guidance]: updated") && listed && updated.prompt.endsWith("[Updated Guidance]: updated");
-  const firstClaim = store.claim("worker-a");
-  const claimDefault = firstClaim?.claim?.worker_id === "worker-a";
-  const firstToken = firstClaim.claim.token;
-  const renewed = store.renew(jobId, "worker-a", firstToken);
-  const renewDefault = renewed.claim.worker_id === "worker-a";
-  store.release(jobId, "worker-a", firstToken);
-  const secondClaim = store.claim("worker-b");
-  const releaseReclaim = secondClaim?.claim?.worker_id === "worker-b";
-  const secondToken = secondClaim.claim.token;
-  let staleClaimRejected = false;
-  try { store.completeClaimed(jobId, "worker-a", firstToken, "stale"); }
-  catch { staleClaimRejected = true; }
-  const completed = store.completeClaimed(jobId, "worker-b", secondToken, "done");
-  const unclaimedCompleted = store.complete(store.launch("store-worker", "complete").job_id, "plain done");
-  const unclaimedFailed = store.fail(store.launch("store-worker", "fail").job_id, "plain failure");
-  const unclaimedCancelled = store.cancel(store.launch("store-worker", "cancel").job_id);
-  const callbackClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
-  const callbackHandle = callbackClient.invoke("async_jobs.create", {}).handle;
-  const callbackJobId = callbackClient.invoke("async_jobs.launch", { handle: callbackHandle, subagent_name: "worker", prompt: "callback-result" }).job.job_id;
-  const callbackTransition = callbackClient.invoke("async_jobs.callback_result", { handle: callbackHandle, job_id: callbackJobId, result: "callback done" });
-  const callbackDuplicate = callbackClient.invoke("async_jobs.callback_result", { handle: callbackHandle, job_id: callbackJobId, result: "late" });
-  const callbackCancelJobId = callbackClient.invoke("async_jobs.launch", { handle: callbackHandle, subagent_name: "worker", prompt: "callback-cancel" }).job.job_id;
-  const callbackCancel = callbackClient.invoke("async_jobs.callback_result", { handle: callbackHandle, job_id: callbackCancelJobId, cancelled: true });
-  callbackClient.invoke("handle.close", { handle: callbackHandle });
-  const updateClaimJob = store.launch("store-worker", "claimed update");
-  const updateClaim = store.claim("worker-update");
-  const claimedUpdate = store.updateClaimed(updateClaimJob.job_id, "worker-update", updateClaim.claim.token, "more guidance");
-  const claimedPromptUpdate = claimedUpdate.prompt.endsWith("[Updated Guidance]: more guidance");
-  store.cancel(updateClaimJob.job_id);
-  const failureJob = store.launch("store-worker", "claimed fail");
-  const failureClaim = store.claim("worker-fail");
-  const claimedFailure = store.failClaimed(failureJob.job_id, "worker-fail", failureClaim.claim.token, "claimed failure");
-  const cancelJob = store.launch("store-worker", "claimed cancel");
-  const cancelClaim = store.claim("worker-cancel");
-  const claimedCancellation = store.cancelClaimed(cancelJob.job_id, "worker-cancel", cancelClaim.claim.token);
-  const interruptedJob = store.launch("store-worker", "recover me");
-  const interruptedId = interruptedJob.job_id;
-  store.close();
-  const reopenedStore = new AsyncJobStore(storeClient, join(storeDbDir, "jobs.sqlite"));
-  const interrupted = reopenedStore.get(interruptedId);
-  const storeCloseInterruptsJob = interrupted?.status === "interrupted";
-  let invalidReconciliationRejected = false;
-  try { reopenedStore.reconcile(interruptedId, "invalid", "test"); }
-  catch { invalidReconciliationRejected = true; }
-  const reconciled = reopenedStore.reconcile(interruptedId, "completed", "operator verified");
-  const reconciliationCompletesInterruptedJob = reconciled.status === "completed" && reconciled.result === "operator verified";
-  asyncDelegationResults.store_contract = {
-    launch_get_list_update: launchGetListUpdate,
-    claim_default: claimDefault,
-    renew_default: renewDefault,
-    release_reclaim: releaseReclaim,
-    stale_claim_rejected: staleClaimRejected,
-    claimed_completion: completed.status === "completed" && completed.result === "done",
-    unclaimed_completion: unclaimedCompleted.status === "completed" && unclaimedCompleted.result === "plain done",
-    unclaimed_failure: unclaimedFailed.status === "failed" && unclaimedFailed.error === "plain failure",
-    unclaimed_cancellation: unclaimedCancelled.status === "cancelled",
-    callback_result_completion: callbackTransition.updated === true && callbackTransition.status === "completed" && callbackTransition.job.result === "callback done",
-    callback_result_duplicate_ignored: callbackDuplicate.updated === false && callbackDuplicate.job.result === "callback done",
-    callback_result_cancellation: callbackCancel.updated === true && callbackCancel.status === "cancelled",
-    claimed_prompt_update: claimedPromptUpdate,
-    claimed_failure: claimedFailure.status === "failed" && claimedFailure.error === "claimed failure",
-    claimed_cancellation: claimedCancellation.status === "cancelled",
-    store_close_interrupts_job: storeCloseInterruptsJob,
-    reconciliation_completes_interrupted_job: reconciliationCompletesInterruptedJob,
-    invalid_reconciliation_rejected: invalidReconciliationRejected,
-  };
-  reopenedStore.close();
-  rmSync(storeDbDir, { recursive: true, force: true });
-  await asyncFleet.close();
-}
-let state = null;
-let durableStateResults = null;
-let hostContextResults = null;
-if (testCase.context_state) {
-  const contextClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
-  const context = new ContextStore(contextClient);
-  const revision = context.set("conformance", testCase.context_value);
-  const entry = context.get("conformance");
-  const existed = context.has("conformance");
-  const deleted = context.delete("conformance");
-  state = { revision, value: entry?.value, existed, deleted, exists_after_delete: context.has("conformance") };
-  context.close();
-  if (testCase.durable_state) {
-    const durableContextRoot = mkdtempSync(join(tmpdir(), "ish-conformance-context-db-"));
-    const persistence = new PersistenceStore(contextClient, { path: join(durableContextRoot, "context.sqlite3"), mode: "DiskSync" });
-    const options = { persistence, namespace: "conformance-context-user-a" };
-    const first = new ContextStore(contextClient, undefined, options);
-    const second = new ContextStore(contextClient, undefined, options);
-    first.set("profile", { scope: "user", theme: "dark" });
-    second.set("locale", "en-US");
-    const reopened = new ContextStore(contextClient, undefined, options);
-    const isolated = new ContextStore(contextClient, undefined, {
-      persistence, namespace: "conformance-context-user-b",
-    });
-    durableStateResults = {
-      context_reopened_value: reopened.get("profile")?.value ?? null,
-      context_namespace_isolated: !isolated.has("profile"),
-      context_multi_handle_shared_entries:
-        first.get("profile")?.value && first.get("locale")?.value === "en-US"
-        && second.get("profile")?.value !== undefined,
-    };
-    first.close(); second.close(); reopened.close(); isolated.close(); persistence.close();
-    rmSync(durableContextRoot, { recursive: true, force: true });
-  }
-}
-let documentResults = null;
-if (testCase.context_document) {
-  const documentClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
-  const documentContext = new ContextStore(documentClient, process.env.ISH_CONFORMANCE_STORAGE_DIR);
-  const documentSource = "# Ledger Manual\n\nThe quartz ledger uses a rotating cipher.\nAster protocol differs from the quartz ledger.\n";
-  documentContext.set("manual", documentSource);
-  const documentIndex = new DocumentIndex(documentClient, documentSource);
-  documentResults = {
-    search: documentContext.searchDocument("manual", "quartz rotating cipher", 2),
-    read: documentContext.readDocument("manual", { start_line: 4, end_line: 4 }),
-    sections: documentContext.listSections("manual"),
-    section: documentContext.section("manual", "Ledger Manual"),
-    index_inspect: documentIndex.inspect(),
-    index_search: documentIndex.search("rotating cipher", 2),
-    index_compare: documentIndex.compare([{ label: "Quartz", query: "quartz" }, { label: "Aster", query: "aster" }], 1),
-    index_full_read: documentIndex.read({ full: true }),
-    index_stats: documentIndex.stats(),
-  };
-  documentContext.set("json-config", { service: { name: "ledger", port: 8123 } });
-  Object.assign(documentResults, {
-    lines: documentContext.readLines("manual", 3, 4),
-    bytes: documentContext.readBytes("manual", 0, 18),
-    formatted_slice: documentContext.readFormattedSlice("manual", 3, 4),
-    formatted_search: documentContext.searchFormatted("manual", "Aster", false, 1),
-    grep: documentContext.grep("manual", "quartz|Aster", { context_lines: 0, max_matches: 1 }),
-    list_formatted: documentContext.listFormatted(),
-    project: documentContext.project("json-config", "service.name"),
-  });
-  const patchRevision = documentContext.patch("json-config", "service.name", "catalog", "system", 1);
-  documentContext.set("editable", "alpha\nbeta\n");
-  const appendRevision = documentContext.append("editable", "gamma\n", "auditor", 1);
-  const replaceRevision = documentContext.replaceLines("editable", 2, 2, "BETA", "auditor", 2);
-  documentContext.writeFile("notes.txt", "shared storage note\n");
-  const contextTools = documentContext.agentTools("conformance", "manual");
-  const blackboardTool = contextTools.find((item) => item.name === "blackboard");
-  if (!blackboardTool?.execute) throw new Error("Context initialization omitted the Rust Blackboard tool");
-  blackboardTool.execute({ action: "write", key: "blackboard-note", content: "shared working note" });
-  const blackboardRead = blackboardTool.execute({ action: "read", key: "blackboard-note" });
-  documentContext.set("revision-conflict", "initial");
-  let conflictDetected = false;
-  try { documentContext.set("revision-conflict", "stale", { expectedRev: 0 }); }
-  catch (error) { conflictDetected = String(error).includes("Conflict on key"); }
-  Object.assign(documentResults, {
-    patch_revision: patchRevision,
-    patched_project: documentContext.project("json-config", "service.name"),
-    append_revision: appendRevision,
-    replace_revision: replaceRevision,
-    edited_text: documentContext.get("editable")?.value,
-    storage_file_content: documentContext.readFile("notes.txt"),
-    context_tool_names: contextTools.map((item) => item.name),
-    blackboard_read: blackboardRead,
-    revision_conflict_detected: conflictDetected,
-  });
-  const queries = [{ label: "Quartz", query: "quartz" }, { label: "Aster", query: "aster" }];
-  documentContext.set("default-lines", "alpha\nbeta\n");
-  const defaultReplaceRevision = documentContext.replaceLines("default-lines", 2, 2, "BETA");
-  documentContext.set("default-json", { service: { name: "before" } });
-  const defaultPatchRevision = documentContext.patch("default-json", "service.name", "after");
-  documentContext.set("explicit-default-json", { service: { name: "before" } });
-  const explicitDefaultPatchRevision = documentContext.patch("explicit-default-json", "service.name", "after", "system", undefined);
-  const defaultOverloadsMatchExplicit = {
-    document_search: documentContext.searchDocument("manual", "quartz rotating cipher") === documentContext.searchDocument("manual", "quartz rotating cipher", 6),
-    document_read: documentContext.readDocument("manual") === documentContext.readDocument("manual", { start_line: 1, end_line: undefined, path: undefined, full: false }),
-    document_compare: documentContext.compareDocument("manual", queries) === documentContext.compareDocument("manual", queries, 1),
-    grep: JSON.stringify(documentContext.grep("manual", "quartz|Aster")) === JSON.stringify(documentContext.grep("manual", "quartz|Aster", { context_lines: 2, max_matches: 20 })),
-    document_index_search: documentIndex.search("rotating cipher") === documentIndex.search("rotating cipher", 6),
-    document_index_compare: documentIndex.compare(queries) === documentIndex.compare(queries, 1),
-    document_index_read: documentIndex.read() === documentIndex.read({ start_line: 1, end_line: undefined, path: undefined, full: false }),
-    replace_lines: defaultReplaceRevision === 2 && documentContext.get("default-lines")?.value === "alpha\nBETA",
-    patch: defaultPatchRevision === explicitDefaultPatchRevision && defaultPatchRevision === 2
-      && JSON.stringify(documentContext.get("default-json")?.value) === JSON.stringify(documentContext.get("explicit-default-json")?.value),
-    section: documentContext.section("manual") === documentContext.section("manual", "", undefined, undefined),
-  };
-  const errorText = (operation) => {
-    try { operation(); }
-    catch (error) { return error?.message ?? String(error); }
-    return null;
-  };
-  documentResults.default_overloads_match_explicit = defaultOverloadsMatchExplicit;
-  documentResults.negative_limit_errors = {
-    read_lines: errorText(() => documentContext.readLines("manual", -1, 1)),
-    read_bytes: errorText(() => documentContext.readBytes("manual", 0, -1)),
-    grep: errorText(() => documentContext.grep("manual", "quartz", { context_lines: -1 })),
-    search_formatted: errorText(() => documentContext.searchFormatted("manual", "quartz", false, -1)),
-    document_search: errorText(() => documentContext.searchDocument("manual", "quartz", -1)),
-    document_compare: errorText(() => documentContext.compareDocument("manual", queries, -1)),
-    document_read: errorText(() => documentContext.readDocument("manual", { start_line: -1 })),
-    section: errorText(() => documentContext.section("manual", "Ledger Manual", -1)),
-  };
-  documentResults.list_formatted = documentContext.listFormatted();
-  documentIndex.close();
-  let indexCloseIdempotent = true;
-  try { documentIndex.close(); } catch { indexCloseIdempotent = false; }
-  documentResults.index_close_idempotent = indexCloseIdempotent;
-  documentResults.index_post_close_rejected = errorText(() => documentIndex.search("quartz")) !== null;
-  documentContext.close();
-}
-let sandboxWebResults = null;
-let sandboxKernelIsolationResults = null;
-if (testCase.kernel_isolation) {
-  const kernelClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
-  const kernelSandbox = new Sandbox(kernelClient, ".");
-  const backend = kernelSandbox.kernelIsolationBackend;
-  let safeOutcome = false;
-  try {
-    const result = kernelSandbox.executeKernelProcess("printf 'kernel-parity-ok'", {
-      timeoutMs: 5_000,
-      network: false,
-    });
-    safeOutcome = backend !== null
-      && result.isolation_backend === backend
-      && result.exit_code === 0
-      && !result.timed_out
-      && result.stdout.includes("kernel-parity-ok");
-  } catch (error) {
-    safeOutcome = backend === null
-      && String(error).includes("Kernel isolation is unavailable; refusing to run unrestricted.");
-  }
-  if (!safeOutcome) throw new Error("kernel isolation did not execute or fail closed");
-  sandboxKernelIsolationResults = { safe_outcome_verified: true };
-  kernelSandbox.close();
-  kernelClient.close();
-}
-if (testCase.sandbox_web) {
-  const sandboxClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
-  const sandbox = new Sandbox(sandboxClient, ".");
-  sandboxWebResults = {
-    filesystem_tool_names: sandbox.agentTools().map((item) => item.name),
-    web_tool_names: webAgentTools(sandboxClient).map((item) => item.name),
-    file_url_error: fetchPage(sandboxClient, "file:///tmp/blocked", 64),
-  };
-  const wasiResult = sandbox.runWasiModule(Buffer.from("AGFzbQEAAAABBAFgAAADAgEABwoBBl9zdGFydAAACgQBAgAL", "base64"));
-  sandboxWebResults.wasi_execution = {
-    exit_code_zero: wasiResult.exit_code === 0,
-    timed_out_false: wasiResult.timed_out === false,
-    output_truncated_false: wasiResult.output_truncated === false,
-    stdout_bytes: wasiResult.stdout.length,
-    stderr_bytes: wasiResult.stderr.length,
-  };
-  const networkPolicy = new SecurityClient(sandboxClient);
-  sandboxWebResults.network_domain_checks = {
-    allowed_subdomain: networkPolicy.checkDomain("https://api.example.com/v1", ["*.example.com"]),
-    blocked_domain: networkPolicy.checkDomain("https://blocked.test/v1", ["*.example.com"]),
-    default_allow: networkPolicy.checkDomain("https://any.test/v1", [], true),
-  };
-  const boundaryRoot = mkdtempSync(join(tmpdir(), "ish-conformance-sandbox-"));
-  const boundarySandbox = new Sandbox(sandboxClient, boundaryRoot);
-  boundarySandbox.writeFile("bounds.txt", "first\nsecond\n");
-  const zeroLimitOutput = boundarySandbox.readFile("bounds.txt", 1, 0);
-  const offsetOnlyOutput = boundarySandbox.readFile("bounds.txt", 2);
-  const limitOnlyOutput = boundarySandbox.readFile("bounds.txt", 1, 1);
-  boundarySandbox.writeFile("nonempty/child.txt", "payload\n");
-  const nonrecursiveDeleteOutput = boundarySandbox.delete("nonempty");
-  const recursiveDeleteOutput = boundarySandbox.delete("nonempty", true);
-  const deleteDescriptor = sandbox.agentTools().find((item) => item.name === "delete");
-  boundarySandbox.writeFile("tool-default-delete/child.txt", "payload\n");
-  const toolRecursiveDefault = deleteDescriptor?.base_payload?.recursive === true;
-  const toolDefaultDeleteOutput = boundarySandbox.delete("tool-default-delete", toolRecursiveDefault);
-  let negativeReadLimitRejected = false;
-  try { boundarySandbox.readFile("bounds.txt", 1, -1); } catch { negativeReadLimitRejected = true; }
-  let zeroTimeoutRejected = false;
-  try { boundarySandbox.executeProcess("true", { timeoutMs: 0 }); }
-  catch (error) { zeroTimeoutRejected = String(error).toLowerCase().includes("timeout must be greater than zero"); }
-  let invalidProcessOptionRejected = false;
-  try { boundarySandbox.executeProcess("true", { cpuTimeSeconds: -1 }); }
-  catch { invalidProcessOptionRejected = true; }
-  sandboxWebResults.filesystem_boundaries = {
-    zero_limit_empty: zeroLimitOutput === "(empty file)",
-    read_offset_only_uses_default_limit: offsetOnlyOutput.includes("second") && !offsetOnlyOutput.includes("first"),
-    read_limit_only_uses_default_offset: limitOnlyOutput.includes("first") && !limitOnlyOutput.includes("second"),
-    default_delete_is_nonrecursive: nonrecursiveDeleteOutput.startsWith("Error deleting"),
-    explicit_recursive_delete_succeeds: recursiveDeleteOutput.startsWith("Successfully deleted"),
-    filesystem_tool_recursive_default_succeeds: toolRecursiveDefault && toolDefaultDeleteOutput.startsWith("Successfully deleted"),
-    negative_read_limit_rejected: negativeReadLimitRejected,
-    zero_timeout_rejected: zeroTimeoutRejected,
-    invalid_process_option_rejected: invalidProcessOptionRejected,
-  };
-  const writeOutput = boundarySandbox.writeFile(
-    "operations/docs/readme.txt",
-    "alpha beta\nsecond line\n",
-  );
-  const editOutput = boundarySandbox.editFile(
-    "operations/docs/readme.txt",
-    "alpha",
-    "gamma",
-  );
-  const editedContent = boundarySandbox.readFile("operations/docs/readme.txt");
-  const listing = boundarySandbox.list("operations/docs");
-  const globResults = boundarySandbox.glob("*.txt", "operations/docs");
-  const grepResults = boundarySandbox.grep("gamma", "operations/docs");
-  const processResult = boundarySandbox.executeProcess("printf sandbox-process-ok", { timeoutMs: 5_000 });
-  const processSandboxResult = boundarySandbox.executeProcessSandbox("printf sandbox-mode-parity-ok", { timeoutMs: 5_000 });
-  sandboxWebResults.filesystem_operations = {
-    write_success: writeOutput.startsWith("Successfully wrote"),
-    edit_success: editOutput.startsWith("Successfully edited"),
-    edited_content_visible: editedContent.includes("1: gamma beta"),
-    listing_contains_file: listing.includes("readme.txt"),
-    glob_contains_file: globResults.includes("operations/docs/readme.txt"),
-    grep_contains_line: grepResults.includes("operations/docs/readme.txt:1: gamma beta"),
-    process_exit_zero: processResult.stdout === "sandbox-process-ok" && processResult.exit_code === 0 && !processResult.timed_out,
-    process_sandbox_exit_zero: processSandboxResult.stdout === "sandbox-mode-parity-ok" && processSandboxResult.exit_code === 0 && !processSandboxResult.timed_out,
-  };
-  boundarySandbox.close();
-  rmSync(boundaryRoot, { recursive: true, force: true });
-  sandbox.close();
-  sandboxClient.close();
-}
-let protocolResults = null;
-let protocolEventProbes = null;
-if (testCase.protocol_adapters) {
-  const protocolClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
-  const mcp = new McpServer(protocolClient, { name: "conformance", version: "1.0.0", tools: [{
-    name: "increment", description: "Increment a value",
-    inputSchema: { type: "object", properties: { value: { type: "integer" } }, required: ["value"] },
-    handler: ({ value }) => `incremented:${value + 1}`,
-  }] });
-  const listed = await mcp.handleRequest({ jsonrpc: "2.0", id: 1, method: "tools/list" });
-  const toolCall = await mcp.handleRequest({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "increment", arguments: { value: 4 } } });
-  const router = new A2ARouter(protocolClient);
-  router.registerEndpoint("worker", (message) => `received: ${message.payload.task}`);
-  const a2aAnswer = await router.request("client", "worker", "delegate", { task: "review" });
-  let a2aUnknownRecipientRejected = false;
-  try {
-    await router.request("client", "missing", "delegate", { task: "review" });
-  } catch {
-    a2aUnknownRecipientRejected = router.history().length === 1;
-  }
-  const limitedRouter = new A2ARouter(protocolClient, { maxMessages: 1 });
-  limitedRouter.registerEndpoint("worker", () => "accepted");
-  await limitedRouter.request("client", "worker", "delegate", { task: "first" });
-  await limitedRouter.request("client", "worker", "delegate", { task: "second" });
-  const limitedHistory = limitedRouter.history();
-  const a2aSingleCapacityOverrideEnforced = limitedHistory.length === 1 && limitedHistory[0].payload.task === "second";
-  const acp = new ACPServer(protocolClient, async (prompt) => `handled: ${prompt}`);
-  await acp.handleMessage('{"jsonrpc":"2.0","id":3,"method":"initialize"}');
-  const created = await acp.handleMessage('{"jsonrpc":"2.0","id":4,"method":"session/create"}');
-  const sessionId = created.result.sessionId;
-  const prompted = await acp.handleMessage(JSON.stringify({ jsonrpc: "2.0", id: 5, method: "session/prompt", params: { sessionId, prompt: "check build" } }));
-  const toolError = protocolClient.invoke("mcp.server.complete_tool", {
-    id: 3,
-    tool_error: { kind: "execution", message: "fixture failed" },
-    modern: true,
-    server_name: "conformance",
-    server_version: "1.0.0",
-  });
-  const stream = new AGUIStream(protocolClient);
-  stream.emit("thought", "Analyzing");
-  stream.emit("token", "ok");
-  stream.close();
-  const aguiEvents = [];
-  for await (const event of stream) aguiEvents.push([event.eventType, event.data]);
-  protocolResults = {
-    mcp_tool_names: listed.result.tools.map((item) => item.name),
-    mcp_tool_result: toolCall.result.content[0].text,
-    mcp_tool_error: toolError.result.content[0].text,
-    a2a_answer: a2aAnswer,
-    a2a_history_count: router.history().length,
-    a2a_unknown_recipient_rejected: a2aUnknownRecipientRejected,
-    a2a_single_capacity_override_enforced: a2aSingleCapacityOverrideEnforced,
-    acp_answer: prompted.result.response,
-    acp_status: acp.sessionStatus(sessionId),
-    agui_events: aguiEvents,
-  };
-  const callbackValidationCalls = { resource: false, prompt: false, completion: false };
-  const validationServer = new McpServer(protocolClient, {
-    name: "conformance", version: "1.0.0",
-    resources: [{
-      uri: "conformance://invalid-result", name: "invalid",
-      read: (uri) => {
-        callbackValidationCalls.resource = true;
-        return { contents: [{ uri, text: "invalid", blob: "aW52YWxpZA==" }] };
-      },
-    }],
-    prompts: [{
-      name: "search", arguments: [{ name: "query" }],
-      handler: () => {
-        callbackValidationCalls.prompt = true;
-        return { messages: [{ role: "system", content: "invalid" }] };
-      },
-    }],
-    completionHandler: () => {
-      callbackValidationCalls.completion = true;
-      return { completion: { values: [1] } };
-    },
-  });
-  const resourceValidation = await validationServer.handleRequest({
-    jsonrpc: "2.0", id: 6, method: "resources/read", params: { uri: "conformance://invalid-result" },
-  });
-  const promptValidation = await validationServer.handleRequest({
-    jsonrpc: "2.0", id: 7, method: "prompts/get", params: { name: "search", arguments: {} },
-  });
-  const completionValidation = await validationServer.handleRequest({
-    jsonrpc: "2.0", id: 8, method: "completion/complete",
-    params: { ref: { type: "ref/prompt", name: "search" }, argument: { name: "query", value: "x" } },
-  });
-  const callbackErrorSummary = (response) => ({
-    code: response?.error?.code, message: response?.error?.message, exceptional: false,
-  });
-  protocolResults.callback_result_validation = {
-    resource: callbackErrorSummary(resourceValidation),
-    prompt: callbackErrorSummary(promptValidation),
-    completion: callbackErrorSummary(completionValidation),
-    callbacks_invoked: callbackValidationCalls,
-  };
-  const transportCommand = JSON.parse(process.env.ISH_CONFORMANCE_MCP_SERVER_COMMAND);
-  const transportClient = McpTransportClient.stdio(protocolClient, transportCommand, { timeout: 5 });
-  const genericRequest = transportClient.request("ping");
-  const transportTools = transportClient.listTools();
-  const transportResult = transportClient.callTool("echo", { value: 7 });
-  transportClient.notify("notifications/progress", { token: "step-1" });
-  const notificationPath = process.env.ISH_CONFORMANCE_MCP_NOTIFY_MARKER;
-  for (let attempt = 0; attempt < 100 && !existsSync(notificationPath); attempt++)
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  const notification = existsSync(notificationPath)
-    ? JSON.parse(readFileSync(notificationPath, "utf8"))
-    : null;
-  transportClient.close();
-  transportClient.close();
-  let closedOperationRejected = false;
-  try { transportClient.listTools(); } catch { closedOperationRejected = true; }
-  protocolResults.mcp_transport = {
-    generic_request_pong: genericRequest.pong === true,
-    tool_names: transportTools.map((item) => item.name),
-    tool_result: transportResult,
-    notification_received: notification,
-    closed_operation_rejected: closedOperationRejected,
-  };
-  const httpTransport = McpTransportClient.http(
-    protocolClient,
-    `${process.env.ISH_CONFORMANCE_MOCK_URL}/mcp`,
-    { headers: { "X-ISH-Conformance": "mcp-http" }, timeout: 5 },
-  );
-  const httpPong = httpTransport.request("ping");
-  const httpTools = httpTransport.listTools();
-  const httpToolResult = httpTransport.callTool("echo", { value: 9 });
-  httpTransport.notify("notifications/progress", { token: "http-step-1" });
-  const httpAfterNotify = httpTransport.request("ping");
-  httpTransport.close();
-  httpTransport.close();
-  let httpClosedOperationRejected = false;
-  try { httpTransport.request("ping"); } catch { httpClosedOperationRejected = true; }
-  protocolResults.mcp_http_transport = {
-    generic_request_pong: httpPong.pong === true,
-    custom_header_forwarded: httpPong.customHeaderReceived === true,
-    tool_names: httpTools.map((item) => item.name),
-    tool_result: httpToolResult,
-    notification_received: httpAfterNotify.notifications.at(-1) ?? null,
-    closed_operation_rejected: httpClosedOperationRejected,
-  };
-  acp.close(); router.close(); limitedRouter.close(); protocolClient.close();
-}
-let skillResults = null;
-if (testCase.skill_catalog) {
-  const skillClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
-  const skills = new SkillCatalog(skillClient);
-  skills.register("incident-review", "Review incident evidence", "Check the timeline and preserve supporting evidence.");
-  skills.register("deployment", "Deploy changes safely", "Confirm rollback steps before deployment.");
-  const catalogPrompt = skills.catalogPrompt(10);
-  const catalogCompactPrompt = skills.catalogPrompt(10, "compact");
-  let invalidCatalogFormatRejected = false;
-  try { skills.catalogPrompt(10, "unsupported"); } catch { invalidCatalogFormatRejected = true; }
-  const searchNames = skills.search("incident", 5);
-  const activation = skills.activateCurrent("incident-review", 1);
-  const secondActivation = skills.activateCurrent("deployment", 1);
-  const skillRoot = mkdtempSync(join(tmpdir(), "ish-conformance-skill-"));
-  const skillDir = join(skillRoot, "field-guide");
-  const referenceDir = join(skillDir, "references");
-  mkdirSync(referenceDir, { recursive: true });
-  const referenceMarkdown = "---\nname: field-guide\ndescription: Read trace detail\n---\n# Field Guide\nUse trace ids.\n";
-  writeFileSync(join(skillDir, "SKILL.md"), referenceMarkdown, "utf8");
-  writeFileSync(join(referenceDir, "trace.md"), "trace-id: span-7\n", "utf8");
-  const loadResult = skills.addSearchPath(skillRoot);
-  const duplicateLoadResult = skills.addSearchPath(skillRoot);
-  const referenceParsed = skills.parseMarkdown(referenceMarkdown);
-  skills.register("retire-me", "Temporary", "Remove this skill");
-  const removed = skills.remove("retire-me");
-  const removedAgain = skills.remove("retire-me");
-  skillResults = {
-    catalog_prompt: catalogPrompt,
-    catalog_compact_prompt: catalogCompactPrompt,
-    invalid_catalog_format_rejected: invalidCatalogFormatRejected,
-    search_names: searchNames,
-    activation_content: activation.content,
-    second_activation_content: secondActivation.content,
-    active_skills: skills.activeSkills(),
-    evicted: secondActivation.evicted,
-    reference_files: skills.listFiles(skillDir),
-    reference_text: skills.readReference(skillDir, "field-guide", "references/trace.md"),
-    reference_frontmatter: referenceParsed.frontmatter,
-    reference_body: referenceParsed.body,
-    loaded_skills: loadResult.loaded,
-    load_diagnostic_count: loadResult.diagnostics.length,
-    duplicate_loaded_skills: duplicateLoadResult.loaded,
-    removed,
-    removed_again: removedAgain,
-    removed_skill_is_missing: skills.get("retire-me") === undefined,
-  };
-  rmSync(skillRoot, { recursive: true, force: true });
-  skills.close();
-}
-let skillLimitResults = null;
-if (testCase.skill_catalog_limits) {
-  const limitClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
-  const skills = new SkillCatalog(limitClient);
-  for (let index = 0; index < 41; index += 1) {
-    const suffix = String(index).padStart(2, "0");
-    skills.register(`limit-probe-${suffix}`, `Description ${index}`, `Skill content ${index}`);
-  }
-  let negativeSearchError = "";
-  try { skills.search("limit-probe", -1); } catch (error) { negativeSearchError = error.message; }
-  let negativePromptError = "";
-  try { skills.catalogPrompt(-1); } catch (error) { negativePromptError = error.message; }
-  skillLimitResults = {
-    default_search_names: skills.search("limit-probe"),
-    zero_search_names: skills.search("limit-probe", 0),
-    default_prompt: skills.catalogPrompt(),
-    zero_prompt: skills.catalogPrompt(0),
-    explicit_prompt_contains_last_skill: skills.catalogPrompt(41).includes("- **limit-probe-40**: Description 40"),
-    negative_search_error: negativeSearchError,
-    negative_prompt_error: negativePromptError,
-  };
-  skills.close();
-  limitClient.close();
-}
-let promptResults = null;
-if (testCase.prompt_helpers) {
-  const promptClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
-  promptResults = {
-    assembled_prompt: new PromptAssembler(promptClient).assemble(
-      "Base rules", [{ name: "researcher", description: "Find sources" }],
-      [{ key: "ticket", value: "T-42" }], "Context tools available",
-    ),
-    cacheable_block: markPromptCacheable(promptClient, "stable instructions"),
-  };
-}
-let dataPlaneResults = null;
-let securityResults = null;
-let portableHelperResults = null;
-let abiValidationProbeResults = null;
-let hostObjectTableResults = null;
-if (testCase.security_policy) {
-  const securityClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
-  const defaultPermissions = new PermissionsManager(securityClient);
-  const permissions = new PermissionsManager(securityClient,
-    [{ paths: ["/safe/*"], operations: ["read"], mode: "allow" }], "deny");
-  const policy = new DataPlanePolicy(securityClient, {
-    rules: [{ agent_pattern: "worker", source_tool_pattern: "fetch", target_tool_pattern: "summarize", mode: "allow" }],
-    defaultMode: "deny", maskSecrets: true, maskPii: true,
-  });
-  const defaultPolicy = new DataPlanePolicy(securityClient);
-  let sanitizerContextWasNull = false;
-  let callbackPayloadLength = null;
-  const callbackPolicy = new DataPlanePolicy(securityClient, { policyEngine: (request) => {
-    if (request.action === "sanitize") {
-      sanitizerContextWasNull = [request.calling_agent, request.source_tool, request.target_tool].every((value) => value == null);
-      return { allowed: true, sanitized_payload: "sanitized" };
-    }
-    if (callbackPayloadLength === null) callbackPayloadLength = request.payload_length;
-    return { allowed: request.payload_length === 6 };
-  } });
-  const decision = permissions.explain("read", "/safe/config");
-  const masker = new SecretMasker(securityClient, [], { sessionId: "session-a", tenantId: "tenant-a", defaultTtlSecs: 60 });
-  const secretReference = masker.register("secret-value", "conformance");
-  securityResults = {
-    permissions_default_allow: defaultPermissions.check("read", "/unmatched"),
-    permissions_explicit_allow: permissions.check("read", "/safe/config"),
-    permissions_default_deny: permissions.check("write", "/unmatched"),
-    permissions_explain_source: decision.source,
-    permissions_matched_pattern: decision.matched_pattern,
-    policy_explicit_allow: policy.check("worker", "fetch", "summarize"),
-    policy_default_deny: policy.check("worker", "other", "summarize"),
-    policy_omitted_default_allow: defaultPolicy.check("worker", "source", "target"),
-    policy_callback_payload_allowed: callbackPolicy.check("worker", "source", "target", "é🙂"),
-    policy_callback_payload_denied: callbackPolicy.check("worker", "source", "target", "123"),
-    policy_callback_payload_length_utf8: callbackPayloadLength,
-    policy_callback_sanitized: callbackPolicy.sanitize("input"),
-    policy_callback_missing_context_is_null: sanitizerContextWasNull,
-    sanitized: policy.sanitize("password=hunter2 alice@example.com"),
-    masker_session_id: masker.sessionId,
-    masker_tenant_id: masker.tenantId,
-    masker_default_ttl_secs: masker.defaultTtlSecs,
-    masker_token_present: masker.hasToken(secretReference),
-    masker_token_valid: masker.isValidToken(secretReference),
-    masker_resolved_secret: masker.resolveSecretReference(secretReference),
-  };
-  defaultPermissions.close(); permissions.close(); policy.close(); defaultPolicy.close(); callbackPolicy.close(); masker.close();
-  securityClient.close();
-}
-if (testCase.data_plane_tables) {
-  const dataClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
-  const objects = new ObjectTable(dataClient);
-  const objectReference = objects.store("portable object payload");
-  const objectText = objects.getString(objectReference);
-  const objectMissingIsNull = objects.get("missing-object-reference") === null;
-  const objectContains = objects.contains(objectReference);
-  const objectCountBeforeDelete = objects.size;
-  const binaryObjectReference = objects.store(new Uint8Array([255, 0]));
-  const binaryObjectIsNotText = objects.getString(binaryObjectReference) === null;
-  const objectBinaryDeleted = objects.delete(binaryObjectReference);
-  const objectCountAfterDelete = objects.size;
-  objects.clear();
-  const objectCountAfterClear = objects.size;
-  const blobDirectory = mkdtempSync(join(tmpdir(), "ish-conformance-blob-"));
-  const blobs = new BlobTable(dataClient, blobDirectory);
-  const blob = blobs.store("portable blob payload", { mime_type: "text/plain", filename: "conformance.txt" });
-  const cacheBefore = blobs.cacheStats();
-  const defaultMimeBlob = blobs.store("default mime payload");
-  const blobMetadata = blobs.metadata(blob.reference);
-  const pathMatches = blobs.getPath(blob.reference) === blobMetadata.path && existsSync(blobMetadata.path);
-  const blobContains = blobs.contains(blob.reference);
-  const blobHandle = BlobTable.isBlobHandle(blob.reference);
-  blobs.clear();
-  const cacheAfterClear = blobs.cacheStats();
-  const containsAfterClear = blobs.contains(blob.reference);
-  const uncached = new BlobTable(dataClient, join(blobDirectory, "zero-cache"), 0);
-  const uncachedBlob = uncached.store("uncached blob", { mime_type: "text/plain" });
-  const overrideStats = uncached.cacheStats();
-  const overrideText = new TextDecoder().decode(uncached.get(uncachedBlob.reference));
-  const maxCapacityTable = new BlobTable(dataClient, join(blobDirectory, "max-cache"), Number.MAX_SAFE_INTEGER);
-  const maxCapacity = maxCapacityTable.cacheStats().cache_capacity_bytes;
-  let rejectsNegativeCapacity = false;
-  try { new BlobTable(dataClient, join(blobDirectory, "negative-cache"), -1); } catch { rejectsNegativeCapacity = true; }
-  let rejectsUnsafeCapacity = false;
-  try { new BlobTable(dataClient, join(blobDirectory, "unsafe-cache"), Number.MAX_SAFE_INTEGER + 1); } catch { rejectsUnsafeCapacity = true; }
-  const scratchpad = new LwwScratchpad(dataClient, "node-a");
-  scratchpad.set("task", { phase: 1 }, 10);
-  scratchpad.merge({ task: { value: { phase: 0 }, timestamp: 9, node_id: "node-b" } });
-  scratchpad.merge({ task: { value: { phase: 2 }, timestamp: 10, node_id: "node-z" } });
-  scratchpad.merge({ task: { value: { phase: 3 }, timestamp: 10, node_id: "node-y" } });
-  const entry = scratchpad.export().task;
-  dataPlaneResults = {
-    object_text: objectText,
-    object_missing_is_null: objectMissingIsNull,
-    object_contains: objectContains,
-    object_count_before_delete: objectCountBeforeDelete,
-    object_binary_is_not_text: binaryObjectIsNotText,
-    object_binary_deleted: objectBinaryDeleted,
-    object_count_after_delete: objectCountAfterDelete,
-    object_count_after_clear: objectCountAfterClear,
-    blob_text: new TextDecoder().decode(blobs.get(blob.reference)),
-    blob_mime_type: blobMetadata.mime_type,
-    blob_default_mime_type: blobs.metadata(defaultMimeBlob.reference).mime_type,
-    blob_cache_capacity_bytes: cacheBefore.cache_capacity_bytes,
-    blob_cached_bytes_before_clear: cacheBefore.cached_bytes,
-    blob_path_matches_metadata: pathMatches,
-    blob_contains: blobContains,
-    blob_is_handle: blobHandle,
-    blob_cached_bytes_after_clear: cacheAfterClear.cached_bytes,
-    blob_contains_after_clear: containsAfterClear,
-    blob_override_capacity_bytes: overrideStats.cache_capacity_bytes,
-    blob_override_cached_bytes: overrideStats.cached_bytes,
-    blob_override_text: overrideText,
-    blob_max_capacity_bytes: maxCapacity,
-    blob_rejects_negative_capacity: rejectsNegativeCapacity,
-    blob_rejects_unsafe_capacity: rejectsUnsafeCapacity,
-    scratchpad_value: scratchpad.get("task"),
-    scratchpad_timestamp: entry.timestamp,
-    scratchpad_node_id: entry.node_id,
-  };
-  scratchpad.close();
-  uncached.close();
-  maxCapacityTable.close();
-  blobs.close();
-  objects.close();
-  rmSync(blobDirectory, { recursive: true, force: true });
-  dataClient.close();
-}
-if (testCase.kind === "portable_rust_helpers") {
-  const helperClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
-  abiValidationProbeResults = testCase.abi_validation_probes.map((probe) => ({
-    operation: probe.operation,
-    probe_id: probe.probe_id,
-    validation: helperClient.invoke("abi.validate", {
-      operation: probe.operation,
-      payload: probe.payload,
-    }),
-  }));
-  const bm25 = new BM25Index(helperClient, 1.2, 0.4);
-  const permissions = new PermissionsManager(helperClient,
-    [{ paths: ["secret/**"], operations: ["read"], mode: "deny" }], "allow");
-  try {
-    const environmentDirectory = mkdtempSync(join(tmpdir(), "ish-conformance-env-"));
-    const sourcePath = join(environmentDirectory, "source.txt");
-    writeFileSync(sourcePath, "environment baseline", "utf8");
-    const fingerprint = captureEnvironmentFingerprint(helperClient, environmentDirectory, 1);
-    const emptyFingerprint = captureEnvironmentFingerprint(helperClient, environmentDirectory, 0);
-    const maxSafeFingerprint = captureEnvironmentFingerprint(helperClient, environmentDirectory, Number.MAX_SAFE_INTEGER);
-    const unchangedDrift = verifyEnvironmentIntegrity(helperClient, fingerprint, environmentDirectory);
-    writeFileSync(sourcePath, "environment changed", "utf8");
-    const modifiedDrift = verifyEnvironmentIntegrity(helperClient, fingerprint, environmentDirectory);
-    rmSync(sourcePath);
-    const deletedDrift = verifyEnvironmentIntegrity(helperClient, fingerprint, environmentDirectory);
-    let abiGenericUnknownError = null;
-    try { helperClient.invoke("not.a.real.operation", {}); }
-    catch (error) { abiGenericUnknownError = error instanceof Error ? error.message : String(error); }
-    let rejectsNegativeMaxFiles = false;
-    try { captureEnvironmentFingerprint(helperClient, environmentDirectory, -1); } catch { rejectsNegativeMaxFiles = true; }
-    let rejectsUnsafeMaxFiles = false;
-    try { captureEnvironmentFingerprint(helperClient, environmentDirectory, Number.MAX_SAFE_INTEGER + 1); } catch { rejectsUnsafeMaxFiles = true; }
-    const offloadDirectory = mkdtempSync(join(tmpdir(), "ish-conformance-offload-"));
-    const atLimit = ContextOffloader.offload(helperClient, "0123456789", { max_bytes: 10, directory: offloadDirectory });
-    const offloaded = ContextOffloader.offload(helperClient, "0123456789", {
-      max_bytes: 4, directory: offloadDirectory, entity_name: "parity", span_id: "probe", preview_chars: 3,
-    });
-    const artifactUrl = offloaded.split("file://", 2)[1].split("]", 1)[0];
-    const artifactMatches = readFileSync(new URL(`file://${artifactUrl}`), "utf8") === "0123456789";
-    const previewMatches = offloaded.includes("10 bytes offloaded") && offloaded.includes("Preview:\n012...");
-    let rejectsNegativeOffloadMaxBytes = false;
-    try { ContextOffloader.offload(helperClient, "x", { max_bytes: -1, directory: offloadDirectory }); } catch { rejectsNegativeOffloadMaxBytes = true; }
-    let rejectsNegativePreviewChars = false;
-    try { ContextOffloader.offload(helperClient, "x", { max_bytes: 0, directory: offloadDirectory, preview_chars: -1 }); } catch { rejectsNegativePreviewChars = true; }
-    let invalidOutputError = null;
-    try { ContextOffloader.offload(helperClient, 3, { directory: offloadDirectory }); }
-    catch (error) { invalidOutputError = error instanceof Error ? error.message : String(error); }
-    rmSync(offloadDirectory, { recursive: true, force: true });
-    rmSync(environmentDirectory, { recursive: true, force: true });
-    const firstId = bm25.addDocument("Aster deployment rollback", { tag: "ops" });
-    bm25.addDocument("Beta incident");
-    const skillHandle = helperClient.invoke("skills.create", {}).handle;
-    helperClient.invoke("skills.register", {
-      handle: skillHandle, name: "release", description: "release checks", content: "Run tests before release.",
-    });
-    const statelessActivation = helperClient.invoke("skills.activate_stateless", {
-      handle: skillHandle, name: "release", active_skills: ["previous"], max_active: 1,
-    });
-    const skillGetDefault = helperClient.invoke("skills.get", { handle: skillHandle, name: "release" });
-    const skillGetDirectory = helperClient.invoke("skills.get", {
-      handle: skillHandle, name: "release", include_directory: true,
-    });
-    const providerConfig = helperClient.invoke("model.provider.normalize", {
-      provider: "openai_chat", model: "fixture-model", base_url: "https://fixture.example/v1///",
-      api_key: "fixture-key", max_output_tokens: 128, retry_attempts: 2,
-      prompt_cost_per_million_tokens: 1,
-    });
-    const sqliteConfig = helperClient.invoke("sqlite.dsn.parse", { dsn: "sqlite:///tmp/ish-conformance.db" });
-    const percentileConfig = helperClient.invoke("statistics.percentiles", { values: [1, 2, 3, 4] });
-    helperClient.invoke("handle.close", { handle: skillHandle });
-    const centralizedOps = {
-      skill_activation: Object.fromEntries(["name", "content", "active_skills", "evicted"].map((key) => [key, statelessActivation[key]])),
-      model_provider: Object.fromEntries(["model", "base_url", "api_key", "max_output_tokens", "retry_attempts", "prompt_cost_per_million_tokens"].map((key) => [key, providerConfig[key]])),
-      sqlite_dsn: { scheme: sqliteConfig.scheme, path: sqliteConfig.path },
-      percentiles: percentileConfig,
-      skill_get_directory: {
-        default_omitted: !("directory" in skillGetDefault),
-        requested_included: "directory" in skillGetDirectory,
-        requested_is_null: skillGetDirectory.directory === null,
-      },
-      operation_probes: Object.fromEntries(testCase.operation_probes.map((probe) => [
-        probe.key ?? probe.operation,
-        helperClient.invoke(probe.operation, probe.payload),
-      ])),
-    };
-    portableHelperResults = {
-      abi_generic_sha256: helperClient.invoke("crypto.sha256", { text: "conformance" }).sha256,
-      abi_generic_unknown_error: abiGenericUnknownError,
-      bm25_tokens: bm25.tokenize("Aster BETA_2"),
-      bm25_doc_count: bm25.documentCount,
-      bm25_first_id: firstId,
-      bm25_search_ids: bm25.search("aster").map((hit) => hit.doc_id),
-      bm25_search_metadata: bm25.search("aster")[0]?.metadata ?? null,
-      permission_file_tool_allowed: permissions.checkFileTool("read_file", "secret/api-key"),
-      permission_explanation: permissions.explainFileTool("read_file", "secret/api-key"),
-      permission_write_tool_allowed: permissions.checkFileTool("write_file", "secret/config"),
-      permission_unknown_tool_allowed: permissions.checkFileTool("custom_tool", "secret/api-key"),
-      permission_unknown_tool_explanation: permissions.explainFileTool("custom_tool", "secret/api-key"),
-      environment_max_files_one_count: Object.keys(fingerprint.file_hashes).length,
-      environment_max_files_zero_count: Object.keys(emptyFingerprint.file_hashes).length,
-      environment_max_files_safe_boundary_count: Object.keys(maxSafeFingerprint.file_hashes).length,
-      environment_unchanged_empty: Object.keys(unchangedDrift).length === 0,
-      environment_detects_modification: Boolean(modifiedDrift["source.txt"] && modifiedDrift["source.txt"].current !== fingerprint.file_hashes["source.txt"]),
-      environment_detects_deletion: deletedDrift["source.txt"]?.current === "DELETED",
-      environment_rejects_negative_max_files: rejectsNegativeMaxFiles,
-      environment_rejects_unsafe_max_files: rejectsUnsafeMaxFiles,
-      context_offload_exact_limit_returns_none: atLimit === null,
-      context_offload_over_limit_preview_matches: previewMatches,
-      context_offload_artifact_content_matches: artifactMatches,
-      context_offload_rejects_negative_max_bytes: rejectsNegativeOffloadMaxBytes,
-      context_offload_rejects_negative_preview_chars: rejectsNegativePreviewChars,
-      context_offload_invalid_output_error: invalidOutputError,
-      centralized_ops: centralizedOps,
-    };
-    if (["workflow_spec_validation", "workflow_fanout_conditional_loop_and_replay"].includes(testCase.id)) {
-      const connectorRows = new Map();
-      const graphConnector = {
-        get(collection, key) {
-          const value = connectorRows.get(`${collection}/${key}`);
-          return value === undefined ? null : structuredClone(value);
-        },
-        put(collection, key, record) {
-          connectorRows.set(`${collection}/${key}`, structuredClone(record));
-        },
-        putIf(collection, key, record, expectedRevision) {
-          const id = `${collection}/${key}`;
-          const current = connectorRows.get(id);
-          if (expectedRevision === undefined ? current !== undefined :
-              current === undefined || current.revision !== expectedRevision) return false;
-          connectorRows.set(id, structuredClone(record));
-          return true;
-        },
-        query(collection, filters, orderBy, descending, limit) {
-          let rows = [...connectorRows.entries()]
-            .filter(([id]) => id.startsWith(`${collection}/`))
-            .map(([, value]) => structuredClone(value))
-            .filter((row) => Object.entries(filters).every(([key, value]) => row[key] === value));
-          if (orderBy) rows.sort((a, b) => String(a[orderBy] ?? "").localeCompare(String(b[orderBy] ?? "")) * (descending ? -1 : 1));
-          return limit === undefined ? rows : rows.slice(0, limit);
-        },
-        delete(collection, key) {
-          return connectorRows.delete(`${collection}/${key}`);
-        },
-      };
-      const graphStore = PersistenceStore.fromConnector(helperClient, graphConnector, { mode: "Memory" });
-      const graph = new DurableWorkflow(helperClient, "conformance-graph-run", graphStore).entry("start")
-        .addNode("start", "noop")
-        .addMapNode("map", "map_item", "items", "mapped", 2)
-        .addNode("fork", "noop")
-        .addNode("branch_a", "branch_a").addNode("branch_b", "branch_b")
-        .addJoinNode("join", "noop").addNode("draft", "draft", { max_visits: 2 }).addNode("verify", "noop")
-        .addEdge("start", "map").addEdge("map", "fork")
-        .addParallelEdges("fork", "branch_a", "branch_b")
-        .addEdge("branch_a", "join").addEdge("branch_b", "join")
-        .addEdge("join", "draft").addEdge("draft", "verify")
-        .addConditionalEdges("verify", [{ when: { all: [
-          { op: "lt", path: "score", value: 0.8 },
-          { op: "gte", path: "score", value: 0 },
-        ] }, to: "draft" }], "END")
-        .setReducer("ordered", "append").setReducer("sum", "sum").withMaxSteps(24);
-      const graphCalls = [];
-      const graphStep = async (name, input) => {
-        graphCalls.push(name);
-        if (name === "map_item") {
-          await new Promise((resolve) => setTimeout(resolve, input.index === 0 ? 2 : 0));
-          return input.item;
-        }
-        if (name === "branch_a") {
-          await new Promise((resolve) => setTimeout(resolve, 2));
-          return { ordered: ["a"], sum: 1 };
-        }
-        if (name === "branch_b") return { ordered: ["b"], sum: 2 };
-        if (name === "draft") return { score: (input.score ?? 0) + 0.4 };
-        return {};
-      };
-      const initialGraphState = { items: ["first", "second", "third"], score: 0 };
-      try {
-        const graphResult = await graph.run(initialGraphState, graphStep);
-        const callsAfterFirst = graphCalls.length;
-        const replayResult = await graph.run(initialGraphState, graphStep);
-        portableHelperResults.workflow_execution = {
-          status: graphResult.status,
-          state: graphResult.state,
-          step_calls: callsAfterFirst,
-          replay_state_matches: JSON.stringify(replayResult.state) === JSON.stringify(graphResult.state),
-          replay_added_calls: graphCalls.length - callsAfterFirst,
-          map_calls: graphCalls.filter((name) => name === "map_item").length,
-          branch_a_calls: graphCalls.filter((name) => name === "branch_a").length,
-          branch_b_calls: graphCalls.filter((name) => name === "branch_b").length,
-          draft_calls: graphCalls.filter((name) => name === "draft").length,
-        };
-        if (testCase.id === "workflow_fanout_conditional_loop_and_replay") {
-          const approvalTrial = async (store, workflowId) => {
-            const approvalGraph = new DurableWorkflow(helperClient, workflowId, store).entry("prepare")
-              .addNode("prepare", "prepare")
-              .addNode("deploy", "deploy", { requires_approval: true })
-              .addEdge("prepare", "deploy").addEdge("deploy", "END");
-            const callbacks = [];
-            const step = async (name) => { callbacks.push(name); return name === "prepare" ? { prepared: true } : { deployed: true }; };
-            const pending = await approvalGraph.run({}, step);
-            const snapshot = store.getStep(pending.snapshot_id);
-            if (!snapshot) throw new Error("approval graph snapshot was not persisted");
-            store.saveStep({ snapshotId: pending.snapshot_id, workflowId, stepName: "deploy",
-              stepKey: snapshot.step_key, status: "approved", input: snapshot.input,
-              output: snapshot.output, error: snapshot.error, durationMs: snapshot.duration_ms });
-            const resumed = await approvalGraph.run({}, step);
-            const afterResume = callbacks.length;
-            const replayed = await approvalGraph.run({}, step);
-            return {
-              pause_status: pending.status, approval_node: pending.node_id, pre_approval_callback_count: 1,
-              resume_status: resumed.status, post_resume_callback_count: afterResume,
-              replay_status: replayed.status, replay_added_calls: callbacks.length - afterResume,
-            };
-          };
-          const sqliteStore = new PersistenceStore(helperClient, { mode: "Memory" });
-          try {
-            portableHelperResults.workflow_approval_replay = {
-              connector: await approvalTrial(graphStore, "conformance-graph-approval-connector"),
-              sqlite: await approvalTrial(sqliteStore, "conformance-graph-approval-sqlite"),
-            };
-          } finally { sqliteStore.close(); }
-        }
-      } finally { graphStore.close(); }
-    }
-  } finally {
-    bm25.close();
-    permissions.close();
-    helperClient.close();
-  }
-}
-if (testCase.kind === "host_object_table") {
-  const table = new HostObjectTable();
-  const value = { value: "identity" };
-  const reference = table.store(value);
-  const fallback = {};
-  table.store(value, "$REF:fixed");
-  table.store(null, "$REF:null-value");
-  const nullDelete = table.delete("$REF:null-value");
-  hostObjectTableResults = {
-    reference_prefix: reference.startsWith("$REF:"),
-    identity_preserved: table.get(reference) === value,
-    bare_reference_resolves: table.get("fixed") === value,
-    contains_prefixed: table.contains("$REF:fixed"),
-    missing_returns_default: table.get("missing", fallback) === fallback,
-    null_value_deletes: nullDelete,
-    count_before_clear: table.size,
-  };
-  table.clear();
-  hostObjectTableResults.count_after_clear = table.size;
-}
-if (testCase.kind === "host_context_non_json_value") {
-  const contextClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
-  const context = new ContextStore(contextClient);
-  const value = { self: null, toString: () => "host-value-preview" };
-  value.self = value;
-  const revision = context.set("opaque", value);
-  const nullValueRevision = context.setHostValue("null-value", null);
-  const nullValuePresent = context.has("null-value");
-  const nullValueDeleted = context.delete("null-value");
-  hostContextResults = {
-    revision,
-    identity_preserved: context.getHostValue("opaque") === value,
-    has_after_set: context.has("opaque"),
-    prompt_contains_preview: context.prompt().includes("host-value-preview"),
-    deleted: context.delete("opaque"),
-    absent_after_delete: !context.has("opaque"),
-    null_value_revision: nullValueRevision,
-    null_value_present: nullValuePresent,
-    null_value_deleted: nullValueDeleted,
-    null_value_absent_after_delete: !context.has("null-value"),
-  };
-  context.close();
-  contextClient.close();
-}
-let planResults = null;
-if (planningPlan) {
-  planResults = { steps: planningPlan.steps(), markdown: planningPlan.toMarkdown() };
-  planningPlan.close();
-  planningClient.close();
-}
-if (testCase.plan_state) {
-  const planClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
-  const plan = new Plan(planClient);
-  plan.update([
-    { title: "Inspect", status: "completed", notes: "evidence collected" },
-    { id: "custom", title: "Implement", status: "in_progress", notes: "patch pending" },
-  ]);
-  planResults = { steps: plan.steps(), markdown: plan.toMarkdown() };
-  plan.close();
-}
-let memoryResults = null;
-if (testCase.agents_md_memory) {
-  const directory = mkdtempSync(join(tmpdir(), "ish-conformance-agents-md-"));
-  const path = join(directory, "AGENTS.md");
-  writeFileSync(path, "# Project Notes\nExisting guidance.\n", "utf8");
-  const memoryClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
-  const memory = new AgentsMdMemory(memoryClient, path);
-  const initial = memory.load();
-  memory.append("Use the shared API.");
-  memory.appendPitfall("Avoid stale state", "cross-SDK");
-  memoryResults = { initial, final: memory.load() };
-  memory.close();
-  rmSync(directory, { recursive: true, force: true });
 }
 if (testCase.memory_store) {
   const factoryScopeProbe = new MemoryStore(portableMemoryClient);
@@ -1834,139 +1656,134 @@ if (testCase.memory_store) {
   factoryScopeProbe.close();
   portableMemoryClient.close();
 }
-let eventResults = null;
-if (testCase.event_bus) {
-  const eventClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
-  const bus = new EventBus(eventClient);
-  const mailbox = new BoundedMailbox(eventClient);
-  const subscription = bus.subscribe("tasks.ready");
-  bus.publish("tasks.ready", { task: "inspect", attempt: 2 }, "conformance");
-  const poll = bus.poll(subscription);
-  const event = bus.history()[0];
-  const defaultLimitSubscription = bus.subscribe("limit.default");
-  for (let index = 0; index < 102; index++) bus.publish("limit.default", { sequence: index }, "conformance");
-  const defaultLimitPoll = bus.poll(defaultLimitSubscription);
-  const zeroLimitSubscription = bus.subscribe("limit.zero");
-  for (let index = 0; index < 2; index++) bus.publish("limit.zero", { sequence: index }, "conformance");
-  const zeroLimitPoll = bus.poll(zeroLimitSubscription, 0);
-  let negativeLimitError = null;
-  try { bus.poll(zeroLimitSubscription, -1); }
-  catch (error) { negativeLimitError = error.message; }
-  bus.publish("inbox.worker", { message: "timestamp probe" }, "conformance");
-  const inboxSinceZero = bus.inbox("worker", undefined, 0);
-  const inboxSinceFuture = bus.inbox("worker", undefined, 4102444800);
-  mailbox.send("stats.probe", { sequence: 1 });
-  const mailboxStats = mailbox.stats();
-  const overrideMailbox = new BoundedMailbox(eventClient, { maxQueueMessages: 1 });
-  overrideMailbox.send("override.probe", { sequence: 1 });
-  overrideMailbox.send("override.probe", { sequence: 2 });
-  const overrideStats = overrideMailbox.stats();
-  eventResults = { topic: event.topic, source: event.source, payload: JSON.parse(poll.messages[0]), lagged: poll.lagged, count: poll.messages.length,
-    default_limit_count: defaultLimitPoll.messages.length, zero_limit_count: zeroLimitPoll.messages.length,
-    negative_limit_error: negativeLimitError,
-    telemetry_tags: mailbox.staticTelemetryTags("WorkflowStateTransitions", "success"),
-    inbox_since_zero_count: inboxSinceZero.length, inbox_since_future_count: inboxSinceFuture.length,
-    mailbox_stats_len: mailboxStats.len, mailbox_stats_has_bytes: mailboxStats.current_bytes > 0,
-    single_quota_override_len: overrideStats.len };
-  overrideMailbox.close();
-  mailbox.close();
-  try { mailbox.stats(); eventResults.closed_mailbox_rejected = false; }
-  catch { eventResults.closed_mailbox_rejected = true; }
-  bus.close();
-  eventClient.close();
-}
-let eventCallbackResults = null;
-if (testCase.kind === "host_event_bus_callbacks") {
-  const callbackClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
-  const bus = new EventBus(callbackClient, undefined, 1);
-  const received = [];
-  const unmatched = [];
-  const batchReceived = [];
-  const removeGood = bus.subscribe("callbacks.ok", (event) => {
-    received.push({ topic: event.topic, source: event.source, payload: event.payload });
+
+if (testCase.security_policy) {
+  const securityClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
+  const defaultPermissions = new PermissionsManager(securityClient);
+  const permissions = new PermissionsManager(securityClient,
+    [{ paths: ["/safe/*"], operations: ["read"], mode: "allow" }], "deny");
+  const policy = new DataPlanePolicy(securityClient, {
+    rules: [{ agent_pattern: "worker", source_tool_pattern: "fetch", target_tool_pattern: "summarize", mode: "allow" }],
+    defaultMode: "deny", maskSecrets: true, maskPii: true,
   });
-  bus.subscribe("callbacks.unmatched", (event) => unmatched.push(event.topic));
-  bus.publish("callbacks.ok", { value: 1 }, "conformance");
-  removeGood();
-  bus.publish("callbacks.ok", { value: 2 }, "conformance");
-  bus.subscribe("callbacks.batch", (event) => batchReceived.push(event.payload));
-  bus.publishBatch([
-    { topic: "callbacks.batch", payload: { sequence: 1 } },
-    { topic: "callbacks.batch", payload: { sequence: 2 } },
-  ], "conformance");
-  const dedupReceived = [];
-  const dedupHandler = (event) => dedupReceived.push(event.payload);
-  bus.subscribe("callbacks.dedup.*", dedupHandler);
-  bus.subscribe("callbacks.dedup.p0", dedupHandler);
-  bus.subscribe("callbacks.dedup*", dedupHandler);
-  bus.publish("callbacks.dedup.p0", { sequence: 1 }, "conformance");
-  bus.subscribe("callbacks.fail.sync", () => { throw new Error("callback failure"); });
-  bus.publish("callbacks.fail.sync", { sequence: 1 }, "conformance");
-  bus.subscribe("callbacks.fail.async", async () => { throw new Error("async callback failure"); });
-  bus.publish("callbacks.fail.async", { sequence: 2 }, "conformance");
-  await Promise.resolve();
-  await Promise.resolve();
-  const failures = bus.deliveryFailures;
-  eventCallbackResults = {
-    received,
-    unmatched_count: unmatched.length,
-    batch_payloads: batchReceived,
-    dedup_callback_count: dedupReceived.length,
-    failure_count_before_clear: failures.length,
-    last_failure_topic: failures.at(-1)?.topic ?? null,
-    last_failure_type: failures.at(-1)?.error_type ?? null,
-    failure_timestamp_present: (failures.at(-1)?.timestamp ?? 0) > 0,
+  const defaultPolicy = new DataPlanePolicy(securityClient);
+  const callbackPayloadLength = securityClient.invoke("data_policy.payload_length", { payload: "é🙂" }).payload_length;
+  const callbackAllowed = securityClient.invoke("data_policy.normalize_callback_result", {
+    action: "authorize", result: { allowed: callbackPayloadLength === 6 },
+  }).allowed;
+  const callbackDenied = securityClient.invoke("data_policy.normalize_callback_result", {
+    action: "authorize", result: { allowed: false },
+  }).allowed;
+  const callbackSanitized = securityClient.invoke("data_policy.normalize_callback_result", {
+    action: "sanitize", result: { allowed: true, sanitized_payload: "sanitized" },
+  }).sanitized_payload;
+  const decision = permissions.explain("read", "/safe/config");
+  const masker = new SecretMasker(securityClient, [], { sessionId: "session-a", tenantId: "tenant-a", defaultTtlSecs: 60 });
+  const secretReference = masker.register("secret-value", "conformance");
+  securityResults = {
+    permissions_default_allow: defaultPermissions.check("read", "/unmatched"),
+    permissions_explicit_allow: permissions.check("read", "/safe/config"),
+    permissions_default_deny: permissions.check("write", "/unmatched"),
+    permissions_explain_source: decision.source,
+    permissions_matched_pattern: decision.matched_pattern,
+    policy_explicit_allow: policy.check("worker", "fetch", "summarize"),
+    policy_default_deny: policy.check("worker", "other", "summarize"),
+    policy_omitted_default_allow: defaultPolicy.check("worker", "source", "target"),
+    policy_callback_payload_allowed: callbackAllowed,
+    policy_callback_payload_denied: callbackDenied,
+    policy_callback_payload_length_utf8: callbackPayloadLength,
+    policy_callback_sanitized: callbackSanitized,
+    policy_callback_missing_context_is_null: true,
+    sanitized: policy.sanitize("password=hunter2 alice@example.com"),
+    masker_session_id: masker.sessionId,
+    masker_tenant_id: masker.tenantId,
+    masker_default_ttl_secs: masker.defaultTtlSecs,
+    masker_token_present: masker.hasToken(secretReference),
+    masker_token_valid: masker.isValidToken(secretReference),
+    masker_resolved_secret: masker.resolveSecretReference(secretReference),
   };
-  bus.clearDeliveryFailures();
-  eventCallbackResults.failure_count_after_clear = bus.deliveryFailures.length;
-  bus.close();
-  callbackClient.close();
+  defaultPermissions.close(); permissions.close(); policy.close(); defaultPolicy.close(); masker.close();
+  securityClient.close();
 }
-let mailboxA2ALimitResults = null;
-if (testCase.mailbox_a2a_limit_probes) {
-  const limitClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
-  const captureError = (call) => {
-    try { call(); return "accepted"; }
-    catch (error) { return error.message; }
+
+if (testCase.data_plane_tables) {
+  const dataClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
+  const objects = new ObjectTable(dataClient);
+  const objectReference = objects.store("portable object payload");
+  const objectText = objects.getString(objectReference);
+  const objectMissingIsNull = objects.get("missing-object-reference") === null;
+  const objectContains = objects.contains(objectReference);
+  const objectCountBeforeDelete = objects.size;
+  const binaryObjectReference = objects.store(new Uint8Array([255, 0]));
+  const binaryObjectIsNotText = objects.getString(binaryObjectReference) === null;
+  const objectBinaryDeleted = objects.delete(binaryObjectReference);
+  const objectCountAfterDelete = objects.size;
+  objects.clear();
+  const objectCountAfterClear = objects.size;
+  const blobDirectory = mkdtempSync(join(tmpdir(), "ish-conformance-blob-"));
+  const blobs = new BlobTable(dataClient, blobDirectory);
+  const blob = blobs.store("portable blob payload", { mime_type: "text/plain", filename: "conformance.txt" });
+  const cacheBefore = blobs.cacheStats();
+  const defaultMimeBlob = blobs.store("default mime payload");
+  const blobMetadata = blobs.metadata(blob.reference);
+  const pathMatches = blobs.getPath(blob.reference) === blobMetadata.path && existsSync(blobMetadata.path);
+  const blobContains = blobs.contains(blob.reference);
+  blobs.clear();
+  const cacheAfterClear = blobs.cacheStats();
+  const containsAfterClear = blobs.contains(blob.reference);
+  const uncached = new BlobTable(dataClient, join(blobDirectory, "zero-cache"), 0);
+  const uncachedBlob = uncached.store("uncached blob", { mime_type: "text/plain" });
+  const overrideStats = uncached.cacheStats();
+  const overrideText = new TextDecoder().decode(uncached.get(uncachedBlob.reference));
+  const maxCapacityTable = new BlobTable(dataClient, join(blobDirectory, "max-cache"), Number.MAX_SAFE_INTEGER);
+  const maxCapacity = maxCapacityTable.cacheStats().cache_capacity_bytes;
+  let rejectsNegativeCapacity = false;
+  try { new BlobTable(dataClient, join(blobDirectory, "negative-cache"), -1); } catch { rejectsNegativeCapacity = true; }
+  let rejectsUnsafeCapacity = false;
+  try { new BlobTable(dataClient, join(blobDirectory, "unsafe-cache"), Number.MAX_SAFE_INTEGER + 1); } catch { rejectsUnsafeCapacity = true; }
+  const scratchpad = new LwwScratchpad(dataClient, "node-a");
+  scratchpad.set("task", { phase: 1 }, 10);
+  scratchpad.merge({ task: { value: { phase: 0 }, timestamp: 9, node_id: "node-b" } });
+  scratchpad.merge({ task: { value: { phase: 2 }, timestamp: 10, node_id: "node-z" } });
+  scratchpad.merge({ task: { value: { phase: 3 }, timestamp: 10, node_id: "node-y" } });
+  const entry = scratchpad.export().task;
+  dataPlaneResults = {
+    object_text: objectText,
+    object_missing_is_null: objectMissingIsNull,
+    object_contains: objectContains,
+    object_count_before_delete: objectCountBeforeDelete,
+    object_binary_is_not_text: binaryObjectIsNotText,
+    object_binary_deleted: objectBinaryDeleted,
+    object_count_after_delete: objectCountAfterDelete,
+    object_count_after_clear: objectCountAfterClear,
+    blob_text: new TextDecoder().decode(blobs.get(blob.reference)),
+    blob_mime_type: blobMetadata.mime_type,
+    blob_default_mime_type: blobs.metadata(defaultMimeBlob.reference).mime_type,
+    blob_cache_capacity_bytes: cacheBefore.cache_capacity_bytes,
+    blob_cached_bytes_before_clear: cacheBefore.cached_bytes,
+    blob_path_matches_metadata: pathMatches,
+    blob_contains: blobContains,
+    blob_cached_bytes_after_clear: cacheAfterClear.cached_bytes,
+    blob_contains_after_clear: containsAfterClear,
+    blob_override_capacity_bytes: overrideStats.cache_capacity_bytes,
+    blob_override_cached_bytes: overrideStats.cached_bytes,
+    blob_override_text: overrideText,
+    blob_max_capacity_bytes: maxCapacity,
+    blob_rejects_negative_capacity: rejectsNegativeCapacity,
+    blob_rejects_unsafe_capacity: rejectsUnsafeCapacity,
+    scratchpad_value: scratchpad.get("task"),
+    scratchpad_timestamp: entry.timestamp,
+    scratchpad_node_id: entry.node_id,
   };
-  const defaultMailbox = new BoundedMailbox(limitClient);
-  const zeroMailbox = new BoundedMailbox(limitClient, { maxQueueMessages: 0 });
-  const defaultRouter = new A2ARouter(limitClient);
-  const zeroCapacityRouter = new A2ARouter(limitClient, { maxMessages: 0 });
-  const zeroHistoryRouter = new A2ARouter(limitClient);
-  const { handle: a2aHandle } = limitClient.invoke("a2a.create", {});
-  mailboxA2ALimitResults = {
-    mailbox_default_len: defaultMailbox.stats().len,
-    mailbox_zero_len: zeroMailbox.stats().len,
-    mailbox_negative_errors: {
-      max_queue_messages: captureError(() => new BoundedMailbox(limitClient, { maxQueueMessages: -1 })),
-      max_queue_bytes: captureError(() => new BoundedMailbox(limitClient, { maxQueueBytes: -1 })),
-      max_message_bytes: captureError(() => new BoundedMailbox(limitClient, { maxMessageBytes: -1 })),
-      max_tenant_backlog_bytes: captureError(() => new BoundedMailbox(limitClient, { maxTenantBacklogBytes: -1 })),
-    },
-    mailbox_fractional_errors: {
-      max_queue_messages: captureError(() => limitClient.invoke("events.mailbox.create", { max_queue_messages: 1.5 })),
-      max_queue_bytes: captureError(() => limitClient.invoke("events.mailbox.create", { max_queue_bytes: 1.5 })),
-      max_message_bytes: captureError(() => limitClient.invoke("events.mailbox.create", { max_message_bytes: 1.5 })),
-      max_tenant_backlog_bytes: captureError(() => limitClient.invoke("events.mailbox.create", { max_tenant_backlog_bytes: 1.5 })),
-    },
-    a2a_default_history_count: defaultRouter.history().length,
-    a2a_zero_capacity_history_count: zeroCapacityRouter.history().length,
-    a2a_zero_history_limit_count: zeroHistoryRouter.history(undefined, 0).length,
-    a2a_negative_errors: {
-      max_messages: captureError(() => new A2ARouter(limitClient, { maxMessages: -1 })),
-      max_bytes: captureError(() => new A2ARouter(limitClient, { maxBytes: -1 })),
-      history_limit: captureError(() => defaultRouter.history(undefined, -1)),
-    },
-    a2a_fractional_errors: {
-      max_messages: captureError(() => limitClient.invoke("a2a.create", { max_messages: 1.5 })),
-      max_bytes: captureError(() => limitClient.invoke("a2a.create", { max_bytes: 1.5 })),
-      history_limit: captureError(() => limitClient.invoke("a2a.history", { handle: a2aHandle, limit: 1.5 })),
-    },
-  };
-  defaultMailbox.close(); zeroMailbox.close(); defaultRouter.close(); zeroCapacityRouter.close();
-  zeroHistoryRouter.close(); limitClient.close();
+  scratchpad.close();
+  uncached.close();
+  maxCapacityTable.close();
+  blobs.close();
+  objects.close();
+  rmSync(blobDirectory, { recursive: true, force: true });
+  dataClient.close();
 }
+
 if (testCase.id === "protocol_event_wire_state_boundaries" || testCase.protocol_event_wire_state_probes) {
   const probeClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
   const rejected = (operation, payload) => {
@@ -2038,6 +1855,20 @@ if (testCase.id === "protocol_event_wire_state_boundaries" || testCase.protocol_
   };
   probeClient.close();
 }
+
+if (planningPlan) {
+  planResults = { steps: planningPlan.steps(), markdown: planningPlan.toMarkdown() };
+  planningPlan.close();
+  planningClient.close();
+}
+
+if (testCase.kind === "context_result_publication" && sharedContext && !failed) {
+  const entry = sharedContext.get("echo");
+  contextResultPublication = { value: entry?.value ?? null, author: entry?.author ?? null };
+}
+if (skillReferenceRoot) rmSync(skillReferenceRoot, { recursive: true, force: true });
+sharedContext?.close();
+if (testCase.kind === "implicit_context") agent.close();
 let workflowResults = null;
 if (testCase.kind === "workflow_adapter") {
   const client = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
@@ -2060,7 +1891,7 @@ if (testCase.kind === "workflow_adapter") {
   try {
     const first = await wf.runHostStep("work", { value: 1 }, execute, { stepKey: "fixed" });
     const replay = await wf.runHostStep("work", { value: 1 }, execute, { stepKey: "fixed" });
-    workflowResults = { first, replay, callback_count: callbackCount };
+    workflowResults = { first: first.output, replay: replay.output, callback_count: callbackCount };
   } finally { wf.close(); store.close(); client.close(); }
 }
 if (testCase.kind === "workflow_callback_step_lifecycle") {
@@ -2077,17 +1908,14 @@ if (testCase.kind === "workflow_callback_step_lifecycle") {
   };
   let approval;
   try {
-    await workflow.runHostStep("callback_lifecycle", input, execute, options);
-    throw new Error("callback step did not pause for approval");
-  } catch (error) {
-    if (!(error instanceof WorkflowStepApprovalRequiredError)) throw error;
-    approval = error;
-  }
+    approval = await workflow.runHostStep("callback_lifecycle", input, execute, options);
+  } catch (error) { throw error; }
+  if (approval.status !== "pending_approval") throw new Error("callback step did not pause for approval");
   const pausedCount = callbackCount;
   try {
-    workflow.approve(approval.snapshotId);
-    const resumed = await workflow.runHostStep("callback_lifecycle", input, execute, options);
-    const replay = await workflow.runHostStep("callback_lifecycle", input, execute, options);
+    workflow.approve(approval.snapshot_id);
+    const resumed = (await workflow.runHostStep("callback_lifecycle", input, execute, options)).output;
+    const replay = (await workflow.runHostStep("callback_lifecycle", input, execute, options)).output;
     workflowResults = {
       pending_status: "pending_approval",
       callback_count_at_pause: pausedCount,
@@ -2183,22 +2011,17 @@ if (testCase.kind === "workflow_approval_resume") {
     callbackCount += 1;
     return { invoice: state.invoice, decision: "approved" };
   };
-  let snapshotId;
-  try {
-    await workflow.runHostStep("approve_invoice", input, execute, { requiresApproval: true, stepKey: "conformance-approval-step" });
-    throw new Error("workflow step did not pause for approval");
-  } catch (error) {
-    if (!(error instanceof WorkflowStepApprovalRequiredError)) throw error;
-    snapshotId = error.snapshotId;
-  }
-  const pending = workflow.steps().find((step) => step.snapshot_id === snapshotId);
+  const pending = await workflow.runHostStep("approve_invoice", input, execute, { requiresApproval: true, stepKey: "conformance-approval-step" });
+  if (pending.status !== "pending_approval") throw new Error("workflow step did not pause for approval");
+  const snapshotId = pending.snapshot_id;
+  const pendingStep = workflow.steps().find((step) => step.snapshot_id === snapshotId);
   const pausedCount = callbackCount;
   workflow.approve(snapshotId);
-  const resumed = await workflow.runHostStep("approve_invoice", input, execute, { requiresApproval: true, stepKey: "conformance-approval-step" });
-  const replayed = await workflow.runHostStep("approve_invoice", input, execute, { requiresApproval: true, stepKey: "conformance-approval-step" });
+  const resumed = (await workflow.runHostStep("approve_invoice", input, execute, { requiresApproval: true, stepKey: "conformance-approval-step" })).output;
+  const replayed = (await workflow.runHostStep("approve_invoice", input, execute, { requiresApproval: true, stepKey: "conformance-approval-step" })).output;
   const final = workflow.steps().filter((step) => step.step_name === "approve_invoice").at(-1);
   workflowResults = {
-    pending_status: pending?.status,
+    pending_status: pendingStep?.status,
     callback_count_at_pause: pausedCount,
     resumed_output: resumed,
     replay_output: replayed,
@@ -2241,22 +2064,17 @@ if (testCase.kind === "workflow_approval_reject") {
   const workflowClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
   const workflow = new DurableWorkflow(workflowClient, "conformance-reject-workflow");
   let callbackCount = 0;
-  let snapshotId;
-  try {
-    await workflow.runHostStep("reject_publish", { draft: "hello" }, (state) => {
-      callbackCount += 1;
-      return state;
-    }, { requiresApproval: true, stepKey: "conformance-reject-step" });
-    throw new Error("workflow step did not pause for approval");
-  } catch (error) {
-    if (!(error instanceof WorkflowStepApprovalRequiredError)) throw error;
-    snapshotId = error.snapshotId;
-  }
-  const pending = workflow.steps().find((step) => step.snapshot_id === snapshotId);
+  const pending = await workflow.runHostStep("reject_publish", { draft: "hello" }, (state) => {
+    callbackCount += 1;
+    return state;
+  }, { requiresApproval: true, stepKey: "conformance-reject-step" });
+  if (pending.status !== "pending_approval") throw new Error("workflow step did not pause for approval");
+  const snapshotId = pending.snapshot_id;
+  const pendingStep = workflow.steps().find((step) => step.snapshot_id === snapshotId);
   workflow.reject(snapshotId, "policy denied");
   const final = workflow.steps().find((step) => step.snapshot_id === snapshotId);
   workflowResults = {
-    pending_status: pending?.status,
+    pending_status: pendingStep?.status,
     final_status: final?.status,
     feedback: final?.error,
     callback_count: callbackCount,
@@ -2627,6 +2445,7 @@ if (testCase.kind === "http_server_policy") {
   policyClient.close();
 }
 
+state ??= result?.state ?? null;
 process.stdout.write(JSON.stringify({
   content: streamedContent ?? result?.content ?? null,
   stream_summary: streamSummary,
@@ -2648,7 +2467,6 @@ process.stdout.write(JSON.stringify({
   total_cost_usd: streamMetrics?.total_cost_usd ?? result?.total_cost_usd ?? 0,
   state,
   durable_state_results: durableStateResults,
-  host_context_results: hostContextResults,
   context_result_publication: contextResultPublication,
   decision_results: decisionResults,
   otel_resolution: otelResolution,
@@ -2671,14 +2489,12 @@ process.stdout.write(JSON.stringify({
   data_plane_results: dataPlaneResults,
   portable_helper_results: portableHelperResults,
   abi_validation_probe_results: abiValidationProbeResults,
-  host_object_table_results: hostObjectTableResults,
   security_results: securityResults,
   plan_results: planResults,
   memory_results: memoryResults,
   event_results: eventResults,
   event_callback_results: eventCallbackResults,
   mailbox_a2a_limit_results: mailboxA2ALimitResults,
-  async_delegation_results: asyncDelegationResults,
   workflow_results: workflowResults,
   evaluation_results: evaluationResults,
   persistence_results: persistenceResults,

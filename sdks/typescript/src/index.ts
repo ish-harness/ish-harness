@@ -4,14 +4,7 @@ import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { Buffer } from "node:buffer";
-import { randomBytes } from "node:crypto";
 import { createInterface } from "node:readline";
-import {
-  createServer,
-  type IncomingMessage,
-  type Server,
-  type ServerResponse,
-} from "node:http";
 import type { Readable, Writable } from "node:stream";
 import { delimiter, join } from "node:path";
 
@@ -286,8 +279,8 @@ export type HostSubagentHandler = (
 export class HostSubagent {
   readonly name: string;
   readonly description: string;
-  readonly returnDirect: boolean;
-  readonly requiresApproval: boolean;
+  readonly returnDirect: boolean | undefined;
+  readonly requiresApproval: boolean | undefined;
   private readonly execute: HostSubagentHandler;
 
   constructor(options: {
@@ -300,31 +293,8 @@ export class HostSubagent {
     this.name = options.name;
     this.description = options.description;
     this.execute = options.execute;
-    this.returnDirect = options.returnDirect ?? false;
-    this.requiresApproval = options.requiresApproval ?? false;
-  }
-
-  static forAgent(
-    name: string,
-    description: string,
-    child: {
-      run(
-        prompt: string,
-        options?: Partial<AgentOptions>,
-        signal?: AbortSignal,
-      ): Promise<{ content: string }>;
-    },
-    options: { returnDirect?: boolean; requiresApproval?: boolean } = {},
-  ): HostSubagent {
-    return new HostSubagent({
-      name,
-      description,
-      execute: async (task, context, signal) => {
-        const prompt = context ? `${task}\n\n[Context Data]:\n${context}` : task;
-        return (await child.run(prompt, {}, signal)).content;
-      },
-      ...options,
-    });
+    this.returnDirect = options.returnDirect;
+    this.requiresApproval = options.requiresApproval;
   }
 
   toToolDefinition(): ToolDefinition {
@@ -333,8 +303,8 @@ export class HostSubagent {
       host_subagents: [{
         name: this.name,
         description: this.description,
-        return_direct: this.returnDirect,
-        requires_approval: this.requiresApproval,
+        ...(this.returnDirect === undefined ? {} : { return_direct: this.returnDirect }),
+        ...(this.requiresApproval === undefined ? {} : { requires_approval: this.requiresApproval }),
       }],
     });
     return {
@@ -354,9 +324,20 @@ export class HostSubagent {
   }
 }
 
+function encodeAbiJson(value: unknown): string {
+  const encoded = JSON.stringify(value, (_key, item: unknown) => {
+    if (typeof item === "number" && !Number.isFinite(item)) {
+      throw new TypeError("Non-finite numbers cannot be represented by the shared JSON ABI");
+    }
+    return item;
+  });
+  if (encoded === undefined) throw new TypeError("Value is not JSON serializable");
+  return encoded;
+}
+
 function invokeRustOperation<T>(operation: string, payload: JsonObject = {}): T {
   return parseEnvelope<T>(
-    loadNativeAgentAddon().invokeJson(operation, JSON.stringify(payload)),
+    loadNativeAgentAddon().invokeJson(operation, encodeAbiJson(payload)),
   );
 }
 
@@ -365,8 +346,8 @@ function hostSubagentTaskTool(subagents: HostSubagent[]): ToolDefinition {
   const hostDescriptors = subagents.map((subagent) => ({
     name: subagent.name,
     description: subagent.description,
-    return_direct: subagent.returnDirect,
-    requires_approval: subagent.requiresApproval,
+    ...(subagent.returnDirect === undefined ? {} : { return_direct: subagent.returnDirect }),
+    ...(subagent.requiresApproval === undefined ? {} : { requires_approval: subagent.requiresApproval }),
   }));
   const { tool } = invokeRustOperation<{ tool: ToolDefinition }>(
     "subagent.task.schema",
@@ -375,8 +356,6 @@ function hostSubagentTaskTool(subagents: HostSubagent[]): ToolDefinition {
   return {
     ...tool,
     execute: (arguments_, signal) => {
-      if (typeof arguments_ !== "object" || arguments_ === null || Array.isArray(arguments_))
-        throw new TypeError("Subagent task arguments must be an object");
       const normalized = invokeRustOperation<{
         subagent_name: string;
         prompt: string;
@@ -465,6 +444,7 @@ export interface AgentOptions {
   trace_id?: string;
   trace_context?: JsonObject;
   session_id?: string;
+  lifecycle_observers?: LifecycleObserver[];
   /** Shared Rust lifecycle hook. Awaitable for lifecycle events; model_chunk is a non-blocking notification. Return a replacement context to apply mutations. */
   lifecycle?: (
     request: LifecycleRequest,
@@ -522,6 +502,13 @@ export interface LifecycleRequest {
   chunk?: string | null;
 }
 
+export type LifecycleObserver = {
+  kind: "metrics" | "otel_exporter";
+  handle: string;
+  events?: LifecycleRequest["event"][];
+  entity_types?: LifecycleContext["entity_type"][];
+};
+
 export interface LifecycleContext {
   trace_id: string;
   entity_type: "agent" | "model" | "tool" | "subagent" | "workflow";
@@ -555,22 +542,6 @@ export interface ApprovalResumeSession {
   plan: JsonObject;
   revision: number;
   claim_token: string;
-}
-
-export interface ApprovalResumeAction extends JsonObject {
-  id: string;
-  name: string;
-  arguments: JsonObject;
-  intent_id: string;
-  idempotency_key: string;
-}
-
-export interface ApprovalResumeContext {
-  snapshot: JsonObject;
-  plan: JsonObject;
-  history: JsonValue[];
-  environmentDrift: Record<string, [string, string]>;
-  environmentWarning: string | null;
 }
 
 export interface ApprovalRequestAction extends JsonObject {
@@ -618,10 +589,7 @@ export class TransactionalSideEffectSupport {
   constructor(
     private readonly client: IshClient,
     private readonly persistenceHandle: string,
-  ) {
-    if (!persistenceHandle.trim())
-      throw new Error("persistenceHandle is required");
-  }
+  ) {}
 
   async execute<T extends JsonValue>(
     request: TransactionalSideEffectRequest,
@@ -669,13 +637,6 @@ export class TransactionalSideEffectSupport {
       },
     );
     return parseEnvelope<T>(raw);
-  }
-}
-
-export class ApprovalEnvironmentDriftError extends Error {
-  constructor(public readonly drift: Record<string, [string, string]>) {
-    super(`Environmental drift: ${Object.keys(drift).length} files modified.`);
-    this.name = "ApprovalEnvironmentDriftError";
   }
 }
 
@@ -946,7 +907,7 @@ export class IshClient {
     onEvent: (event: StreamEvent) => void,
   ): JsonObject {
     const resultJson = loadNativeAgentAddon().streamAgentSyncJson(
-      JSON.stringify(request),
+      encodeAbiJson(request),
       (eventJson) => onEvent(JSON.parse(eventJson) as StreamEvent),
     );
     return JSON.parse(resultJson) as JsonObject;
@@ -959,7 +920,7 @@ export class IshClient {
     token: bigint,
   ): JsonObject {
     const resultJson = loadNativeAgentAddon().streamAgentSyncCancelableJson(
-      JSON.stringify(request),
+      encodeAbiJson(request),
       (eventJson) => onEvent(JSON.parse(eventJson) as StreamEvent),
       token,
     );
@@ -973,7 +934,7 @@ export class IshClient {
   ): JsonObject {
     return JSON.parse(
       loadNativeAgentAddon().runAgentSyncWithPolicyJson(
-        JSON.stringify(request),
+        encodeAbiJson(request),
         (requestJson) => {
           const policyRequest = JSON.parse(requestJson) as JsonObject;
           const result =
@@ -992,7 +953,7 @@ export class IshClient {
     policy: DataPlanePolicy | DataPlanePolicyEngine,
   ): JsonObject {
     const resultJson = loadNativeAgentAddon().streamAgentSyncWithPolicyJson(
-      JSON.stringify(request),
+      encodeAbiJson(request),
       (eventJson) => onEvent(JSON.parse(eventJson) as StreamEvent),
       (requestJson) => {
         const policyRequest = JSON.parse(requestJson) as JsonObject;
@@ -1014,7 +975,7 @@ export class IshClient {
   ): JsonObject {
     const resultJson =
       loadNativeAgentAddon().streamAgentSyncCancelableWithPolicyJson(
-        JSON.stringify(request),
+        encodeAbiJson(request),
         (eventJson) => onEvent(JSON.parse(eventJson) as StreamEvent),
         (requestJson) => {
           const policyRequest = JSON.parse(requestJson) as JsonObject;
@@ -1077,8 +1038,7 @@ interface PlannedAgentRequest {
 /** Build portable request metadata once in Rust, retaining only host callbacks here. */
 function planAgentRequest(
   prompt: string,
-  merged: AgentOptions,
-  fallbackTools: ToolDefinition[],
+  agentOptions: AgentOptions,
 ): PlannedAgentRequest {
   const {
     name,
@@ -1094,7 +1054,7 @@ function planAgentRequest(
     policy_engine: _policyEngine,
     context_keys,
     ...requestOptions
-  } = merged;
+  } = agentOptions;
   const hostModel =
     model !== null &&
     typeof model === "object" &&
@@ -1110,16 +1070,13 @@ function planAgentRequest(
   const rustSubagents = configuredSubagents.filter(
     (subagent): subagent is SubagentDefinition => !(subagent instanceof HostSubagent),
   );
-  const userTools = (optionTools ?? fallbackTools).filter(
-    (tool) => hostSubagents.length === 0 || tool.name !== "task",
-  );
-  const contextKeys = Array.isArray(context_keys)
-    ? context_keys.filter((key): key is string => typeof key === "string")
-    : [];
+  const userTools = optionTools ?? [];
   const plannerPayload: JsonObject = {
     ...(name === undefined ? {} : { agent_name: name }),
     ...(instructions === undefined ? {} : { instructions }),
-    tools: serializePlannerTools(userTools),
+    ...(optionTools === undefined
+      ? {}
+      : { tools: serializePlannerTools(optionTools) }),
     ...(rustSubagents.length === 0
       ? {}
       : { subagents: rustSubagents as unknown as JsonValue }),
@@ -1129,16 +1086,16 @@ function planAgentRequest(
           host_subagents: hostSubagents.map((subagent) => ({
             name: subagent.name,
             description: subagent.description,
-            return_direct: subagent.returnDirect,
-            requires_approval: subagent.requiresApproval,
+            ...(subagent.returnDirect === undefined ? {} : { return_direct: subagent.returnDirect }),
+            ...(subagent.requiresApproval === undefined ? {} : { requires_approval: subagent.requiresApproval }),
           })),
         }),
-    context_keys: contextKeys,
+    ...(context_keys === undefined ? {} : { context_keys: context_keys as unknown as JsonValue }),
     ...(context === undefined
       ? {}
       : {
           context_handle: contextHandleForAgent(context),
-          ...contextRequestPlanMetadata(context, contextKeys),
+          ...contextRequestPlanMetadata(context),
         }),
     ...(skillCatalog === undefined
       ? {}
@@ -1223,12 +1180,10 @@ function hostSubagentTaskCallback(
   const descriptors = subagents.map((subagent) => ({
     name: subagent.name,
     description: subagent.description,
-    return_direct: subagent.returnDirect,
-    requires_approval: subagent.requiresApproval,
+    ...(subagent.returnDirect === undefined ? {} : { return_direct: subagent.returnDirect }),
+    ...(subagent.requiresApproval === undefined ? {} : { requires_approval: subagent.requiresApproval }),
   }));
   return (arguments_, signal) => {
-    if (typeof arguments_ !== "object" || arguments_ === null || Array.isArray(arguments_))
-      throw new TypeError("Subagent arguments must be an object");
     const normalized = invokeRustOperation<{
       subagent_name: string;
       prompt: string;
@@ -1245,90 +1200,48 @@ function hostSubagentTaskCallback(
 }
 
 export class Agent {
-  private readonly options: AgentOptions;
   private addon?: NativeAgentAddon;
-  private implicitContext?: ContextStore;
-  private closed = false;
 
-  constructor(options: AgentOptions = {}) {
-    this.options = { ...options };
-    for (const definition of options.tools ?? []) {
-      if (!definition.name.trim())
-        throw new TypeError("Tool name must not be empty");
-      if (!definition.operation && !definition.execute) {
-        throw new TypeError(
-          `Tool '${definition.name}' requires either a Rust operation or an execute callback`,
-        );
-      }
-    }
-  }
+  constructor() {}
 
   async run(
     prompt: string,
-    options: Partial<AgentOptions> = {},
+    options: AgentOptions = {},
     signal?: AbortSignal,
   ): Promise<AgentResult> {
-    this.ensureOpen();
     if (signal?.aborted)
       throw (
         signal.reason ??
         new DOMException("The operation was aborted", "AbortError")
       );
-    const merged = { ...this.options, ...options } as AgentOptions;
-    const resolvedContext = this.resolveContext(
-      merged.context,
-      merged.pass_by_reference ?? false,
-    );
-    if (resolvedContext === undefined) delete merged.context;
-    else merged.context = resolvedContext;
-    const planned = planAgentRequest(
-      prompt,
-      merged,
-      options.tools ?? this.options.tools ?? [],
-    );
+    const planned = planAgentRequest(prompt, options);
     const { request, tools, hostModel } = planned;
     const addon = this.getAddon();
-    const lifecycle = options.lifecycle ?? this.options.lifecycle;
-    const policyEngine = options.policy_engine ?? this.options.policy_engine;
+    const lifecycle = options.lifecycle;
+    const policyEngine = options.policy_engine;
     const lifecycleDispatcher = lifecycle
       ? async (json: string) => {
           const request = JSON.parse(json) as LifecycleRequest;
-          if (request.event === "model_chunk") {
-            try {
-              const notification = lifecycle(request);
-              if (
-                notification != null &&
-                typeof (notification as Promise<unknown>).then === "function"
-              ) {
-                void Promise.resolve(notification).catch(() => undefined);
-              }
-            } catch {
-              // Rust chunk notifications are best-effort and cannot fail a run.
-            }
-            return "null";
+          let changed: void | LifecycleContext;
+          try {
+            changed = await lifecycle(request);
+          } catch (error) {
+            // Rust treats streamed model chunks as best-effort notifications.
+            // Consume rejected promises at the JS/FFI boundary as well.
+            if (request.event === "model_chunk") return "null";
+            throw error;
           }
-          const changed = await lifecycle(request);
           return changed == null ? "null" : JSON.stringify(changed);
         }
       : undefined;
     const policyDispatcher = policyEngine
       ? async (json: string) => {
-          try {
-            const decision = await awaitPolicyCallback(
-              policyEngine,
-              JSON.parse(json) as JsonObject,
-              signal,
-            );
-            return JSON.stringify(decision) ?? "null";
-          } catch (error) {
-            if (signal?.aborted)
-              throw new Error("StreamCancelled: execution cancelled", {
-                cause: signal.reason,
-              });
-            throw new DataPlanePolicyError("Custom policy callback failed", {
-              cause: error,
-            });
-          }
+          const decision = await awaitPolicyCallback(
+            policyEngine,
+            JSON.parse(json) as JsonObject,
+            signal,
+          );
+          return JSON.stringify(decision) ?? "null";
         }
       : undefined;
     const modelDispatcher = hostModel
@@ -1337,7 +1250,7 @@ export class Agent {
     const resultJson =
       modelDispatcher
         ? await addon.runAgentJsonWithModelCallback(
-            JSON.stringify(request),
+            encodeAbiJson(request),
             modelDispatcher,
             tools.size === 0 ? undefined : createToolDispatcher(tools, signal),
             policyDispatcher,
@@ -1346,14 +1259,14 @@ export class Agent {
           )
         : lifecycleDispatcher || policyDispatcher
         ? await addon.runAgentJsonWithCallbacks(
-            JSON.stringify(request),
+            encodeAbiJson(request),
             createToolDispatcher(tools, signal),
             policyDispatcher,
             lifecycleDispatcher,
             signal,
           )
         : await addon.runAgentJson(
-            JSON.stringify(request),
+            encodeAbiJson(request),
             createToolDispatcher(tools, signal),
             signal,
           );
@@ -1363,10 +1276,9 @@ export class Agent {
   /** Stream native runner events as an async iterable. Pass an AbortSignal to cancel cooperatively. */
   stream(
     prompt: string,
-    options: Partial<AgentOptions> = {},
+    options: AgentOptions = {},
     signal?: AbortSignal,
   ): AsyncIterable<StreamEvent> {
-    this.ensureOpen();
     if (signal?.aborted) {
       const cancelledQueue = new AsyncEventQueue<StreamEvent>();
       cancelledQueue.fail(
@@ -1375,18 +1287,7 @@ export class Agent {
       );
       return cancelledQueue;
     }
-    const merged = { ...this.options, ...options } as AgentOptions;
-    const resolvedContext = this.resolveContext(
-      merged.context,
-      merged.pass_by_reference ?? false,
-    );
-    if (resolvedContext === undefined) delete merged.context;
-    else merged.context = resolvedContext;
-    const planned = planAgentRequest(
-      prompt,
-      merged,
-      options.tools ?? this.options.tools ?? [],
-    );
+    const planned = planAgentRequest(prompt, options);
     const { request, tools, hostModel } = planned;
     const queue = new AsyncEventQueue<StreamEvent>();
     if (signal?.aborted) {
@@ -1396,8 +1297,8 @@ export class Agent {
       );
     } else {
       const addon = this.getAddon();
-      const lifecycle = options.lifecycle ?? this.options.lifecycle;
-      const policyEngine = options.policy_engine ?? this.options.policy_engine;
+      const lifecycle = options.lifecycle;
+      const policyEngine = options.policy_engine;
       const onEvent = (eventJson: string) => {
         try {
           queue.push(JSON.parse(eventJson) as StreamEvent);
@@ -1408,42 +1309,26 @@ export class Agent {
       const lifecycleDispatcher = lifecycle
         ? async (json: string) => {
             const request = JSON.parse(json) as LifecycleRequest;
-            if (request.event === "model_chunk") {
-              try {
-                const notification = lifecycle(request);
-                if (
-                  notification != null &&
-                  typeof (notification as Promise<unknown>).then === "function"
-                ) {
-                  void Promise.resolve(notification).catch(() => undefined);
-                }
-              } catch {
-                // Rust chunk notifications are best-effort and cannot fail a run.
-              }
-              return "null";
+            let changed: void | LifecycleContext;
+            try {
+              changed = await lifecycle(request);
+            } catch (error) {
+              // Rust treats streamed model chunks as best-effort notifications.
+              // Consume rejected promises at the JS/FFI boundary as well.
+              if (request.event === "model_chunk") return "null";
+              throw error;
             }
-            const changed = await lifecycle(request);
             return changed == null ? "null" : JSON.stringify(changed);
           }
         : undefined;
       const policyDispatcher = policyEngine
         ? async (json: string) => {
-            try {
-              const decision = await awaitPolicyCallback(
-                policyEngine,
-                JSON.parse(json) as JsonObject,
-                signal,
-              );
-              return JSON.stringify(decision) ?? "null";
-            } catch (error) {
-              if (signal?.aborted)
-                throw new Error("StreamCancelled: execution cancelled", {
-                  cause: signal.reason,
-                });
-              throw new DataPlanePolicyError("Custom policy callback failed", {
-                cause: error,
-              });
-            }
+            const decision = await awaitPolicyCallback(
+              policyEngine,
+              JSON.parse(json) as JsonObject,
+              signal,
+            );
+            return JSON.stringify(decision) ?? "null";
           }
         : undefined;
       const modelDispatcher = hostModel
@@ -1451,7 +1336,7 @@ export class Agent {
         : undefined;
       const running = modelDispatcher
         ? addon.streamAgentJsonWithModelCallback(
-            JSON.stringify(request),
+            encodeAbiJson(request),
             modelDispatcher,
             tools.size === 0 ? undefined : createToolDispatcher(tools, signal),
             onEvent,
@@ -1461,7 +1346,7 @@ export class Agent {
           )
         : lifecycleDispatcher || policyDispatcher
           ? addon.streamAgentJsonWithCallbacks(
-              JSON.stringify(request),
+              encodeAbiJson(request),
               createToolDispatcher(tools, signal),
               onEvent,
               policyDispatcher,
@@ -1469,7 +1354,7 @@ export class Agent {
               signal,
             )
           : addon.streamAgentJson(
-              JSON.stringify(request),
+              encodeAbiJson(request),
               createToolDispatcher(tools, signal),
               onEvent,
               signal,
@@ -1482,37 +1367,7 @@ export class Agent {
     return queue;
   }
 
-  /** Release the Agent-owned implicit context, if one was created. Explicit contexts remain caller-owned. */
-  close(): void {
-    if (this.closed) return;
-    this.implicitContext?.close();
-    this.closed = true;
-  }
-
-  private resolveContext(
-    explicitContext: ContextStore | undefined,
-    passByReference: boolean,
-  ): ContextStore | undefined {
-    if (explicitContext) return explicitContext;
-    if (!passByReference) return undefined;
-    if (!this.implicitContext) {
-      const client: Pick<IshClient, "invoke"> = {
-        invoke: <T = JsonValue>(operation: string, payload: JsonObject = {}) =>
-          parseEnvelope<T>(
-            loadNativeAgentAddon().invokeJson(
-              operation,
-              JSON.stringify(payload),
-            ),
-          ),
-      };
-      this.implicitContext = new ContextStore(client);
-    }
-    return this.implicitContext;
-  }
-
-  private ensureOpen(): void {
-    if (this.closed) throw new Error("Agent is closed");
-  }
+  close(): void {}
 
   private getAddon(): NativeAgentAddon {
     if (this.addon) return this.addon;
@@ -1545,18 +1400,10 @@ function loadNativeAgentAddon(): NativeAgentAddon {
 
 /** Shared Rust-backed snapshot planning and claim helpers for approval resume. */
 export class ApprovalResumeSupport {
-  private readonly sideEffects: TransactionalSideEffectSupport;
-
   constructor(
     private readonly client: IshClient,
     private readonly persistenceHandle: string,
   ) {
-    if (!persistenceHandle.trim())
-      throw new Error("persistenceHandle is required");
-    this.sideEffects = new TransactionalSideEffectSupport(
-      client,
-      persistenceHandle,
-    );
   }
 
   begin(
@@ -1578,175 +1425,34 @@ export class ApprovalResumeSupport {
     });
   }
 
-  saveProgress(session: ApprovalResumeSession, history: JsonValue[]): void {
-    const result = this.client.invoke<{
-      saved: boolean;
-      revision?: number;
-      snapshot?: JsonObject | null;
-    }>(
+  saveProgress(session: ApprovalResumeSession, history: JsonValue[]): JsonObject {
+    return this.client.invoke(
       "approval.resume.save_progress",
       {
         handle: this.persistenceHandle,
         snapshot_id: session.plan["snapshot_id"] as string,
         expected_revision: session.revision,
         claim_token: session.claim_token,
-        approved: session.plan["approved"] !== false,
+        ...(typeof session.plan["approved"] === "boolean"
+          ? { approved: session.plan["approved"] }
+          : {}),
         history,
       },
     );
-    if (!result.saved || result.revision === undefined)
-      throw new Error("Approval snapshot changed or resume claim was lost");
-    if (!result.snapshot)
-      throw new Error("Rust approval progress response omitted the saved snapshot");
-    session.revision = result.revision;
-    session.snapshot = result.snapshot;
   }
 
   finish(
     session: ApprovalResumeSession,
-    status: "completed" | "uncertain" = "completed",
-  ): void {
-    this.settle(session, status === "completed" ? "completed" : "failed");
-  }
-
-  private executeIrreversibleAction(
-    action: ApprovalResumeAction,
-    execute: (action: ApprovalResumeAction) => unknown | Promise<unknown>,
-  ): Promise<string> {
-    return this.sideEffects.execute<string>(
-      {
-        intent_id: action.intent_id,
-        step_id: action.id,
-        idempotency_key: action.idempotency_key,
-        tool_name: action.name,
-        arguments: action.arguments,
-        capability_tier: "Neither",
-      },
-      async () => String(await execute(action)),
-    );
-  }
-
-  private settle(
-    session: ApprovalResumeSession,
-    outcome: "completed" | "failed" | "approval_required",
-    extra: JsonObject = {},
-  ): void {
-    this.client.invoke("approval.resume.settle", {
+    status?: "completed" | "uncertain",
+  ): JsonObject {
+    return this.client.invoke("approval.resume.finish", {
       handle: this.persistenceHandle,
       snapshot_id: session.plan["snapshot_id"] as string,
       claim_token: session.claim_token,
-      outcome,
-      ...extra,
+      ...(status === undefined ? {} : { status }),
     });
   }
 
-  /** Resume a paused run, using host callbacks only for approved tool actions and continuation. */
-  async resume<T>(
-    snapshotId: string,
-    options: {
-      expectedRevision?: number;
-      approved?: boolean;
-      feedback?: string;
-      executeAction?: (
-        action: ApprovalResumeAction,
-      ) => unknown | Promise<unknown>;
-      continueRun: (context: ApprovalResumeContext) => T | Promise<T>;
-      verifyEnvironment?: boolean;
-      onDrift?: "warn" | "ignore" | "raise";
-      baseDir?: string;
-    },
-  ): Promise<T> {
-    const inspection = this.client.invoke<{
-      snapshot: JsonObject;
-      revision: number;
-      drift: Record<string, [string, string]>;
-      warning: string | null;
-      blocked: boolean;
-    }>("approval.resume.inspect", {
-      handle: this.persistenceHandle,
-      snapshot_id: snapshotId,
-      ...(options.verifyEnvironment === undefined
-        ? {}
-        : { verify_environment: options.verifyEnvironment }),
-      ...(options.onDrift === undefined ? {} : { on_drift: options.onDrift }),
-      ...(options.baseDir === undefined ? {} : { base_dir: options.baseDir }),
-    });
-    if (inspection.blocked)
-      throw new ApprovalEnvironmentDriftError(inspection.drift);
-    const session = this.begin(snapshotId, {
-      expectedRevision: options.expectedRevision ?? inspection.revision,
-      ...(options.approved === undefined ? {} : { approved: options.approved }),
-      ...(options.feedback === undefined ? {} : { feedback: options.feedback }),
-    });
-    let history: JsonValue[] | undefined;
-    try {
-      const actionResults: JsonValue[] = [];
-      for (const actionValue of (session.plan["actions"] ??
-        []) as JsonValue[]) {
-        const action = actionValue as ApprovalResumeAction;
-        if (options.executeAction) {
-          actionResults.push({
-            id: action.id,
-            content: await this.executeIrreversibleAction(
-              action,
-              options.executeAction,
-            ),
-          });
-        }
-      }
-      const historyResult = this.client.invoke<{ history: JsonValue[] }>(
-        "approval.resume.history",
-        {
-          history: session.plan["history"] ?? [],
-          ...(inspection.warning ? { warning: inspection.warning } : {}),
-          actions: session.plan["actions"] ?? [],
-          action_results: actionResults,
-        },
-      );
-      history = historyResult.history;
-      this.saveProgress(session, history);
-      const result = await options.continueRun({
-        snapshot: session.snapshot,
-        plan: session.plan,
-        history,
-        environmentDrift: inspection.drift,
-        environmentWarning: inspection.warning,
-      });
-      this.settle(session, "completed");
-      return result;
-    } catch (error) {
-      if (error instanceof ApprovalRequiredError) {
-        try {
-          this.settle(session, "approval_required", {
-            previous_snapshot_id: snapshotId,
-            ...(error.snapshotId
-              ? { next_snapshot_id: error.snapshotId }
-              : {}),
-            trace_id:
-              (session.plan["trace_id"] as string | undefined) ?? "tr_default",
-            history: error.history ?? history ?? [],
-            action: error.action,
-            source_data: error.sourceData,
-            inherited_source_data: error.inheritedSourceData,
-          });
-        } catch (persistError) {
-          try {
-            this.settle(session, "failed");
-          } catch {
-            /* Preserve the persistence failure. */
-          }
-          throw persistError;
-        }
-        throw error;
-      }
-      try {
-        this.settle(session, "failed");
-      } catch {
-        /* Preserve the original callback or continuation failure. */
-      }
-      throw error;
-    }
-  }
 }
 
 export interface SubagentTaskPreparation {
@@ -1827,7 +1533,6 @@ export class SkillCatalog {
   }
 
   register(name: string, description: string, content: string): void {
-    this.ensureOpen();
     this.client.invoke("skills.register", {
       handle: this.handle,
       name,
@@ -1840,7 +1545,6 @@ export class SkillCatalog {
     loaded: string[];
     diagnostics: Array<[string, string]>;
   } {
-    this.ensureOpen();
     return this.client.invoke("skills.add_search_path", {
       handle: this.handle,
       path,
@@ -1848,7 +1552,6 @@ export class SkillCatalog {
   }
 
   remove(name: string): boolean {
-    this.ensureOpen();
     return this.client.invoke<{ removed: boolean }>("skills.remove", {
       handle: this.handle,
       name,
@@ -1856,7 +1559,6 @@ export class SkillCatalog {
   }
 
   get(name: string): string | undefined {
-    this.ensureOpen();
     const result = this.client.invoke<{ content?: string | null }>(
       "skills.get",
       { handle: this.handle, name },
@@ -1865,7 +1567,6 @@ export class SkillCatalog {
   }
 
   list(): Array<[string, string]> {
-    this.ensureOpen();
     return this.client.invoke<{ skills: Array<[string, string]> }>(
       "skills.list",
       { handle: this.handle },
@@ -1873,7 +1574,6 @@ export class SkillCatalog {
   }
 
   search(query: string, limit?: number): string[] {
-    this.ensureOpen();
     return this.client.invoke<{ skills: string[] }>("skills.search", {
       handle: this.handle,
       query,
@@ -1882,7 +1582,6 @@ export class SkillCatalog {
   }
 
   catalogPrompt(maxItems?: number, catalogFormat?: string): string {
-    this.ensureOpen();
     return this.client.invoke<{ prompt: string }>("skills.prompt", {
       handle: this.handle,
       ...(maxItems === undefined ? {} : { max_items: maxItems }),
@@ -1891,7 +1590,6 @@ export class SkillCatalog {
   }
 
   agentTools(options: { maxActive?: number | null } = {}): ToolDefinition[] {
-    this.ensureOpen();
     return bindRustOperationTools(
       this.client,
       this.client.invoke<{ tools: ToolDefinition[] }>("skills.agent_tools", {
@@ -1903,20 +1601,15 @@ export class SkillCatalog {
 
   /** Internal run binding used by Agent to share this catalog with Rust. */
   handleForAgent(): string {
-    this.ensureOpen();
     return this.handle;
   }
 
   /** Bind a Rust or host callback tool to this catalog's progressive activation state. */
   bindTool(tool: ToolDefinition, skillName: string): ToolDefinition {
-    this.ensureOpen();
-    if (!skillName.trim()) throw new TypeError("skillName must not be blank");
-    if (this.get(skillName) === undefined) throw new Error(`Skill '${skillName}' not found`);
     return { ...tool, requires_skill: skillName, skill_catalog_handle: this.handle };
   }
 
   activateCurrent(name: string, maxActive?: number | null): SkillActivation {
-    this.ensureOpen();
     return this.client.invoke("skills.activate", {
       handle: this.handle,
       name,
@@ -1925,14 +1618,12 @@ export class SkillCatalog {
   }
 
   activeSkills(): string[] {
-    this.ensureOpen();
     return this.client.invoke<{ active_skills: string[] }>("skills.active", {
       handle: this.handle,
     }).active_skills;
   }
 
   deactivateCurrent(name: string): string[] {
-    this.ensureOpen();
     return this.client.invoke<{ active_skills: string[] }>(
       "skills.deactivate",
       {
@@ -1950,7 +1641,6 @@ export class SkillCatalog {
       maxActive?: number | null;
     } = {},
   ): { active_skills: string[]; evicted: string[] } {
-    this.ensureOpen();
     return this.client.invoke("skills.activation.transition", {
       active_skills: activeSkills,
       skill_name: skillName,
@@ -1965,7 +1655,6 @@ export class SkillCatalog {
     activeSkills: string[],
     maxActive?: number | null,
   ): SkillActivation {
-    this.ensureOpen();
     return this.client.invoke<SkillActivation>("skills.activate_stateless", {
       handle: this.handle,
       name,
@@ -1985,11 +1674,10 @@ export class SkillCatalog {
     });
   }
 
-  listFiles(skillDirectory: string, subdirectory = "references"): string[] {
-    this.ensureOpen();
+  listFiles(skillDirectory: string, subdirectory?: string): string[] {
     return this.client.invoke<{ files: string[] }>("skills.list_files", {
       skill_dir: skillDirectory,
-      subdir: subdirectory,
+      ...(subdirectory === undefined ? {} : { subdir: subdirectory }),
     }).files;
   }
 
@@ -1998,7 +1686,6 @@ export class SkillCatalog {
     skillName: string,
     relativePath: string,
   ): string {
-    this.ensureOpen();
     return this.client.invoke<{ content: string }>("skills.read_reference", {
       skill_dir: skillDirectory,
       skill_name: skillName,
@@ -2007,7 +1694,6 @@ export class SkillCatalog {
   }
 
   parseMarkdown(content: string): { frontmatter: JsonObject; body: string } {
-    this.ensureOpen();
     return this.client.invoke<{ frontmatter: JsonObject; body: string }>(
       "skills.parse_markdown",
       { content },
@@ -2020,9 +1706,6 @@ export class SkillCatalog {
     this.closed = true;
   }
 
-  private ensureOpen(): void {
-    if (this.closed) throw new Error("SkillCatalog is closed");
-  }
 }
 
 export interface MemoryEntry extends JsonObject {
@@ -2065,7 +1748,6 @@ export class MemoryStore {
   }
 
   store(key: string, content: string, scope?: string): void {
-    this.ensureOpen();
     this.client.invoke("memory.store", {
       handle: this.handle,
       key,
@@ -2075,7 +1757,6 @@ export class MemoryStore {
   }
 
   get(key: string, scope?: string): string | undefined {
-    this.ensureOpen();
     const result = this.client.invoke<{ value?: string | null }>("memory.get", {
       handle: this.handle,
       key,
@@ -2088,7 +1769,6 @@ export class MemoryStore {
     query: string,
     scope?: string,
   ): { entries: MemoryEntry[]; promptBlock: string } {
-    this.ensureOpen();
     const result = this.client.invoke<{
       results: MemoryEntry[];
       prompt_block: string;
@@ -2101,7 +1781,6 @@ export class MemoryStore {
   }
 
   recallFormatted(query: string, scope?: string): string {
-    this.ensureOpen();
     return this.client.invoke<{ text: string }>("memory.recall", {
       handle: this.handle,
       query,
@@ -2110,14 +1789,12 @@ export class MemoryStore {
   }
 
   systemPromptBlock(): string {
-    this.ensureOpen();
     return this.client.invoke<{ prompt_block: string }>("memory.prompt", {
       handle: this.handle,
     }).prompt_block;
   }
 
   agentTools(): ToolDefinition[] {
-    this.ensureOpen();
     return bindRustOperationTools(
       this.client,
       this.client.invoke<{ tools: ToolDefinition[] }>("memory.agent_tools", {
@@ -2127,7 +1804,6 @@ export class MemoryStore {
   }
 
   clear(): void {
-    this.ensureOpen();
     this.client.invoke("memory.clear", { handle: this.handle });
   }
 
@@ -2137,14 +1813,11 @@ export class MemoryStore {
     this.closed = true;
   }
 
-  private ensureOpen(): void {
-    if (this.closed) throw new Error("MemoryStore is closed");
-  }
 }
 
 /** Context storage and progressive document retrieval backed by Rust. */
 const contextStoreHandles = new WeakMap<object, string>();
-const contextStoreAgentMetadata = new WeakMap<ContextStore, (keys: string[]) => JsonObject>();
+const contextStoreAgentMetadata = new WeakMap<ContextStore, () => JsonObject>();
 
 export interface ContextEntry {
   key: string;
@@ -2155,26 +1828,9 @@ export interface ContextEntry {
   revision: number;
 }
 
-function isPortableContextValue(value: unknown, ancestors = new Set<object>()): value is JsonValue {
-  if (value === null || typeof value === "string" || typeof value === "boolean")
-    return true;
-  if (typeof value === "number") return Number.isFinite(value);
-  if (typeof value !== "object") return false;
-  if (ancestors.has(value)) return false;
-  const prototype = Object.getPrototypeOf(value);
-  if (!Array.isArray(value) && prototype !== Object.prototype && prototype !== null)
-    return false;
-  ancestors.add(value);
-  const values = Array.isArray(value) ? value : Object.values(value);
-  const portable = values.every((item) => isPortableContextValue(item, ancestors));
-  ancestors.delete(value);
-  return portable;
-}
-
 export class ContextStore {
   private readonly handle: string;
   private readonly storageDirectory: string | undefined;
-  private readonly hostEntries = new Map<string, ContextEntry>();
   private closed = false;
 
   constructor(
@@ -2190,22 +1846,16 @@ export class ContextStore {
           }).path;
     this.handle = client.invoke<{ handle: string }>("context.create", persistentStatePayload(options)).handle;
     contextStoreHandles.set(this, this.handle);
-    contextStoreAgentMetadata.set(this, (keys) => ({
+    contextStoreAgentMetadata.set(this, () => ({
       ...(this.storageDirectory === undefined
         ? {}
         : { context_storage_dir: this.storageDirectory }),
-      context_host_entries: keys.flatMap((key) => {
-        const entry = this.hostEntries.get(key);
-        return entry === undefined
-          ? []
-          : [{ key, text: String(entry.value) }];
-      }),
     }));
   }
 
   set(
     key: string,
-    value: unknown,
+    value: JsonValue,
     options: {
       author?: string;
       description?: string;
@@ -2213,9 +1863,6 @@ export class ContextStore {
       expectedRev?: number;
     } = {},
   ): number {
-    this.ensureOpen();
-    if (!isPortableContextValue(value)) return this.setHostValue(key, value, options);
-    this.hostEntries.delete(key);
     return this.client.invoke<{ revision: number }>("context.set", {
       handle: this.handle,
       key,
@@ -2233,35 +1880,7 @@ export class ContextStore {
     }).revision;
   }
 
-  setHostValue(
-    key: string,
-    value: unknown,
-    options: { author?: string; description?: string } = {},
-  ): number {
-    this.ensureOpen();
-    this.client.invoke("context.delete", { handle: this.handle, key });
-    this.hostEntries.set(key, {
-      key,
-      value,
-      author: options.author ?? "system",
-      description: options.description ?? "",
-      timestamp: Date.now() / 1000,
-      revision: 1,
-    });
-    return 1;
-  }
-
-  getHostValue<T = unknown>(key: string): T | undefined {
-    this.ensureOpen();
-    const hostEntry = this.hostEntries.get(key);
-    if (hostEntry) return hostEntry.value as T;
-    return this.get(key)?.value as T | undefined;
-  }
-
   get(key: string): ContextEntry | undefined {
-    this.ensureOpen();
-    const hostEntry = this.hostEntries.get(key);
-    if (hostEntry) return hostEntry;
     const entry = this.client.invoke<{ entry?: JsonObject | null }>(
       "context.get",
       { handle: this.handle, key },
@@ -2270,16 +1889,13 @@ export class ContextStore {
   }
 
   has(key: string): boolean {
-    this.ensureOpen();
-    return this.hostEntries.has(key) || this.client.invoke<{ exists: boolean }>("context.has", {
+    return this.client.invoke<{ exists: boolean }>("context.has", {
       handle: this.handle,
       key,
     }).exists;
   }
 
   delete(key: string, expectedRev?: number): boolean {
-    this.ensureOpen();
-    if (this.hostEntries.delete(key)) return true;
     return this.client.invoke<{ deleted: boolean }>("context.delete", {
       handle: this.handle,
       key,
@@ -2288,33 +1904,18 @@ export class ContextStore {
   }
 
   list(): ContextEntry[] {
-    this.ensureOpen();
-    const entries = this.client.invoke<{ entries: ContextEntry[] }>("context.list", {
+    return this.client.invoke<{ entries: ContextEntry[] }>("context.list", {
       handle: this.handle,
     }).entries;
-    const hostEntries = [...this.hostEntries.values()];
-    const previews = this.client.invoke<{ entries: Array<{ key: string; preview: string }> }>(
-      "context.format_host_entries",
-      { prompt: "", entries: hostEntries.map((entry) => ({ key: entry.key, text: String(entry.value) })) },
-    ).entries;
-    const byKey = new Map(previews.map((entry) => [entry.key, entry.preview]));
-    return [...entries, ...hostEntries.map((entry) => ({ ...entry, preview: byKey.get(entry.key) ?? "" }))];
   }
 
   prompt(): string {
-    this.ensureOpen();
-    const prompt = this.client.invoke<{ prompt: string }>("context.prompt", {
+    return this.client.invoke<{ prompt: string }>("context.prompt", {
       handle: this.handle,
-    }).prompt;
-    if (this.hostEntries.size === 0) return prompt;
-    return this.client.invoke<{ prompt: string }>("context.format_host_entries", {
-      prompt,
-      entries: [...this.hostEntries.values()].map((entry) => ({ key: entry.key, text: String(entry.value) })),
     }).prompt;
   }
 
   inspectDocument(key: string): string {
-    this.ensureOpen();
     return this.client.invoke<{ output: string }>("context.document.inspect", {
       handle: this.handle,
       key,
@@ -2322,7 +1923,6 @@ export class ContextStore {
   }
 
   searchDocument(key: string, query: string, limit?: number): string {
-    this.ensureOpen();
     return this.client.invoke<{ output: string }>("context.document.search", {
       handle: this.handle,
       key,
@@ -2336,7 +1936,6 @@ export class ContextStore {
     queries: Array<{ label: string; query: string }>,
     limitEach?: number,
   ): string {
-    this.ensureOpen();
     return this.client.invoke<{ output: string }>("context.document.compare", {
       handle: this.handle,
       key,
@@ -2354,7 +1953,6 @@ export class ContextStore {
       full?: boolean;
     } = {},
   ): string {
-    this.ensureOpen();
     return this.client.invoke<{ output: string }>("context.document.read", {
       handle: this.handle,
       key,
@@ -2363,7 +1961,6 @@ export class ContextStore {
   }
 
   documentStats(key: string): JsonObject {
-    this.ensureOpen();
     return this.client.invoke<JsonObject>("context.document.stats", {
       handle: this.handle,
       key,
@@ -2375,7 +1972,6 @@ export class ContextStore {
     startLine?: number,
     endLine?: number,
   ): JsonObject | undefined {
-    this.ensureOpen();
     return (
       this.client.invoke<{ slice: JsonObject | null }>("context.read_lines", {
         handle: this.handle,
@@ -2391,7 +1987,6 @@ export class ContextStore {
     offset?: number,
     limit?: number,
   ): JsonObject | undefined {
-    this.ensureOpen();
     return (
       this.client.invoke<{ slice: JsonObject | null }>("context.read_bytes", {
         handle: this.handle,
@@ -2403,7 +1998,6 @@ export class ContextStore {
   }
 
   readFormattedSlice(key: string, startLine?: number, endLine?: number): string {
-    this.ensureOpen();
     return this.client.invoke<{ output: string }>("context.read_formatted", {
       handle: this.handle,
       key,
@@ -2418,7 +2012,6 @@ export class ContextStore {
     useRegex?: boolean,
     maxMatches?: number,
   ): string {
-    this.ensureOpen();
     return this.client.invoke<{ output: string }>("context.search_formatted", {
       handle: this.handle,
       key,
@@ -2429,25 +2022,27 @@ export class ContextStore {
   }
 
   listFormatted(): string {
-    this.ensureOpen();
     return this.client.invoke<{ output: string }>("context.list_formatted", {
       handle: this.handle,
     }).output;
   }
 
-  agentTools(agentName?: string, defaultKey?: string): ToolDefinition[] {
-    return this.agentToolsInternal(agentName, defaultKey, false);
+  agentTools(
+    agentName?: string,
+    defaultKey?: string,
+    options: { blackboardOnly?: boolean } = {},
+  ): ToolDefinition[] {
+    return this.agentToolsInternal(agentName, defaultKey, options.blackboardOnly);
   }
 
-  private agentToolsInternal(agentName?: string, defaultKey?: string, blackboardOnly = false): ToolDefinition[] {
-    this.ensureOpen();
+  private agentToolsInternal(agentName?: string, defaultKey?: string, blackboardOnly?: boolean): ToolDefinition[] {
     const tools = this.client.invoke<{ tools: ToolDefinition[] }>(
       "context.agent_tools",
       {
         handle: this.handle,
         ...(agentName === undefined ? {} : { agent_name: agentName }),
         ...(defaultKey === undefined ? {} : { default_key: defaultKey }),
-        ...(blackboardOnly ? { blackboard_only: true } : {}),
+        ...(blackboardOnly === undefined ? {} : { blackboard_only: blackboardOnly }),
         ...(this.storageDirectory === undefined
           ? {}
           : { storage_dir: this.storageDirectory }),
@@ -2456,47 +2051,32 @@ export class ContextStore {
     return bindRustOperationTools(this.client, tools);
   }
 
-  /** Return the Rust-defined progressive Blackboard tool without the other context utilities. */
-  blackboardTool(
-    agentName?: string,
-    defaultKey?: string,
-  ): ToolDefinition {
-    const tool = this.agentToolsInternal(agentName, defaultKey, true)[0];
-    if (!tool)
-      throw new Error("Rust did not return the progressive Blackboard tool.");
-    return tool;
-  }
-
   checkStoragePath(filename: string): string {
-    this.ensureOpen();
     return this.client.invoke<{ path: string }>("context.check_storage_path", {
-      storage_dir: this.requireStorageDirectory(),
+      ...(this.storageDirectory === undefined ? {} : { storage_dir: this.storageDirectory }),
       filename,
     }).path;
   }
 
   writeFile(filename: string, content: string): string {
-    this.ensureOpen();
     return this.client.invoke<{ path: string }>("context.file.write", {
-      storage_dir: this.requireStorageDirectory(),
+      ...(this.storageDirectory === undefined ? {} : { storage_dir: this.storageDirectory }),
       filename,
       content,
     }).path;
   }
 
   readFile(filename: string): string {
-    this.ensureOpen();
     return this.client.invoke<{ content: string }>("context.file.read", {
-      storage_dir: this.requireStorageDirectory(),
+      ...(this.storageDirectory === undefined ? {} : { storage_dir: this.storageDirectory }),
       filename,
     }).content;
   }
 
-  listFiles(): string[] {
-    this.ensureOpen();
+  listFiles(subdirectory: string): string[] {
     return this.client.invoke<{ files: string[] }>("skills.list_files", {
-      skill_dir: this.requireStorageDirectory(),
-      subdir: ".",
+      ...(this.storageDirectory === undefined ? {} : { skill_dir: this.storageDirectory }),
+      subdir: subdirectory,
     }).files;
   }
 
@@ -2505,7 +2085,6 @@ export class ContextStore {
     pattern: string,
     options: { context_lines?: number; max_matches?: number } = {},
   ): JsonValue[] {
-    this.ensureOpen();
     return this.client.invoke<{ matches: JsonValue[] }>("context.grep", {
       handle: this.handle,
       key,
@@ -2517,15 +2096,14 @@ export class ContextStore {
   append(
     key: string,
     content: string,
-    author = "system",
+    author?: string,
     expectedRev?: number,
   ): number {
-    this.ensureOpen();
     return this.client.invoke<{ revision: number }>("context.append", {
       handle: this.handle,
       key,
       content,
-      author,
+      ...(author === undefined ? {} : { author }),
       ...(expectedRev === undefined ? {} : { expected_rev: expectedRev }),
     }).revision;
   }
@@ -2535,17 +2113,16 @@ export class ContextStore {
     startLine: number,
     endLine: number,
     replacement: string,
-    author = "system",
+    author?: string,
     expectedRev?: number,
   ): number {
-    this.ensureOpen();
     return this.client.invoke<{ revision: number }>("context.replace_lines", {
       handle: this.handle,
       key,
       start_line: startLine,
       end_line: endLine,
       replacement,
-      author,
+      ...(author === undefined ? {} : { author }),
       ...(expectedRev === undefined ? {} : { expected_rev: expectedRev }),
     }).revision;
   }
@@ -2555,13 +2132,13 @@ export class ContextStore {
   }
   section(
     key: string,
-    heading = "",
+    heading?: string,
     maxDepth?: number,
     index?: number,
   ): string {
     return this.documentAction("context.section", {
       key,
-      heading,
+      ...(heading === undefined ? {} : { heading }),
       ...(maxDepth === undefined ? {} : { max_depth: maxDepth }),
       ...(index === undefined ? {} : { index }),
     });
@@ -2573,28 +2150,24 @@ export class ContextStore {
     key: string,
     path: string,
     content: JsonValue,
-    author = "system",
+    author?: string,
     expectedRev?: number,
   ): number {
-    this.ensureOpen();
     return this.client.invoke<{ revision: number }>("context.patch", {
       handle: this.handle,
       key,
       path,
       content,
-      author,
+      ...(author === undefined ? {} : { author }),
       ...(expectedRev === undefined ? {} : { expected_rev: expectedRev }),
     }).revision;
   }
 
   clear(): void {
-    this.ensureOpen();
-    this.hostEntries.clear();
     this.client.invoke("context.clear", { handle: this.handle });
   }
 
   private documentAction(operation: string, payload: JsonObject): string {
-    this.ensureOpen();
     return this.client.invoke<{ output: string }>(operation, {
       handle: this.handle,
       ...payload,
@@ -2603,20 +2176,11 @@ export class ContextStore {
 
   close(): void {
     if (this.closed) return;
-    this.hostEntries.clear();
     this.client.invoke("handle.close", { handle: this.handle });
     this.closed = true;
   }
 
-  private ensureOpen(): void {
-    if (this.closed) throw new Error("ContextStore is closed");
-  }
 
-  private requireStorageDirectory(): string {
-    if (!this.storageDirectory)
-      throw new Error("ContextStore has no storage directory configured");
-    return this.storageDirectory;
-  }
 }
 
 function contextHandleForAgent(context: ContextStore): string {
@@ -2626,11 +2190,11 @@ function contextHandleForAgent(context: ContextStore): string {
   return handle;
 }
 
-function contextRequestPlanMetadata(context: ContextStore, keys: string[]): JsonObject {
-  return contextStoreAgentMetadata.get(context)?.(keys) ?? {};
+function contextRequestPlanMetadata(context: ContextStore): JsonObject {
+  return contextStoreAgentMetadata.get(context)?.() ?? {};
 }
 
-/** Python ProgressiveContext-equivalent convenience over the shared Rust ContextStore. */
+/** Exposes the Rust-generated progressive Blackboard tool for a context. */
 export class ProgressiveContext {
   constructor(
     readonly context: ContextStore,
@@ -2638,49 +2202,67 @@ export class ProgressiveContext {
   ) {}
 
   getTools(agentName?: string): ToolDefinition[] {
-    return [this.context.blackboardTool(agentName, this.defaultKey)];
+    return this.context.agentTools(agentName, this.defaultKey, { blackboardOnly: true });
   }
 }
 
-/** Standalone Rust-backed progressive index for one document. */
+/** A standalone Rust index for an immutable document source. */
 export class DocumentIndex {
-  private readonly context: ContextStore;
-  readonly key: string;
+  private readonly handle: string;
 
-  constructor(client: IshClient, source: string) {
-    this.context = new ContextStore(client);
-    this.key = "document";
-    this.context.set(this.key, source);
+  constructor(
+    private readonly client: IshClient,
+    source: string,
+    formatHint?: string,
+  ) {
+    this.handle = client.invoke<{ handle: string }>("document_index.create", {
+      source,
+      ...(formatHint === undefined ? {} : { format_hint: formatHint }),
+    }).handle;
   }
 
   inspect(): string {
-    return this.context.inspectDocument(this.key);
+    return this.client.invoke<{ output: string }>("document_index.inspect", {
+      handle: this.handle,
+    }).output;
   }
+
   search(query: string, limit?: number): string {
-    return this.context.searchDocument(this.key, query, limit);
+    return this.client.invoke<{ output: string }>("document_index.search", {
+      handle: this.handle,
+      query,
+      ...(limit === undefined ? {} : { limit }),
+    }).output;
   }
-  compare(
-    queries: Array<{ label: string; query: string }>,
-    limitEach?: number,
-  ): string {
-    return this.context.compareDocument(this.key, queries, limitEach);
+
+  compare(queries: Array<{ label: string; query: string }>, limitEach?: number): string {
+    return this.client.invoke<{ output: string }>("document_index.compare", {
+      handle: this.handle,
+      queries,
+      ...(limitEach === undefined ? {} : { limit_each: limitEach }),
+    }).output;
   }
-  read(
-    options: {
-      start_line?: number;
-      end_line?: number;
-      path?: string;
-      full?: boolean;
-    } = {},
-  ): string {
-    return this.context.readDocument(this.key, options);
+
+  read(options: {
+    start_line?: number;
+    end_line?: number;
+    path?: string;
+    full?: boolean;
+  } = {}): string {
+    return this.client.invoke<{ output: string }>("document_index.read", {
+      handle: this.handle,
+      ...options,
+    }).output;
   }
+
   stats(): JsonObject {
-    return this.context.documentStats(this.key);
+    return this.client.invoke<JsonObject>("document_index.stats", { handle: this.handle });
   }
+
   close(): void {
-    this.context.close();
+    this.client.invoke("handle.close", { handle: this.handle });
   }
+
 }
 
 /** Shared Rust message compaction used by Python's ContextCompactor. */
@@ -2727,16 +2309,16 @@ export class PromptAssembler {
   constructor(private readonly client: IshClient) {}
 
   assemble(
-    baseInstructions = "",
-    subagents: Array<{ name: string; description: string }> = [],
-    contextProjections: Array<{ key: string; value: string }> = [],
+    baseInstructions?: string,
+    subagents?: Array<{ name: string; description: string }>,
+    contextProjections?: Array<{ key: string; value: string }>,
     contextBlock?: string | null,
   ): string {
     return this.client.invoke<{ prompt: string }>("prompt.assemble", {
-      base_instructions: baseInstructions,
-      subagents,
-      context_projections: contextProjections,
-      context_block: contextBlock ?? null,
+      ...(baseInstructions === undefined ? {} : { base_instructions: baseInstructions }),
+      ...(subagents === undefined ? {} : { subagents }),
+      ...(contextProjections === undefined ? {} : { context_projections: contextProjections }),
+      ...(contextBlock === undefined ? {} : { context_block: contextBlock }),
     }).prompt;
   }
 }
@@ -2767,7 +2349,6 @@ export class BM25Index<M = JsonValue> {
   }
 
   addDocument(text: string, metadata?: M): number {
-    this.ensureOpen();
     const id = this.client.invoke<{ doc_id: number }>("bm25.add", {
       handle: this.handle,
       text,
@@ -2777,14 +2358,12 @@ export class BM25Index<M = JsonValue> {
   }
 
   get documentCount(): number {
-    this.ensureOpen();
     return this.client.invoke<{ num_docs: number }>("bm25.num_docs", {
       handle: this.handle,
     }).num_docs;
   }
 
   tokenize(text: string): string[] {
-    this.ensureOpen();
     return this.client.invoke<{ tokens: string[] }>("bm25.tokenize", { text }).tokens;
   }
 
@@ -2792,7 +2371,6 @@ export class BM25Index<M = JsonValue> {
     query: string,
     topK?: number,
   ): Array<{ doc_id: number; score: number; metadata: M | undefined }> {
-    this.ensureOpen();
     return this.client
       .invoke<{ results: Array<{ doc_id: number; score: number; metadata: M | null }> }>(
         "bm25.search",
@@ -2811,9 +2389,6 @@ export class BM25Index<M = JsonValue> {
     this.closed = true;
   }
 
-  private ensureOpen(): void {
-    if (this.closed) throw new Error("BM25Index is closed");
-  }
 }
 
 /** Shared Rust plan state and markdown rendering. */
@@ -2831,27 +2406,23 @@ export class Plan {
     this.handle = client.invoke<{ handle: string }>("plan.create").handle;
   }
   update(steps: JsonValue[]): string {
-    this.ensureOpen();
     return this.client.invoke<{ markdown: string }>("plan.update", {
       handle: this.handle,
       steps,
     }).markdown;
   }
   steps(): PlanStep[] {
-    this.ensureOpen();
     return this.client.invoke<{ steps: PlanStep[] }>("plan.steps", {
       handle: this.handle,
     }).steps;
   }
   toMarkdown(): string {
-    this.ensureOpen();
     return this.client.invoke<{ markdown: string }>("plan.markdown", {
       handle: this.handle,
     }).markdown;
   }
   /** Returns the shared Rust operation tool for adding plan updates to an agent. */
   agentTools(): ToolDefinition[] {
-    this.ensureOpen();
     return bindRustOperationTools(
       this.client,
       this.client.invoke<{ tools: ToolDefinition[] }>("plan.markdown", {
@@ -2863,9 +2434,6 @@ export class Plan {
     if (this.closed) return;
     this.client.invoke("handle.close", { handle: this.handle });
     this.closed = true;
-  }
-  private ensureOpen(): void {
-    if (this.closed) throw new Error("Plan is closed");
   }
 }
 
@@ -2886,7 +2454,6 @@ export class CycleDetector {
     toolName: string,
     payloadHash: string,
   ): { cycle: boolean; repeated_calls: number } {
-    this.ensureOpen();
     return this.client.invoke("cycle_detector.record", {
       handle: this.handle,
       tool_name: toolName,
@@ -2894,24 +2461,21 @@ export class CycleDetector {
     });
   }
   recordEvent(toolName: string, payload: JsonValue): JsonObject {
-    this.ensureOpen();
     return this.client.invoke("cycle_detector.record_event", {
       handle: this.handle,
       tool_name: toolName,
       payload_json: JSON.stringify(payload),
     });
   }
-  beforeTool(toolName: string, payload: JsonValue, action = "raise"): JsonObject {
-    this.ensureOpen();
+  beforeTool(toolName: string, payload: JsonValue, action?: string): JsonObject {
     return this.client.invoke("cycle_detector.before_tool", {
       handle: this.handle,
       tool_name: toolName,
       payload,
-      action,
+      ...(action === undefined ? {} : { action }),
     });
   }
   history(): JsonValue[] {
-    this.ensureOpen();
     return this.client.invoke<{ cycles: JsonValue[] }>(
       "cycle_detector.history",
       { handle: this.handle },
@@ -2922,20 +2486,16 @@ export class CycleDetector {
     this.client.invoke("handle.close", { handle: this.handle });
     this.closed = true;
   }
-  private ensureOpen(): void {
-    if (this.closed) throw new Error("CycleDetector is closed");
-  }
 }
 
 /** Rust metrics accumulator used by Python's MetricsInterceptor. */
 export class Metrics {
-  private readonly handle: string;
+  readonly handle: string;
   private closed = false;
   constructor(private readonly client: IshClient) {
     this.handle = client.invoke<{ handle: string }>("metrics.create").handle;
   }
   recordCall(entityType: string, durationMs?: number): void {
-    this.ensureOpen();
     this.client.invoke("metrics.record_call", {
       handle: this.handle,
       entity_type: entityType,
@@ -2943,24 +2503,18 @@ export class Metrics {
     });
   }
   recordError(): void {
-    this.ensureOpen();
     this.client.invoke("metrics.record_error", { handle: this.handle });
   }
   onLifecycle(request: LifecycleRequest): void {
-    this.ensureOpen();
     this.client.invoke("metrics.on_lifecycle", { handle: this.handle, request: request as unknown as JsonObject });
   }
   snapshot(): JsonObject {
-    this.ensureOpen();
     return this.client.invoke("metrics.snapshot", { handle: this.handle });
   }
   close(): void {
     if (this.closed) return;
     this.client.invoke("handle.close", { handle: this.handle });
     this.closed = true;
-  }
-  private ensureOpen(): void {
-    if (this.closed) throw new Error("Metrics is closed");
   }
 }
 
@@ -2970,6 +2524,10 @@ export class MetricsInterceptor {
 
   constructor(client: IshClient) {
     this.accumulator = new Metrics(client);
+  }
+
+  get handle(): string {
+    return this.accumulator.handle;
   }
 
   onLifecycle(request: LifecycleRequest): void {
@@ -3000,7 +2558,6 @@ export class GuardrailChecker {
     }).handle;
   }
   check(payload: string): JsonObject | undefined {
-    this.ensureOpen();
     const violation = this.client.invoke<{ violation: JsonObject | null }>(
       "guardrail.check",
       { handle: this.handle, payload },
@@ -3011,9 +2568,6 @@ export class GuardrailChecker {
     if (this.closed) return;
     this.client.invoke("handle.close", { handle: this.handle });
     this.closed = true;
-  }
-  private ensureOpen(): void {
-    if (this.closed) throw new Error("GuardrailChecker is closed");
   }
 }
 
@@ -3032,23 +2586,20 @@ export class AgentsMdMemory {
   }
 
   load(): string {
-    this.ensureOpen();
     return this.client.invoke<{ content: string }>("agents_md.load", {
       handle: this.handle,
     }).content;
   }
 
   append(content: string): void {
-    this.ensureOpen();
     this.client.invoke("agents_md.append", { handle: this.handle, content });
   }
 
-  appendPitfall(pitfall: string, context = ""): void {
-    this.ensureOpen();
+  appendPitfall(pitfall: string, context?: string): void {
     this.client.invoke("agents_md.append_pitfall", {
       handle: this.handle,
       pitfall,
-      context,
+      ...(context === undefined ? {} : { context }),
     });
   }
 
@@ -3058,9 +2609,6 @@ export class AgentsMdMemory {
     this.closed = true;
   }
 
-  private ensureOpen(): void {
-    if (this.closed) throw new Error("AgentsMdMemory is closed");
-  }
 }
 
 /** Content-addressed object storage backed by the shared Rust table. */
@@ -3075,19 +2623,16 @@ export class ObjectTable {
   }
 
   getHandle(): string {
-    this.ensureOpen();
     return this.handle;
   }
 
   get size(): number {
-    this.ensureOpen();
     return this.client.invoke<{ count: number }>("data.object.len", {
       handle: this.handle,
     }).count;
   }
 
   store(data: string | Uint8Array): string {
-    this.ensureOpen();
     const payload =
       typeof data === "string" ? { text: data } : { bytes: Array.from(data) };
     return this.client.invoke<{ reference: string }>("data.object.store", {
@@ -3097,7 +2642,6 @@ export class ObjectTable {
   }
 
   get(reference: string): Uint8Array | null {
-    this.ensureOpen();
     const bytes = this.client.invoke<{ bytes: number[] | null }>("data.object.get", {
       handle: this.handle,
       reference,
@@ -3106,7 +2650,6 @@ export class ObjectTable {
   }
 
   getString(reference: string): string | null {
-    this.ensureOpen();
     return this.client.invoke<{ text: string | null }>("data.object.get_str", {
       handle: this.handle,
       reference,
@@ -3114,7 +2657,6 @@ export class ObjectTable {
   }
 
   contains(reference: string): boolean {
-    this.ensureOpen();
     return this.client.invoke<{ contains: boolean }>("data.object.contains", {
       handle: this.handle,
       reference,
@@ -3122,12 +2664,10 @@ export class ObjectTable {
   }
 
   clear(): void {
-    this.ensureOpen();
     this.client.invoke("data.object.clear", { handle: this.handle });
   }
 
   delete(reference: string): boolean {
-    this.ensureOpen();
     return this.client.invoke<{ deleted: boolean }>("data.object.delete", {
       handle: this.handle,
       reference,
@@ -3140,49 +2680,8 @@ export class ObjectTable {
     this.closed = true;
   }
 
-  private ensureOpen(): void {
-    if (this.closed) throw new Error("ObjectTable is closed");
-  }
 }
 
-/** Process-local object identity store. Values stay in the TypeScript host and
- * are never serialized or passed through Rust. */
-export class HostObjectTable {
-  private readonly values = new Map<string, unknown>();
-
-  get size(): number {
-    return this.values.size;
-  }
-
-  store(value: unknown, refId?: string): string {
-    const id = refId
-      ? refId.startsWith("$REF:") ? refId.slice(5) : refId
-      : randomBytes(16).toString("hex");
-    this.values.set(id, value);
-    return `$REF:${id}`;
-  }
-
-  get<T = unknown>(reference: string, defaultValue: T | null = null): T | null {
-    const id = this.normalize(reference);
-    return (this.values.has(id) ? this.values.get(id) : defaultValue) as T | null;
-  }
-
-  contains(reference: string): boolean {
-    return this.values.has(this.normalize(reference));
-  }
-
-  delete(reference: string): boolean {
-    return this.values.delete(this.normalize(reference));
-  }
-
-  clear(): void {
-    this.values.clear();
-  }
-
-  private normalize(reference: string): string {
-    return reference.startsWith("$REF:") ? reference.slice(5) : reference;
-  }
-}
 
 /** Content-addressed blob storage with metadata, backed by Rust. */
 export class BlobTable {
@@ -3204,7 +2703,6 @@ export class BlobTable {
 
   /** Returns the Rust handle for sharing this table with an Agent run. */
   getHandle(): string {
-    this.ensureOpen();
     return this.handle;
   }
 
@@ -3212,7 +2710,6 @@ export class BlobTable {
     data: string | Uint8Array,
     metadata: { mime_type?: string; filename?: string } = {},
   ): { reference: string; metadata: JsonObject } {
-    this.ensureOpen();
     const bytes =
       typeof data === "string" ? { text: data } : { bytes: Array.from(data) };
     return this.client.invoke<{ reference: string; metadata: JsonObject }>(
@@ -3222,7 +2719,6 @@ export class BlobTable {
   }
 
   get(reference: string): Uint8Array {
-    this.ensureOpen();
     const bytes = this.client.invoke<{ bytes: number[] }>("data.blob.get", {
       handle: this.handle,
       reference,
@@ -3231,7 +2727,6 @@ export class BlobTable {
   }
 
   metadata(reference: string): JsonObject {
-    this.ensureOpen();
     return this.client.invoke<{ metadata: JsonObject }>("data.blob.metadata", {
       handle: this.handle,
       reference,
@@ -3239,7 +2734,6 @@ export class BlobTable {
   }
 
   contains(reference: string): boolean {
-    this.ensureOpen();
     return this.client.invoke<{ contains: boolean }>("data.blob.contains", {
       handle: this.handle,
       reference,
@@ -3247,7 +2741,6 @@ export class BlobTable {
   }
 
   getPath(reference: string): string {
-    this.ensureOpen();
     return this.client.invoke<{ path: string }>("data.blob.path", {
       handle: this.handle,
       reference,
@@ -3259,21 +2752,14 @@ export class BlobTable {
   }
 
   cacheStats(): { cached_bytes: number; cache_capacity_bytes: number } {
-    this.ensureOpen();
     return this.client.invoke("data.blob.cache_stats", { handle: this.handle });
   }
 
   clear(): void {
-    this.ensureOpen();
     this.client.invoke("data.blob.clear", { handle: this.handle });
   }
 
-  static isBlobHandle(reference: unknown): reference is string {
-    return typeof reference === "string" && reference.startsWith("$BLOB:");
-  }
-
   delete(reference: string): boolean {
-    this.ensureOpen();
     return this.client.invoke<{ deleted: boolean }>("data.blob.delete", {
       handle: this.handle,
       reference,
@@ -3286,9 +2772,6 @@ export class BlobTable {
     this.closed = true;
   }
 
-  private ensureOpen(): void {
-    if (this.closed) throw new Error("BlobTable is closed");
-  }
 }
 
 /** Last-write-wins shared scratchpad backed by Rust. */
@@ -3298,15 +2781,14 @@ export class LwwScratchpad {
 
   constructor(
     private readonly client: IshClient,
-    nodeId = "default",
+    nodeId?: string,
   ) {
     this.handle = client.invoke<{ handle: string }>("scratchpad.create", {
-      node_id: nodeId,
+      ...(nodeId === undefined ? {} : { node_id: nodeId }),
     }).handle;
   }
 
   set(key: string, value: JsonValue, timestamp?: number): void {
-    this.ensureOpen();
     this.client.invoke("scratchpad.set", {
       handle: this.handle,
       key,
@@ -3316,7 +2798,6 @@ export class LwwScratchpad {
   }
 
   get(key: string): JsonValue | undefined {
-    this.ensureOpen();
     const value = this.client.invoke<{ value?: JsonValue | null }>(
       "scratchpad.get",
       { handle: this.handle, key },
@@ -3325,14 +2806,12 @@ export class LwwScratchpad {
   }
 
   export(): JsonObject {
-    this.ensureOpen();
     return this.client.invoke<JsonObject>("scratchpad.export", {
       handle: this.handle,
     });
   }
 
   merge(entries: JsonObject): number {
-    this.ensureOpen();
     return this.client.invoke<{ merged: number }>("scratchpad.merge", {
       handle: this.handle,
       entries,
@@ -3345,9 +2824,6 @@ export class LwwScratchpad {
     this.closed = true;
   }
 
-  private ensureOpen(): void {
-    if (this.closed) throw new Error("LwwScratchpad is closed");
-  }
 }
 
 function createToolDispatcher(
@@ -3374,8 +2850,6 @@ function createToolDispatcher(
 }
 
 /** Bind Rust-generated operation descriptors to this SDK client's Rust runtime. */
-const boundRustOperationTools = new WeakSet<ToolDefinition>();
-
 function bindRustOperationTools(
   client: Pick<IshClient, "invoke">,
   tools: ToolDefinition[],
@@ -3407,7 +2881,6 @@ function bindRustOperationTools(
         return JSON.stringify(result);
       },
     };
-    boundRustOperationTools.add(bound);
     return bound;
   });
 }
@@ -3415,7 +2888,7 @@ function bindRustOperationTools(
 function serializeAgentTools(tools: ToolDefinition[]): JsonValue[] {
   return tools.map((tool) => {
     const { execute: _execute, ...definition } = tool;
-    if (boundRustOperationTools.has(tool)) {
+    if (tool.operation !== undefined && tool.execute !== undefined) {
       const {
         operation: _operation,
         base_payload: _basePayload,
@@ -3482,22 +2955,6 @@ function normalizeModel(
     model instanceof ModelCascade
       ? (model.toModelOptions() as unknown as JsonObject)
       : ((model ?? {}) as JsonObject);
-  const checkTemperature = (provider: ModelProviderFields): void => {
-    if (
-      provider.temperature !== undefined &&
-      !Number.isFinite(provider.temperature)
-    ) {
-      throw new TypeError("temperature must be finite");
-    }
-  };
-  if (Array.isArray(normalized.providers)) {
-    for (const provider of normalized.providers) {
-      if (provider !== null && typeof provider === "object")
-        checkTemperature(provider as ModelProviderFields);
-    }
-  } else {
-    checkTemperature(normalized as ModelProviderFields);
-  }
   return normalized;
 }
 
@@ -3523,11 +2980,9 @@ export class AsyncJobStore {
     this.handle = client.invoke<{ handle: string }>("async_jobs.create", {
       ...(databasePath === undefined ? {} : { db_path: databasePath }),
     }).handle;
-    asyncJobStoreState.set(this, { client, handle: this.handle });
   }
 
   launch(subagentName: string, prompt: string): JsonObject {
-    this.ensureOpen();
     return this.client.invoke<{ job: JsonObject }>("async_jobs.launch", {
       handle: this.handle,
       subagent_name: subagentName,
@@ -3536,7 +2991,6 @@ export class AsyncJobStore {
   }
 
   get(jobId: string): JsonObject | undefined {
-    this.ensureOpen();
     return (
       this.client.invoke<{ job?: JsonObject | null }>("async_jobs.get", {
         handle: this.handle,
@@ -3546,7 +3000,6 @@ export class AsyncJobStore {
   }
 
   list(): JsonObject[] {
-    this.ensureOpen();
     return this.client.invoke<{ jobs: JsonObject[] }>("async_jobs.list", {
       handle: this.handle,
     }).jobs;
@@ -3581,7 +3034,6 @@ export class AsyncJobStore {
   }
 
   claim(workerId: string, leaseSeconds?: number): JsonObject | undefined {
-    this.ensureOpen();
     return (
       this.client.invoke<{ job?: JsonObject | null }>("async_jobs.claim", {
         handle: this.handle,
@@ -3606,7 +3058,6 @@ export class AsyncJobStore {
   }
 
   release(jobId: string, workerId: string, claimToken: string): void {
-    this.ensureOpen();
     this.client.invoke("async_jobs.release", {
       handle: this.handle,
       job_id: jobId,
@@ -3673,225 +3124,160 @@ export class AsyncJobStore {
     if (this.closed) return;
     this.client.invoke("handle.close", { handle: this.handle });
     this.closed = true;
-    asyncJobStoreState.delete(this);
   }
 
   private jobOperation(operation: string, payload: JsonObject): JsonObject {
-    this.ensureOpen();
     return this.client.invoke<{ job: JsonObject }>(operation, {
       handle: this.handle,
       ...payload,
     }).job;
   }
 
-  private ensureOpen(): void {
-    if (this.closed) throw new Error("AsyncJobStore is closed");
-  }
 }
 
-const asyncJobStoreState = new WeakMap<AsyncJobStore, { client: IshClient; handle: string }>();
-
-function recordAsyncJobCallbackResult(
-  store: AsyncJobStore,
-  jobId: string,
-  result: string,
-  error: string | undefined,
-  cancelled: boolean,
-): JsonObject {
-  const state = asyncJobStoreState.get(store);
-  if (!state) throw new Error("AsyncJobStore is closed");
-  return state.client.invoke("async_jobs.callback_result", {
-    handle: state.handle,
-    job_id: jobId,
-    cancelled,
-    ...(cancelled ? {} : error === undefined ? { result } : { error }),
-  });
-}
-
-export type SubagentExecutor = (
+export type AsyncSubagentHandler = (
   prompt: string,
-  signal: AbortSignal,
-) => unknown | Promise<unknown>;
+  signal?: AbortSignal,
+) => string | Promise<string>;
 
-/** Host-language async scheduler over the shared Rust durable delegation store. */
+interface AsyncFleetTask {
+  controller: AbortController;
+  completion: Promise<void>;
+}
+
+/**
+ * Thin host scheduler for Rust-owned asynchronous delegation jobs.
+ * Rust supplies the tool schemas, validates/routs actions, owns durable job
+ * transitions, and formats user-facing results. This class only binds named
+ * host callbacks and schedules/cancels them in Node's async runtime.
+ */
 export class AsyncDelegationFleet {
-  private readonly client: IshClient;
-  private readonly jobs: AsyncJobStore;
-  private readonly subagents = new Map<string, SubagentExecutor>();
-  private readonly tasks = new Map<
-    string,
-    { controller: AbortController; task: Promise<void> }
-  >();
+  private readonly handle: string;
+  private readonly subagents = new Map<string, AsyncSubagentHandler>();
+  private readonly tasks = new Map<string, AsyncFleetTask>();
   private closed = false;
-  private transitionFailure: Error | undefined;
 
   constructor(
-    client: IshClient,
-    subagents: Record<string, SubagentExecutor> = {},
+    private readonly client: IshClient,
+    handlers: Readonly<Record<string, AsyncSubagentHandler>> = {},
     databasePath?: string,
   ) {
-    this.client = client;
-    this.jobs = new AsyncJobStore(client, databasePath);
-    for (const [name, execute] of Object.entries(subagents))
-      this.registerSubagent(name, execute);
+    this.handle = client.invoke<{ handle: string }>("async_jobs.create", {
+      ...(databasePath === undefined ? {} : { db_path: databasePath }),
+    }).handle;
+    for (const [name, handler] of Object.entries(handlers)) {
+      this.registerSubagent(name, handler);
+    }
   }
 
-  registerSubagent(name: string, execute: SubagentExecutor): void {
-    this.ensureOpen();
-    if (typeof execute !== "function")
-      throw new TypeError("Subagent executor must be callable");
+  registerSubagent(name: string, handler: AsyncSubagentHandler): void {
     this.client.invoke("async_job.format", {
       action: "validate_name",
       subagent_name: name,
     });
-    this.subagents.set(name, execute);
-  }
-
-  launch(subagentName: string, prompt: string): string {
-    this.ensureOpen();
-    const execute = this.subagents.get(subagentName);
-    if (!execute)
-      return this.format("unknown_subagent", { subagent_name: subagentName, available: [...this.subagents.keys()] });
-    const job = this.jobs.launch(subagentName, prompt);
-    const controller = new AbortController();
-    const task = Promise.resolve().then(async () => {
-      let result = "";
-      let callbackError: string | undefined;
-      let cancelled = false;
-      try {
-        const outcome = await execute(job.prompt as string, controller.signal);
-        result = this.resultText(outcome);
-      } catch (error) {
-        cancelled = controller.signal.aborted;
-        if (!cancelled)
-          callbackError = error instanceof Error ? error.message : String(error);
-      }
-      try {
-        recordAsyncJobCallbackResult(
-          this.jobs,
-          job.job_id as string,
-          result,
-          callbackError,
-          cancelled,
-        );
-      } catch (transitionError) {
-        this.transitionFailure ??= transitionError instanceof Error
-          ? transitionError
-          : new Error(String(transitionError));
-      } finally {
-        this.tasks.delete(job.job_id as string);
-      }
-    });
-    this.tasks.set(job.job_id as string, { controller, task });
-    return this.format("launch", { subagent_name: subagentName, job_id: String(job.job_id) });
-  }
-
-  get(jobId: string): JsonObject | undefined {
-    this.ensureOpen();
-    return this.jobs.get(jobId);
-  }
-  list(): JsonObject[] {
-    this.ensureOpen();
-    return this.jobs.list();
-  }
-  update(jobId: string, message: string): JsonObject {
-    this.ensureOpen();
-    return this.jobs.update(jobId, message);
-  }
-  reconcile(
-    jobId: string,
-    outcome: "completed" | "failed" | "cancelled",
-    detail: string,
-  ): JsonObject {
-    this.ensureOpen();
-    return this.jobs.reconcile(jobId, outcome, detail);
-  }
-  cancel(jobId: string): string {
-    this.ensureOpen();
-    const transition = recordAsyncJobCallbackResult(this.jobs, jobId, "", undefined, true);
-    if (!transition.job) return this.format("describe", { job_id: jobId, job: null });
-    const running = this.tasks.get(jobId);
-    if (transition.updated !== true || !running)
-      return this.format("already_finished", { job_id: jobId, status: String(transition.status) });
-    running.controller.abort();
-    return this.format("cancelled", { job_id: jobId });
+    this.subagents.set(name, handler);
   }
 
   tools(): ToolDefinition[] {
-    this.ensureOpen();
-    const sharedTools = this.client.invoke<{ tools: Array<{name:string;description:string;parameters:JsonObject}> }>("async_job.tool_definitions").tools;
-    const execute: Record<string, ToolDefinition["execute"]> = {
-      launch_subagent: async (args) => this.launch(
-        String((args as JsonObject).subagent_name),
-        String((args as JsonObject).prompt),
-      ),
-      check_subagent: (args) => this.describe(String((args as JsonObject).job_id)),
-      update_subagent: (args) => this.update(
-        String((args as JsonObject).job_id),
-        String((args as JsonObject).message),
-      ),
-      cancel_subagent: (args) => this.cancel(String((args as JsonObject).job_id)),
-      list_subagents: () => this.describeAll(),
-      reconcile_subagent: (args) => {
-        const value = args as JsonObject;
-        return this.reconcile(
-          String(value.job_id),
-          value.outcome as "completed" | "failed" | "cancelled",
-          String(value.detail),
-        );
-      },
-    };
-    return sharedTools.map((tool) => {
-      const callback = execute[tool.name];
-      if (!callback) throw new Error(`Rust returned an unsupported async-job tool: ${tool.name}`);
-      return {
-        name: tool.name,
-        description: tool.description,
-        parameters: tool.parameters ?? {},
-        execute: callback,
-      };
+    const result = this.client.invoke<{ tools: ToolDefinition[] }>(
+      "async_job.tool_definitions",
+      {},
+    );
+    return result.tools.map((tool) => ({
+      ...tool,
+      execute: (arguments_) => this.executeTool(tool.name, arguments_),
+    }));
+  }
+
+  getTools(): ToolDefinition[] {
+    return this.tools();
+  }
+
+  get(jobId: string): JsonObject | undefined {
+    return this.client.invoke<{ job?: JsonObject | null }>("async_jobs.get", {
+      handle: this.handle,
+      job_id: jobId,
+    }).job ?? undefined;
+  }
+
+  list(): JsonObject[] {
+    return this.client.invoke<{ jobs: JsonObject[] }>("async_jobs.list", {
+      handle: this.handle,
+    }).jobs;
+  }
+
+  private executeTool(name: string, arguments_: JsonValue): Promise<string> | string {
+    const action = this.client.invoke<{
+      action: "launch" | "cancel" | "respond";
+      text: string;
+      job?: JsonObject | null;
+      cancel_callback?: boolean;
+    }>("async_jobs.tool_action", {
+      handle: this.handle,
+      tool_name: name,
+      arguments: arguments_ as JsonObject,
+      subagents: [...this.subagents.keys()],
     });
+    if (action.action === "launch") this.schedule(action.job as JsonObject);
+    if (action.cancel_callback) this.abort(action.job?.job_id as string);
+    return action.text;
+  }
+
+  private schedule(job: JsonObject): void {
+    const jobId = job.job_id as string;
+    const handler = this.subagents.get(job.subagent_name as string)!;
+    const controller = new AbortController();
+    const completion = Promise.resolve()
+      .then(() => handler(job.prompt as string, controller.signal))
+      .then((result) => this.recordResult(jobId, result, undefined, controller.signal.aborted))
+      .catch((error: unknown) =>
+        this.recordResult(
+          jobId,
+          "",
+          error instanceof Error ? error.message : String(error),
+          controller.signal.aborted,
+        ),
+      )
+      .finally(() => this.tasks.delete(jobId));
+    this.tasks.set(jobId, { controller, completion });
+  }
+
+  private recordResult(
+    jobId: string,
+    result: string,
+    error: string | undefined,
+    cancelled: boolean,
+  ): void {
+    this.client.invoke("async_jobs.callback_result", {
+      handle: this.handle,
+      job_id: jobId,
+      result,
+      ...(error === undefined ? {} : { error }),
+      cancelled,
+    });
+  }
+
+  private abort(jobId: string): void {
+    this.tasks.get(jobId)?.controller.abort();
   }
 
   async close(): Promise<void> {
     if (this.closed) return;
-    this.closed = true;
-    const tasks = [...this.tasks.entries()];
-    for (const [jobId, running] of tasks) {
-      try {
-        const transition = recordAsyncJobCallbackResult(this.jobs, jobId, "", undefined, true);
-        if (transition.updated === true) running.controller.abort();
-      } catch (error) {
-        this.transitionFailure ??= error instanceof Error ? error : new Error(String(error));
-        running.controller.abort();
-      }
+    for (const [jobId, task] of this.tasks) {
+      const action = this.client.invoke<{ cancel_callback?: boolean }>(
+        "async_jobs.tool_action",
+        {
+          handle: this.handle,
+          tool_name: "cancel_subagent",
+          arguments: { job_id: jobId },
+          subagents: [...this.subagents.keys()],
+        },
+      );
+      if (action.cancel_callback) task.controller.abort();
     }
-    await Promise.allSettled(tasks.map(([, running]) => running.task));
-    this.tasks.clear();
-    this.jobs.close();
-    if (this.transitionFailure)
-      throw new Error("Failed to persist an async subagent callback transition.", { cause: this.transitionFailure });
-  }
-
-  private describe(jobId: string): string {
-    const job = this.jobs.get(jobId);
-    return this.format("describe", { job_id: jobId, job: job ?? null, now: Date.now() / 1000 });
-  }
-  private describeAll(): string {
-    const jobs = this.jobs.list();
-    return this.format("describe_all", { jobs, now: Date.now() / 1000 });
-  }
-  private format(action: string, payload: JsonObject): string {
-    return this.client.invoke<{text:string}>("async_job.format", { action, ...payload }).text;
-  }
-  private resultText(outcome: unknown): string {
-    if (typeof outcome === "string") return outcome;
-    if (outcome && typeof outcome === "object" && "content" in outcome)
-      return String((outcome as { content: unknown }).content);
-    return String(outcome);
-  }
-  private ensureOpen(): void {
-    if (this.closed) throw new Error("AsyncDelegationFleet is closed");
+    await Promise.allSettled([...this.tasks.values()].map((task) => task.completion));
+    this.client.invoke("handle.close", { handle: this.handle });
+    this.closed = true;
   }
 }
 
@@ -3918,23 +3304,10 @@ export interface HostDurableStepOptions {
   signal?: AbortSignal;
 }
 
-export class WorkflowStepApprovalRequiredError extends Error {
-  constructor(
-    readonly snapshotId: string,
-    readonly stepName: string,
-  ) {
-    super(
-      `Workflow step '${stepName}' requires approval (snapshot ${snapshotId})`,
-    );
-    this.name = "WorkflowStepApprovalRequiredError";
-  }
-}
-
 /** Durable Rust workflow adapter for steps backed by registered Rust operations. */
 export class DurableWorkflow {
   private readonly persistenceHandle: string;
   private readonly ownsPersistence: boolean;
-  private positionsHandle?: string;
   private graphEntry?: string;
   private readonly graphNodes: JsonObject[] = [];
   private readonly graphEdges: Record<string, string[]> = {};
@@ -3992,43 +3365,37 @@ export class DurableWorkflow {
   setReducer(field: string, reducer: string): this { this.graphReducers[field] = reducer; return this; }
   maxSteps(value: number): this { this.graphMaxSteps = value; return this; }
   withMaxSteps(value: number): this { return this.maxSteps(value); }
-  compensateOnFailure(enabled = true): this { this.graphCompensate = enabled; return this; }
+  compensateOnFailure(enabled: boolean): this { this.graphCompensate = enabled; return this; }
   private graphSpec(): JsonObject {
-    if (!this.graphEntry) throw new Error("workflow entry step is required");
-    return { entry: this.graphEntry, nodes: this.graphNodes, edges: this.graphEdges,
+    return { ...(this.graphEntry === undefined ? {} : { entry: this.graphEntry }), nodes: this.graphNodes, edges: this.graphEdges,
       parallel_edges: this.graphParallel, conditional_edges: this.graphConditional,
       reducers: this.graphReducers,
       ...(this.graphCompensate ? { compensate_on_failure: true } : {}),
       ...(this.graphMaxSteps === undefined ? {} : { max_steps: this.graphMaxSteps }) };
   }
   validate(): { valid: boolean; node_count: number; max_steps: number } {
-    this.ensureOpen(); return this.client.invoke("workflow.graph.validate", { graph: this.graphSpec() });
+    return this.client.invoke("workflow.graph.validate", { graph: this.graphSpec() });
   }
   async run(initialState: JsonObject, handler?: (stepName: string, input: JsonObject) => unknown | Promise<unknown>): Promise<JsonObject> {
-    this.ensureOpen(); const spec = this.graphSpec();
+    const spec = this.graphSpec();
     const raw = await loadNativeAgentAddon().runWorkflowGraphJson(JSON.stringify(spec), this.workflowId,
       JSON.stringify(initialState), this.persistenceHandle, async (requestJson) => {
         const request = JSON.parse(requestJson) as { name: string; arguments: JsonObject };
-        const execute = this.graphHandlers.get(request.name) ?? handler;
-        if (!execute) throw new Error(`No callback registered for workflow step '${request.name}'`);
-        return JSON.stringify((await (this.graphHandlers.has(request.name)
-          ? (execute as (input: JsonObject) => unknown | Promise<unknown>)(request.arguments)
-          : handler!(request.name, request.arguments))) ?? null);
+        const registered = this.graphHandlers.get(request.name);
+        const result = registered === undefined
+          ? await handler!(request.name, request.arguments)
+          : await registered(request.arguments);
+        return JSON.stringify(result ?? null);
       });
     return JSON.parse(raw) as JsonObject;
   }
 
   runStep(options: DurableStepOptions): JsonObject {
-    this.ensureOpen();
-    let position = options.position;
-    if (position === undefined && options.stepKey === undefined) {
-      position = this.nextStepPosition(options.stepName);
-    }
     return this.client.invoke<JsonObject>("workflow.run_step", {
       handle: this.persistenceHandle,
       workflow_id: this.workflowId,
       step_name: options.stepName,
-      ...(position === undefined ? {} : { position }),
+      ...(options.position === undefined ? {} : { position: options.position }),
       ...(options.stepKey === undefined ? {} : { step_key: options.stepKey }),
       operation: options.operation,
       input: options.input,
@@ -4057,15 +3424,11 @@ export class DurableWorkflow {
       signal?: AbortSignal,
     ) => JsonValue | Promise<JsonValue>,
     options: HostDurableStepOptions = {},
-  ): Promise<JsonValue> {
-    this.ensureOpen();
-    if (typeof execute !== "function")
-      throw new TypeError("execute callback is required");
+  ): Promise<JsonObject> {
     if (options.signal?.aborted) throw this.hostStepAbortError(options.signal);
     let stepKey = options.stepKey;
-    if (stepKey === undefined) {
-      const position = options.position ?? this.nextStepPosition(stepName);
-      stepKey = this.stepKey(stepName, position, input);
+    if (stepKey === undefined && options.position !== undefined) {
+      stepKey = this.stepKey(stepName, options.position, input);
     }
     const request = {
       handle: this.persistenceHandle,
@@ -4081,7 +3444,7 @@ export class DurableWorkflow {
     let raw: string;
     try {
       raw = await loadNativeAgentAddon().runWorkflowCallbackStepJson(
-        JSON.stringify(request),
+        encodeAbiJson(request),
         async (invocationJson) => {
           const invocation = JSON.parse(invocationJson) as { name: string; arguments: JsonValue };
           if (options.signal?.aborted) throw this.hostStepAbortError(options.signal);
@@ -4100,20 +3463,7 @@ export class DurableWorkflow {
         throw this.hostStepAbortError(options.signal);
       throw error;
     }
-    const outcome = JSON.parse(raw) as JsonObject;
-    if (outcome.status === "replay")
-      return (outcome.output as JsonValue | null | undefined) ?? null;
-    if (outcome.status === "pending_approval") {
-      throw new WorkflowStepApprovalRequiredError(
-        String(outcome.snapshot_id ?? ""),
-        stepName,
-      );
-    }
-    if (outcome.status !== "completed")
-      throw new Error(
-        `Unknown durable step state '${String(outcome.status)}'`,
-      );
-    return (outcome.output as JsonValue | null | undefined) ?? null;
+    return JSON.parse(raw) as JsonObject;
   }
 
   private awaitHostStepCallback(
@@ -4154,7 +3504,6 @@ export class DurableWorkflow {
   }
 
   stepKey(stepName: string, position: number, input: JsonValue): string {
-    this.ensureOpen();
     return this.client.invoke<{ step_key: string }>("workflow.step_key", {
       step_name: stepName,
       position,
@@ -4169,7 +3518,6 @@ export class DurableWorkflow {
     input: JsonValue,
     requiresApproval?: boolean,
   ): JsonObject {
-    this.ensureOpen();
     return this.client.invoke("workflow.step_decision", {
       ...(status === undefined ? {} : { status }),
       ...(storedInput === undefined ? {} : { stored_input: storedInput }),
@@ -4185,7 +3533,6 @@ export class DurableWorkflow {
     backoffFactor?: number,
     failedAttempt?: number,
   ): JsonObject {
-    this.ensureOpen();
     return this.client.invoke("workflow.retry_policy", {
       retries,
       ...(backoffSeconds === undefined ? {} : { backoff_seconds: backoffSeconds }),
@@ -4195,7 +3542,6 @@ export class DurableWorkflow {
   }
 
   approve(snapshotId: string): void {
-    this.ensureOpen();
     this.client.invoke("workflow.approve", {
       handle: this.persistenceHandle,
       snapshot_id: snapshotId,
@@ -4203,7 +3549,6 @@ export class DurableWorkflow {
   }
 
   reject(snapshotId: string, feedback?: string): void {
-    this.ensureOpen();
     this.client.invoke("workflow.reject", {
       handle: this.persistenceHandle,
       snapshot_id: snapshotId,
@@ -4220,7 +3565,6 @@ export class DurableWorkflow {
     processStopped?: boolean;
     safeToRetry?: boolean;
   }): JsonObject {
-    this.ensureOpen();
     return this.client.invoke("workflow.reconcile_claim", {
       handle: this.persistenceHandle,
       workflow_id: request.workflowId,
@@ -4238,7 +3582,6 @@ export class DurableWorkflow {
   }
 
   steps(): JsonObject[] {
-    this.ensureOpen();
     return this.client.invoke<{ steps: JsonObject[] }>(
       "persistence.workflow.steps",
       {
@@ -4249,7 +3592,6 @@ export class DurableWorkflow {
   }
 
   executionClaims(): JsonObject[] {
-    this.ensureOpen();
     return this.client.invoke<{ execution_claims: JsonObject[] }>(
       "persistence.workflow.steps",
       {
@@ -4262,21 +3604,7 @@ export class DurableWorkflow {
   close(): void {
     if (this.closed) return;
     if (this.ownsPersistence) this.client.invoke("handle.close", { handle: this.persistenceHandle });
-    if (this.positionsHandle !== undefined)
-      this.client.invoke("handle.close", { handle: this.positionsHandle });
     this.closed = true;
-  }
-
-  private nextStepPosition(stepName: string): number {
-    this.positionsHandle ??= this.client.invoke<{ handle: string }>("workflow.positions.create").handle;
-    return this.client.invoke<{ position: number }>("workflow.positions.next", {
-      handle: this.positionsHandle,
-      step_name: stepName,
-    }).position;
-  }
-
-  private ensureOpen(): void {
-    if (this.closed) throw new Error("DurableWorkflow is closed");
   }
 }
 
@@ -4372,13 +3700,11 @@ export class EvaluationClient {
     handle?: string,
     runId?: string,
   ): JsonObject {
-    if ((handle === undefined) !== (runId === undefined)) {
-      throw new TypeError("handle and runId must be provided together");
-    }
     return this.client.invoke("eval.suite", {
       cases: cases as unknown as JsonValue[], captures: captures as unknown as JsonValue[],
       capture_artifact: captureArtifact, capture_inputs: captureInputs,
-      ...(handle === undefined || runId === undefined ? {} : { handle, run_id: runId }),
+      ...(handle === undefined ? {} : { handle }),
+      ...(runId === undefined ? {} : { run_id: runId }),
     });
   }
 
@@ -4402,24 +3728,6 @@ export class EvaluationClient {
     });
   }
 
-  private prepareScheduledRun(
-    cases: EvalCase[],
-    options: { concurrency?: number; captureArtifact?: boolean; captureInputs?: boolean; handle?: string; runId?: string },
-  ): JsonObject {
-    return this.client.invoke("eval.run.prepare", {
-      cases: cases as unknown as JsonValue[], scheduler: true,
-      ...(options.concurrency === undefined ? {} : { concurrency: options.concurrency }),
-      ...(options.captureArtifact === undefined ? {} : { capture_artifact: options.captureArtifact }),
-      ...(options.captureInputs === undefined ? {} : { capture_inputs: options.captureInputs }),
-      ...(options.handle === undefined ? {} : { handle: options.handle }),
-      ...(options.runId === undefined ? {} : { run_id: options.runId }),
-    });
-  }
-
-  private finishScheduledRun(runHandle: string, status: "completed" | "failed" | "cancelled" = "completed"): JsonObject {
-    return this.client.invoke("eval.run.finish", { run_handle: runHandle, status });
-  }
-
   recordRunCase(
     request: EvalCase,
     agentResult: JsonObject,
@@ -4430,28 +3738,6 @@ export class EvaluationClient {
       agent_result: { ...agentResult, duration_ms: durationMs },
       duration_ms: durationMs,
     });
-  }
-
-  private recordRunCaseWithTimer(
-    request: EvalCase,
-    agentResult: JsonObject,
-    timerHandle: string,
-    runHandle?: string,
-    assignmentId?: string,
-  ): JsonObject {
-    return this.client.invoke("eval.run.record_case", {
-      case: request as unknown as JsonObject,
-      agent_result: agentResult,
-      timer_handle: timerHandle,
-      ...(runHandle === undefined ? {} : { run_handle: runHandle }),
-      ...(assignmentId === undefined ? {} : { assignment_id: assignmentId }),
-    });
-  }
-
-  private startRunCaseTimer(): string {
-    return this.client.invoke<{ timer_handle: string }>("eval.run.record_case", {
-      start_timer: true,
-    }).timer_handle;
   }
 
   finishRun(options: {
@@ -4553,183 +3839,11 @@ export class EvaluationClient {
       : undefined;
   }
 
-  listRuns(persistenceHandle: string, limit = 100): JsonObject[] {
+  listRuns(persistenceHandle: string, limit?: number): JsonObject[] {
     return this.client.invoke<{ runs: JsonObject[] }>("eval.run.list", {
       handle: persistenceHandle,
-      limit,
+      ...(limit === undefined ? {} : { limit }),
     }).runs;
-  }
-}
-
-/** Runs agent cases in the host runtime while delegating scoring and artifacts to Rust. */
-export class AgentEvaluator {
-  constructor(
-    private readonly agent: Agent,
-    private readonly evaluation: EvaluationClient,
-  ) {}
-
-  async runCase(
-    request: EvalCase,
-    signal?: AbortSignal,
-  ): Promise<EvalCaseResult> {
-    return (await this.runCaseCapture(request, signal)).result;
-  }
-
-  private async runCaseCapture(
-    request: EvalCase,
-    signal?: AbortSignal,
-    scheduler?: { runHandle: string; assignmentId: string },
-  ): Promise<{ result: EvalCaseResult; capture: { id: string; observed: JsonObject }; nextAssignment: JsonObject | null }> {
-    const id = request.id ?? this.evaluation.caseId(request.input);
-    const timerHandle = this.evaluation["startRunCaseTimer"]();
-    let agentResult: AgentResult;
-    try {
-      agentResult = await this.agent.run(request.input, {}, signal);
-    } catch (error) {
-      if (signal?.aborted) {
-        this.evaluation["recordRunCaseWithTimer"](
-          { ...request, id }, { cancelled: true }, timerHandle,
-          scheduler?.runHandle, scheduler?.assignmentId,
-        );
-        throw signal.reason ?? error;
-      }
-      const message = error instanceof Error ? error.message : String(error);
-      const evaluated = this.evaluation["recordRunCaseWithTimer"](
-        { ...request, id },
-        { execution_error: message },
-        timerHandle,
-        scheduler?.runHandle, scheduler?.assignmentId,
-      );
-      return {
-        result: evaluated.result as EvalCaseResult,
-        capture: evaluated.capture as { id: string; observed: JsonObject },
-        nextAssignment: (evaluated.next_assignment as JsonObject | null | undefined) ?? null,
-      };
-    }
-    const evaluated = this.evaluation["recordRunCaseWithTimer"](
-      { ...request, id },
-      agentResult as unknown as JsonObject,
-      timerHandle,
-      scheduler?.runHandle, scheduler?.assignmentId,
-    );
-    return {
-      result: evaluated.result as unknown as EvalCaseResult,
-      capture: evaluated.capture as { id: string; observed: JsonObject },
-      nextAssignment: (evaluated.next_assignment as JsonObject | null | undefined) ?? null,
-    };
-  }
-
-  async runCases(
-    requests: EvalCase[],
-    options: {
-      concurrency?: number;
-      captureArtifact?: boolean;
-      captureInputs?: boolean;
-      persistenceHandle?: string;
-      runId?: string;
-      signal?: AbortSignal;
-    } = {},
-  ): Promise<JsonObject> {
-    const prepared = this.evaluation["prepareScheduledRun"](requests, {
-      ...(options.concurrency === undefined ? {} : { concurrency: options.concurrency }),
-      ...(options.captureArtifact === undefined ? {} : { captureArtifact: options.captureArtifact }),
-      ...(options.captureInputs === undefined ? {} : { captureInputs: options.captureInputs }),
-      ...(options.persistenceHandle === undefined ? {} : { handle: options.persistenceHandle }),
-      ...(options.runId === undefined ? {} : { runId: options.runId }),
-    });
-    const runHandle = prepared.run_handle as string;
-    type Assignment = { assignment_id: string; case: EvalCase };
-    const assignments = prepared.assignments as unknown as Assignment[];
-    const workerController = new AbortController();
-    const forwardAbort = (): void => workerController.abort(options.signal?.reason);
-    if (options.signal?.aborted) forwardAbort();
-    else options.signal?.addEventListener("abort", forwardAbort, { once: true });
-    try {
-      const worker = async (initial: { assignment_id: string; case: EvalCase }): Promise<void> => {
-        let assignment: { assignment_id: string; case: EvalCase } | null = initial;
-        while (assignment !== null) {
-          const captured = await this.runCaseCapture(assignment.case, workerController.signal, {
-            runHandle, assignmentId: assignment.assignment_id,
-          });
-          assignment = captured.nextAssignment === null
-            ? null
-            : captured.nextAssignment as unknown as Assignment;
-        }
-      };
-      const workers = assignments.map(worker);
-      try {
-        await Promise.all(workers);
-      } catch (error) {
-        workerController.abort(error);
-        // Drain all callbacks before closing the Rust run handle so a worker
-        // cannot report against a terminal run.
-        await Promise.allSettled(workers);
-        throw error;
-      }
-      return (this.evaluation["finishScheduledRun"](runHandle).result ?? {}) as JsonObject;
-    } catch (error) {
-      try {
-        this.evaluation["finishScheduledRun"](runHandle, options.signal?.aborted ? "cancelled" : "failed");
-      } catch (terminalizationError) {
-        if (error !== null && (typeof error === "object" || typeof error === "function")) {
-          try {
-            Object.defineProperty(error, "terminalizationError", {
-              value: terminalizationError, configurable: true,
-            });
-          } catch {
-            throw new AggregateError(
-              [error, terminalizationError],
-              "Evaluation failed and Rust could not terminalize the run",
-            );
-          }
-        } else {
-          throw new AggregateError(
-            [error, terminalizationError],
-            "Evaluation failed and Rust could not terminalize the run",
-          );
-        }
-      }
-      throw error;
-    } finally {
-      options.signal?.removeEventListener("abort", forwardAbort);
-    }
-  }
-
-  async reexecuteArtifact(
-    artifact: JsonObject,
-    options: {
-      concurrency?: number;
-      persistenceHandle?: string;
-      runId?: string;
-    } = {},
-  ): Promise<JsonObject> {
-    const replay = this.evaluation.replayCases(artifact);
-    if (!replay.replayable) throw new TypeError("re-execution requires an artifact created with input capture");
-    const { artifact: validated, cases } = replay;
-    return this.runCases(cases, {
-      ...options,
-      captureArtifact: true,
-      captureInputs: true,
-    });
-  }
-
-  async runJsonl(
-    path: string,
-    options: {
-      concurrency?: number;
-      captureArtifact?: boolean;
-      captureInputs?: boolean;
-      persistenceHandle?: string;
-      runId?: string;
-    } = {},
-  ): Promise<JsonObject> {
-    const contents = await readFile(path, "utf8");
-    const cases = this.evaluation.parseJsonl(contents);
-    return this.runCases(cases, options);
-  }
-
-  formatScoreboard(suite: JsonObject): string {
-    return this.evaluation.formatScoreboard(suite);
   }
 }
 
@@ -4750,54 +3864,36 @@ export interface EventDeliveryFailure {
   timestamp: number;
 }
 
-export type EventBusHandler = (
-  event: EventBusEvent,
-) => void | Promise<void>;
-
-interface EventBusCallbackRegistration {
-  callbackId: string;
-  handler: EventBusHandler;
-}
-
 export class EventBus {
   readonly handle: string;
   private closed = false;
-  private readonly callbackRegistrations = new Map<string, EventBusCallbackRegistration>();
-  private readonly callbackIdsByHandler = new WeakMap<EventBusHandler, string>();
-  private nextCallbackId = 1;
 
   constructor(
     private readonly client: IshClient,
     topicGrammar?: "fnmatch" | "mqtt",
-    diagnosticCapacity = 128,
   ) {
     this.handle = client.invoke<{ handle: string }>(
       "events.create",
       {
         ...(topicGrammar === undefined ? {} : { grammar: topicGrammar }),
-        ...(diagnosticCapacity === 128 ? {} : { diagnostic_capacity: diagnosticCapacity }),
       },
     ).handle;
   }
 
   publish(topic: string, payload: JsonValue, source?: string): JsonObject {
-    this.ensureOpen();
-    const event = this.client.invoke<{ event: JsonObject }>("events.publish", {
+    return this.client.invoke<{ event: JsonObject }>("events.publish", {
       handle: this.handle,
       topic,
       payload,
       ...(source === undefined ? {} : { source }),
     }).event;
-    this.deliverCallbacks([event as unknown as EventBusEvent]);
-    return event;
   }
 
   publishBatch(
     events: { topic: string; payload: JsonValue }[],
     source?: string,
   ): JsonObject[] {
-    this.ensureOpen();
-    const published = this.client.invoke<{ events: JsonObject[] }>(
+    return this.client.invoke<{ events: JsonObject[] }>(
       "events.publish_batch",
       {
         handle: this.handle,
@@ -4805,42 +3901,13 @@ export class EventBus {
         ...(source === undefined ? {} : { source }),
       },
     ).events;
-    this.deliverCallbacks(published as unknown as EventBusEvent[]);
-    return published;
   }
 
-  subscribe(pattern?: string): string;
-  subscribe(pattern: string | undefined, handler: EventBusHandler): () => void;
-  subscribe(
-    pattern?: string,
-    handler?: EventBusHandler,
-  ): string | (() => void) {
-    this.ensureOpen();
-    if (handler === undefined) return this.client.invoke<{ subscription: string }>("events.subscribe", {
+  subscribe(pattern?: string): string {
+    return this.client.invoke<{ subscription: string }>("events.subscribe", {
       handle: this.handle,
       ...(pattern === undefined ? {} : { pattern }),
     }).subscription;
-    let callbackId = this.callbackIdsByHandler.get(handler);
-    if (callbackId === undefined) {
-      callbackId = `typescript-event-callback-${this.nextCallbackId++}`;
-      this.callbackIdsByHandler.set(handler, callbackId);
-    }
-    const registrationId = this.client.invoke<{ registration_id: string }>(
-      "events.callback.register",
-      {
-        handle: this.handle,
-        callback_id: callbackId,
-        ...(pattern === undefined ? {} : { pattern }),
-      },
-    ).registration_id;
-    this.callbackRegistrations.set(registrationId, { callbackId, handler });
-    return () => {
-      if (!this.callbackRegistrations.delete(registrationId)) return;
-      this.client.invoke("events.callback.unregister", {
-        handle: this.handle,
-        registration_id: registrationId,
-      });
-    };
   }
 
   get deliveryFailures(): readonly EventDeliveryFailure[] {
@@ -4853,7 +3920,6 @@ export class EventBus {
 
   /** Return Rust-owned EventBus agent tool schemas. */
   getTools(agentName?: string): JsonObject[] {
-    this.ensureOpen();
     return this.client.invoke<{ tools: JsonObject[] }>("events.agent_tools", {
       ...(agentName === undefined ? {} : { agent_name: agentName }),
     }).tools;
@@ -4861,7 +3927,6 @@ export class EventBus {
 
   /** Execute a Rust-defined EventBus agent tool action. */
   runTool(name: string, arguments_: JsonObject, agentName?: string): string {
-    this.ensureOpen();
     return this.client.invoke<{ text: string }>("events.tool_action", {
       handle: this.handle, name, arguments: arguments_,
       ...(agentName === undefined ? {} : { agent_name: agentName }),
@@ -4872,7 +3937,6 @@ export class EventBus {
     subscription: string,
     limit?: number,
   ): { messages: string[]; lagged: number } {
-    this.ensureOpen();
     return this.client.invoke("events.poll", {
       subscription,
       ...(limit === undefined ? {} : { limit }),
@@ -4880,7 +3944,6 @@ export class EventBus {
   }
 
   history(): JsonObject[] {
-    this.ensureOpen();
     return this.client.invoke<{ events: JsonObject[] }>("events.history", {
       handle: this.handle,
     }).events;
@@ -4891,7 +3954,6 @@ export class EventBus {
     unreadOnly?: boolean,
     sinceTimestamp?: number,
   ): JsonObject[] {
-    this.ensureOpen();
     return this.client.invoke<{ events: JsonObject[] }>("events.inbox", {
       handle: this.handle,
       agent,
@@ -4903,63 +3965,22 @@ export class EventBus {
   }
 
   unsubscribe(subscription: string): boolean {
-    this.ensureOpen();
     return this.client.invoke<{ unsubscribed: boolean }>("events.unsubscribe", {
       subscription,
     }).unsubscribed;
   }
 
   clearHistory(): void {
-    this.ensureOpen();
     this.client.invoke("events.clear_history", { handle: this.handle });
   }
 
   close(): void {
     if (this.closed) return;
-    this.callbackRegistrations.clear();
     this.client.invoke("handle.close", { handle: this.handle });
     this.closed = true;
   }
 
-  private ensureOpen(): void {
-    if (this.closed) throw new Error("EventBus is closed");
-  }
 
-  private deliverCallbacks(events: EventBusEvent[]): void {
-    for (const rawEvent of events) {
-      const payload = typeof rawEvent.payload === "string" ? (() => { try { return JSON.parse(rawEvent.payload as string) as JsonValue; } catch { return rawEvent.payload; } })() : rawEvent.payload;
-      const event = { ...rawEvent, payload };
-      const callbacks = this.client.invoke<{
-        callbacks: Array<{ callback_id: string; handler_label: string }>;
-      }>("events.callback.plan", { handle: this.handle, topic: event.topic }).callbacks;
-      for (const callback of callbacks) {
-        const registration = [...this.callbackRegistrations.values()].find(
-          (entry) => entry.callbackId === callback.callback_id,
-        );
-        if (registration === undefined) continue;
-        try {
-          const pending = registration.handler(event);
-          if (pending instanceof Promise) {
-            pending.catch(() => this.recordDeliveryFailure(event, callback.handler_label));
-          }
-        } catch {
-          this.recordDeliveryFailure(event, callback.handler_label);
-        }
-      }
-    }
-  }
-
-  private recordDeliveryFailure(
-    event: EventBusEvent,
-    handlerLabel: string,
-  ): void {
-    this.client.invoke("events.callback.failure", {
-      handle: this.handle,
-      event_id: event.event_id,
-      topic: event.topic,
-      handler_label: handlerLabel,
-    });
-  }
 }
 
 /** SQLite-backed mailbox with Rust-managed leases and acknowledgements. */
@@ -5002,7 +4023,6 @@ export class DurableMailbox {
   }
 
   send(topic: string, payload: JsonValue): number {
-    this.ensureOpen();
     return this.client.invoke<{ sequence: number }>(
       "events.durable_mailbox.send",
       {
@@ -5014,7 +4034,6 @@ export class DurableMailbox {
   }
 
   pop(): JsonObject | null {
-    this.ensureOpen();
     return this.client.invoke<{ message: JsonObject | null }>(
       "events.durable_mailbox.pop",
       { handle: this.handle },
@@ -5022,7 +4041,6 @@ export class DurableMailbox {
   }
 
   claim(leaseSeconds?: number): JsonObject | null {
-    this.ensureOpen();
     return this.client.invoke<{ claim: JsonObject | null }>(
       "events.durable_mailbox.claim",
       {
@@ -5033,7 +4051,6 @@ export class DurableMailbox {
   }
 
   ack(sequence: number, leaseToken: string): boolean {
-    this.ensureOpen();
     return this.client.invoke<{ acknowledged: boolean }>(
       "events.durable_mailbox.ack",
       {
@@ -5045,7 +4062,6 @@ export class DurableMailbox {
   }
 
   stats(): JsonObject {
-    this.ensureOpen();
     return this.client.invoke("events.durable_mailbox.stats", {
       handle: this.handle,
     });
@@ -5057,9 +4073,6 @@ export class DurableMailbox {
     this.closed = true;
   }
 
-  private ensureOpen(): void {
-    if (this.closed) throw new Error("DurableMailbox is closed");
-  }
 }
 
 /** Bounded in-memory mailbox with Rust quota and overflow-policy enforcement. */
@@ -5105,7 +4118,6 @@ export class BoundedMailbox {
     payload: JsonValue,
     messageClass?: string,
   ): number {
-    this.ensureOpen();
     return this.client.invoke<{ sequence: number }>("events.mailbox.send", {
       handle: this.handle,
       topic,
@@ -5114,18 +4126,15 @@ export class BoundedMailbox {
     }).sequence;
   }
   pop(): JsonObject | null {
-    this.ensureOpen();
     return this.client.invoke<{ message: JsonObject | null }>(
       "events.mailbox.pop",
       { handle: this.handle },
     ).message;
   }
   stats(): JsonObject {
-    this.ensureOpen();
     return this.client.invoke("events.mailbox.stats", { handle: this.handle });
   }
   deliveryGaps(): JsonValue[] {
-    this.ensureOpen();
     return this.client.invoke<{ delivery_gaps: JsonValue[] }>(
       "events.mailbox.delivery_gaps",
       { handle: this.handle },
@@ -5135,7 +4144,6 @@ export class BoundedMailbox {
     messageClass: string,
     status: string,
   ): { event_class: string; status: string } {
-    this.ensureOpen();
     return this.client.invoke<{
       tags: { event_class: string; status: string };
     }>("events.mailbox.telemetry_tags", {
@@ -5147,9 +4155,6 @@ export class BoundedMailbox {
     if (this.closed) return;
     this.client.invoke("handle.close", { handle: this.handle });
     this.closed = true;
-  }
-  private ensureOpen(): void {
-    if (this.closed) throw new Error("BoundedMailbox is closed");
   }
 }
 
@@ -5165,7 +4170,6 @@ export class PersistenceStore {
   readonly handle: string;
   private closed = false;
   awaitDurableAck(seq: number, timeoutMs?: number): void {
-    this.ensureOpen();
     this.invoke("persistence.await_durable_ack", {
       handle: this.handle,
       seq,
@@ -5178,7 +4182,6 @@ export class PersistenceStore {
     buffered: number;
     capacity: number;
   } {
-    this.ensureOpen();
     return this.invoke("persistence.ring_buffer_stats", {
       handle: this.handle,
     });
@@ -5276,33 +4279,30 @@ export class PersistenceStore {
 
   startTrace(
     traceId: string,
-    agentName = "agent",
-    inputPrompt = "",
+    agentName?: string,
+    inputPrompt?: string,
     startTime?: number,
   ): void {
-    this.ensureOpen();
     this.invoke("persistence.trace.start", {
       handle: this.handle,
       trace_id: traceId,
-      agent_name: agentName,
-      input_prompt: inputPrompt,
+      ...(agentName === undefined ? {} : { agent_name: agentName }),
+      ...(inputPrompt === undefined ? {} : { input_prompt: inputPrompt }),
       ...(startTime === undefined ? {} : { start_time: startTime }),
     });
   }
-  finishTrace(traceId: string, status = "completed", endTime?: number): void {
-    this.ensureOpen();
+  finishTrace(traceId: string, status?: string, endTime?: number): void {
     this.invoke("persistence.trace.finish", {
       handle: this.handle,
       trace_id: traceId,
-      status,
+      ...(status === undefined ? {} : { status }),
       ...(endTime === undefined ? {} : { end_time: endTime }),
     });
   }
-  listTraces(limit: StorageInteger = 100): JsonObject[] {
-    this.ensureOpen();
+  listTraces(limit?: StorageInteger): JsonObject[] {
     return this.invoke<{ traces: JsonObject[] }>(
       "persistence.trace.list",
-      { handle: this.handle, limit: storageInteger(limit, "limit")! },
+      { handle: this.handle, ...(limit === undefined ? {} : { limit: storageInteger(limit, "limit")! }) },
     ).traces;
   }
   logSpan(span: {
@@ -5314,7 +4314,6 @@ export class PersistenceStore {
     output?: JsonValue;
     durationMs?: number;
   }): void {
-    this.ensureOpen();
     this.invoke("persistence.span.log", {
       handle: this.handle,
       span_id: span.spanId,
@@ -5331,7 +4330,6 @@ export class PersistenceStore {
     });
   }
   listSpans(traceId: string): JsonObject[] {
-    this.ensureOpen();
     return this.invoke<{ spans: JsonObject[] }>(
       "persistence.span.list",
       { handle: this.handle, trace_id: traceId },
@@ -5348,7 +4346,6 @@ export class PersistenceStore {
       createdAt?: number;
     } = {},
   ): void {
-    this.ensureOpen();
     this.invoke("persistence.session.save_message", {
       handle: this.handle,
       session_id: sessionId,
@@ -5367,7 +4364,6 @@ export class PersistenceStore {
     });
   }
   getSessionMessages(sessionId: string): JsonObject[] {
-    this.ensureOpen();
     return this.invoke<{ messages: JsonObject[] }>(
       "persistence.session.get_messages",
       { handle: this.handle, session_id: sessionId },
@@ -5384,7 +4380,6 @@ export class PersistenceStore {
     error?: string;
     durationMs?: number;
   }): string {
-    this.ensureOpen();
     return this.invoke<{ snapshot_id: string }>(
       "persistence.step.save",
       {
@@ -5404,7 +4399,6 @@ export class PersistenceStore {
     ).snapshot_id;
   }
   getStep(snapshotId: string): JsonObject | undefined {
-    this.ensureOpen();
     return (
       this.invoke<{ step: JsonObject | null }>("persistence.step.get", {
         handle: this.handle,
@@ -5413,21 +4407,18 @@ export class PersistenceStore {
     );
   }
   getWorkflowSteps(workflowId: string): JsonObject[] {
-    this.ensureOpen();
     return this.invoke<{ steps: JsonObject[] }>(
       "persistence.workflow.steps",
       { handle: this.handle, workflow_id: workflowId },
     ).steps;
   }
-  listWorkflows(limit = 100): JsonObject[] {
-    this.ensureOpen();
+  listWorkflows(limit?: number): JsonObject[] {
     return this.invoke<{ workflows: JsonObject[] }>(
       "persistence.workflow.list",
-      { handle: this.handle, limit },
+      { handle: this.handle, ...(limit === undefined ? {} : { limit }) },
     ).workflows;
   }
   saveIntent(intent: SideEffectIntent): number {
-    this.ensureOpen();
     return this.invoke<{ sequence: number }>("persistence.intent.save", {
       handle: this.handle,
       intent: intent as unknown as JsonObject,
@@ -5437,14 +4428,12 @@ export class PersistenceStore {
     claimed: boolean;
     completed_result_json: string | null;
   } {
-    this.ensureOpen();
     return this.invoke("persistence.intent.claim_irreversible", {
       handle: this.handle,
       intent: intent as unknown as JsonObject,
     });
   }
   getIntent(intentId: string): JsonObject | undefined {
-    this.ensureOpen();
     return (
       this.invoke<{ intent: JsonObject | null }>(
         "persistence.intent.get",
@@ -5456,7 +4445,6 @@ export class PersistenceStore {
     );
   }
   getIntentByIdempotencyKey(idempotencyKey: string): JsonObject | undefined {
-    this.ensureOpen();
     return (
       this.invoke<{ intent: JsonObject | null }>(
         "persistence.intent.get_by_key",
@@ -5473,7 +4461,6 @@ export class PersistenceStore {
     resultJson?: string,
     error?: string,
   ): number {
-    this.ensureOpen();
     return this.invoke<{ sequence: number }>(
       "persistence.intent.update",
       {
@@ -5490,7 +4477,6 @@ export class PersistenceStore {
     payload: JsonValue,
     updatedAt?: number,
   ): void {
-    this.ensureOpen();
     this.invoke("persistence.snapshot.save", {
       handle: this.handle,
       snapshot_id: snapshotId,
@@ -5502,7 +4488,6 @@ export class PersistenceStore {
     payload: JsonValue | null;
     revision: number | null;
   } {
-    this.ensureOpen();
     return this.invoke("persistence.snapshot.get", {
       handle: this.handle,
       snapshot_id: snapshotId,
@@ -5515,7 +4500,6 @@ export class PersistenceStore {
     payload: JsonValue,
     updatedAt?: number,
   ): { saved: boolean; revision: number | null } {
-    this.ensureOpen();
     return this.invoke("persistence.snapshot.save_claimed", {
       handle: this.handle,
       snapshot_id: snapshotId,
@@ -5530,7 +4514,6 @@ export class PersistenceStore {
     expectedRevision: number,
     claimToken: string,
   ): boolean {
-    this.ensureOpen();
     return this.invoke<{ claimed: boolean }>(
       "persistence.snapshot.claim_resume",
       {
@@ -5546,7 +4529,6 @@ export class PersistenceStore {
     claimToken: string,
     status: "completed" | "uncertain",
   ): boolean {
-    this.ensureOpen();
     return this.invoke<{ finished: boolean }>(
       "persistence.snapshot.finish_resume",
       {
@@ -5558,7 +4540,6 @@ export class PersistenceStore {
     ).finished;
   }
   getResumeClaim(snapshotId: string): JsonObject | undefined {
-    this.ensureOpen();
     return (
       this.invoke<{ claim: JsonObject | null }>(
         "persistence.snapshot.get_resume_claim",
@@ -5573,9 +4554,8 @@ export class PersistenceStore {
     snapshotId: string,
     resolution: "retry" | "completed",
     processStopped: boolean,
-    safeToRetry = false,
+    safeToRetry?: boolean,
   ): boolean {
-    this.ensureOpen();
     return this.invoke<{ reconciled: boolean }>(
       "persistence.snapshot.reconcile_resume",
       {
@@ -5583,36 +4563,29 @@ export class PersistenceStore {
         snapshot_id: snapshotId,
         resolution,
         process_stopped: processStopped,
-        safe_to_retry: safeToRetry,
+        ...(safeToRetry === undefined ? {} : { safe_to_retry: safeToRetry }),
       },
     ).reconciled;
   }
   setDiagnosticCapacity(capacity: number): void {
-    this.ensureOpen();
     this.invoke("persistence.telemetry", { handle: this.handle, action: "configure", diagnostic_capacity: capacity });
   }
   diagnostics(): JsonObject[] {
-    this.ensureOpen();
     return this.invoke<{ diagnostics: JsonObject[] }>("persistence.telemetry", { handle: this.handle, action: "diagnostics" }).diagnostics;
   }
   clearDiagnostics(): void {
-    this.ensureOpen();
     this.invoke("persistence.telemetry", { handle: this.handle, action: "clear_diagnostics" });
   }
   recordDiagnostic(operation: string, errorType: string, message: string, timestamp?: number): void {
-    this.ensureOpen();
     this.invoke("persistence.telemetry", { handle: this.handle, action: "record_diagnostic", operation, error_type: errorType, message, ...(timestamp === undefined ? {} : { timestamp }) });
   }
   recordCommitLatency(elapsedMs: number): void {
-    this.ensureOpen();
     this.invoke("persistence.telemetry", { handle: this.handle, action: "record_latency", elapsed_ms: elapsedMs });
   }
   getCommitLatencyPercentiles(): { count: number; p50: number; p95: number; p99: number } {
-    this.ensureOpen();
     return this.invoke("persistence.telemetry", { handle: this.handle, action: "latency_percentiles" });
   }
   flush(): void {
-    this.ensureOpen();
     this.invoke("persistence.flush", { handle: this.handle });
   }
   close(): void {
@@ -5627,15 +4600,12 @@ export class PersistenceStore {
     }
     return this.client.invoke<T>(operation, payload);
   }
-  private ensureOpen(): void {
-    if (this.closed) throw new Error("PersistenceStore is closed");
-  }
 }
 
 export type WorkflowCondition = JsonObject;
 export interface WorkflowBranch { when: WorkflowCondition; to: string }
 
-/** Constructors for the predicates evaluated by the shared Rust graph engine. */
+/** Construct condition DTOs for the shared Rust graph evaluator. */
 export const workflowCondition = {
   eq: (path: string, value: JsonValue): WorkflowCondition => ({ op: "eq", path, value }),
   ne: (path: string, value: JsonValue): WorkflowCondition => ({ op: "ne", path, value }),
@@ -5684,15 +4654,12 @@ export class RunnerCheckpointStore {
     private readonly client: IshClient,
     databasePath: string,
   ) {
-    if (!databasePath.trim()) throw new TypeError("databasePath is required");
     this.handle = client.invoke<{ handle: string }>("persistence.create", {
       path: databasePath,
-      mode: "DiskSync",
     }).handle;
   }
 
   get(runId: string): JsonObject | undefined {
-    this.ensureOpen();
     return (
       this.client.invoke<{ checkpoint: JsonObject | null }>(
         "runner.checkpoint.get",
@@ -5710,7 +4677,6 @@ export class RunnerCheckpointStore {
     sequence: number,
     state: JsonObject,
   ): JsonObject {
-    this.ensureOpen();
     return this.client.invoke<{ checkpoint: JsonObject }>(
       "runner.checkpoint.reconcile",
       {
@@ -5724,7 +4690,6 @@ export class RunnerCheckpointStore {
   }
 
   flush(): void {
-    this.ensureOpen();
     this.client.invoke("persistence.flush", { handle: this.handle });
   }
 
@@ -5734,9 +4699,6 @@ export class RunnerCheckpointStore {
     this.closed = true;
   }
 
-  private ensureOpen(): void {
-    if (this.closed) throw new Error("RunnerCheckpointStore is closed");
-  }
 }
 
 export interface WasiResult {
@@ -5817,400 +4779,15 @@ export class HttpServerPolicy {
   planRoute(
     method: string,
     target: string,
-    body = "",
-    accept = "",
+    body?: string,
+    accept?: string,
   ): HttpRoutePlan {
     return this.client.invoke<HttpRoutePlan>("server.route", {
       method,
       target,
-      body,
-      accept,
+      ...(body === undefined ? {} : { body }),
+      ...(accept === undefined ? {} : { accept }),
     });
-  }
-}
-
-/** Host callbacks consumed by the Rust-routed agent HTTP server adapter. */
-export interface HttpAgentAdapter {
-  name: string;
-  run(prompt: string): JsonValue | Promise<JsonValue>;
-  stream?(prompt: string, signal: AbortSignal): AsyncIterable<JsonValue>;
-  events?(topic: string, signal: AbortSignal): AsyncIterable<JsonObject>;
-  lookupApproval?(snapshotId: string): JsonValue | Promise<JsonValue>;
-  resume?(
-    snapshotId: string,
-    approved: boolean,
-    feedback: JsonValue | null,
-  ): JsonValue | Promise<JsonValue>;
-  onApprovalRequired?(error: ApprovalRequiredError): void | Promise<void>;
-}
-
-export interface HttpServerOptions {
-  host?: string;
-  port?: number;
-  authToken?: string;
-  maxBodyBytes?: number;
-  requestTimeoutMs?: number;
-  webhookUrl?: string;
-  publicBaseUrl?: string;
-  webhookTimeoutMs?: number;
-}
-
-/** Node HTTP transport adapter. Rust owns bind/auth/body policy and route planning. */
-export class AgentHttpServer {
-  private readonly policy: HttpServerPolicy;
-  private readonly server: Server;
-  private readonly host: string;
-  private readonly port: number;
-  private readonly authToken: string | null;
-  private readonly maxBodyBytes: number;
-  private readonly requestTimeoutMs: number;
-  private readonly webhookUrl: string | null;
-  private readonly publicBaseUrl: string | null;
-  private readonly webhookTimeoutMs: number | undefined;
-  private readonly activeStreams = new Set<AbortController>();
-
-  constructor(
-    private readonly client: IshClient,
-    private readonly agent: HttpAgentAdapter,
-    options: HttpServerOptions = {},
-  ) {
-    this.policy = new HttpServerPolicy(client);
-    this.host = options.host ?? "127.0.0.1";
-    this.port = options.port ?? 8000;
-    this.authToken = options.authToken ?? null;
-    this.webhookUrl = options.webhookUrl ?? null;
-    this.publicBaseUrl = options.publicBaseUrl || null;
-    this.webhookTimeoutMs = options.webhookTimeoutMs;
-    const bindPlan = this.client.invoke<{ request_timeout_seconds: number; max_body_bytes: number }>("server.validate_bind", {
-      host: this.host,
-      has_auth_token: this.authToken !== null,
-      request_timeout_seconds: options.requestTimeoutMs === undefined ? null : options.requestTimeoutMs / 1000,
-    });
-    this.maxBodyBytes = options.maxBodyBytes ?? bindPlan.max_body_bytes;
-    this.requestTimeoutMs = bindPlan.request_timeout_seconds * 1000;
-    this.server = createServer((request, response) => {
-      void this.handle(request, response).catch((error: unknown) => {
-        if (!response.headersSent)
-          this.sendJson(response, 500, { error: errorMessage(error) });
-        else response.destroy(error instanceof Error ? error : undefined);
-      });
-    });
-    this.server.requestTimeout = this.requestTimeoutMs;
-  }
-
-  async listen(): Promise<{ host: string; port: number }> {
-    await new Promise<void>((resolve, reject) => {
-      const onError = (error: Error) => {
-        this.server.off("listening", onListening);
-        reject(error);
-      };
-      const onListening = () => {
-        this.server.off("error", onError);
-        resolve();
-      };
-      this.server.once("error", onError);
-      this.server.once("listening", onListening);
-      this.server.listen(this.port, this.host);
-    });
-    const address = this.server.address();
-    if (!address || typeof address === "string")
-      throw new Error("HTTP server did not bind a TCP address");
-    return { host: this.host, port: address.port };
-  }
-
-  async close(): Promise<void> {
-    if (!this.server.listening) return;
-    for (const stream of this.activeStreams)
-      stream.abort(new Error("HTTP server is closing"));
-    await new Promise<void>((resolve, reject) =>
-      this.server.close((error) => (error ? reject(error) : resolve())),
-    );
-  }
-
-  private streamController(response: ServerResponse): AbortController {
-    const controller = new AbortController();
-    this.activeStreams.add(controller);
-    response.on("close", () => {
-      controller.abort();
-      this.activeStreams.delete(controller);
-    });
-    return controller;
-  }
-
-  private async handle(
-    request: IncomingMessage,
-    response: ServerResponse,
-  ): Promise<void> {
-    const contentLengthHeader = request.headers["content-length"];
-    const contentLength =
-      contentLengthHeader === undefined ? 0 : Number(contentLengthHeader);
-    if (!Number.isSafeInteger(contentLength) || contentLength < 0) {
-      this.sendJson(response, 400, { error: "Invalid Content-Length" });
-      request.destroy();
-      return;
-    }
-    const transferEncoding = request.headers["transfer-encoding"] ?? "";
-    const hasContentLength = contentLengthHeader !== undefined;
-    const validation = this.policy.validateRequest(
-      request.headers.authorization ?? "",
-      this.authToken,
-      contentLength,
-      this.maxBodyBytes,
-      transferEncoding,
-      hasContentLength,
-    );
-    if (!validation.allowed) {
-      this.sendJson(response, validation.status, {
-        error: validation.error ?? "Request rejected",
-      });
-      request.destroy();
-      return;
-    }
-    const chunks: Buffer[] = [];
-    let bytes = 0;
-    let timeout: ReturnType<typeof setTimeout> | undefined;
-    try {
-      await Promise.race([
-        (async () => {
-          for await (const chunk of request) {
-            const data = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-            bytes += data.length;
-            if (bytes > this.maxBodyBytes)
-              throw new RangeError("Request body too large");
-            chunks.push(data);
-          }
-        })(),
-        new Promise<never>((_, reject) => {
-          timeout = setTimeout(
-            () => reject(new Error("ISH_HTTP_REQUEST_TIMEOUT")),
-            this.requestTimeoutMs,
-          );
-        }),
-      ]);
-    } catch (error) {
-      if (
-        error instanceof RangeError &&
-        error.message === "Request body too large"
-      ) {
-        this.sendJson(response, 413, { error: "Request body too large" });
-        request.resume();
-        response.once("finish", () => request.socket?.destroy());
-      } else if (
-        error instanceof Error &&
-        error.message === "ISH_HTTP_REQUEST_TIMEOUT"
-      ) {
-        this.sendJson(response, 408, { error: "Request timed out" });
-        request.resume();
-        response.once("finish", () => request.socket?.destroy());
-      } else {
-        throw error;
-      }
-      return;
-    } finally {
-      if (timeout !== undefined) clearTimeout(timeout);
-    }
-    const body = Buffer.concat(chunks).toString("utf8");
-    const route = this.policy.planRoute(
-      request.method ?? "GET",
-      request.url ?? "/",
-      body,
-      request.headers.accept ?? "",
-    );
-    switch (route.action) {
-      case "health":
-        this.sendJson(response, 200, { status: "ok" });
-        return;
-      case "run":
-        try {
-          this.sendJson(
-            response,
-            200,
-            await this.agent.run(route.prompt ?? ""),
-          );
-        } catch (error) {
-          if (error instanceof ApprovalRequiredError) {
-            await this.agent.onApprovalRequired?.(error);
-            const publicBase = this.publicBaseUrl === null ? {} : { public_base_url: this.publicBaseUrl };
-            const approvalPlan = this.client.invoke<{
-              status: number;
-              data: JsonValue;
-            }>("server.response_plan", {
-              outcome: "approval_required",
-              snapshot_id: error.snapshotId ?? "",
-              reason: error.reason,
-              action: error.action,
-              ...publicBase,
-            });
-            if (this.webhookUrl) {
-              try {
-                this.client.invoke("server.notify_webhook", {
-                  url: this.webhookUrl, host: this.host, port: response.socket?.localPort ?? this.port,
-                  ...publicBase,
-                  snapshot_id: error.snapshotId ?? "", reason: error.reason,
-                  action: error.action,
-                  timeout_seconds: this.webhookTimeoutMs === undefined ? null : this.webhookTimeoutMs / 1000,
-                });
-              } catch { /* best-effort callback */ }
-            }
-            this.sendJson(response, approvalPlan.status, approvalPlan.data);
-          } else this.sendJson(response, 500, { error: errorMessage(error) });
-        }
-        return;
-      case "stream":
-        await this.streamResponse(
-          response,
-          route.prompt ?? "",
-          route.ndjson ?? false,
-        );
-        return;
-      case "events":
-        await this.eventResponse(response, route.topic ?? "*");
-        return;
-      case "approval_lookup":
-        if (!this.agent.lookupApproval) {
-          this.sendJson(response, 501, {
-            error: "Approval lookup is not configured",
-          });
-          return;
-        }
-        try {
-          this.sendJson(
-            response,
-            200,
-            await this.agent.lookupApproval(route.snapshot_id ?? ""),
-          );
-        } catch (error) {
-          this.sendJson(response, 404, { error: errorMessage(error) });
-        }
-        return;
-      case "approval_resume":
-        if (!this.agent.resume) {
-          this.sendJson(response, 501, {
-            error: "Approval resume is not configured",
-          });
-          return;
-        }
-        try {
-          this.sendJson(
-            response,
-            200,
-            await this.agent.resume(
-              route.snapshot_id ?? "",
-              route.approved ?? true,
-              route.feedback ?? null,
-            ),
-          );
-        } catch (error) {
-          this.sendJson(response, 500, { error: errorMessage(error) });
-        }
-        return;
-      default:
-        this.sendJson(response, 404, { path: route.path ?? request.url ?? "/" });
-    }
-  }
-
-  private async streamResponse(
-    response: ServerResponse,
-    prompt: string,
-    ndjson: boolean,
-  ): Promise<void> {
-    if (!this.agent.stream) {
-      this.sendJson(response, 501, {
-        error: "Agent streaming is not configured",
-      });
-      return;
-    }
-    const abort = this.streamController(response);
-    const plan = this.client.invoke<{
-      status: number; content_type: string; cache_control: string; connection: string;
-    }>("server.stream_plan", { format: ndjson ? "ndjson" : "sse" });
-    response.writeHead(plan.status, {
-      "Content-Type": plan.content_type,
-      "Cache-Control": plan.cache_control,
-      Connection: plan.connection,
-    });
-    try {
-      for await (const event of this.agent.stream(prompt, abort.signal)) {
-        const frame = this.client.invoke<{ record: string }>("server.stream_record", {
-          format: ndjson ? "ndjson" : "sse",
-          event_source: ndjson ? null : "agent",
-          data: event,
-        }).record;
-        response.write(frame);
-      }
-      response.end();
-    } catch (error) {
-      if (!abort.signal.aborted)
-        response.write(
-          this.client.invoke<{ record: string }>("server.stream_record", {
-            format: ndjson ? "ndjson" : "sse",
-            event_source: "error",
-            data: { error: errorMessage(error) },
-          }).record,
-        );
-      response.end();
-    } finally {
-      this.activeStreams.delete(abort);
-    }
-  }
-
-  private async eventResponse(
-    response: ServerResponse,
-    topic: string,
-  ): Promise<void> {
-    if (!this.agent.events) {
-      this.sendJson(response, 501, {
-        error: "Agent event stream is not configured",
-      });
-      return;
-    }
-    const abort = this.streamController(response);
-    const plan = this.client.invoke<{
-      status: number; content_type: string; cache_control: string; connection: string;
-    }>("server.stream_plan", { format: "sse" });
-    response.writeHead(plan.status, {
-      "Content-Type": plan.content_type,
-      "Cache-Control": plan.cache_control,
-      Connection: plan.connection,
-    });
-    try {
-      for await (const event of this.agent.events(topic, abort.signal)) {
-        response.write(this.client.invoke<{ record: string }>("server.stream_record", {
-          format: "sse",
-          event_source: "bus",
-          data: event,
-        }).record);
-      }
-    } catch {
-      /* A disconnected event-stream client ends its subscription. */
-    } finally {
-      this.activeStreams.delete(abort);
-      if (!response.destroyed) response.end();
-    }
-  }
-
-  private sendJson(
-    response: ServerResponse,
-    status: number,
-    value: unknown,
-  ): void {
-    const normalized =
-      value === undefined
-        ? null
-        : (JSON.parse(JSON.stringify(value)) as JsonValue);
-    const plan = this.client.invoke<{
-      status: number;
-      body: string;
-      content_type: string;
-      connection: string;
-    }>("server.response_plan", { status, data: normalized });
-    const body = plan.body;
-    response.writeHead(plan.status, {
-      "Content-Type": plan.content_type,
-      "Content-Length": Buffer.byteLength(body),
-      Connection: plan.connection,
-    });
-    response.end(body);
   }
 }
 
@@ -6235,7 +4812,6 @@ export class Sandbox {
   }
 
   readFile(path: string, offset?: number, limit?: number): string {
-    this.ensureOpen();
     return this.client.invoke<{ output: string }>("sandbox.read_file", {
       handle: this.handle,
       path,
@@ -6244,19 +4820,15 @@ export class Sandbox {
     }).output;
   }
   evaluateExpression(code: string): string {
-    this.ensureOpen();
     return this.client.invoke<{ output: string }>("sandbox.eval_expression", { code }).output;
   }
   processOptions(options: JsonObject = {}): JsonObject {
-    this.ensureOpen();
     return this.client.invoke("sandbox.process.options", options);
   }
   formatProcessOutput(options: JsonObject): string {
-    this.ensureOpen();
     return this.client.invoke<{ text: string }>("sandbox.process.format", options).text;
   }
   writeFile(path: string, content: string): string {
-    this.ensureOpen();
     return this.client.invoke<{ output: string }>("sandbox.write_file", {
       handle: this.handle,
       path,
@@ -6264,7 +4836,6 @@ export class Sandbox {
     }).output;
   }
   editFile(path: string, target: string, replacement: string): string {
-    this.ensureOpen();
     return this.client.invoke<{ output: string }>("sandbox.edit_file", {
       handle: this.handle,
       path,
@@ -6273,7 +4844,6 @@ export class Sandbox {
     }).output;
   }
   delete(path: string, recursive?: boolean): string {
-    this.ensureOpen();
     return this.client.invoke<{ output: string }>("sandbox.delete", {
       handle: this.handle,
       path,
@@ -6281,14 +4851,12 @@ export class Sandbox {
     }).output;
   }
   list(path?: string): string {
-    this.ensureOpen();
     return this.client.invoke<{ output: string }>("sandbox.ls", {
       handle: this.handle,
       ...(path === undefined ? {} : { path }),
     }).output;
   }
   glob(pattern?: string, path?: string): string {
-    this.ensureOpen();
     return this.client.invoke<{ output: string }>("sandbox.glob", {
       handle: this.handle,
       ...(pattern === undefined ? {} : { pattern }),
@@ -6296,7 +4864,6 @@ export class Sandbox {
     }).output;
   }
   grep(query: string, path?: string, caseSensitive?: boolean): string {
-    this.ensureOpen();
     return this.client.invoke<{ output: string }>("sandbox.grep", {
       handle: this.handle,
       query,
@@ -6306,7 +4873,6 @@ export class Sandbox {
   }
   /** Rust-generated portable agent tool descriptors for this sandbox. */
   agentTools(): ToolDefinition[] {
-    this.ensureOpen();
     const tools = this.client.invoke<{ tools: ToolDefinition[] }>(
       "sandbox.tools",
       {},
@@ -6327,7 +4893,6 @@ export class Sandbox {
       memoryBytes?: number;
     } = {},
   ): ProcessExecution {
-    this.ensureOpen();
     return this.client.invoke<ProcessExecution>("sandbox.process.execute", {
       handle: this.handle,
       command,
@@ -6348,20 +4913,17 @@ export class Sandbox {
       memoryBytes?: number;
     } = {},
   ): ProcessExecution {
-    this.ensureOpen();
     return this.client.invoke<ProcessExecution>("sandbox.process.execute", {
       handle: this.handle,
       command,
       ...(options.timeoutMs === undefined ? {} : { timeout_ms: options.timeoutMs }),
       process_sandbox: true,
-      ...(options.cpuTimeSeconds === undefined || options.cpuTimeSeconds === 0
+      ...(options.cpuTimeSeconds === undefined
         ? {}
         : { cpu_time_seconds: options.cpuTimeSeconds }),
-      ...(options.memoryBytes === undefined || options.memoryBytes === 0
+      ...(options.memoryBytes === undefined
         ? {}
         : { memory_bytes: options.memoryBytes }),
-      ...(options.cpuTimeSeconds === 0 ? { disable_cpu_limit: true } : {}),
-      ...(options.memoryBytes === 0 ? { disable_memory_limit: true } : {}),
     });
   }
   executeKernelProcess(
@@ -6374,14 +4936,15 @@ export class Sandbox {
       processSandbox?: boolean;
     } = {},
   ): ProcessExecution {
-    this.ensureOpen();
     return this.client.invoke<ProcessExecution>("sandbox.process.execute", {
       handle: this.handle,
       command,
       ...(options.timeoutMs === undefined ? {} : { timeout_ms: options.timeoutMs }),
       kernel_isolation: true,
-      network: options.network ?? true,
-      process_sandbox: options.processSandbox ?? false,
+      ...(options.network === undefined ? {} : { network: options.network }),
+      ...(options.processSandbox === undefined
+        ? {}
+        : { process_sandbox: options.processSandbox }),
       ...(options.cpuTimeSeconds === undefined
         ? {}
         : { cpu_time_seconds: options.cpuTimeSeconds }),
@@ -6391,7 +4954,6 @@ export class Sandbox {
     });
   }
   assessProfile(profile: JsonValue, capabilities: JsonValue): JsonObject {
-    this.ensureOpen();
     return this.client.invoke("sandbox.assess", { profile, capabilities });
   }
   runWasiModule(
@@ -6404,7 +4966,6 @@ export class Sandbox {
       fuelLimit?: number;
     } = {},
   ): WasiResult {
-    this.ensureOpen();
     const result = this.client.invoke<{
       exit_code: number;
       timed_out: boolean;
@@ -6414,11 +4975,11 @@ export class Sandbox {
     }>("sandbox.wasm.execute", {
       ...(options.profile == null ? {} : { profile: options.profile }),
       module_b64: Buffer.from(module).toString("base64"),
-      args: options.args ?? [],
-      env: options.env ?? {},
-      stdin_b64: Buffer.from(options.stdin ?? new Uint8Array()).toString(
-        "base64",
-      ),
+      ...(options.stdin === undefined
+        ? {}
+        : { stdin_b64: Buffer.from(options.stdin).toString("base64") }),
+      ...(options.args === undefined ? {} : { args: options.args }),
+      ...(options.env === undefined ? {} : { env: options.env }),
       ...(options.fuelLimit === undefined
         ? {}
         : { fuel_limit: options.fuelLimit }),
@@ -6436,9 +4997,6 @@ export class Sandbox {
     this.client.invoke("handle.close", { handle: this.handle });
     this.closed = true;
   }
-  private ensureOpen(): void {
-    if (this.closed) throw new Error("Sandbox is closed");
-  }
 }
 
 /** Typed wrapper for Rust's provider-neutral decision operation. */
@@ -6449,16 +5007,16 @@ export class DecisionsClient {
 
 /** Executes a remote ISH endpoint through the shared Rust HTTP client. */
 export class RemoteAgent {
-  constructor(private readonly client: IshClient, readonly url: string, readonly name = "remote_agent",
+  constructor(private readonly client: IshClient, readonly url: string,
               readonly apiKey?: string, readonly timeout?: number) {}
   async run(prompt: string): Promise<AgentResult> {
     const response = this.client.invoke<{ result: AgentResult }>("remote_agent.run", {
-      url: this.url, prompt, api_key: this.apiKey ?? null,
+      url: this.url, prompt,
+      ...(this.apiKey === undefined ? {} : { api_key: this.apiKey }),
       ...(this.timeout === undefined ? {} : { timeout: this.timeout }),
     });
     return response.result;
   }
-  async call(task: string): Promise<string> { return (await this.run(task)).content; }
 }
 
 /** Fetch and extract a web page through the shared Rust implementation. */
@@ -6517,16 +5075,6 @@ export interface PolicyDecision {
 export type DataPlanePolicyEngine = (
   request: JsonObject,
 ) => boolean | PolicyDecision;
-export class DataPlanePolicyError extends Error {}
-export class DataPlanePolicyViolationError extends Error {
-  constructor(
-    message: string,
-    readonly agentName = "agent",
-    readonly sourceTool = "unknown",
-  ) {
-    super(message);
-  }
-}
 
 /** Rust-owned filesystem permission manager. */
 export class PermissionsManager {
@@ -6543,7 +5091,6 @@ export class PermissionsManager {
     }).handle;
   }
   explain(operation: string, path: string): JsonObject {
-    this.ensureOpen();
     return this.client.invoke("permissions.check", {
       handle: this.handle,
       operation,
@@ -6554,7 +5101,6 @@ export class PermissionsManager {
     return Boolean(this.explain(operation, path).allowed);
   }
   explainFileTool(toolName: string, path: string): JsonObject | null {
-    this.ensureOpen();
     return this.client.invoke<{ decision?: JsonObject | null }>("permissions.explain_file_tool", {
       handle: this.handle,
       tool_name: toolName,
@@ -6562,7 +5108,6 @@ export class PermissionsManager {
     }).decision ?? null;
   }
   checkFileTool(toolName: string, path: string): boolean | null {
-    this.ensureOpen();
     return this.client.invoke<{ allowed?: boolean | null }>("permissions.check_file_tool", {
       handle: this.handle,
       tool_name: toolName,
@@ -6570,16 +5115,12 @@ export class PermissionsManager {
     }).allowed ?? null;
   }
   checkToolCall(toolName: string, inputPayload: JsonObject): JsonObject {
-    this.ensureOpen();
     return this.client.invoke("permissions.check_tool_call", { handle: this.handle, tool_name: toolName, input_payload: inputPayload });
   }
   close(): void {
     if (this.closed) return;
     this.client.invoke("permissions.remove", { handle: this.handle });
     this.closed = true;
-  }
-  private ensureOpen(): void {
-    if (this.closed) throw new Error("PermissionsManager is closed");
   }
 }
 
@@ -6616,28 +5157,7 @@ export class DataPlanePolicy {
     agentName: string,
     sourceTool: string,
     targetTool: string,
-    payload?: string,
   ): boolean {
-    this.ensureOpen();
-    if (this.policyEngine) {
-      try {
-        const { payload_length } = this.client.invoke<{ payload_length: number }>(
-          "data_policy.payload_length",
-          payload === undefined ? {} : { payload },
-        );
-        return this.normalizeCallbackResult(
-          "authorize",
-          this.policyEngine({
-            calling_agent: agentName,
-            source_tool: sourceTool,
-            target_tool: targetTool,
-            payload_length,
-          }),
-        ).allowed;
-      } catch {
-        return false;
-      }
-    }
     return this.client.invoke<{ allowed: boolean }>("data_policy.check", {
       handle: this.handle,
       agent_name: agentName,
@@ -6645,105 +5165,20 @@ export class DataPlanePolicy {
       target_tool: targetTool,
     }).allowed;
   }
-  /** Callback for IshClient.runWithPolicy; invalid callback results fail closed. */
-  authorize(request: JsonObject): boolean {
-    this.ensureOpen();
-    if (!this.policyEngine)
-      throw new DataPlanePolicyError("No custom policy engine is configured");
-    try {
-      return this.normalizeCallbackResult(
-        "authorize",
-        this.policyEngine(request),
-      ).allowed;
-    } catch {
-      return false;
-    }
-  }
-  /** Return the host decision for Rust to normalize inside an agent run. */
+  /** Invoke the host callback for a request received from Rust. */
   evaluateHostCallback(request: JsonObject): boolean | PolicyDecision {
-    this.ensureOpen();
-    if (!this.policyEngine)
-      throw new DataPlanePolicyError("No custom policy engine is configured");
-    try {
-      return this.policyEngine(request);
-    } catch (error) {
-      if (request.action === "authorize") return false;
-      throw new DataPlanePolicyError("Custom policy callback failed", {
-        cause: error,
-      });
-    }
+    return this.policyEngine!(request);
   }
-  sanitize(
-    payload: string,
-    context: {
-      callingAgent?: string;
-      sourceTool?: string;
-      targetTool?: string;
-    } = {},
-  ): string {
-    this.ensureOpen();
-    if (this.policyEngine) {
-      let result: boolean | PolicyDecision;
-      try {
-        result = this.policyEngine({
-          action: "sanitize",
-          calling_agent: context.callingAgent ?? null,
-          source_tool: context.sourceTool ?? null,
-          target_tool: context.targetTool ?? null,
-          payload,
-        });
-      } catch (error) {
-        throw new DataPlanePolicyError("Custom sanitization callback failed", {
-          cause: error,
-        });
-      }
-      const decision = this.normalizeCallbackResult("sanitize", result);
-      if (!decision.allowed) {
-        throw new DataPlanePolicyViolationError(
-          decision.reason || "Custom policy denied sanitization",
-          context.callingAgent ?? "agent",
-          context.sourceTool ?? "unknown",
-        );
-      }
-      if (decision.sanitized_payload != null) return decision.sanitized_payload;
-    }
+  sanitize(payload: string): string {
     return this.client.invoke<{ sanitized: string }>("data_policy.sanitize", {
       handle: this.handle,
       payload,
     }).sanitized;
   }
-  private normalizeCallbackResult(
-    action: "authorize" | "sanitize",
-    result: boolean | PolicyDecision,
-  ): PolicyDecision {
-    const callbackResult: boolean | JsonObject =
-      typeof result === "boolean"
-        ? result
-        : {
-            allowed: result.allowed,
-            ...(result.reason === undefined ? {} : { reason: result.reason }),
-            ...(result.sanitized_payload === undefined
-              ? {}
-              : { sanitized_payload: result.sanitized_payload }),
-          };
-    try {
-      return this.client.invoke<PolicyDecision>(
-        "data_policy.normalize_callback_result",
-        { action, result: callbackResult },
-      );
-    } catch (error) {
-      throw new DataPlanePolicyError("Invalid custom policy callback result", {
-        cause: error,
-      });
-    }
-  }
   close(): void {
     if (this.closed) return;
     this.client.invoke("handle.close", { handle: this.handle });
     this.closed = true;
-  }
-  private ensureOpen(): void {
-    if (this.closed) throw new Error("DataPlanePolicy is closed");
   }
 }
 
@@ -6774,40 +5209,34 @@ export class SecretMasker {
     }).handle;
   }
   get sessionId(): string {
-    this.ensureOpen();
     return this.client.invoke<{ session_id: string }>("security.masker.info", {
       handle: this.handle,
     }).session_id;
   }
   get tenantId(): string {
-    this.ensureOpen();
     return this.client.invoke<{ tenant_id: string }>("security.masker.info", {
       handle: this.handle,
     }).tenant_id;
   }
   get defaultTtlSecs(): number {
-    this.ensureOpen();
     return this.client.invoke<{ default_ttl_secs: number }>(
       "security.masker.info",
       { handle: this.handle },
     ).default_ttl_secs;
   }
   hasToken(token: string): boolean {
-    this.ensureOpen();
     return this.client.invoke<{ has_token: boolean }>("security.masker.has", {
       handle: this.handle,
       token,
     }).has_token;
   }
   isValidToken(token: string): boolean {
-    this.ensureOpen();
     return this.client.invoke<{ valid: boolean }>("security.masker.valid", {
       handle: this.handle,
       token,
     }).valid;
   }
   register(secret: string, provenance?: string): string {
-    this.ensureOpen();
     return this.client.invoke<{ reference: string }>(
       "security.masker.register",
       {
@@ -6827,7 +5256,6 @@ export class SecretMasker {
       ttlSecs?: number;
     } = {},
   ): string {
-    this.ensureOpen();
     return this.client.invoke<{ reference: string }>(
       "security.masker.register_capability",
       {
@@ -6842,7 +5270,6 @@ export class SecretMasker {
     ).reference;
   }
   mask(text: string, provenance?: string): string {
-    this.ensureOpen();
     return this.client.invoke<{ text: string }>("security.masker.mask", {
       handle: this.handle,
       text,
@@ -6857,7 +5284,6 @@ export class SecretMasker {
       policyHandle?: string;
     } = {},
   ): string {
-    this.ensureOpen();
     return this.client.invoke<{ text: string }>("security.masker.unmask", {
       handle: this.handle,
       text,
@@ -6877,7 +5303,6 @@ export class SecretMasker {
       policyHandle?: string;
     } = {},
   ): string {
-    this.ensureOpen();
     return this.client.invoke<{ secret: string }>("security.masker.resolve", {
       handle: this.handle,
       token,
@@ -6899,7 +5324,6 @@ export class SecretMasker {
       failClosed?: boolean;
     } = {},
   ): JsonValue {
-    this.ensureOpen();
     return this.client.invoke<JsonValue>("security.masker.unmask_nested", {
       handle: this.handle,
       value,
@@ -6913,7 +5337,6 @@ export class SecretMasker {
     });
   }
   revoke(token: string): boolean {
-    this.ensureOpen();
     return this.client.invoke<{ revoked: boolean }>("security.masker.revoke", {
       handle: this.handle,
       token,
@@ -6923,9 +5346,6 @@ export class SecretMasker {
     if (this.closed) return;
     this.client.invoke("handle.close", { handle: this.handle });
     this.closed = true;
-  }
-  private ensureOpen(): void {
-    if (this.closed) throw new Error("SecretMasker is closed");
   }
 }
 
@@ -7214,25 +5634,29 @@ export class McpServer {
   private readonly templateByUri: Map<string, McpServerResourceTemplate>;
   private readonly promptByName: Map<string, McpServerPrompt>;
 
-  constructor(client: IshClient, options: McpServerOptions = {}) {
+  constructor(client: IshClient, options: McpServerOptions) {
     this.client = client;
     this.protocol = new McpProtocol(client);
     this.options = options;
-    this.toolByName = new Map(
-      (options.tools ?? []).map((tool) => [tool.name, tool]),
-    );
-    this.resourceByUri = new Map(
-      (options.resources ?? []).map((resource) => [resource.uri, resource]),
-    );
-    this.templateByUri = new Map(
-      (options.resourceTemplates ?? []).map((resource) => [
-        resource.uriTemplate,
-        resource,
-      ]),
-    );
-    this.promptByName = new Map(
-      (options.prompts ?? []).map((prompt) => [prompt.name, prompt]),
-    );
+    this.toolByName = new Map();
+    for (const tool of options.tools ?? []) {
+      if (!this.toolByName.has(tool.name)) this.toolByName.set(tool.name, tool);
+    }
+    this.resourceByUri = new Map();
+    for (const resource of options.resources ?? []) {
+      if (!this.resourceByUri.has(resource.uri))
+        this.resourceByUri.set(resource.uri, resource);
+    }
+    this.templateByUri = new Map();
+    for (const resource of options.resourceTemplates ?? []) {
+      if (!this.templateByUri.has(resource.uriTemplate))
+        this.templateByUri.set(resource.uriTemplate, resource);
+    }
+    this.promptByName = new Map();
+    for (const prompt of options.prompts ?? []) {
+      if (!this.promptByName.has(prompt.name))
+        this.promptByName.set(prompt.name, prompt);
+    }
   }
 
   async handleRequest(request: JsonValue): Promise<JsonObject | null> {
@@ -7242,7 +5666,7 @@ export class McpServer {
       ...(this.options.instructions === undefined
         ? {}
         : { instructions: this.options.instructions }),
-      tools: (this.options.tools ?? []).map(
+      ...(this.options.tools === undefined ? {} : { tools: this.options.tools.map(
         ({ handler: _handler, ...tool }) => ({
           name: tool.name,
           ...(tool.description === undefined ? {} : { description: tool.description }),
@@ -7251,8 +5675,8 @@ export class McpServer {
             ? {}
             : { outputSchema: tool.outputSchema }),
         }),
-      ),
-      resources: (this.options.resources ?? []).map(
+      ) }),
+      ...(this.options.resources === undefined ? {} : { resources: this.options.resources.map(
         ({ read: _read, ...resource }) => ({
           uri: resource.uri,
           name: resource.name,
@@ -7263,8 +5687,8 @@ export class McpServer {
             ? {}
             : { mimeType: resource.mimeType }),
         }),
-      ),
-      resourceTemplates: (this.options.resourceTemplates ?? []).map(
+      ) }),
+      ...(this.options.resourceTemplates === undefined ? {} : { resourceTemplates: this.options.resourceTemplates.map(
         ({ read: _read, ...resource }) => ({
           uriTemplate: resource.uriTemplate,
           name: resource.name,
@@ -7275,16 +5699,16 @@ export class McpServer {
             ? {}
             : { mimeType: resource.mimeType }),
         }),
-      ),
-      prompts: (this.options.prompts ?? []).map(
+      ) }),
+      ...(this.options.prompts === undefined ? {} : { prompts: this.options.prompts.map(
         ({ handler: _handler, ...prompt }) => ({
           name: prompt.name,
-          arguments: prompt.arguments ?? [],
+          ...(prompt.arguments === undefined ? {} : { arguments: prompt.arguments }),
           ...(prompt.description === undefined
             ? {}
             : { description: prompt.description }),
         }),
-      ),
+      ) }),
     });
     const actionName = action.action;
     if (actionName === "ignore") return null;
@@ -7299,13 +5723,12 @@ export class McpServer {
     const serverVersionPayload = serverVersion === undefined ? {} : { server_version: serverVersion };
     if (actionName === "complete") {
       try {
-        const result = this.options.completionHandler
-          ? await this.options.completionHandler({
-              reference: action.reference as JsonObject,
-              argument: action.argument as JsonObject,
-              context: action.context as JsonObject,
-            })
-          : { completion: { values: [] } };
+        if (!this.options.completionHandler) throw new Error("No completion handler is registered");
+        const result = await this.options.completionHandler({
+          reference: action.reference as JsonObject,
+          argument: action.argument as JsonObject,
+          context: action.context as JsonObject,
+        });
         return this.protocol.completeResult(id, result, "completion", modern, {
           ...serverNameOption,
           ...serverVersionOption,
@@ -7327,19 +5750,17 @@ export class McpServer {
           let value: JsonValue | Uint8Array;
           let mimeType: string | undefined;
           if (templateUri !== undefined) {
-            const template = this.templateByUri.get(templateUri);
-            if (!template) throw new Error("Unknown resource template");
+            const template = this.templateByUri.get(templateUri)!;
             value = await template.read(action.arguments as JsonObject);
             mimeType = template.mimeType;
           } else {
-            const resource = this.resourceByUri.get(uri);
-            if (!resource) throw new Error("Unknown resource");
+            const resource = this.resourceByUri.get(uri)!;
             value = await resource.read(uri);
             mimeType = resource.mimeType;
           }
           const result: JsonValue =
             value instanceof Uint8Array
-              ? { bytes: Array.from(value), mime_type: mimeType ?? "application/octet-stream" }
+              ? { bytes: Array.from(value), ...(mimeType === undefined ? {} : { mime_type: mimeType }) }
               : value;
           return this.protocol.completeResult(id, result, "resource", modern, {
             resourceUri: uri,
@@ -7348,8 +5769,7 @@ export class McpServer {
           });
         }
         const name = String(action.name);
-        const prompt = this.promptByName.get(name);
-        if (!prompt) throw new Error("Unknown prompt");
+        const prompt = this.promptByName.get(name)!;
         const result = await prompt.handler(action.arguments as JsonObject);
         return this.protocol.completeResult(id, result, "prompt", modern, {
           ...(prompt.description === undefined
@@ -7365,16 +5785,7 @@ export class McpServer {
         });
       }
     }
-    const tool = this.toolByName.get(String(action.name));
-    if (!tool) {
-      return this.client.invoke("mcp.server.complete_tool", {
-        id,
-        tool_error: { kind: "unknown_tool", message: String(action.name) },
-        modern,
-        ...serverNamePayload,
-        ...serverVersionPayload,
-      });
-    }
+    const tool = this.toolByName.get(String(action.name))!;
     try {
       const result = await tool.handler(action.arguments as JsonObject);
       const schema = action.output_schema as JsonObject | null;
@@ -7471,10 +5882,10 @@ export class McpTransportClient {
   listTools(): JsonObject[] {
     return this.call<{ tools: JsonObject[] }>("list_tools").tools;
   }
-  callTool(name: string, arguments_: JsonObject = {}): string {
+  callTool(name: string, arguments_?: JsonObject): string {
     return this.call<{ text: string }>("call_tool", {
       name,
-      arguments: arguments_,
+      ...(arguments_ === undefined ? {} : { arguments: arguments_ }),
     }).text;
   }
   listResources(): JsonObject[] {
@@ -7487,22 +5898,24 @@ export class McpTransportClient {
   listPrompts(): JsonObject[] {
     return this.call<{ prompts: JsonObject[] }>("list_prompts").prompts;
   }
-  getPrompt(name: string, arguments_: JsonObject = {}): JsonValue {
+  getPrompt(name: string, arguments_?: JsonObject): JsonValue {
     return this.call<{ prompt: JsonValue }>("get_prompt", {
       name,
-      arguments: arguments_,
+      ...(arguments_ === undefined ? {} : { arguments: arguments_ }),
     }).prompt;
   }
-  request(method: string, params: JsonObject = {}): JsonValue {
-    return this.call<{ result: JsonValue }>("request", { method, params })
+  request(method: string, params?: JsonObject): JsonValue {
+    return this.call<{ result: JsonValue }>("request", {
+      method,
+      ...(params === undefined ? {} : { params }),
+    })
       .result;
   }
-  notify(method: string, params: JsonObject = {}): void {
-    this.ensureOpen();
+  notify(method: string, params?: JsonObject): void {
     this.client.invoke("mcp.transport.notify", {
       handle: this.handle,
       method,
-      params,
+      ...(params === undefined ? {} : { params }),
     });
   }
   close(): void {
@@ -7511,16 +5924,12 @@ export class McpTransportClient {
     this.closed = true;
   }
 
-  private call<T>(action: string, params: JsonObject = {}): T {
-    this.ensureOpen();
+  private call<T>(action: string, params?: JsonObject): T {
     return this.client.invoke<T>("mcp.transport.call", {
       handle: this.handle,
       action,
-      params,
+      ...(params === undefined ? {} : { params }),
     });
-  }
-  private ensureOpen(): void {
-    if (this.closed) throw new Error("MCP transport client is closed");
   }
 }
 
@@ -7559,7 +5968,6 @@ export class A2ARouter {
     name: string,
     handler: (message: A2AMessage) => unknown | Promise<unknown>,
   ): void {
-    this.ensureOpen();
     this.client.invoke("a2a.endpoint.register", { handle: this.handle, name });
     this.endpoints.set(name, handler);
   }
@@ -7570,7 +5978,6 @@ export class A2ARouter {
     payload: JsonValue,
     correlationId?: string,
   ): A2AMessage {
-    this.ensureOpen();
     return this.client.invoke<{ message: A2AMessage }>("a2a.message.create", {
       handle: this.handle,
       sender,
@@ -7581,7 +5988,6 @@ export class A2ARouter {
     }).message;
   }
   async send(message: A2AMessage): Promise<unknown> {
-    this.ensureOpen();
     const handler = this.endpoints.get(message.recipient);
     const route = this.client.invoke<{
       status: "dispatched" | "unknown_recipient" | "history_full";
@@ -7590,21 +5996,10 @@ export class A2ARouter {
       "a2a.message.route",
       { handle: this.handle, message },
     );
-    if (route.status !== "dispatched") throw new Error(route.error);
-    if (!handler)
-      throw new Error("Rust A2A routing accepted an endpoint without a callback");
-    return await handler(message);
-  }
-  async request(
-    sender: string,
-    recipient: string,
-    action: A2AMessage["action"],
-    payload: JsonValue,
-  ): Promise<unknown> {
-    return this.send(this.createMessage(sender, recipient, action, payload));
+    if (route.status !== "dispatched") return route;
+    return await handler!(message);
   }
   history(correlationId?: string, limit?: number): A2AMessage[] {
-    this.ensureOpen();
     return this.client.invoke<{ messages: A2AMessage[] }>("a2a.history", {
       handle: this.handle,
       ...(correlationId === undefined ? {} : { correlation_id: correlationId }),
@@ -7612,7 +6007,6 @@ export class A2ARouter {
     }).messages;
   }
   clear(): void {
-    this.ensureOpen();
     this.client.invoke("a2a.clear", { handle: this.handle });
   }
   close(): void {
@@ -7620,9 +6014,6 @@ export class A2ARouter {
     this.client.invoke("handle.close", { handle: this.handle });
     this.endpoints.clear();
     this.closed = true;
-  }
-  private ensureOpen(): void {
-    if (this.closed) throw new Error("A2ARouter is closed");
   }
 }
 
@@ -7632,12 +6023,11 @@ export class ACPServer {
   private closed = false;
   constructor(
     private readonly client: IshClient,
-    private readonly runAgent: (prompt: string) => unknown | Promise<unknown>,
+    private readonly runAgent: (prompt: string) => string | Promise<string>,
   ) {
     this.handle = client.invoke<{ handle: string }>("acp.create").handle;
   }
   async handleMessage(line: string): Promise<JsonValue> {
-    this.ensureOpen();
     const dispatch = this.client.invoke<{
       needs_agent_prompt: boolean;
       response: JsonValue;
@@ -7646,13 +6036,7 @@ export class ACPServer {
       prompt: string;
     }>("acp.handle_rpc", { handle: this.handle, request: line });
     if (!dispatch.needs_agent_prompt) return dispatch.response;
-    const result = await this.runAgent(dispatch.prompt);
-    const content =
-      typeof result === "string"
-        ? result
-        : result !== null && typeof result === "object" && "content" in result
-          ? String((result as { content: unknown }).content)
-          : String(result);
+    const content = await this.runAgent(dispatch.prompt);
     return this.client.invoke("acp.complete_turn", {
       id: dispatch.id,
       response: content,
@@ -7660,7 +6044,6 @@ export class ACPServer {
     });
   }
   sessionStatus(sessionId: string): string | undefined {
-    this.ensureOpen();
     return (
       this.client.invoke<{ status: string | null }>("acp.session_status", {
         handle: this.handle,
@@ -7672,9 +6055,6 @@ export class ACPServer {
     if (this.closed) return;
     this.client.invoke("handle.close", { handle: this.handle });
     this.closed = true;
-  }
-  private ensureOpen(): void {
-    if (this.closed) throw new Error("ACPServer is closed");
   }
 }
 
@@ -7715,25 +6095,46 @@ export class AGUIEvent {
   }
 }
 
-/** Queue/lifecycle adapter for AG-UI events; event semantics stay in Rust. */
-export class AGUIStream implements AsyncIterable<AGUIEvent> {
-  private readonly queue = new AsyncEventQueue<AGUIEvent>();
-  private closed = false;
-  constructor(private readonly client: IshClient) {}
-  emit(eventType: AGUIEventType, data: JsonValue): void {
-    if (this.closed) throw new Error("AG-UI stream is closed");
-    this.queue.push(new AGUIEvent(this.client, eventType, data));
+export type AGUIStreamRead =
+  | {
+      status: "event";
+      event: { event_type: AGUIEventType; data: JsonValue; timestamp: number };
+      sse: string;
+    }
+  | { status: "empty" | "closed" };
+
+/** Shared Rust AG-UI stream with FIFO delivery. */
+export class AGUIStream {
+  private readonly handle: string;
+
+  constructor(private readonly client: IshClient) {
+    this.handle = client.invoke<{ handle: string }>("agui.stream.create", {}).handle;
   }
+
+  emit(eventType: AGUIEventType, data: JsonValue, timestamp?: number): number {
+    return this.client.invoke<{ timestamp: number }>("agui.stream.emit", {
+      handle: this.handle,
+      event_type: eventType,
+      data,
+      ...(timestamp === undefined ? {} : { timestamp }),
+    }).timestamp;
+  }
+
+  /** Read the next queued event without blocking the JavaScript event loop. */
+  receive(): AGUIStreamRead {
+    return this.client.invoke<AGUIStreamRead>("agui.stream.receive", {
+      handle: this.handle,
+    });
+  }
+
+  /** Finish the stream. Queued events remain available to receive. */
   close(): void {
-    if (this.closed) return;
-    this.closed = true;
-    this.queue.close();
+    this.client.invoke("agui.stream.close", { handle: this.handle });
   }
-  [Symbol.asyncIterator](): AsyncIterator<AGUIEvent> {
-    return this.queue;
-  }
-  async *sseStream(): AsyncIterable<string> {
-    for await (const event of this) yield event.toSse();
+
+  /** Release the stream handle and discard any unread events. */
+  dispose(): void {
+    this.client.invoke("handle.close", { handle: this.handle });
   }
 }
 
@@ -7770,7 +6171,7 @@ export function verifyEnvironmentIntegrity(
   const result = client.invoke<{ drift: Record<string, [string, string]> }>(
     "env.verify",
     {
-      base_dir: baseDir ?? ".",
+      ...(baseDir === undefined ? {} : { base_dir: baseDir }),
       file_hashes: fingerprint.file_hashes,
     },
   ).drift;
@@ -7791,7 +6192,7 @@ export function acceptsSecretPath(
 ): boolean {
   return client.invoke<{ accepted: boolean }>("tool.accepts_secret_path", {
     secret_input_paths: secretInputPaths,
-    schema: schema ?? null,
+    ...(schema === undefined ? {} : { schema }),
     path,
   }).accepted;
 }
@@ -7813,12 +6214,12 @@ export function formatTraceparent(
   client: IshClient,
   traceId: string,
   parentId: string,
-  traceFlags = "01",
+  traceFlags?: string,
 ): string {
   return client.invoke<{ traceparent: string }>("trace.context.format", {
     trace_id: traceId,
     parent_id: parentId,
-    trace_flags: traceFlags,
+    ...(traceFlags === undefined ? {} : { trace_flags: traceFlags }),
   }).traceparent;
 }
 
@@ -7840,11 +6241,11 @@ export function deriveChildTraceContext(
 export function projectOtelValue(
   client: IshClient,
   value: JsonValue,
-  mode = "digest",
+  mode?: string,
 ): JsonValue {
   return client.invoke<{ projected: JsonValue }>("otel.project", {
     value,
-    mode,
+    ...(mode === undefined ? {} : { mode }),
   }).projected;
 }
 
@@ -7897,6 +6298,7 @@ export interface OTelInterceptorOptions {
 /** Lifecycle adapter that builds privacy-projected OTLP spans in Rust and exports over HTTP. */
 export class OTelInterceptor {
   private readonly exporterHandle: string;
+  get handle(): string { return this.exporterHandle; }
   readonly endpoint: string;
   readonly headers: Record<string, string>;
 
@@ -7929,16 +6331,12 @@ export class OTelInterceptor {
     return this.client.invoke<{ spans: JsonObject[] }>("otel.exporter.spans", { handle: this.exporterHandle }).spans;
   }
 
-  /** Pass this function as `AgentOptions.lifecycle`. Export failures are best-effort. */
+  /** Pass this function as `AgentOptions.lifecycle`; Rust handles best-effort export failures. */
   onLifecycle = (request: LifecycleRequest): void => {
-    try {
-      this.client.invoke("otel.exporter.on_lifecycle", {
-        handle: this.exporterHandle,
-        request: request as unknown as JsonObject,
-      });
-    } catch {
-      /* Tracing must not fail or replace an agent run. */
-    }
+    this.client.invoke("otel.exporter.on_lifecycle", {
+      handle: this.exporterHandle,
+      request: request as unknown as JsonObject,
+    });
   };
 
   close(): void {
@@ -7966,12 +6364,12 @@ export class OTelGenAIInterceptor extends OTelInterceptor {
 /** Generate a prefixed identifier using the shared Rust generator. */
 export function generateId(
   client: IshClient,
-  prefix = "",
-  hexChars = 32,
+  prefix?: string,
+  hexChars?: number,
 ): string {
   return client.invoke<{ id: string }>("id.generate", {
-    prefix,
-    hex_chars: hexChars,
+    ...(prefix === undefined ? {} : { prefix }),
+    ...(hexChars === undefined ? {} : { hex_chars: hexChars }),
   }).id;
 }
 

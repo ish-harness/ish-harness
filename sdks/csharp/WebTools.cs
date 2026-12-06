@@ -8,20 +8,21 @@ public static class WebTools
     public static string FetchPage(
         IshClient client,
         string url,
-        int maxChars = 10_000,
+        int? maxChars = null,
         double? timeoutSeconds = null,
         int? maxRedirects = null,
         string? userAgent = null,
         long? maxResponseBytes = null)
     {
         ArgumentNullException.ThrowIfNull(client);
-        var payload = new Dictionary<string, object?> { ["url"] = url, ["max_chars"] = maxChars };
+        var payload = new Dictionary<string, object?> { ["url"] = url };
+        if (maxChars.HasValue) payload["max_chars"] = maxChars.Value;
         if (timeoutSeconds is not null) payload["timeout_seconds"] = timeoutSeconds.Value;
         if (maxRedirects is not null) payload["max_redirects"] = maxRedirects.Value;
         if (userAgent is not null) payload["user_agent"] = userAgent;
         if (maxResponseBytes is not null) payload["max_response_bytes"] = maxResponseBytes.Value;
         return client.Call("web.fetch_page", payload)
-            .GetProperty("output").GetString() ?? "";
+            .GetProperty("output").GetString()!;
     }
 
     /// <summary>Returns Rust-generated web tools for an agent request.</summary>

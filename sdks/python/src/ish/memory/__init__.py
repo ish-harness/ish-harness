@@ -32,7 +32,7 @@ class ScopedMemoryEntry:
 class MemoryStore:
     """Searchable memory; in-memory by default, durable with persistence + namespace."""
 
-    def __init__(self, initial_entries=None, persistence=None, scope=None, namespace=None):
+    def __init__(self, persistence=None, scope=None, namespace=None):
         payload: dict[str, Any] = {}
         if scope is not None:
             payload["default_scope"] = scope
@@ -46,23 +46,12 @@ class MemoryStore:
             payload.update(persistence_handle=persistence_handle, namespace=namespace)
         self._handle = _invoke("memory.create", payload)["handle"]
         self._closed = False
-        # Keep the Python convenience attribute aligned with the Rust handle.
-        # An explicitly empty scope is valid and must not be replaced.
-        self.default_scope = "agent" if scope is None else scope
-        for entry in initial_entries or []:
-            self.store(
-                key=getattr(entry, "key", "key"),
-                content=str(getattr(entry, "value", entry)),
-                scope=getattr(entry, "scope", self.default_scope),
-            )
 
-    def store(self, key, content="", scope=None, value=None):
-        self._ensure_open()
-        selected_content = str(value if value is not None else content)
+    def store(self, key, content, scope=None):
         payload = {
             "handle": self._handle,
             "key": key,
-            "content": selected_content,
+            "content": content,
         }
         if scope is not None:
             payload["scope"] = scope
@@ -71,33 +60,18 @@ class MemoryStore:
             payload,
         )
 
-    async def store_async(self, key, value, scope=None):
-        self.store(key=key, content=str(value), scope=scope)
-
     def get(self, key, scope=None):
-        self._ensure_open()
         return _invoke(
             "memory.get", {"handle": self._handle, "key": key, "scope": scope}
         ).get("value")
 
-    async def get_async(self, key, scope=None):
-        return self.get(key, scope=scope)
-
     def search(self, query, scope=None):
-        self._ensure_open()
         results = _invoke(
             "memory.search", {"handle": self._handle, "query": query, "scope": scope}
         )["results"]
         return [ScopedMemoryEntry(row["key"], row["content"], row["scope"]) for row in results]
 
-    async def search_async(self, query, scope=None):
-        return [
-            {"scope": item.scope, "key": item.key, "content": item.content, "value": item.value}
-            for item in self.search(query, scope)
-        ]
-
     def get_tools(self) -> list[Any]:
-        self._ensure_open()
         descriptors = _invoke(
             "memory.agent_tools", {"handle": self._handle}
         )["tools"]
@@ -114,13 +88,7 @@ class MemoryStore:
                 _result_text_field=result_text_field,
                 **arguments,
             ):
-                self._ensure_open()
                 payload = {**_base_payload, **arguments}
-                validation = _invoke(
-                    "abi.validate", {"operation": _operation, "payload": payload}
-                )
-                if not validation["valid"]:
-                    raise TypeError("; ".join(validation["errors"]))
                 response = _invoke(_operation, payload)
                 if _result_text_field:
                     return str(response.get(_result_text_field, ""))
@@ -141,17 +109,14 @@ class MemoryStore:
         return result
 
     def recall_formatted(self, query, scope=None):
-        self._ensure_open()
         return _invoke(
             "memory.recall", {"handle": self._handle, "query": query, "scope": scope}
         )["text"]
 
     def get_system_prompt_block(self):
-        self._ensure_open()
         return _invoke("memory.prompt", {"handle": self._handle})["prompt_block"]
 
     def clear(self):
-        self._ensure_open()
         _invoke("memory.clear", {"handle": self._handle})
 
     def close(self):
@@ -159,24 +124,15 @@ class MemoryStore:
             _invoke("handle.close", {"handle": self._handle})
             self._closed = True
 
-    def _ensure_open(self):
-        if self._closed:
-            raise RuntimeError("MemoryStore is closed")
 
 
 class AgentsMdMemory:
-    def __init__(self, path=None, file_path=None):
-        self._native = _ish_core.NativeAgentsMdMemory(path, file_path)
+    def __init__(self, path=None):
+        self._native = _ish_core.NativeAgentsMdMemory(path)
         self.path = self._native.path
 
     def load(self):
         return self._native.load()
-
-    def get_system_prompt_block(self):
-        return self.load()
-
-    def get_instructions(self):
-        return self.load()
 
     def append(self, text):
         self._native.append(text)

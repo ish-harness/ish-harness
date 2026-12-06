@@ -78,6 +78,8 @@ papers/
 *.dll
 *.node
 bin/
+!/crates/ish-harness/src/bin/
+!/crates/ish-harness/src/bin/*.rs
 obj/
 .local/
 

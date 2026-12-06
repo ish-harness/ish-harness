@@ -7,24 +7,29 @@ from ish import _ish_core
 
 
 def assemble_system_prompt(
-    base_instructions: str = "",
+    base_instructions: Optional[str] = None,
     subagents: Optional[Sequence[tuple[str, str]]] = None,
     context_projections: Optional[Sequence[tuple[str, str]]] = None,
     context_block: Optional[str] = None,
 ) -> str:
     """Assemble instructions, subagent descriptions, and shared context in Rust."""
+    request_data = {}
+    if base_instructions is not None:
+        request_data["base_instructions"] = base_instructions
+    if subagents is not None:
+        request_data["subagents"] = [
+            {"name": name, "description": description}
+            for name, description in subagents
+        ]
+    if context_projections is not None:
+        request_data["context_projections"] = [
+            {"key": key, "value": value}
+            for key, value in context_projections
+        ]
+    if context_block is not None:
+        request_data["context_block"] = context_block
     request = json.dumps(
-        {
-            "base_instructions": base_instructions,
-            "subagents": [
-                {"name": name, "description": description}
-                for name, description in subagents or []
-            ],
-            "context_projections": [
-                {"key": key, "value": value} for key, value in context_projections or []
-            ],
-            "context_block": context_block,
-        },
+        request_data,
         separators=(",", ":"),
         allow_nan=False,
     )

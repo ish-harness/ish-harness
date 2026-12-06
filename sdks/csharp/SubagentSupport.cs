@@ -25,20 +25,17 @@ public sealed class SubagentSupport
         });
 
     public SubagentTaskPreparation PrepareTask(string prompt, IEnumerable<KeyValuePair<string, string>> sourceData,
-        bool passByReference = false, string subagentInstructions = "")
+        bool? passByReference = null, string? subagentInstructions = null)
     {
         var data = sourceData.Select(item => new { key = item.Key, value = item.Value }).ToArray();
-        var result = _client.Call("subagent.task.prepare", new
-        {
-            prompt,
-            source_data = data,
-            pass_by_reference = passByReference,
-            subagent_instructions = subagentInstructions
-        });
+        var request = new Dictionary<string, object?> { ["prompt"] = prompt, ["source_data"] = data };
+        if (passByReference.HasValue) request["pass_by_reference"] = passByReference.Value;
+        if (subagentInstructions is not null) request["subagent_instructions"] = subagentInstructions;
+        var result = _client.Call("subagent.task.prepare", request);
         return new SubagentTaskPreparation(
-            result.GetProperty("prompt").GetString() ?? prompt,
+            result.GetProperty("prompt").GetString()!,
             result.GetProperty("source_data").Clone(),
-            result.GetProperty("context_keys").EnumerateArray().Select(key => key.GetString() ?? "").ToArray());
+            result.GetProperty("context_keys").EnumerateArray().Select(key => key.GetString()!).ToArray());
     }
 
 }

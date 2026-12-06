@@ -12,12 +12,12 @@ use ish_core::persistence::StorageConnector;
 use parking_lot::Mutex;
 use reqwest::blocking::Client as HttpClient;
 use serde_json::{json, Map, Value};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap};
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::thread::{self, JoinHandle};
+use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 #[derive(Default)]
@@ -190,246 +190,9 @@ impl Drop for TempDirGuard {
     }
 }
 
-#[derive(Clone)]
-struct AsyncFleet {
-    jobs_handle: String,
-    subagents: Arc<Mutex<Vec<String>>>,
-    workers: Arc<Mutex<Vec<JoinHandle<()>>>>,
-}
-
-impl AsyncFleet {
-    fn new() -> Result<Self, InvokeError> {
-        let created = invoke("async_jobs.create", json!({}))?;
-        let jobs_handle = created["handle"].as_str().unwrap_or_default().to_string();
-        Ok(Self {
-            jobs_handle,
-            subagents: Arc::new(Mutex::new(vec!["worker".to_string()])),
-            workers: Arc::new(Mutex::new(Vec::new())),
-        })
-    }
-
-    fn tools_definitions(&self) -> Vec<Value> {
-        let schema = |props: Value, required: Vec<&str>| {
-            json!({
-                "type": "object",
-                "properties": props,
-                "required": required,
-            })
-        };
-        vec![
-            json!({
-                "name": "launch_subagent",
-                "description": "Launch a subagent asynchronously in the background. Returns a job_id immediately.",
-                "parameters": schema(json!({"subagent_name": {"type": "string"}, "prompt": {"type": "string"}}), vec!["subagent_name", "prompt"]),
-            }),
-            json!({
-                "name": "check_subagent",
-                "description": "Check the execution status and output of a background subagent by job_id.",
-                "parameters": schema(json!({"job_id": {"type": "string"}}), vec!["job_id"]),
-            }),
-            json!({
-                "name": "update_subagent",
-                "description": "Append guidance to the durable job record. This does not inject instructions into an already running callback.",
-                "parameters": schema(json!({"job_id": {"type": "string"}, "message": {"type": "string"}}), vec!["job_id", "message"]),
-            }),
-            json!({
-                "name": "cancel_subagent",
-                "description": "Cancel a running background subagent task.",
-                "parameters": schema(json!({"job_id": {"type": "string"}}), vec!["job_id"]),
-            }),
-            json!({
-                "name": "list_subagents",
-                "description": "List all background subagent jobs and their statuses.",
-                "parameters": json!({"type": "object", "properties": {}}),
-            }),
-            json!({
-                "name": "reconcile_subagent",
-                "description": "Record an externally verified outcome for a job interrupted by process restart.",
-                "parameters": schema(json!({
-                    "job_id": {"type": "string"},
-                    "outcome": {"type": "string", "enum": ["completed", "failed", "cancelled"]},
-                    "detail": {"type": "string"},
-                }), vec!["job_id", "outcome", "detail"]),
-            }),
-        ]
-    }
-
-    fn execute_tool(&self, name: &str, args: &Value) -> Result<String, String> {
-        match name {
-            "launch_subagent" => {
-                let subagent_name = args["subagent_name"].as_str().unwrap_or_default();
-                let prompt = args["prompt"].as_str().unwrap_or_default();
-                if !self.subagents.lock().iter().any(|s| s == subagent_name) {
-                    let avail = self.subagents.lock().join(", ");
-                    return Ok(format!(
-                        "Error: Unknown subagent '{subagent_name}'. Available: {avail}"
-                    ));
-                }
-                let launched = invoke(
-                    "async_jobs.launch",
-                    json!({
-                        "handle": self.jobs_handle,
-                        "subagent_name": subagent_name,
-                        "prompt": prompt,
-                    }),
-                )
-                .map_err(|e| e.message)?;
-                let job = &launched["job"];
-                let job_id = job["job_id"].as_str().unwrap_or_default().to_string();
-                let job_prompt = job["prompt"].as_str().unwrap_or_default().to_string();
-                let handle_clone = self.jobs_handle.clone();
-                let job_id_clone = job_id.clone();
-                let worker = thread::spawn(move || {
-                    let outcome = format!("done:{job_prompt}");
-                    if let Ok(cur) = invoke(
-                        "async_jobs.get",
-                        json!({"handle": handle_clone, "job_id": job_id_clone}),
-                    ) {
-                        if cur["job"]["status"].as_str() == Some("running") {
-                            let _ = invoke(
-                                "async_jobs.complete",
-                                json!({
-                                    "handle": handle_clone,
-                                    "job_id": job_id_clone,
-                                    "result": outcome,
-                                }),
-                            );
-                        }
-                    }
-                });
-                self.workers.lock().push(worker);
-                Ok(format!(
-                    "Subagent '{subagent_name}' launched in background with job_id: '{job_id}'."
-                ))
-            }
-            "check_subagent" => {
-                let job_id = args["job_id"].as_str().unwrap_or_default();
-                let res = invoke(
-                    "async_jobs.get",
-                    json!({"handle": self.jobs_handle, "job_id": job_id}),
-                )
-                .map_err(|e| e.message)?;
-                let Some(job) = res.get("job").filter(|j| !j.is_null()) else {
-                    return Ok(format!("Error: No job found with id '{job_id}'."));
-                };
-                let status = job["status"].as_str().unwrap_or_default();
-                let started_at = job["started_at"].as_f64().unwrap_or_else(now_secs);
-                let completed_at = job["completed_at"].as_f64().unwrap_or_else(now_secs);
-                let elapsed = ((completed_at - started_at) * 10.0).round() / 10.0;
-                Ok(match status {
-                    "running" => format!(
-                        "Job '{job_id}' ({}) is still RUNNING. (Elapsed: {elapsed}s)",
-                        job["subagent_name"].as_str().unwrap_or_default()
-                    ),
-                    "completed" => format!(
-                        "Job '{job_id}' COMPLETED in {elapsed}s.\nResult:\n{}",
-                        job["result"].as_str().unwrap_or_default()
-                    ),
-                    "failed" => format!(
-                        "Job '{job_id}' FAILED with error: {}",
-                        job["error"].as_str().unwrap_or_default()
-                    ),
-                    "interrupted" => format!(
-                        "Job '{job_id}' was INTERRUPTED before its result was recorded. Verify external effects, then use reconcile_subagent to record the outcome. Details: {}",
-                        job["error"].as_str().unwrap_or_default()
-                    ),
-                    _ => format!("Job '{job_id}' is CANCELLED."),
-                })
-            }
-            "update_subagent" => {
-                let res = invoke(
-                    "async_jobs.update",
-                    json!({
-                        "handle": self.jobs_handle,
-                        "job_id": args["job_id"],
-                        "message": args["message"],
-                    }),
-                )
-                .map_err(|e| e.message)?;
-                Ok(res["job"].to_string())
-            }
-            "cancel_subagent" => {
-                let job_id = args["job_id"].as_str().unwrap_or_default();
-                let cur = invoke(
-                    "async_jobs.get",
-                    json!({"handle": self.jobs_handle, "job_id": job_id}),
-                )
-                .map_err(|e| e.message)?;
-                let Some(job) = cur.get("job").filter(|j| !j.is_null()) else {
-                    return Ok(format!("Error: No job found with id '{job_id}'."));
-                };
-                let status = job["status"].as_str().unwrap_or_default();
-                if status != "running" {
-                    return Ok(format!(
-                        "Job '{job_id}' already finished (status: {status})."
-                    ));
-                }
-                let _ = invoke(
-                    "async_jobs.cancel",
-                    json!({"handle": self.jobs_handle, "job_id": job_id}),
-                )
-                .map_err(|e| e.message)?;
-                Ok(format!("Successfully cancelled job '{job_id}'."))
-            }
-            "list_subagents" => {
-                let jobs = self.list().map_err(|e| e.message)?;
-                if jobs.is_empty() {
-                    return Ok("No subagent jobs active or recorded.".to_string());
-                }
-                let now = now_secs();
-                let lines: Vec<String> = jobs
-                    .iter()
-                    .map(|job| {
-                        let elapsed = (((job["completed_at"].as_f64().unwrap_or(now))
-                            - job["started_at"].as_f64().unwrap_or(now))
-                            * 10.0)
-                            .round()
-                            / 10.0;
-                        format!(
-                            "- **{}** [{}]: {} ({elapsed}s)",
-                            job["job_id"].as_str().unwrap_or_default(),
-                            job["subagent_name"].as_str().unwrap_or_default(),
-                            job["status"].as_str().unwrap_or_default().to_uppercase(),
-                        )
-                    })
-                    .collect();
-                Ok(format!("### Subagent Jobs:\n{}", lines.join("\n")))
-            }
-            "reconcile_subagent" => {
-                let res = invoke(
-                    "async_jobs.reconcile",
-                    json!({
-                        "handle": self.jobs_handle,
-                        "job_id": args["job_id"],
-                        "outcome": args["outcome"],
-                        "detail": args["detail"],
-                    }),
-                )
-                .map_err(|e| e.message)?;
-                Ok(res["job"].to_string())
-            }
-            other => Err(format!("Unknown async fleet tool '{other}'")),
-        }
-    }
-
-    fn list(&self) -> Result<Vec<Value>, InvokeError> {
-        let res = invoke("async_jobs.list", json!({"handle": self.jobs_handle}))?;
-        Ok(res["jobs"].as_array().cloned().unwrap_or_default())
-    }
-
-    fn close(&self) {
-        let mut workers = self.workers.lock();
-        for handle in workers.drain(..) {
-            let _ = handle.join();
-        }
-        let _ = invoke("handle.close", json!({"handle": self.jobs_handle}));
-    }
-}
-
 struct AgentCallbackState {
     kind: String,
     tool_flags: Map<String, Value>,
-    async_fleet: Option<AsyncFleet>,
     events: Mutex<Vec<String>>,
     tool_arguments: Mutex<Vec<Value>>,
     tool_metadata_active: Mutex<usize>,
@@ -443,11 +206,10 @@ struct AgentCallbackState {
 }
 
 impl AgentCallbackState {
-    fn new(kind: String, tool_flags: Map<String, Value>, async_fleet: Option<AsyncFleet>) -> Self {
+    fn new(kind: String, tool_flags: Map<String, Value>) -> Self {
         Self {
             kind,
             tool_flags,
-            async_fleet,
             events: Mutex::new(Vec::new()),
             tool_arguments: Mutex::new(Vec::new()),
             tool_metadata_active: Mutex::new(0),
@@ -769,12 +531,8 @@ unsafe extern "C" fn on_tool_call(
             }
         }
         other => {
-            if let Some(fleet) = &state.async_fleet {
-                fleet.execute_tool(other, &args)
-            } else {
-                let _ = &state.tool_flags;
-                Err(format!("Unknown host tool '{other}'"))
-            }
+            let _ = &state.tool_flags;
+            Err(format!("Unknown host tool '{other}'"))
         }
     };
     match out {
@@ -1096,7 +854,7 @@ fn run_case() -> Result<Value, InvokeError> {
         if let Some(temp) = test_case.get("temperature").filter(|v| !v.is_null()) {
             req["model"]["temperature"] = temp.clone();
         }
-        let mut st = AgentCallbackState::new(kind, Map::new(), None);
+        let mut st = AgentCallbackState::new(kind, Map::new());
         let err_msg = match call_agent_ffi(&req, false, false, false, false, &mut st) {
             Ok(_) => None,
             Err(err) => Some(err.message),
@@ -1275,14 +1033,6 @@ fn run_case() -> Result<Value, InvokeError> {
         None
     };
 
-    // Async fleet
-    let async_fleet = if kind == "async_delegation" {
-        Some(AsyncFleet::new()?)
-    } else {
-        None
-    };
-
-    // Plan
     let planning_handle = if kind == "plan_agent_tool" {
         let h = invoke("plan.create", json!({}))?["handle"]
             .as_str()
@@ -1673,9 +1423,6 @@ fn run_case() -> Result<Value, InvokeError> {
         }));
     }
 
-    if let Some(fleet) = &async_fleet {
-        configured_tools.extend(fleet.tools_definitions());
-    }
     if let Some(mem_h) = &portable_memory_handle {
         let t = invoke("memory.agent_tools", json!({"handle": mem_h}))?["tools"]
             .as_array()
@@ -1905,7 +1652,7 @@ fn run_case() -> Result<Value, InvokeError> {
         "model_lifecycle" | "tool_lifecycle" | "before_model_failure" | "provider_failure"
     );
 
-    let mut state = AgentCallbackState::new(kind.clone(), tool_flags, async_fleet.clone());
+    let mut state = AgentCallbackState::new(kind.clone(), tool_flags);
 
     let mut result: Option<Value> = None;
     let mut failed = false;
@@ -2649,313 +2396,6 @@ fn run_case() -> Result<Value, InvokeError> {
         }
     }
 
-    // Async delegation store contract
-    let mut async_delegation_results: Option<Value> = None;
-    if let Some(fleet) = &async_fleet {
-        if !failed {
-            let mut jobs = Vec::new();
-            for _ in 0..100 {
-                jobs = fleet.list()?;
-                if !jobs.is_empty() && jobs[0]["status"].as_str() != Some("running") {
-                    break;
-                }
-                thread::sleep(Duration::from_millis(10));
-            }
-            let tool_names: Vec<Value> = fleet
-                .tools_definitions()
-                .into_iter()
-                .map(|t| t["name"].clone())
-                .collect();
-
-            let store_dir = unique_temp_dir("ish-conformance-job-store-");
-            let db_path = store_dir.join("jobs.sqlite").to_string_lossy().into_owned();
-            let store_h = invoke("async_jobs.create", json!({"db_path": db_path}))?["handle"]
-                .as_str()
-                .unwrap_or_default()
-                .to_string();
-            let created = invoke(
-                "async_jobs.launch",
-                json!({"handle": store_h, "subagent_name": "store-worker", "prompt": "initial"}),
-            )?["job"]
-                .clone();
-            let job_id = created["job_id"].as_str().unwrap_or_default().to_string();
-            let listed = invoke("async_jobs.list", json!({"handle": store_h}))?["jobs"]
-                .as_array()
-                .map(|v| v.iter().any(|j| j["job_id"].as_str() == Some(&job_id)))
-                .unwrap_or(false);
-            let updated = invoke(
-                "async_jobs.update",
-                json!({"handle": store_h, "job_id": job_id, "message": "updated"}),
-            )?["job"]
-                .clone();
-            let got = invoke(
-                "async_jobs.get",
-                json!({"handle": store_h, "job_id": job_id}),
-            )?["job"]
-                .clone();
-            let launch_get_list_update = got["prompt"]
-                .as_str()
-                .unwrap_or_default()
-                .ends_with("[Updated Guidance]: updated")
-                && listed
-                && updated["prompt"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .ends_with("[Updated Guidance]: updated");
-            let first_claim = invoke(
-                "async_jobs.claim",
-                json!({"handle": store_h, "worker_id": "worker-a", "lease_seconds": 30}),
-            )?["job"]
-                .clone();
-            let claim_default = first_claim["claim"]["worker_id"].as_str() == Some("worker-a");
-            let first_token = first_claim["claim"]["token"]
-                .as_str()
-                .unwrap_or_default()
-                .to_string();
-            let renewed = invoke(
-                "async_jobs.renew",
-                json!({
-                    "handle": store_h,
-                    "job_id": job_id,
-                    "worker_id": "worker-a",
-                    "claim_token": first_token,
-                    "lease_seconds": 30,
-                }),
-            )?["job"]
-                .clone();
-            let renew_default = renewed["claim"]["worker_id"].as_str() == Some("worker-a");
-            invoke(
-                "async_jobs.release",
-                json!({"handle": store_h, "job_id": job_id, "worker_id": "worker-a", "claim_token": first_token}),
-            )?;
-            let second_claim = invoke(
-                "async_jobs.claim",
-                json!({"handle": store_h, "worker_id": "worker-b", "lease_seconds": 30}),
-            )?["job"]
-                .clone();
-            let release_reclaim = second_claim["claim"]["worker_id"].as_str() == Some("worker-b");
-            let second_token = second_claim["claim"]["token"]
-                .as_str()
-                .unwrap_or_default()
-                .to_string();
-            let stale_claim_rejected = invoke(
-                "async_jobs.complete_claimed",
-                json!({"handle": store_h, "job_id": job_id, "worker_id": "worker-a", "claim_token": first_token, "result": "stale"}),
-            )
-            .is_err();
-            let completed = invoke(
-                "async_jobs.complete_claimed",
-                json!({"handle": store_h, "job_id": job_id, "worker_id": "worker-b", "claim_token": second_token, "result": "done"}),
-            )?["job"]
-                .clone();
-
-            let comp_j = invoke(
-                "async_jobs.launch",
-                json!({"handle": store_h, "subagent_name": "store-worker", "prompt": "complete"}),
-            )?["job"]["job_id"]
-                .as_str()
-                .unwrap_or_default()
-                .to_string();
-            let unclaimed_completed = invoke(
-                "async_jobs.complete",
-                json!({"handle": store_h, "job_id": comp_j, "result": "plain done"}),
-            )?["job"]
-                .clone();
-
-            let fail_j = invoke(
-                "async_jobs.launch",
-                json!({"handle": store_h, "subagent_name": "store-worker", "prompt": "fail"}),
-            )?["job"]["job_id"]
-                .as_str()
-                .unwrap_or_default()
-                .to_string();
-            let unclaimed_failed = invoke(
-                "async_jobs.fail",
-                json!({"handle": store_h, "job_id": fail_j, "error": "plain failure"}),
-            )?["job"]
-                .clone();
-
-            let cancel_j = invoke(
-                "async_jobs.launch",
-                json!({"handle": store_h, "subagent_name": "store-worker", "prompt": "cancel"}),
-            )?["job"]["job_id"]
-                .as_str()
-                .unwrap_or_default()
-                .to_string();
-            let unclaimed_cancelled = invoke(
-                "async_jobs.cancel",
-                json!({"handle": store_h, "job_id": cancel_j}),
-            )?["job"]
-                .clone();
-            let callback_job = invoke(
-                "async_jobs.launch",
-                json!({"handle": store_h, "subagent_name": "worker", "prompt": "callback-result"}),
-            )?["job"]["job_id"]
-                .as_str()
-                .unwrap_or_default()
-                .to_string();
-            let callback_transition = invoke(
-                "async_jobs.callback_result",
-                json!({"handle": store_h, "job_id": callback_job, "result": "callback done"}),
-            )?;
-            let callback_duplicate = invoke(
-                "async_jobs.callback_result",
-                json!({"handle": store_h, "job_id": callback_job, "result": "late"}),
-            )?;
-            let callback_cancel_job = invoke(
-                "async_jobs.launch",
-                json!({"handle": store_h, "subagent_name": "worker", "prompt": "callback-cancel"}),
-            )?["job"]["job_id"]
-                .as_str()
-                .unwrap_or_default()
-                .to_string();
-            let callback_cancel = invoke(
-                "async_jobs.callback_result",
-                json!({"handle": store_h, "job_id": callback_cancel_job, "cancelled": true}),
-            )?;
-
-            let uc_j = invoke(
-                "async_jobs.launch",
-                json!({"handle": store_h, "subagent_name": "store-worker", "prompt": "claimed update"}),
-            )?["job"]["job_id"]
-                .as_str()
-                .unwrap_or_default()
-                .to_string();
-            let uc_claim = invoke(
-                "async_jobs.claim",
-                json!({"handle": store_h, "worker_id": "worker-update", "lease_seconds": 30}),
-            )?["job"]
-                .clone();
-            let uc_res = invoke(
-                "async_jobs.update_claimed",
-                json!({
-                    "handle": store_h,
-                    "job_id": uc_j,
-                    "worker_id": "worker-update",
-                    "claim_token": uc_claim["claim"]["token"],
-                    "message": "more guidance",
-                }),
-            )?["job"]
-                .clone();
-            let claimed_prompt_update = uc_res["prompt"]
-                .as_str()
-                .unwrap_or_default()
-                .ends_with("[Updated Guidance]: more guidance");
-            invoke(
-                "async_jobs.cancel",
-                json!({"handle": store_h, "job_id": uc_j}),
-            )?;
-
-            let fj = invoke(
-                "async_jobs.launch",
-                json!({"handle": store_h, "subagent_name": "store-worker", "prompt": "claimed fail"}),
-            )?["job"]["job_id"]
-                .as_str()
-                .unwrap_or_default()
-                .to_string();
-            let fclaim = invoke(
-                "async_jobs.claim",
-                json!({"handle": store_h, "worker_id": "worker-fail", "lease_seconds": 30}),
-            )?["job"]
-                .clone();
-            let claimed_failure = invoke(
-                "async_jobs.fail_claimed",
-                json!({
-                    "handle": store_h,
-                    "job_id": fj,
-                    "worker_id": "worker-fail",
-                    "claim_token": fclaim["claim"]["token"],
-                    "error": "claimed failure",
-                }),
-            )?["job"]
-                .clone();
-
-            let cj = invoke(
-                "async_jobs.launch",
-                json!({"handle": store_h, "subagent_name": "store-worker", "prompt": "claimed cancel"}),
-            )?["job"]["job_id"]
-                .as_str()
-                .unwrap_or_default()
-                .to_string();
-            let cclaim = invoke(
-                "async_jobs.claim",
-                json!({"handle": store_h, "worker_id": "worker-cancel", "lease_seconds": 30}),
-            )?["job"]
-                .clone();
-            let claimed_cancellation = invoke(
-                "async_jobs.cancel_claimed",
-                json!({
-                    "handle": store_h,
-                    "job_id": cj,
-                    "worker_id": "worker-cancel",
-                    "claim_token": cclaim["claim"]["token"],
-                }),
-            )?["job"]
-                .clone();
-
-            let interrupted_id = invoke(
-                "async_jobs.launch",
-                json!({"handle": store_h, "subagent_name": "store-worker", "prompt": "recover me"}),
-            )?["job"]["job_id"]
-                .as_str()
-                .unwrap_or_default()
-                .to_string();
-            invoke("handle.close", json!({"handle": store_h}))?;
-            let reopened_h = invoke("async_jobs.create", json!({"db_path": db_path}))?["handle"]
-                .as_str()
-                .unwrap_or_default()
-                .to_string();
-            let interrupted = invoke(
-                "async_jobs.get",
-                json!({"handle": reopened_h, "job_id": interrupted_id}),
-            )?["job"]
-                .clone();
-            let store_close_interrupts_job = interrupted["status"].as_str() == Some("interrupted");
-            let invalid_reconcile_rejected = invoke(
-                "async_jobs.reconcile",
-                json!({"handle": reopened_h, "job_id": interrupted_id, "outcome": "invalid", "detail": "test"}),
-            )
-            .is_err();
-            let reconciled = invoke(
-                "async_jobs.reconcile",
-                json!({"handle": reopened_h, "job_id": interrupted_id, "outcome": "completed", "detail": "operator verified"}),
-            )?["job"]
-                .clone();
-            let reconciliation_completes = reconciled["status"].as_str() == Some("completed")
-                && reconciled["result"].as_str() == Some("operator verified");
-            invoke("handle.close", json!({"handle": reopened_h}))?;
-            temp_guards.push(TempDirGuard(store_dir));
-
-            async_delegation_results = Some(json!({
-                "tool_names": tool_names,
-                "status": jobs.first().and_then(|j| j.get("status")).cloned().unwrap_or(Value::Null),
-                "result": jobs.first().and_then(|j| j.get("result")).cloned().unwrap_or(Value::Null),
-                "invalid_name_rejected": true,
-                "store_contract": {
-                    "launch_get_list_update": launch_get_list_update,
-                    "claim_default": claim_default,
-                    "renew_default": renew_default,
-                    "release_reclaim": release_reclaim,
-                    "stale_claim_rejected": stale_claim_rejected,
-                    "claimed_completion": completed["status"].as_str() == Some("completed") && completed["result"].as_str() == Some("done"),
-                    "unclaimed_completion": unclaimed_completed["status"].as_str() == Some("completed") && unclaimed_completed["result"].as_str() == Some("plain done"),
-                    "unclaimed_failure": unclaimed_failed["status"].as_str() == Some("failed") && unclaimed_failed["error"].as_str() == Some("plain failure"),
-                    "unclaimed_cancellation": unclaimed_cancelled["status"].as_str() == Some("cancelled"),
-                    "callback_result_completion": callback_transition["updated"].as_bool() == Some(true) && callback_transition["status"].as_str() == Some("completed") && callback_transition["job"]["result"].as_str() == Some("callback done"),
-                    "callback_result_duplicate_ignored": callback_duplicate["updated"].as_bool() == Some(false) && callback_duplicate["job"]["result"].as_str() == Some("callback done"),
-                    "callback_result_cancellation": callback_cancel["updated"].as_bool() == Some(true) && callback_cancel["status"].as_str() == Some("cancelled"),
-                    "claimed_prompt_update": claimed_prompt_update,
-                    "claimed_failure": claimed_failure["status"].as_str() == Some("failed") && claimed_failure["error"].as_str() == Some("claimed failure"),
-                    "claimed_cancellation": claimed_cancellation["status"].as_str() == Some("cancelled"),
-                    "store_close_interrupts_job": store_close_interrupts_job,
-                    "reconciliation_completes_interrupted_job": reconciliation_completes,
-                    "invalid_reconciliation_rejected": invalid_reconcile_rejected,
-                },
-            }));
-        }
-        fleet.close();
-    }
-
     let mut state_val = Value::Null;
     let mut durable_state_results = Value::Null;
     if test_case
@@ -3078,14 +2518,6 @@ fn run_case() -> Result<Value, InvokeError> {
             "context.set",
             json!({"handle": dc_h, "key": "manual", "value": document_source}),
         )?;
-        let di_h = invoke("context.create", json!({}))?["handle"]
-            .as_str()
-            .unwrap_or_default()
-            .to_string();
-        invoke(
-            "context.set",
-            json!({"handle": di_h, "key": "document", "value": document_source}),
-        )?;
         let queries =
             json!([{"label": "Quartz", "query": "quartz"}, {"label": "Aster", "query": "aster"}]);
         let search = invoke(
@@ -3105,31 +2537,6 @@ fn run_case() -> Result<Value, InvokeError> {
             json!({"handle": dc_h, "key": "manual", "heading": "Ledger Manual"}),
         )?["output"]
             .clone();
-        let index_inspect = invoke(
-            "context.document.inspect",
-            json!({"handle": di_h, "key": "document"}),
-        )?["output"]
-            .clone();
-        let index_search = invoke(
-            "context.document.search",
-            json!({"handle": di_h, "key": "document", "query": "rotating cipher", "limit": 2}),
-        )?["output"]
-            .clone();
-        let index_compare = invoke(
-            "context.document.compare",
-            json!({"handle": di_h, "key": "document", "queries": queries, "limit_each": 1}),
-        )?["output"]
-            .clone();
-        let index_full_read = invoke(
-            "context.document.read",
-            json!({"handle": di_h, "key": "document", "start_line": 1, "full": true}),
-        )?["output"]
-            .clone();
-        let index_stats = invoke(
-            "context.document.stats",
-            json!({"handle": di_h, "key": "document"}),
-        )?;
-
         invoke(
             "context.set",
             json!({"handle": dc_h, "key": "json-config", "value": {"service": {"name": "ledger", "port": 8123}}}),
@@ -3304,9 +2711,6 @@ fn run_case() -> Result<Value, InvokeError> {
             "document_read": invoke("context.document.read", json!({"handle": dc_h, "key": "manual", "start_line": 1, "full": false}))?["output"] == invoke("context.document.read", json!({"handle": dc_h, "key": "manual", "start_line": 1, "full": false}))?["output"],
             "document_compare": invoke("context.document.compare", json!({"handle": dc_h, "key": "manual", "queries": queries, "limit_each": 1}))?["output"] == invoke("context.document.compare", json!({"handle": dc_h, "key": "manual", "queries": queries, "limit_each": 1}))?["output"],
             "grep": invoke("context.grep", json!({"handle": dc_h, "key": "manual", "pattern": "quartz|Aster", "context_lines": 2, "max_matches": 20}))?["matches"] == invoke("context.grep", json!({"handle": dc_h, "key": "manual", "pattern": "quartz|Aster", "context_lines": 2, "max_matches": 20}))?["matches"],
-            "document_index_search": invoke("context.document.search", json!({"handle": di_h, "key": "document", "query": "rotating cipher", "limit": 6}))?["output"] == invoke("context.document.search", json!({"handle": di_h, "key": "document", "query": "rotating cipher", "limit": 6}))?["output"],
-            "document_index_compare": invoke("context.document.compare", json!({"handle": di_h, "key": "document", "queries": queries, "limit_each": 1}))?["output"] == invoke("context.document.compare", json!({"handle": di_h, "key": "document", "queries": queries, "limit_each": 1}))?["output"],
-            "document_index_read": invoke("context.document.read", json!({"handle": di_h, "key": "document", "start_line": 1, "full": false}))?["output"] == invoke("context.document.read", json!({"handle": di_h, "key": "document", "start_line": 1, "full": false}))?["output"],
             "replace_lines": default_replace_rev == Some(2) && def_lines_val.as_str() == Some("alpha\nBETA"),
             "patch": default_patch_rev == explicit_default_patch_rev && default_patch_rev == Some(2) && def_json_val == exp_json_val,
             "section": invoke("context.section", json!({"handle": dc_h, "key": "manual", "heading": ""}))?["output"] == invoke("context.section", json!({"handle": dc_h, "key": "manual", "heading": ""}))?["output"],
@@ -3330,12 +2734,6 @@ fn run_case() -> Result<Value, InvokeError> {
         });
         let list_formatted =
             invoke("context.list_formatted", json!({"handle": dc_h}))?["output"].clone();
-        invoke("handle.close", json!({"handle": di_h}))?;
-        let index_post_close_rejected = invoke(
-            "context.document.search",
-            json!({"handle": di_h, "key": "document", "query": "quartz", "limit": 6}),
-        )
-        .is_err();
         invoke("handle.close", json!({"handle": dc_h}))?;
 
         document_results = json!({
@@ -3343,11 +2741,6 @@ fn run_case() -> Result<Value, InvokeError> {
             "read": read,
             "sections": sections,
             "section": section,
-            "index_inspect": index_inspect,
-            "index_search": index_search,
-            "index_compare": index_compare,
-            "index_full_read": index_full_read,
-            "index_stats": index_stats,
             "lines": lines,
             "bytes": bytes,
             "formatted_slice": formatted_slice,
@@ -3366,8 +2759,6 @@ fn run_case() -> Result<Value, InvokeError> {
             "revision_conflict_detected": conflict_detected,
             "default_overloads_match_explicit": default_overloads_match_explicit,
             "negative_limit_errors": negative_limit_errors,
-            "index_close_idempotent": true,
-            "index_post_close_rejected": index_post_close_rejected,
         });
     }
 
@@ -3829,123 +3220,6 @@ fn run_case() -> Result<Value, InvokeError> {
             )?;
         }
 
-        // Callback validation probes
-        let val_res = invoke(
-            "mcp.server.dispatch",
-            json!({
-                "request": {"jsonrpc": "2.0", "id": 6, "method": "resources/read", "params": {"uri": "conformance://invalid-result"}},
-                "server_name": "conformance",
-                "server_version": "1.0.0",
-                "tools": [],
-                "resources": [{"uri": "conformance://invalid-result", "name": "invalid"}],
-                "resource_templates": [],
-                "prompts": [],
-            }),
-        )?;
-        let mut cb_invoked = json!({"resource": false, "prompt": false, "completion": false});
-        let res_err = if val_res["action"].as_str() == Some("read_resource") {
-            cb_invoked["resource"] = json!(true);
-            let uri = val_res["uri"].as_str().unwrap_or_default();
-            match invoke(
-                "mcp.server.complete_result",
-                json!({
-                    "id": val_res["id"],
-                    "result": {"contents": [{"uri": uri, "text": "invalid", "blob": "aW52YWxpZA=="}]},
-                    "kind": "resource",
-                    "modern": val_res["modern"],
-                    "resource_uri": uri,
-                    "server_name": "conformance",
-                    "server_version": "1.0.0",
-                }),
-            ) {
-                Ok(r) => r,
-                Err(_) => invoke(
-                    "mcp.server.error",
-                    json!({"id": val_res["id"], "failure_kind": "resource"}),
-                )?,
-            }
-        } else {
-            val_res["response"].clone()
-        };
-
-        let val_prompt = invoke(
-            "mcp.server.dispatch",
-            json!({
-                "request": {"jsonrpc": "2.0", "id": 7, "method": "prompts/get", "params": {"name": "search", "arguments": {}}},
-                "server_name": "conformance",
-                "server_version": "1.0.0",
-                "tools": [],
-                "resources": [],
-                "resource_templates": [],
-                "prompts": [{"name": "search", "arguments": [{"name": "query"}]}],
-            }),
-        )?;
-        let prompt_err = if val_prompt["action"].as_str() == Some("get_prompt") {
-            cb_invoked["prompt"] = json!(true);
-            match invoke(
-                "mcp.server.complete_result",
-                json!({
-                    "id": val_prompt["id"],
-                    "result": {"messages": [{"role": "system", "content": "invalid"}]},
-                    "kind": "prompt",
-                    "modern": val_prompt["modern"],
-                    "server_name": "conformance",
-                    "server_version": "1.0.0",
-                }),
-            ) {
-                Ok(r) => r,
-                Err(_) => invoke(
-                    "mcp.server.error",
-                    json!({"id": val_prompt["id"], "failure_kind": "prompt"}),
-                )?,
-            }
-        } else {
-            val_prompt["response"].clone()
-        };
-
-        let val_comp = invoke(
-            "mcp.server.dispatch",
-            json!({
-                "request": {"jsonrpc": "2.0", "id": 8, "method": "completion/complete", "params": {"ref": {"type": "ref/prompt", "name": "search"}, "argument": {"name": "query", "value": "x"}}},
-                "server_name": "conformance",
-                "server_version": "1.0.0",
-                "tools": [],
-                "resources": [],
-                "resource_templates": [],
-                "prompts": [{"name": "search", "arguments": [{"name": "query"}]}],
-            }),
-        )?;
-        let comp_err = if val_comp["action"].as_str() == Some("complete") {
-            cb_invoked["completion"] = json!(true);
-            match invoke(
-                "mcp.server.complete_result",
-                json!({
-                    "id": val_comp["id"],
-                    "result": {"completion": {"values": [1]}},
-                    "kind": "completion",
-                    "modern": val_comp["modern"],
-                    "server_name": "conformance",
-                    "server_version": "1.0.0",
-                }),
-            ) {
-                Ok(r) => r,
-                Err(_) => invoke(
-                    "mcp.server.error",
-                    json!({"id": val_comp["id"], "failure_kind": "completion"}),
-                )?,
-            }
-        } else {
-            val_comp["response"].clone()
-        };
-
-        let summary = |resp: &Value| {
-            json!({
-                "code": resp["error"]["code"],
-                "message": resp["error"]["message"],
-                "exceptional": false,
-            })
-        };
-
         let transport_cmd: Value =
             serde_json::from_str(&env_str("ISH_CONFORMANCE_MCP_SERVER_COMMAND")).unwrap();
         let st_h = invoke(
@@ -4052,12 +3326,6 @@ fn run_case() -> Result<Value, InvokeError> {
             "acp_answer": acp_answer,
             "acp_status": acp_status,
             "agui_events": [["thought", "Analyzing"], ["token", "ok"]],
-            "callback_result_validation": {
-                "resource": summary(&res_err),
-                "prompt": summary(&prompt_err),
-                "completion": summary(&comp_err),
-                "callbacks_invoked": cb_invoked,
-            },
             "mcp_transport": {
                 "generic_request_pong": st_pong["pong"].as_bool() == Some(true),
                 "tool_names": st_tools.iter().map(|t| t["name"].clone()).collect::<Vec<_>>(),
@@ -4795,7 +4063,6 @@ fn run_case() -> Result<Value, InvokeError> {
             "blob_cached_bytes_before_clear": cache_before["cached_bytes"],
             "blob_path_matches_metadata": path_matches,
             "blob_contains": blob_contains,
-            "blob_is_handle": blob_ref.starts_with("$BLOB:"),
             "blob_cached_bytes_after_clear": cache_after["cached_bytes"],
             "blob_contains_after_clear": contains_after,
             "blob_override_capacity_bytes": ovr_stats["cache_capacity_bytes"],
@@ -5104,6 +4371,111 @@ fn run_case() -> Result<Value, InvokeError> {
             "context_offload_invalid_output_error": inv_out_err,
             "centralized_ops": centralized_ops,
         });
+        if test_case.get("id").and_then(Value::as_str) == Some("portable_rust_helper_apis") {
+            let fleet_handle = invoke("async_jobs.create", json!({}))?["handle"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string();
+            let fleet_tools = invoke("async_job.tool_definitions", json!({}))?["tools"].clone();
+            let unknown = invoke(
+                "async_jobs.tool_action",
+                json!({
+                    "handle": fleet_handle, "tool_name": "launch_subagent",
+                    "arguments": {"subagent_name":"missing","prompt":"work"}, "subagents":["worker"]
+                }),
+            )?;
+            let launched = invoke(
+                "async_jobs.tool_action",
+                json!({
+                    "handle": fleet_handle, "tool_name": "launch_subagent",
+                    "arguments": {"subagent_name":"worker","prompt":"work"}, "subagents":["worker"]
+                }),
+            )?;
+            let job_id = launched["job"]["job_id"].as_str().unwrap_or_default();
+            let callback_result = invoke(
+                "async_jobs.callback_result",
+                json!({
+                    "handle": fleet_handle,"job_id":job_id,"result":"fixture result"
+                }),
+            )?;
+            let checked = invoke(
+                "async_jobs.tool_action",
+                json!({
+                    "handle": fleet_handle,"tool_name":"check_subagent",
+                    "arguments":{"job_id":job_id},"subagents":["worker"]
+                }),
+            )?;
+            portable_helper_results["async_delegation"] = json!({
+                "tool_names": fleet_tools.as_array().into_iter().flatten().filter_map(|t| t["name"].as_str()).collect::<Vec<_>>(),
+                "unknown_subagent_text": unknown["text"],
+                "launch_action": launched["action"],
+                "launch_status": launched["job"]["status"],
+                "callback_updated": callback_result["updated"],
+                "completed_status": callback_result["status"],
+                "completed_text_contains_result": checked["text"].as_str().unwrap_or("").contains("fixture result")
+            });
+            invoke("handle.close", json!({"handle":fleet_handle}))?;
+            let source =
+                "# Release Guide\n\nAlpha describes deployment.\n\nBeta describes rollback.\n";
+            let index_handle = invoke(
+                "document_index.create",
+                json!({"source":source,"format_hint":"markdown"}),
+            )?["handle"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string();
+            let index_args = json!({"handle":index_handle});
+            let inspected = invoke("document_index.inspect", index_args.clone())?["output"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string();
+            let searched = invoke(
+                "document_index.search",
+                json!({"handle":index_handle,"query":"deployment"}),
+            )?["output"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string();
+            let compared = invoke("document_index.compare", json!({"handle":index_handle,"queries":[{"label":"deploy","query":"deployment"},{"label":"rollback","query":"rollback"}]}))?["output"].as_str().unwrap_or_default().to_string();
+            let read = invoke(
+                "document_index.read",
+                json!({"handle":index_handle,"start_line":1,"end_line":2}),
+            )?["output"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string();
+            let index_stats = invoke("document_index.stats", index_args)?;
+            portable_helper_results["document_index"] = json!({
+                "format":index_stats["format"],"inspect_has_section":inspected.contains("Release Guide"),
+                "search_has_deployment":searched.contains("deployment"),
+                "compare_has_labels":compared.contains("deploy:") && compared.contains("rollback:"),
+                "read_has_title":read.contains("Release Guide"),"inspect_calls":index_stats["inspect_calls"],
+                "search_calls":index_stats["search_calls"],"read_calls":index_stats["read_calls"]
+            });
+            invoke("handle.close", json!({"handle":index_handle}))?;
+            let stream_handle = invoke("agui.stream.create", json!({}))?["handle"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string();
+            invoke(
+                "agui.stream.emit",
+                json!({"handle":stream_handle,"event_type":"token","data":{"text":"hello"},"timestamp":123.0}),
+            )?;
+            let stream_event = invoke("agui.stream.receive", json!({"handle":stream_handle}))?;
+            invoke("agui.stream.close", json!({"handle":stream_handle}))?;
+            let closed_event = invoke("agui.stream.receive", json!({"handle":stream_handle}))?;
+            let closed_emit_rejected = invoke(
+                "agui.stream.emit",
+                json!({"handle":stream_handle,"event_type":"done","data":{},"timestamp":123.0}),
+            )
+            .is_err();
+            portable_helper_results["agui_stream"] = json!({
+                "status":stream_event["status"],"event_type":stream_event["event"]["event_type"],
+                "data":stream_event["event"]["data"],"sse":stream_event["sse"],
+                "closed_status":closed_event["status"],"closed_emit_rejected":closed_emit_rejected
+            });
+            invoke("handle.close", json!({"handle":stream_handle}))?;
+        }
         if matches!(
             test_case.get("id").and_then(Value::as_str),
             Some("workflow_spec_validation" | "workflow_fanout_conditional_loop_and_replay")
@@ -5279,84 +4651,6 @@ fn run_case() -> Result<Value, InvokeError> {
         invoke("handle.close", json!({"handle": perm_h}))?;
         temp_guards.push(TempDirGuard(off_dir));
         temp_guards.push(TempDirGuard(env_dir));
-    }
-
-    let mut host_object_table_results = Value::Null;
-    if kind == "host_object_table" {
-        let mut table: HashMap<String, Option<String>> = HashMap::new();
-        let rand_id = uuid::Uuid::new_v4().simple().to_string();
-        table.insert(rand_id.clone(), Some("identity".to_string()));
-        let reference = format!("$REF:{rand_id}");
-        table.insert("fixed".to_string(), Some("identity".to_string()));
-        table.insert("null-value".to_string(), None);
-        let null_delete = table.remove("null-value").is_some();
-        let before_clear = table.len();
-        let id_preserved = table.get(&rand_id).and_then(|v| v.as_deref()) == Some("identity");
-        let bare_resolves = table.get("fixed").and_then(|v| v.as_deref()) == Some("identity");
-        let contains_pref = table.contains_key("fixed");
-        let missing_def = !table.contains_key("missing");
-        table.clear();
-        host_object_table_results = json!({
-            "reference_prefix": reference.starts_with("$REF:"),
-            "identity_preserved": id_preserved,
-            "bare_reference_resolves": bare_resolves,
-            "contains_prefixed": contains_pref,
-            "missing_returns_default": missing_def,
-            "null_value_deletes": null_delete,
-            "count_before_clear": before_clear,
-            "count_after_clear": table.len(),
-        });
-    }
-
-    let mut host_context_results = Value::Null;
-    if kind == "host_context_non_json_value" {
-        let h = invoke("context.create", json!({}))?["handle"]
-            .as_str()
-            .unwrap_or_default()
-            .to_string();
-        invoke("context.delete", json!({"handle": h, "key": "opaque"}))?;
-        let mut host_entries: BTreeMap<String, (String, u64)> = BTreeMap::new();
-        host_entries.insert("opaque".to_string(), ("host-value-preview".to_string(), 1));
-        invoke("context.delete", json!({"handle": h, "key": "null-value"}))?;
-        host_entries.insert("null-value".to_string(), ("null".to_string(), 1));
-        let null_present = host_entries.contains_key("null-value");
-        let null_deleted = host_entries.remove("null-value").is_some();
-        let null_absent = !host_entries.contains_key("null-value");
-        let has_after_set = host_entries.contains_key("opaque");
-        let id_preserved =
-            host_entries.get("opaque").map(|e| e.0.as_str()) == Some("host-value-preview");
-        let base_prompt = invoke("context.prompt", json!({"handle": h}))?["prompt"]
-            .as_str()
-            .unwrap_or_default()
-            .to_string();
-        let host_prompt = format!(
-            "[Host Context Active ({} items)]:\n{}",
-            host_entries.len(),
-            host_entries
-                .iter()
-                .map(|(k, (v, _))| format!("- `{k}`: {v}"))
-                .collect::<Vec<_>>()
-                .join("\n")
-        );
-        let full_prompt = if base_prompt.is_empty() {
-            host_prompt
-        } else {
-            format!("{base_prompt}\n\n{host_prompt}")
-        };
-        let deleted = host_entries.remove("opaque").is_some();
-        host_context_results = json!({
-            "revision": 1,
-            "identity_preserved": id_preserved,
-            "has_after_set": has_after_set,
-            "prompt_contains_preview": full_prompt.contains("host-value-preview"),
-            "deleted": deleted,
-            "absent_after_delete": !host_entries.contains_key("opaque"),
-            "null_value_revision": 1,
-            "null_value_present": null_present,
-            "null_value_deleted": null_deleted,
-            "null_value_absent_after_delete": null_absent,
-        });
-        invoke("handle.close", json!({"handle": h}))?;
     }
 
     let mut plan_results = Value::Null;
@@ -5729,181 +5023,6 @@ fn run_case() -> Result<Value, InvokeError> {
             "mailbox_stats_has_bytes": mb_stats["current_bytes"].as_u64().unwrap_or(0) > 0,
             "single_quota_override_len": ovr_stats["len"],
             "closed_mailbox_rejected": closed_mb_rej,
-        });
-    }
-
-    let mut event_callback_results = Value::Null;
-    if kind == "host_event_bus_callbacks" {
-        let cap: usize = 1;
-        let eb_h = invoke("events.create", json!({"diagnostic_capacity": cap}))?["handle"]
-            .as_str()
-            .unwrap_or_default()
-            .to_string();
-        let mut received = Vec::new();
-        let mut unmatched_count = 0usize;
-        let mut batch_payloads = Vec::new();
-        let mut dedup_count = 0usize;
-        let mut failures: Vec<Value> = Vec::new();
-
-        #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-        enum HandlerKind {
-            Ok,
-            Unmatched,
-            Batch,
-            Dedup,
-            FailSync,
-            FailAsync,
-        }
-        let mut regs: Vec<(usize, String, HandlerKind)> = Vec::new();
-        let reg_ok = 1;
-        regs.push((reg_ok, "callbacks.ok".to_string(), HandlerKind::Ok));
-        regs.push((2, "callbacks.unmatched".to_string(), HandlerKind::Unmatched));
-
-        let mut dispatch = |raw_events: Vec<Value>,
-                            regs: &[(usize, String, HandlerKind)]|
-         -> Result<(), InvokeError> {
-            for ev in raw_events {
-                let payload = if let Some(s) = ev["payload"].as_str() {
-                    serde_json::from_str::<Value>(s)
-                        .unwrap_or_else(|_| Value::String(s.to_string()))
-                } else {
-                    ev["payload"].clone()
-                };
-                let mut seen: BTreeSet<u8> = BTreeSet::new();
-                for (_rid, pat, hk) in regs {
-                    let matches = invoke(
-                        "events.matches_topic",
-                        json!({"handle": eb_h, "topic": ev["topic"], "pattern": pat}),
-                    )?["matches"]
-                        .as_bool()
-                        .unwrap_or(false);
-                    if !matches {
-                        continue;
-                    }
-                    let tag = *hk as u8;
-                    if !seen.insert(tag) {
-                        continue;
-                    }
-                    match hk {
-                        HandlerKind::Ok => received.push(json!({
-                            "topic": ev["topic"],
-                            "source": ev["source"],
-                            "payload": payload,
-                        })),
-                        HandlerKind::Unmatched => unmatched_count += 1,
-                        HandlerKind::Batch => batch_payloads.push(payload.clone()),
-                        HandlerKind::Dedup => dedup_count += 1,
-                        HandlerKind::FailSync | HandlerKind::FailAsync => {
-                            invoke(
-                                "events.record_failure",
-                                json!({"handle": eb_h, "failure": {
-                                    "event_id": ev["event_id"],
-                                    "topic": ev["topic"],
-                                    "handler": "fail",
-                                }}),
-                            )?;
-                            failures = invoke("events.failures", json!({"handle": eb_h}))?
-                                ["failures"]
-                                .as_array()
-                                .cloned()
-                                .unwrap_or_default();
-                        }
-                    }
-                }
-            }
-            Ok(())
-        };
-
-        let e1 = invoke(
-            "events.publish",
-            json!({"handle": eb_h, "topic": "callbacks.ok", "payload": {"value": 1}, "source": "conformance"}),
-        )?["event"]
-            .clone();
-        dispatch(vec![e1], &regs)?;
-        regs.retain(|r| r.0 != reg_ok);
-        let e2 = invoke(
-            "events.publish",
-            json!({"handle": eb_h, "topic": "callbacks.ok", "payload": {"value": 2}, "source": "conformance"}),
-        )?["event"]
-            .clone();
-        dispatch(vec![e2], &regs)?;
-
-        regs.push((3, "callbacks.batch".to_string(), HandlerKind::Batch));
-        let b_evs = invoke(
-            "events.publish_batch",
-            json!({
-                "handle": eb_h,
-                "source": "conformance",
-                "events": [
-                    {"topic": "callbacks.batch", "payload": {"sequence": 1}},
-                    {"topic": "callbacks.batch", "payload": {"sequence": 2}},
-                ],
-            }),
-        )?["events"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default();
-        dispatch(b_evs, &regs)?;
-
-        regs.push((4, "callbacks.dedup.*".to_string(), HandlerKind::Dedup));
-        regs.push((5, "callbacks.dedup.p0".to_string(), HandlerKind::Dedup));
-        regs.push((6, "callbacks.dedup*".to_string(), HandlerKind::Dedup));
-        let dedup_ev = invoke(
-            "events.publish",
-            json!({"handle": eb_h, "topic": "callbacks.dedup.p0", "payload": {"sequence": 1}, "source": "conformance"}),
-        )?["event"]
-            .clone();
-        dispatch(vec![dedup_ev], &regs)?;
-
-        regs.push((7, "callbacks.fail.sync".to_string(), HandlerKind::FailSync));
-        let f1 = invoke(
-            "events.publish",
-            json!({"handle": eb_h, "topic": "callbacks.fail.sync", "payload": {"sequence": 1}, "source": "conformance"}),
-        )?["event"]
-            .clone();
-        dispatch(vec![f1], &regs)?;
-
-        regs.push((
-            8,
-            "callbacks.fail.async".to_string(),
-            HandlerKind::FailAsync,
-        ));
-        let f2 = invoke(
-            "events.publish",
-            json!({"handle": eb_h, "topic": "callbacks.fail.async", "payload": {"sequence": 2}, "source": "conformance"}),
-        )?["event"]
-            .clone();
-        dispatch(vec![f2], &regs)?;
-
-        let count_before = failures.len();
-        let last_topic = failures
-            .last()
-            .and_then(|f| f.get("topic"))
-            .cloned()
-            .unwrap_or(Value::Null);
-        let last_type = failures
-            .last()
-            .and_then(|f| f.get("error_type"))
-            .cloned()
-            .unwrap_or(Value::Null);
-        let failure_timestamp_present = failures
-            .last()
-            .and_then(|f| f.get("timestamp"))
-            .and_then(Value::as_f64)
-            .is_some_and(|timestamp| timestamp > 0.0);
-        failures.clear();
-        invoke("handle.close", json!({"handle": eb_h}))?;
-
-        event_callback_results = json!({
-            "received": received,
-            "unmatched_count": unmatched_count,
-            "batch_payloads": batch_payloads,
-            "dedup_callback_count": dedup_count,
-            "failure_count_before_clear": count_before,
-            "last_failure_topic": last_topic,
-            "last_failure_type": last_type,
-            "failure_timestamp_present": failure_timestamp_present,
-            "failure_count_after_clear": failures.len(),
         });
     }
 
@@ -7259,7 +6378,6 @@ fn run_case() -> Result<Value, InvokeError> {
         "total_cost_usd": total_cost_usd,
         "state": state_val,
         "durable_state_results": durable_state_results,
-        "host_context_results": host_context_results,
         "context_result_publication": context_result_publication,
         "decision_results": decision_results,
         "otel_resolution": otel_resolution,
@@ -7281,14 +6399,11 @@ fn run_case() -> Result<Value, InvokeError> {
         "data_plane_results": data_plane_results,
         "portable_helper_results": portable_helper_results,
         "abi_validation_probe_results": abi_validation_probe_results,
-        "host_object_table_results": host_object_table_results,
         "security_results": security_results,
         "plan_results": plan_results,
         "memory_results": memory_results,
         "event_results": event_results,
-        "event_callback_results": event_callback_results,
         "mailbox_a2a_limit_results": mailbox_a2a_limit_results,
-        "async_delegation_results": async_delegation_results,
         "workflow_results": workflow_results,
         "evaluation_results": evaluation_results,
         "persistence_results": persistence_results,

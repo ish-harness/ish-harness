@@ -115,28 +115,6 @@ public final class DataPlanePolicy implements AutoCloseable {
   }
 
   public boolean check(String agentName, String sourceTool, String targetTool) {
-    return check(agentName, sourceTool, targetTool, null);
-  }
-
-  public boolean check(String agentName, String sourceTool, String targetTool, String payload) {
-    ensureOpen();
-    if (policyEngine != null || asyncPolicyEngine != null) {
-      try {
-        Map<String, Object> request = new java.util.LinkedHashMap<>();
-        request.put("calling_agent", agentName);
-        request.put("source_tool", sourceTool);
-        request.put("target_tool", targetTool);
-        JsonNode payloadLength =
-            client.invoke("data_policy.payload_length", JSON.createObjectNode().put("payload", payload))
-                .required("payload_length");
-        request.put("payload_length", payloadLength);
-        return normalize("authorize", invokePolicyEngine(JSON.valueToTree(request)))
-            .path("allowed")
-            .asBoolean(false);
-      } catch (RuntimeException error) {
-        return false;
-      }
-    }
     return invoke(
             "data_policy.check",
             Map.of(
@@ -152,18 +130,6 @@ public final class DataPlanePolicy implements AutoCloseable {
         .asBoolean();
   }
 
-  /** Authorization callback suitable for IshClient.runAgentWithPolicy. */
-  public boolean authorize(JsonNode request) {
-    ensureOpen();
-    if (policyEngine == null && asyncPolicyEngine == null)
-      throw new DataPlanePolicyError("No custom policy engine is configured");
-    try {
-      return normalize("authorize", invokePolicyEngine(request)).path("allowed").asBoolean(false);
-    } catch (RuntimeException error) {
-      return false;
-    }
-  }
-
   /** Returns the raw host decision for Rust to normalize during an agent run. */
   public JsonNode evaluateHostCallback(JsonNode request) {
     return evaluateHostCallback(request, null);
@@ -174,7 +140,6 @@ public final class DataPlanePolicy implements AutoCloseable {
    * run.
    */
   JsonNode evaluateHostCallback(JsonNode request, IshClient.CancellationToken cancellationToken) {
-    ensureOpen();
     if (policyEngine == null && asyncPolicyEngine == null)
       throw new DataPlanePolicyError("No custom policy engine is configured");
     try {
@@ -190,8 +155,6 @@ public final class DataPlanePolicy implements AutoCloseable {
     } catch (RuntimeException error) {
       if (cancellationToken != null && cancellationToken.isCancelled())
         throw new DataPlanePolicyError("StreamCancelled: execution cancelled", error);
-      if ("authorize".equals(request.path("action").asText()))
-        return JSON.getNodeFactory().booleanNode(false);
       throw new DataPlanePolicyError("Custom policy callback failed", error);
     }
   }
@@ -219,38 +182,6 @@ public final class DataPlanePolicy implements AutoCloseable {
   }
 
   public String sanitize(String payload) {
-    return sanitize(payload, null, null, null);
-  }
-
-  public String sanitize(
-      String payload, String callingAgent, String sourceTool, String targetTool) {
-    ensureOpen();
-    if (payload == null || payload.isEmpty()) return payload;
-    if (policyEngine != null || asyncPolicyEngine != null) {
-      Object result;
-      try {
-        Map<String, Object> request = new java.util.LinkedHashMap<>();
-        request.put("action", "sanitize");
-        request.put("calling_agent", callingAgent);
-        request.put("source_tool", sourceTool);
-        request.put("target_tool", targetTool);
-        request.put("payload", payload);
-        result = invokePolicyEngine(JSON.valueToTree(request));
-      } catch (RuntimeException error) {
-        throw new DataPlanePolicyError("Custom sanitization callback failed", error);
-      }
-      JsonNode decision = normalize("sanitize", result);
-      if (!decision.path("allowed").asBoolean(false)) {
-        String reason = decision.path("reason").asText("Custom policy denied sanitization");
-        if (reason.isEmpty()) reason = "Custom policy denied sanitization";
-        throw new DataPlanePolicyViolationException(
-            reason,
-            Objects.requireNonNullElse(callingAgent, "agent"),
-            Objects.requireNonNullElse(sourceTool, "unknown"));
-      }
-      JsonNode sanitized = decision.get("sanitized_payload");
-      if (sanitized != null && sanitized.isTextual()) return sanitized.asText();
-    }
     return invoke("data_policy.sanitize", Map.of("handle", handle, "payload", payload))
         .path("sanitized")
         .asText();
@@ -267,20 +198,5 @@ public final class DataPlanePolicy implements AutoCloseable {
     return client.invoke(operation, JSON.valueToTree(payload));
   }
 
-  private JsonNode normalize(String action, Object result) {
-    Map<String, Object> request = new java.util.LinkedHashMap<>();
-    request.put("action", action);
-    request.put("result", result);
-    try {
-      return invoke("data_policy.normalize_callback_result", request);
-    } catch (DataPlanePolicyError error) {
-      throw error;
-    } catch (RuntimeException error) {
-      throw new DataPlanePolicyError("Invalid custom policy callback result", error);
-    }
-  }
 
-  private void ensureOpen() {
-    if (closed) throw new IllegalStateException("DataPlanePolicy is closed");
-  }
 }

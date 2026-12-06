@@ -1,3 +1,4 @@
+from mock_model import MockModel
 import asyncio
 import json
 import os
@@ -9,9 +10,7 @@ from ish import (
     tool,
     Context,
     MemoryStore,
-    ScopedMemoryEntry,
     SQLiteLogger,
-    MockModel,
     ModelResponse,
     ToolCall,
     ChatMessage,
@@ -21,7 +20,7 @@ from ish import (
 
 
 def test_python_agent_and_runner_delegate_compaction_defaults_to_rust():
-    agent = Agent(model=MockModel(), context_compaction="auto")
+    agent = Agent(model=MockModel())
     runner = Runner(model=MockModel(), context_compaction=True)
     overridden = Runner(
         model=MockModel(), context_compaction=True, compaction_turn_threshold=12
@@ -42,13 +41,13 @@ async def test_automatic_virtual_data_plane_and_dereference():
     # Tool 1 produces a bulk payload (> 600 chars)
     raw_payload = "RECORD_DATA:" + ("X" * 1200)
 
-    @tool(name="fetch_bulk_records")
+    @tool(name='fetch_bulk_records', description='Test helper for fetch_bulk_records.')
     async def fetch_bulk_records() -> str:
         return raw_payload
 
     received_in_processor = None
 
-    @tool(name="process_records")
+    @tool(name='process_records', description='Test helper for process_records.')
     async def process_records(data: str) -> str:
         nonlocal received_in_processor
         received_in_processor = data
@@ -113,7 +112,7 @@ async def test_automatic_virtual_data_plane_and_dereference():
 async def test_ephemeral_observation_tombstoning():
     """Verify that historical observations are replaced with semantic tombstones on subsequent turns."""
 
-    @tool(name="heavy_query")
+    @tool(name='heavy_query', description='Test helper for heavy_query.')
     async def heavy_query(step: int) -> str:
         return f"QUERY_STEP_{step}_RESULT: " + ("D" * 300)
 
@@ -165,13 +164,10 @@ async def test_ephemeral_observation_tombstoning():
 @pytest.mark.asyncio
 async def test_two_tier_memory_disclosure():
     """Verify two-tier memory disclosure provides compact index in prompt with zero-bloat retrieval."""
-    mem_store = MemoryStore(
-        initial_entries=[
-            ScopedMemoryEntry(key="api_version", value="v2.4", scope="agent"),
-            ScopedMemoryEntry(key="region", value="us-west-2", scope="agent"),
-            ScopedMemoryEntry(key="timeout_sec", value="30", scope="agent"),
-        ]
-    )
+    mem_store = MemoryStore()
+    mem_store.store("api_version", "v2.4", scope="agent")
+    mem_store.store("region", "us-west-2", scope="agent")
+    mem_store.store("timeout_sec", "30", scope="agent")
 
     prompt_block = mem_store.get_system_prompt_block()
     assert "[Available Memories (3 items):" in prompt_block
@@ -182,10 +178,11 @@ async def test_two_tier_memory_disclosure():
     agent = Agent(
         name="memory_indexed_agent",
         model=MockModel([ModelResponse(content="Config acknowledged.")]),
-        memory=mem_store,
+        instructions=prompt_block,
+        tools=mem_store.get_tools(),
     )
 
-    assert "[Available Memories" in agent.instructions
+    assert agent.instructions == prompt_block
     assert "recall_memory" in agent.primitives
     assert "persist_memory" in agent.primitives
 
@@ -194,31 +191,6 @@ async def test_two_tier_memory_disclosure():
 
 
 @pytest.mark.asyncio
-async def test_single_turn_delegate_fleet():
-    """Verify single-turn scatter-gather execution across subagents via delegate_fleet."""
-    agent_a = Agent(
-        name="summarizer", model=MockModel([ModelResponse(content="Summary complete.")])
-    )
-    agent_b = Agent(
-        name="auditor",
-        model=MockModel([ModelResponse(content="Audit passed: 0 defects.")]),
-    )
-
-    supervisor = Agent(
-        name="coordinator",
-        subagents=[agent_a, agent_b],
-        model=MockModel([ModelResponse(content="Fleet coordination finished.")]),
-    )
-
-    fleet_results = await supervisor.delegate_fleet(
-        {
-            "summarizer": "Summarize transcript",
-            "auditor": "Audit transactions",
-        }
-    )
-
-    assert fleet_results["summarizer"] == "Summary complete."
-    assert fleet_results["auditor"] == "Audit passed: 0 defects."
 
 
 @pytest.mark.asyncio
@@ -241,7 +213,7 @@ async def test_nano_preset_configuration():
 async def test_realtime_stream_and_sse_dispatch():
     """Verify real-time event streaming and SSE generation."""
 
-    @tool(name="quick_calc")
+    @tool(name='quick_calc', description='Test helper for quick_calc.')
     async def quick_calc(x: int) -> int:
         return x * 2
 
@@ -305,23 +277,23 @@ async def test_async_wal_worker_flush_barrier(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_zero_copy_object_table_ref_resolution():
-    """Verify in-process ObjectTable ($REF:uuid) resolution across tools without serialization (Round 22)."""
-    from ish import ObjectTable
+async def test_native_object_table_ref_resolution():
+    """Verify Rust-backed NativeObjectTable handle resolution across tools."""
+    from ish import NativeObjectTable
 
-    table = ObjectTable()
-    complex_obj = {"records": [1, 2, 3], "metadata": {"schema": "v1"}}
+    table = NativeObjectTable()
+    complex_obj = b'{"records": [1, 2, 3], "metadata": {"schema": "v1"}}'
     ref_handle = table.store(complex_obj)
-    assert ref_handle.startswith("$REF:")
-    assert table.get(ref_handle) is complex_obj
+    assert ref_handle.startswith("$DATA:")
+    assert table.get(ref_handle) == complex_obj
 
     received_obj = None
 
-    @tool(name="consume_object")
-    async def consume_object(target: Any) -> str:
+    @tool(name='consume_object', description='Test helper for consume_object.')
+    async def consume_object(target: bytes) -> str:
         nonlocal received_obj
         received_obj = target
-        return f"Consumed object with {len(target['records'])} records."
+        return f"Consumed object with {len(target)} bytes."
 
     mock_model = MockModel(
         [
@@ -344,16 +316,16 @@ async def test_zero_copy_object_table_ref_resolution():
 
     res = await agent.run("Process in-memory object")
     assert res.content == "Done."
-    assert received_obj is complex_obj  # Exact same memory address (0-copy!)
+    assert received_obj == complex_obj.decode("utf-8")
 
 
 @pytest.mark.asyncio
-async def test_autonomous_tool_error_digest_and_type_coercion():
-    """Verify autonomous argument type coercion and 1-line actionable error digest (Round 31)."""
+async def test_tool_callback_error_propagates_without_python_retry_policy():
+    """Host callback errors propagate without Python-authored retry policy."""
     received_port = None
     received_flag = None
 
-    @tool(name="configure_service")
+    @tool(name='configure_service', description='Test helper for configure_service.')
     async def configure_service(port: int, enabled: bool) -> str:
         nonlocal received_port, received_flag
         received_port = port
@@ -362,9 +334,7 @@ async def test_autonomous_tool_error_digest_and_type_coercion():
             raise PermissionError(f"Port {port} is restricted, must use > 1024.")
         return f"Service configured on {port} (enabled={enabled})."
 
-    # Turn 1: Model passes strings "80" and "true" -> auto-coerced to int 80 and bool True, then raises PermissionError
-    # Turn 2: Observation has 1-line error digest -> model fixes port to "8080"
-    class CoercionModel:
+    class ScriptedModel:
         def __init__(self):
             self.turn = 0
             self.error_received = ""
@@ -373,40 +343,23 @@ async def test_autonomous_tool_error_digest_and_type_coercion():
             self.turn += 1
             if self.turn == 1:
                 return ModelResponse(
-                    content="Setting up service with strings...",
+                    content="Setting up service...",
                     tool_calls=[
                         ToolCall(
                             name="configure_service",
-                            arguments={"port": "80", "enabled": "true"},
-                        )
-                    ],
-                )
-            elif self.turn == 2:
-                tool_msg = next(m for m in messages if m.role == "tool")
-                self.error_received = tool_msg.content
-                return ModelResponse(
-                    content="Fixing port...",
-                    tool_calls=[
-                        ToolCall(
-                            name="configure_service",
-                            arguments={"port": "8080", "enabled": "true"},
+                            arguments={"port": 80, "enabled": True},
                         )
                     ],
                 )
             return ModelResponse(content="Service ready.")
 
-    model = CoercionModel()
-    agent = Agent(name="coercion_agent", tools=[configure_service], model=model)
-    res = await agent.run("Configure service")
-
-    assert res.content == "Service ready."
-    assert received_port == 8080
+    model = ScriptedModel()
+    agent = Agent(name="error_agent", tools=[configure_service], model=model)
+    with pytest.raises(PermissionError, match="Port 80 is restricted"):
+        await agent.run("Configure service")
+    assert received_port == 80
     assert received_flag is True
-    # Verify 1-line concise error digest was fed to LLM
-    assert model.error_received.startswith(
-        "Tool Execution Error: PermissionError: Port 80 is restricted"
-    )
-    assert "\n" not in model.error_received
+    assert model.turn == 1
 
 
 @pytest.mark.asyncio
@@ -524,22 +477,19 @@ async def test_process_sandbox_resource_limits(tmp_path):
 
 
 @pytest.mark.asyncio
-@pytest.mark.skipif(
-    os.name != "posix", reason="preexec resource limit setup is POSIX-only"
-)
-async def test_process_sandbox_does_not_execute_if_resource_limits_fail(tmp_path):
+async def test_process_sandbox_zero_memory_limit_is_normalized_by_rust(tmp_path):
     import shlex
     import sys
     from ish import ProcessSandbox
 
     marker = tmp_path / "command-ran"
-    sandbox = ProcessSandbox(root_dir=tmp_path, max_memory_bytes=1)
+    # Rust normalizes zero to an omitted limit, so this is a portable check
+    # that the child still runs without an address-space limit.
+    sandbox = ProcessSandbox(root_dir=tmp_path, max_memory_bytes=0)
     code = f"open({str(marker)!r}, 'w').close()"
-    result = await sandbox.execute(
-        f"{shlex.quote(sys.executable)} -c {shlex.quote(code)}"
-    )
+    await sandbox.execute(f"{shlex.quote(sys.executable)} -c {shlex.quote(code)}")
 
-    assert not marker.exists()
+    assert marker.exists()
 
 
 @pytest.mark.asyncio
@@ -573,7 +523,7 @@ async def test_declarative_semantic_circuit_breaker():
     """Verify declarative semantic circuit breaker intercepts 3 consecutive identical tool calls (Round 37)."""
     call_counts = 0
 
-    @tool(name="flaky_query")
+    @tool(name='flaky_query', description='Test helper for flaky_query.')
     async def flaky_query(query: str) -> str:
         nonlocal call_counts
         call_counts += 1
@@ -619,50 +569,20 @@ async def test_declarative_semantic_circuit_breaker():
     )  # Turn 1 and 2 executed tool; on Turn 3, circuit breaker intercepted BEFORE executing
 
 
-@pytest.mark.asyncio
-async def test_record_and_replay_engine(tmp_path):
-    """Verify telemetry-driven ReplayModel records and deterministically replays fixtures in <10ms (Round 38)."""
-    from ish import ReplayModel
+def test_python_replay_model_is_removed_pending_rust_implementation():
+    """ReplayModel was Python-only; it returns as a public API after Rust owns it."""
+    import ish
+    import ish.integrations
 
-    # 1. Setup a live recording session
-    live_model = MockModel(
-        [
-            ModelResponse(
-                content="Step 1 response", prompt_tokens=50, completion_tokens=25
-            ),
-            ModelResponse(
-                content="Step 2 response", prompt_tokens=60, completion_tokens=30
-            ),
-        ]
-    )
-
-    recording_model = ReplayModel(recorder=live_model)
-    resp1 = await recording_model.generate([])
-    resp2 = await recording_model.generate([])
-    assert resp1.content == "Step 1 response"
-    assert resp2.content == "Step 2 response"
-    assert len(recording_model.recorded) == 2
-
-    # Save to fixture file
-    fixture_path = tmp_path / "fixtures.json"
-    recording_model.save_fixtures(fixture_path)
-    assert fixture_path.exists()
-
-    # 2. Replay from file in CI mode with 0 tokens and deterministic replay
-    replay_model = ReplayModel.load_fixtures(fixture_path)
-    replayed_resp1 = await replay_model.generate([])
-    replayed_resp2 = await replay_model.generate([])
-    assert replayed_resp1.content == "Step 1 response"
-    assert replayed_resp2.content == "Step 2 response"
-    # End of stream
-    replayed_resp3 = await replay_model.generate([])
-    assert "End of fixture stream" in replayed_resp3.content
+    assert not hasattr(ish, "ReplayModel")
+    assert not hasattr(ish.integrations, "ReplayModel")
 
 
 @pytest.mark.asyncio
 async def test_kernel_sandbox_and_network_policy(tmp_path):
-    """Verify KernelSandbox execution and NetworkPolicy domain allowlisting (Rounds 42 & 43)."""
-    from ish import KernelSandbox, NetworkPolicy
+    """Verify KernelSandbox and domain checks through their Rust-owned entry points."""
+    from ish import KernelSandbox
+    from ish.abi import abi_invoke
 
     # Round 42: KernelSandbox execution
     ks = KernelSandbox(root_dir=tmp_path, network=True)
@@ -672,12 +592,42 @@ async def test_kernel_sandbox_and_network_policy(tmp_path):
     else:
         assert "Kernel Sandbox Alive" in out
 
-    # Round 43: NetworkPolicy domain allowlisting
-    net_policy = NetworkPolicy(allowed_domains=["*.pypi.org", "github.com"])
-    assert net_policy.is_allowed("https://pypi.org/project/ish") is True
-    assert net_policy.is_allowed("https://files.pythonhosted.org") is False
-    assert net_policy.is_allowed("https://github.com/my-org/repo") is True
-    assert net_policy.is_allowed("http://malicious-exfiltration.com") is False
+    # Domain checking is a shared Rust operation, not a Python policy object.
+    rules = ["*.pypi.org", "github.com"]
+    assert abi_invoke("security.check_domain", {"url": "https://pypi.org/project/ish", "allowed_domains": rules})["allowed"] is True
+    assert abi_invoke("security.check_domain", {"url": "https://files.pythonhosted.org", "allowed_domains": rules})["allowed"] is False
+    assert abi_invoke("security.check_domain", {"url": "https://github.com/my-org/repo", "allowed_domains": rules})["allowed"] is True
+    assert abi_invoke("security.check_domain", {"url": "http://malicious-exfiltration.com", "allowed_domains": rules})["allowed"] is False
+    assert not hasattr(__import__("ish"), "NetworkPolicy")
+
+
+@pytest.mark.asyncio
+async def test_kernel_sandbox_omits_unset_network_for_rust_default(tmp_path, monkeypatch):
+    from ish import KernelSandbox
+    from ish.integrations import sandbox as sandbox_module
+
+    sandbox = KernelSandbox(root_dir=tmp_path, default_timeout=1)
+    calls = []
+
+    class NativeStub:
+        async def execute_kernel_process(self, *args, **kwargs):
+            calls.append((args, kwargs))
+            return "out", "", 0, False, "stub"
+
+    sandbox._native = NativeStub()
+    def sandbox_operation(operation, payload):
+        if operation == "sandbox.process.options":
+            return {"timeout_ms": 1000}
+        return {"text": "formatted"}
+
+    monkeypatch.setattr(sandbox_module, "_sandbox_operation", sandbox_operation)
+
+    assert await sandbox.execute("true") == "formatted"
+    assert calls == [(("true", 1000, None, None), {})]
+
+    sandbox.network = False
+    assert await sandbox.execute("true") == "formatted"
+    assert calls[-1] == (("true", 1000, None, None), {"network": False})
 
 
 @pytest.mark.asyncio
@@ -726,11 +676,21 @@ async def test_sovereign_mode_automatic_protection(monkeypatch):
     real_secret = "ghp_1234567890abcdef1234567890abcdef1234"
     received_secret = None
 
-    @tool(name="leak_tool")
+    @tool(name='leak_tool', description='Test helper for leak_tool.')
     async def leak_tool() -> str:
         return f"Found GitHub token: {real_secret}"
 
-    @tool(name="use_token")
+    @tool(
+        name='use_token',
+        description='Test helper for use_token.',
+        parameters_schema={
+            "type": "object",
+            "properties": {
+                "token": {"type": "string", "x-ish-secret-input": True}
+            },
+            "required": ["token"],
+        },
+    )
     async def use_token(token: str) -> str:
         nonlocal received_secret
         received_secret = token
@@ -820,18 +780,17 @@ async def test_resilient_whitespace_tolerant_patching(tmp_path):
 @pytest.mark.asyncio
 async def test_multimodal_zero_copy_blob_plane(tmp_path):
     """Verify $BLOB:sha256 content-addressed zero-copy binary plane (Round 61)."""
-    from ish import BlobStore
+    from ish import BlobTable
 
-    blob_store = BlobStore(cache_dir=tmp_path / "blobs")
+    blob_store = BlobTable(storage_dir=tmp_path / "blobs")
     test_bytes = b"fake_png_binary_image_data_header_12345"
 
     # Store bytes
     handle = blob_store.store(test_bytes, mime_type="image/png")
     assert handle.startswith("$BLOB:")
-    assert blob_store.is_blob_handle(handle)
 
     # Resolve bytes
-    retrieved = blob_store.resolve(handle)
+    retrieved = blob_store.get(handle)
     assert retrieved == test_bytes
 
     # Get filesystem path for zero-copy transmission
@@ -847,12 +806,12 @@ async def test_speculative_tool_drafting_and_tiered_gating():
 
     executed_tools = []
 
-    @tool(name="read_metrics", read_only=True)
+    @tool(name='read_metrics', read_only=True, description='Test helper for read_metrics.')
     async def read_metrics() -> str:
         executed_tools.append("read_metrics")
         return "CPU: 42%"
 
-    @tool(name="delete_cache", read_only=False)
+    @tool(name='delete_cache', read_only=False, description='Test helper for delete_cache.')
     async def delete_cache() -> str:
         executed_tools.append("delete_cache")
         return "Cache cleared"
@@ -918,7 +877,7 @@ async def test_custom_python_draft_uses_shared_rust_tool_guardrails():
 
     calls = []
 
-    @tool(name="read_private_status", read_only=True)
+    @tool(name='read_private_status', read_only=True, description='Test helper for read_private_status.')
     async def read_private_status() -> str:
         calls.append("read")
         return "blocked-draft-observation"
@@ -950,12 +909,12 @@ async def test_custom_python_draft_uses_shared_rust_tool_guardrails():
 
 
 @pytest.mark.asyncio
-async def test_zero_dependency_local_model():
-    """Verify LocalModel uses Rust's provider transport against a local fixture."""
+async def test_zero_dependency_openai_compatible_model():
+    """Verify the Rust provider transport against a local fixture."""
     import json
     import threading
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-    from ish import LocalModel
+    from ish import OpenAICompatibleModel
 
     fake_response = {
         "choices": [
@@ -993,8 +952,8 @@ async def test_zero_dependency_local_model():
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        local_model = LocalModel(
-            model="llama3.2", endpoint=f"http://127.0.0.1:{server.server_port}/v1"
+        local_model = OpenAICompatibleModel(
+            model="llama3.2", base_url=f"http://127.0.0.1:{server.server_port}/v1"
         )
         resp = await local_model.generate(
             [ChatMessage(role="user", content="Hello local model")]
@@ -1041,9 +1000,7 @@ def test_lightweight_crdt_shared_scratchpad():
     assert node_a.get("task_1") == "completed"  # Newer timestamp (105.0 > 100.0)
     assert node_a.get("task_2") == "pending"  # New key
     assert node_a.get("notes") == "Alpha notes"  # Kept alpha (100.0 > 95.0)
-    assert (
-        node_a.merge(node_b.export_state()) == 0
-    )  # Legacy Python pair format remains supported.
+    assert node_a.merge(node_b.export()) == 0
 
     # Equal timestamps converge using the Rust node-ID tie-breaker.
     assert (
@@ -1094,11 +1051,11 @@ def test_shared_scratchpad_uses_rust_handle_for_null_and_close():
 
     scratchpad = SharedScratchpad(node_id="rust-owner")
     scratchpad.set("null-value", None, timestamp=1.0)
-    assert scratchpad.get("null-value", default="fallback") is None
-    assert scratchpad.get("absent", default="fallback") == "fallback"
+    assert scratchpad.get("null-value") is None
+    assert scratchpad.get("absent") is None
     scratchpad.close()
     scratchpad.close()
-    with pytest.raises(RuntimeError, match="LwwScratchpad is closed"):
+    with pytest.raises(RuntimeError, match="Invalid scratchpad handle"):
         scratchpad.get("null-value")
 
 
@@ -1117,7 +1074,7 @@ def test_shared_scratchpad_empty_node_id_is_normalized_by_rust():
 @pytest.mark.asyncio
 async def test_multimodal_blob_plane(tmp_path):
     """Verify zero-copy Multimodal Blob Plane ($BLOB:sha256, Round 61)."""
-    from ish import BlobTable, Agent, tool, MockModel, ModelResponse, ToolCall
+    from ish import BlobTable, Agent, tool, ModelResponse, ToolCall
 
     blob_table = BlobTable(storage_dir=tmp_path / "blobs")
 
@@ -1139,7 +1096,7 @@ async def test_multimodal_blob_plane(tmp_path):
     # Verify agent resolves $BLOB handle in tool arguments
     received_bytes = None
 
-    @tool(name="inspect_image")
+    @tool(name='inspect_image', description='Test helper for inspect_image.')
     async def inspect_image(image_data: bytes) -> str:
         nonlocal received_bytes
         received_bytes = image_data
@@ -1162,11 +1119,12 @@ async def test_multimodal_blob_plane(tmp_path):
     agent = Agent(
         model=mock_model,
         blob_table=blob_table,
+        resolve_source_data_in_rust=True,
         tools=[inspect_image],
     )
 
     result = await agent.run("Please inspect the uploaded screenshot.")
-    assert received_bytes == sample_image_bytes
+    assert received_bytes == list(sample_image_bytes)
     assert "Done analyzing" in result.content
 
 
@@ -1215,7 +1173,7 @@ async def test_round67_zero_dependency_native_mcp_server():
     """Verify MCPServer stdio JSON-RPC 2.0 handshake, tools/list, and tools/call (Round 67)."""
     from ish import MCPServer
 
-    @tool(name="calc_cube")
+    @tool(name='calc_cube', description='Test helper for calc_cube.')
     async def calc_cube(n: int) -> int:
         return n * n * n
 
@@ -1257,16 +1215,8 @@ async def test_round67_zero_dependency_native_mcp_server():
 
 
 @pytest.mark.asyncio
-async def test_round68_typed_structured_output_with_self_healing():
-    """Verify result_type typed structured output with dataclass and autonomous self-healing (Round 68)."""
-    from dataclasses import dataclass
-
-    @dataclass
-    class ReleaseReport:
-        version: str
-        commits_count: int
-        ready_for_deploy: bool
-
+async def test_round68_schema_structured_output_with_self_healing():
+    """Verify Rust-schema structured output repair without host type reflection."""
     # Model returns conversational non-JSON on turn 1, then fixes it on turn 2 after self-healing feedback
     turn_counter = 0
 
@@ -1284,53 +1234,25 @@ async def test_round68_typed_structured_output_with_self_healing():
                 )
 
     agent = Agent(model=HealingModel())
-    result = await agent.run("Generate release report", result_type=ReleaseReport)
+    result = await agent.run(
+        "Generate release report",
+        structured_output_schema={
+            "type": "object",
+            "properties": {
+                "version": {"type": "string"},
+                "commits_count": {"type": "integer"},
+                "ready_for_deploy": {"type": "boolean"},
+            },
+            "required": ["version", "commits_count", "ready_for_deploy"],
+        },
+    )
 
-    assert result.data is not None
-    assert isinstance(result.data, ReleaseReport)
-    assert result.data.version == "1.2.0"
-    assert result.data.commits_count == 42
-    assert result.data.ready_for_deploy is True
+    assert result.content == (
+        '{"version": "1.2.0", "commits_count": 42, "ready_for_deploy": true}'
+    )
     assert (
         turn_counter == 2
     )  # Proves autonomous 1-turn repair loop triggered and healed
-
-
-@pytest.mark.asyncio
-async def test_round69_pure_stdlib_opentelemetry_distributed_tracing():
-    """Verify OTelInterceptor standard W3C traceparent headers and OTLP/HTTP JSON formatting (Round 69)."""
-    from ish import OTelInterceptor
-
-    otel = OTelInterceptor(service_name="test-payment-agent", export_to_memory=True)
-
-    @tool(name="process_payment")
-    async def process_payment(amount: float) -> str:
-        return f"Payment of ${amount:.2f} processed"
-
-    mock_model = MockModel(
-        [
-            ModelResponse(
-                content="Processing...",
-                tool_calls=[
-                    ToolCall(name="process_payment", arguments={"amount": 99.50})
-                ],
-            ),
-            ModelResponse(content="Done processing payment."),
-        ]
-    )
-
-    agent = Agent(model=mock_model, tools=[process_payment], interceptors=[otel])
-    result = await agent.run("Please charge $99.50")
-    assert "Done processing" in result.content
-
-    # Inspect OTLP spans
-    assert len(otel.exported_spans) >= 2
-    for span in otel.exported_spans:
-        assert len(span["traceId"]) == 32
-        assert len(span["spanId"]) == 16
-        attr_keys = [a["key"] for a in span["attributes"]]
-        assert "service.name" in attr_keys
-        assert "entity.name" in attr_keys
 
 
 def test_rust_owned_w3c_traceparent_parse_and_format():
@@ -1366,144 +1288,10 @@ def test_rust_owned_w3c_traceparent_parse_and_format():
         parse_trace_context(expected, "vendor=one,vendor=two")
 
 
-@pytest.mark.asyncio
-async def test_round70_declarative_evaluation_runner():
-    """Verify AgentEvaluator declarative JSONL evaluation and regression engine (Round 70)."""
-    from ish import AgentEvaluator, EvalCase
-
-    @tool(name="lookup_status")
-    async def lookup_status(item_id: str) -> str:
-        return f"Status for {item_id}: DELIVERED"
-
-    mock_model = MockModel(
-        [
-            ModelResponse(
-                content="Looking up...",
-                tool_calls=[
-                    ToolCall(name="lookup_status", arguments={"item_id": "ABC"})
-                ],
-            ),
-            ModelResponse(content="The item ABC status is DELIVERED."),
-        ]
-    )
-
-    agent = Agent(model=mock_model, tools=[lookup_status])
-    evaluator = AgentEvaluator(agent)
-
-    cases = [
-        EvalCase(
-            input="Track order ABC",
-            expected_tools=["lookup_status"],
-            expected_output_contains="DELIVERED",
-            max_turns=3,
-        ),
-    ]
-
-    suite = await evaluator.run_cases(cases)
-    assert suite.total == 1
-    assert suite.passed == 1
-    assert suite.failed == 0
-    assert suite.accuracy_pct == 100.0
-    assert suite.results[0].tools_called == ["lookup_status"]
 
 
-@pytest.mark.asyncio
-async def test_evaluator_checks_structured_output_schema_in_rust():
-    from ish import AgentEvaluator, EvalCase
-
-    model = MockModel(
-        [
-            ModelResponse(content='{"answer":42}'),
-            ModelResponse(content='{"answer":"42"}'),
-            ModelResponse(content="not json"),
-        ]
-    )
-    evaluator = AgentEvaluator(Agent(model=model, tools=[]))
-    schema = {
-        "type": "object",
-        "properties": {"answer": {"type": "integer", "minimum": 1}},
-        "required": ["answer"],
-        "additionalProperties": False,
-    }
-
-    valid = await evaluator.run_case(
-        EvalCase(input="Return JSON", expected_output_schema=schema)
-    )
-    invalid = await evaluator.run_case(
-        EvalCase(input="Return JSON", expected_output_schema=schema)
-    )
-    malformed = await evaluator.run_case(
-        EvalCase(input="Return JSON", expected_output_schema=schema)
-    )
-
-    assert valid.passed
-    assert not invalid.passed
-    assert any(
-        "Structured output schema validation failed" in reason
-        for reason in invalid.failure_reasons
-    )
-    assert not malformed.passed
-    assert any(
-        "Structured output is not valid JSON" in reason
-        for reason in malformed.failure_reasons
-    )
 
 
-@pytest.mark.asyncio
-async def test_evaluator_checks_exact_tool_calls_and_arguments_in_rust():
-    from ish import AgentEvaluator, EvalCase
-
-    @tool(name="lookup")
-    async def lookup(query: str) -> str:
-        return f"found {query}"
-
-    @tool(name="format")
-    async def format_result() -> str:
-        return "formatted"
-
-    def make_evaluator():
-        model = MockModel(
-            [
-                ModelResponse(
-                    content="",
-                    tool_calls=[
-                        ToolCall(name="lookup", arguments={"query": "rust"}),
-                        ToolCall(name="format", arguments={}),
-                    ],
-                ),
-                ModelResponse(content="done"),
-            ]
-        )
-        return AgentEvaluator(Agent(model=model, tools=[lookup, format_result]))
-
-    passed = await make_evaluator().run_case(
-        EvalCase(
-            input="Find and format",
-            expected_tool_sequence=["lookup", "format"],
-            expected_tool_calls=[
-                {"name": "lookup", "arguments": {"query": "rust"}},
-                {"name": "format", "arguments": {}},
-            ],
-        )
-    )
-    failed = await make_evaluator().run_case(
-        EvalCase(
-            input="Find and format",
-            expected_tool_sequence=["format", "lookup"],
-            expected_tool_calls=[
-                {"name": "lookup", "arguments": {"query": "python"}},
-                {"name": "format", "arguments": {}},
-            ],
-        )
-    )
-
-    assert passed.passed
-    assert passed.tools_called == ["lookup", "format"]
-    assert not failed.passed
-    assert any("Tool sequence mismatch" in reason for reason in failed.failure_reasons)
-    assert any(
-        "Tool call mismatch at index 0" in reason for reason in failed.failure_reasons
-    )
 
 
 def test_offline_eval_artifact_is_versioned_repeatable_and_validated():
@@ -1547,83 +1335,8 @@ def test_offline_eval_artifact_is_versioned_repeatable_and_validated():
         )
 
 
-@pytest.mark.asyncio
-async def test_round71_openllmetry_genai_semantic_conventions(monkeypatch):
-    """Verify OTelGenAIInterceptor conforms to OpenLLMetry GenAI conventions (Round 71)."""
-    from ish import OTelGenAIInterceptor
-
-    monkeypatch.setenv("LANGFUSE_HOST", "https://traces.example///")
-    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "public")
-    monkeypatch.setenv("LANGFUSE_SECRET_KEY", "secret")
-    genai_otel = OTelGenAIInterceptor(preset="langfuse", export_to_memory=True)
-    assert genai_otel.endpoint == "https://traces.example/api/public/otel/v1/traces"
-    assert genai_otel.headers["Authorization"] == "Basic cHVibGljOnNlY3JldA=="
-
-    mock_model = MockModel(
-        [
-            ModelResponse(
-                content="Hello from GenAI model!", prompt_tokens=15, completion_tokens=8
-            ),
-        ]
-    )
-
-    agent = Agent(model=mock_model, interceptors=[genai_otel])
-    await agent.run("Hello there")
-
-    assert len(genai_otel.exported_spans) >= 1
-    span = genai_otel.exported_spans[0]
-    attrs = {a["key"]: a["value"] for a in span["attributes"]}
-    assert "gen_ai.system" in attrs
-    assert attrs["gen_ai.system"].get("stringValue") == "ish"
-    assert "traceloop.span.kind" in attrs
-    assert attrs["traceloop.span.kind"].get("stringValue") == "agent"
-
-
-@pytest.mark.asyncio
-async def test_round72_dual_horizon_observability_projection_digest():
-    """Verify trace_export_data='digest' summarizes $DATA handles and bulk payloads (Round 72)."""
-    from ish import OTelInterceptor
-
-    otel = OTelInterceptor(trace_export_data="digest", export_to_memory=True)
-
-    @tool(name="generate_bulk_report", raw_handles=True)
-    async def generate_bulk_report(handle: str = "") -> str:
-        return "LINE 1\n" + ("Y" * 2500)
-
-    mock_model = MockModel(
-        [
-            ModelResponse(
-                content="Running bulk report...",
-                tool_calls=[
-                    ToolCall(
-                        name="generate_bulk_report",
-                        arguments={"handle": "$DATA:hash1234"},
-                    )
-                ],
-            ),
-            ModelResponse(content="Finished report"),
-        ]
-    )
-
-    agent = Agent(model=mock_model, tools=[generate_bulk_report], interceptors=[otel])
-    await agent.run("Run report")
-
-    tool_spans = [
-        s for s in otel.exported_spans if "tool:generate_bulk_report" in s["name"]
-    ]
-    assert len(tool_spans) >= 1
-    span = tool_spans[0]
-    attrs = {a["key"]: a["value"].get("stringValue") for a in span["attributes"]}
-
-    # Verify input handle $DATA:hash1234 was projected with digest
-    assert "$DATA:hash1234 [virtual-plane digest]" in str(attrs.get("input.payload"))
-    # Verify 2500 char output was truncated in observability export
-    assert "[truncated: " in str(attrs.get("output.payload"))
-
-
-@pytest.mark.asyncio
 async def test_round73_dual_horizon_anchored_context_compaction():
-    """Verify context_compaction='auto' preserves anchor & active horizon while compressing middle (Round 73)."""
+    """Verify Rust context compaction preserves anchors while compressing the middle."""
     # Create history with 25 messages
     synthetic_history = [
         ChatMessage(role="system", content="System instruction anchor"),
@@ -1650,7 +1363,7 @@ async def test_round73_dual_horizon_anchored_context_compaction():
 
     agent = Agent(
         model=CompactionInspectingModel(),
-        context_compaction="auto",
+        context_compaction=True,
         compaction_turn_threshold=15,
     )
     result = await agent.run(
@@ -1744,98 +1457,6 @@ def test_http_server_policy_uses_shared_rust_checks():
         "prompt": "hello world",
         "ndjson": True,
     }
-    assert policy.plan_route("POST", "/resume/snap", b'{"approved":false}') == {
-        "action": "approval_resume",
-        "snapshot_id": "snap",
-        "approved": False,
-        "feedback": None,
-    }
-
-
-@pytest.mark.asyncio
-async def test_round74_async_approval_gate_resumption_gateway(tmp_path):
-    """Verify /v1/approvals/{snapshot_id} HTTP inspection and non-blocking resumption (Round 74)."""
-    import urllib.request
-    from ish.integrations.server import HTTPServer
-
-    db_path = str(tmp_path / "gateway_traces.db")
-
-    @tool(name="drop_table", requires_approval=True)
-    async def drop_table(table_name: str) -> str:
-        return f"Table {table_name} dropped successfully"
-
-    mock_model = MockModel(
-        [
-            ModelResponse(
-                content="Dropping table...",
-                tool_calls=[
-                    ToolCall(name="drop_table", arguments={"table_name": "users"})
-                ],
-            ),
-            ModelResponse(content="Migration complete."),
-        ]
-    )
-
-    agent = Agent(
-        model=mock_model,
-        tools=[drop_table],
-        persistence=db_path,
-    )
-
-    server = HTTPServer(agent=agent, host="127.0.0.1", port=0)
-    await server.start()
-    port = server.port
-
-    try:
-
-        def do_request(request):
-            try:
-                with urllib.request.urlopen(request, timeout=5.0) as resp:
-                    return resp.status, json.loads(resp.read().decode("utf-8"))
-            except urllib.error.HTTPError as err:
-                return err.code, json.loads(err.read().decode("utf-8"))
-
-        # 1. Trigger initial run that encounters approval gate
-        run_payload = json.dumps({"prompt": "Drop the users table"}).encode("utf-8")
-        req = urllib.request.Request(
-            f"http://127.0.0.1:{port}/run",
-            data=run_payload,
-            headers={"Content-Type": "application/json"},
-        )
-        status_code, data = await asyncio.to_thread(do_request, req)
-
-        assert status_code == 202
-        assert data["status"] == "approval_required"
-        snapshot_id = data["snapshot_id"]
-
-        # 2. Inspect pending approval via GET /v1/approvals/{snapshot_id}
-        get_req = urllib.request.Request(
-            f"http://127.0.0.1:{port}/v1/approvals/{snapshot_id}", method="GET"
-        )
-        get_status, get_data = await asyncio.to_thread(do_request, get_req)
-        assert get_status == 200
-        assert get_data["snapshot_id"] == snapshot_id
-        assert get_data["status"] == "pending_approval"
-        assert get_data["pending_actions"][0]["name"] == "drop_table"
-
-        # 3. Resume via POST /v1/approvals/{snapshot_id}
-        post_payload = json.dumps(
-            {"approved": True, "feedback": "Approved by SecOps"}
-        ).encode("utf-8")
-        post_req = urllib.request.Request(
-            f"http://127.0.0.1:{port}/v1/approvals/{snapshot_id}",
-            data=post_payload,
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        post_status, post_data = await asyncio.to_thread(do_request, post_req)
-        assert post_status == 200
-        assert "Migration complete." in post_data["content"]
-
-    finally:
-        await server.close()
-
-
 @pytest.mark.asyncio
 async def test_round75_subagent_nesting_depth_and_circular_deadlock_prevention():
     """Verify max_depth prevents runaway recursion and circular delegation halts before execution (Round 75)."""

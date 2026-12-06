@@ -23,30 +23,26 @@ public sealed class SkillCatalog : IDisposable
 
     public void Register(string name, string description, string content)
     {
-        EnsureOpen();
         _client.Call("skills.register", new { handle = _handle, name, description, content });
     }
 
     public SkillLoadResult AddSearchPath(string path)
     {
-        EnsureOpen();
         var result = _client.Call("skills.add_search_path", new { handle = _handle, path });
         var loaded = result.GetProperty("loaded").EnumerateArray()
-            .Select(item => item.GetString() ?? "").ToArray();
+            .Select(item => item.GetString()!).ToArray();
         var diagnostics = result.GetProperty("diagnostics").EnumerateArray()
-            .Select(item => (item[0].GetString() ?? "", item[1].GetString() ?? "")).ToArray();
+            .Select(item => (item[0].GetString()!, item[1].GetString()!)).ToArray();
         return new SkillLoadResult(loaded, diagnostics);
     }
 
     public bool Remove(string name)
     {
-        EnsureOpen();
         return _client.Call("skills.remove", new { handle = _handle, name }).GetProperty("removed").GetBoolean();
     }
 
     public string? Get(string name)
     {
-        EnsureOpen();
         var result = _client.Call("skills.get", new { handle = _handle, name });
         return result.GetProperty("content").ValueKind is JsonValueKind.Null or JsonValueKind.Undefined
             ? null
@@ -55,150 +51,126 @@ public sealed class SkillCatalog : IDisposable
 
     public IReadOnlyList<(string Name, string Description)> List()
     {
-        EnsureOpen();
         return _client.Call("skills.list", new { handle = _handle }).GetProperty("skills")
             .EnumerateArray()
-            .Select(item => (item[0].GetString() ?? "", item[1].GetString() ?? ""))
+            .Select(item => (item[0].GetString()!, item[1].GetString()!))
             .ToArray();
     }
 
-    public IReadOnlyList<string> Search(string query, int limit = 10)
+    public IReadOnlyList<string> Search(string query, int? limit = null)
     {
-        EnsureOpen();
-        return _client.Call("skills.search", new { handle = _handle, query, limit })
-            .GetProperty("skills").EnumerateArray().Select(item => item.GetString() ?? "").ToArray();
+        var request = new Dictionary<string, object?> { ["handle"] = _handle, ["query"] = query };
+        if (limit.HasValue) request["limit"] = limit.Value;
+        return _client.Call("skills.search", request)
+            .GetProperty("skills").EnumerateArray().Select(item => item.GetString()!).ToArray();
     }
 
     public string GetCatalogPrompt(int? maxItems = null, string? catalogFormat = null)
     {
-        EnsureOpen();
         var payload = new Dictionary<string, object?> { ["handle"] = _handle };
         if (maxItems is not null) payload["max_items"] = maxItems.Value;
         if (catalogFormat is not null) payload["catalog_format"] = catalogFormat;
         return _client.Call("skills.prompt", payload)
-            .GetProperty("prompt").GetString() ?? "";
+            .GetProperty("prompt").GetString()!;
     }
 
     /// <summary>Creates Rust-owned skill search/read tools for an AgentRunRequest.</summary>
     public IReadOnlyList<AgentTool> AgentTools(int? maxActive = null)
     {
-        EnsureOpen();
-        var descriptors = _client.Call("skills.agent_tools", new { handle = _handle, max_active = maxActive }).GetProperty("tools");
+        var payload = new Dictionary<string, object?> { ["handle"] = _handle };
+        if (maxActive.HasValue) payload["max_active"] = maxActive.Value;
+        var descriptors = _client.Call("skills.agent_tools", payload).GetProperty("tools");
         return JsonSerializer.Deserialize<AgentTool[]>(descriptors.GetRawText(), IshClient.JsonDefaults.Options)
             ?? throw new IshException("Rust returned an invalid skill tool catalog.");
-    }
-
-    /// <summary>Attach the shared catalog prompt, native skill tools, and activation handle to a run.</summary>
-    public AgentRunRequest AttachToAgent(AgentRunRequest request, int? maxActive = null)
-    {
-        EnsureOpen();
-        ArgumentNullException.ThrowIfNull(request);
-        var prompt = GetCatalogPrompt();
-        var systemPrompt = request.SystemPrompt ?? string.Empty;
-        systemPrompt = _client.Call("skills.attach_prompt", new { prompt = systemPrompt, catalog_prompt = prompt })
-            .GetProperty("prompt").GetString() ?? "";
-        return request with
-        {
-            SkillCatalogHandle = _handle,
-            SystemPrompt = systemPrompt,
-            Tools = [.. (request.Tools ?? []), .. AgentTools(maxActive)],
-        };
-    }
-
-    /// <summary>Bind a Rust or host callback tool to this catalog's activation state.</summary>
-    public AgentTool BindTool(AgentTool tool, string skillName)
-    {
-        EnsureOpen();
-        ArgumentNullException.ThrowIfNull(tool);
-        ArgumentException.ThrowIfNullOrWhiteSpace(skillName);
-        if (Get(skillName) is null) throw new KeyNotFoundException($"Skill '{skillName}' not found.");
-        return tool with { RequiresSkill = skillName, SkillCatalogHandle = _handle };
     }
 
     /// <summary>Activates a skill in the Rust catalog and returns its instructions and LRU transition.</summary>
     public SkillActivation ActivateCurrent(string name, int? maxActive = null)
     {
-        EnsureOpen();
-        var result = _client.Call("skills.activate", new { handle = _handle, name, max_active = maxActive });
+        var request = new Dictionary<string, object?> { ["handle"] = _handle, ["name"] = name };
+        if (maxActive.HasValue) request["max_active"] = maxActive.Value;
+        var result = _client.Call("skills.activate", request);
         return new SkillActivation(
-            result.GetProperty("name").GetString() ?? "",
-            result.GetProperty("description").GetString() ?? "",
-            result.GetProperty("content").GetString() ?? "",
-            result.GetProperty("active_skills").EnumerateArray().Select(item => item.GetString() ?? "").ToArray(),
-            result.GetProperty("evicted").EnumerateArray().Select(item => item.GetString() ?? "").ToArray());
+            result.GetProperty("name").GetString()!,
+            result.GetProperty("description").GetString()!,
+            result.GetProperty("content").GetString()!,
+            result.GetProperty("active_skills").EnumerateArray().Select(item => item.GetString()!).ToArray(),
+            result.GetProperty("evicted").EnumerateArray().Select(item => item.GetString()!).ToArray());
     }
 
     public IReadOnlyList<string> ActiveSkills()
     {
-        EnsureOpen();
         return _client.Call("skills.active", new { handle = _handle }).GetProperty("active_skills")
-            .EnumerateArray().Select(item => item.GetString() ?? "").ToArray();
+            .EnumerateArray().Select(item => item.GetString()!).ToArray();
     }
 
     public IReadOnlyList<string> DeactivateCurrent(string name)
     {
-        EnsureOpen();
         return _client.Call("skills.deactivate", new { handle = _handle, name }).GetProperty("active_skills")
-            .EnumerateArray().Select(item => item.GetString() ?? "").ToArray();
+            .EnumerateArray().Select(item => item.GetString()!).ToArray();
     }
 
     /// <summary>Uses Rust to update active-skill recency and apply an optional capacity.</summary>
     public SkillActivationTransition ActivationTransition(IReadOnlyList<string> activeSkills,
-        string skillName, int? maxActive = null, string action = "activate")
+        string skillName, int? maxActive = null, string? action = null)
     {
-        EnsureOpen();
-        var result = _client.Call("skills.activation.transition", new
+        var request = new Dictionary<string, object?>
         {
-            action,
-            active_skills = activeSkills,
-            skill_name = skillName,
-            max_active = maxActive,
-        });
+            ["active_skills"] = activeSkills,
+            ["skill_name"] = skillName,
+        };
+        if (action is not null) request["action"] = action;
+        if (maxActive.HasValue) request["max_active"] = maxActive.Value;
+        var result = _client.Call("skills.activation.transition", request);
         return new SkillActivationTransition(
-            result.GetProperty("active_skills").EnumerateArray().Select(item => item.GetString() ?? "").ToArray(),
-            result.GetProperty("evicted").EnumerateArray().Select(item => item.GetString() ?? "").ToArray());
+            result.GetProperty("active_skills").EnumerateArray().Select(item => item.GetString()!).ToArray(),
+            result.GetProperty("evicted").EnumerateArray().Select(item => item.GetString()!).ToArray());
     }
 
     /// <summary>Resolves a skill and applies the shared Rust activation/capacity transition.</summary>
     public SkillActivation Activate(string name, IReadOnlyList<string> activeSkills, int? maxActive = null)
     {
-        EnsureOpen();
-        var result = _client.Call("skills.activate_stateless", new { handle = _handle, name, active_skills = activeSkills, max_active = maxActive });
-        return new SkillActivation(name, result.GetProperty("description").GetString() ?? "",
-            result.GetProperty("content").GetString() ?? "",
-            result.GetProperty("active_skills").EnumerateArray().Select(item => item.GetString() ?? "").ToArray(),
-            result.GetProperty("evicted").EnumerateArray().Select(item => item.GetString() ?? "").ToArray());
+        var request = new Dictionary<string, object?> { ["handle"] = _handle, ["name"] = name, ["active_skills"] = activeSkills };
+        if (maxActive.HasValue) request["max_active"] = maxActive.Value;
+        var result = _client.Call("skills.activate_stateless", request);
+        return new SkillActivation(name, result.GetProperty("description").GetString()!,
+            result.GetProperty("content").GetString()!,
+            result.GetProperty("active_skills").EnumerateArray().Select(item => item.GetString()!).ToArray(),
+            result.GetProperty("evicted").EnumerateArray().Select(item => item.GetString()!).ToArray());
     }
-    public JsonElement FormatActivation(string name, string content, bool includeContent = true,
-        IReadOnlyList<string>? tools = null, IReadOnlyList<string>? subagents = null, bool memory = false)
+    public JsonElement FormatActivation(string name, string content, bool? includeContent = null,
+        IReadOnlyList<string>? tools = null, IReadOnlyList<string>? subagents = null, bool? memory = null)
     {
-        EnsureOpen();
-        return _client.Call("skills.activation.format", new { name, content, include_content = includeContent, tools = tools ?? [], subagents = subagents ?? [], memory });
+        var request = new Dictionary<string, object?> { ["name"] = name, ["content"] = content };
+        if (includeContent.HasValue) request["include_content"] = includeContent.Value;
+        if (tools is not null) request["tools"] = tools;
+        if (subagents is not null) request["subagents"] = subagents;
+        if (memory.HasValue) request["memory"] = memory.Value;
+        return _client.Call("skills.activation.format", request);
     }
 
-    public IReadOnlyList<string> ListFiles(string skillDirectory, string subdirectory = "references")
+    public IReadOnlyList<string> ListFiles(string skillDirectory, string? subdirectory = null)
     {
-        EnsureOpen();
-        return _client.Call("skills.list_files", new { skill_dir = skillDirectory, subdir = subdirectory })
-            .GetProperty("files").EnumerateArray().Select(item => item.GetString() ?? "").ToArray();
+        var request = new Dictionary<string, object?> { ["skill_dir"] = skillDirectory };
+        if (subdirectory is not null) request["subdir"] = subdirectory;
+        return _client.Call("skills.list_files", request)
+            .GetProperty("files").EnumerateArray().Select(item => item.GetString()!).ToArray();
     }
 
     public string ReadReference(string skillDirectory, string skillName, string relativePath)
     {
-        EnsureOpen();
         return _client.Call("skills.read_reference", new
         {
             skill_dir = skillDirectory,
             skill_name = skillName,
             relative_path = relativePath
-        }).GetProperty("content").GetString() ?? "";
+        }).GetProperty("content").GetString()!;
     }
 
     public (JsonElement Frontmatter, string Body) ParseMarkdown(string content)
     {
-        EnsureOpen();
         var result = _client.Call("skills.parse_markdown", new { content });
-        return (result.GetProperty("frontmatter").Clone(), result.GetProperty("body").GetString() ?? "");
+        return (result.GetProperty("frontmatter").Clone(), result.GetProperty("body").GetString()!);
     }
 
     public void Dispose()
@@ -207,7 +179,5 @@ public sealed class SkillCatalog : IDisposable
         _client.Call("handle.close", new { handle = _handle });
         _disposed = true;
     }
-
-    private void EnsureOpen() => ObjectDisposedException.ThrowIf(_disposed, this);
 
 }

@@ -13,7 +13,7 @@ fn nonnegative_usize(value: i64, name: &str) -> PyResult<usize> {
 
 #[pyclass(name = "NativeContextStore")]
 pub struct PyContextStore {
-    inner: CoreContextStore,
+    pub(crate) inner: CoreContextStore,
     persistence: Option<SqliteWalLogger>,
     namespace: Option<String>,
     handle: Option<String>,

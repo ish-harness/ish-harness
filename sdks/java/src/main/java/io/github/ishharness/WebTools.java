@@ -14,7 +14,11 @@ public final class WebTools {
   private WebTools() {}
 
   public static String fetchPage(IshClient client, String url) {
-    return fetchPage(client, url, 10_000);
+    Objects.requireNonNull(client, "client");
+    return client
+        .invoke("web.fetch_page", JSON.valueToTree(Map.of("url", url)))
+        .path("output")
+        .asText();
   }
 
   public static String fetchPage(IshClient client, String url, int maxChars) {

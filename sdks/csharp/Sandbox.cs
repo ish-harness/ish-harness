@@ -15,34 +15,61 @@ public sealed class Sandbox : IDisposable
     public string Handle { get; }
     public string? KernelIsolationBackend { get; }
 
-    public Sandbox(IshClient client, string rootDir = ".")
+    public Sandbox(IshClient client, string? rootDir = null)
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
-        var created = _client.Call("sandbox.create", new { root_dir = rootDir });
+        var request = new Dictionary<string, object?>();
+        if (rootDir is not null) request["root_dir"] = rootDir;
+        var created = _client.Call("sandbox.create", request);
         Handle = created.GetProperty("handle").GetString()!;
         KernelIsolationBackend = created.TryGetProperty("kernel_isolation_backend", out var backend) &&
             backend.ValueKind == JsonValueKind.String ? backend.GetString() : null;
     }
-    public string ReadFile(string path, int offset = 1, int limit = 2000) => Output("sandbox.read_file", new { handle = Handle, path, offset, limit });
+    public string ReadFile(string path, int? offset = null, int? limit = null)
+    {
+        var request = new Dictionary<string, object?> { ["handle"] = Handle, ["path"] = path };
+        if (offset.HasValue) request["offset"] = offset.Value;
+        if (limit.HasValue) request["limit"] = limit.Value;
+        return Output("sandbox.read_file", request);
+    }
     public string EvaluateExpression(string code)
     {
-        EnsureOpen();
-        return _client.Call("sandbox.eval_expression", new { code }).GetProperty("output").GetString() ?? string.Empty;
+        return _client.Call("sandbox.eval_expression", new { code }).GetProperty("output").GetString()!;
     }
-    public JsonElement ProcessOptions(JsonObject? options = null) { EnsureOpen(); return _client.Call("sandbox.process.options", options ?? new JsonObject()); }
-    public string FormatProcessOutput(JsonObject options) { EnsureOpen(); return _client.Call("sandbox.process.format", options).GetProperty("text").GetString() ?? string.Empty; }
+    public JsonElement ProcessOptions(JsonObject? options = null) { return _client.Call("sandbox.process.options", options ?? new JsonObject()); }
+    public string FormatProcessOutput(JsonObject options) { return _client.Call("sandbox.process.format", options).GetProperty("text").GetString()!; }
     public string WriteFile(string path, string content) => Output("sandbox.write_file", new { handle = Handle, path, content });
     public string EditFile(string path, string target, string replacement) => Output("sandbox.edit_file", new { handle = Handle, path, target, replacement });
-    public string Delete(string path, bool recursive = false) => Output("sandbox.delete", new { handle = Handle, path, recursive });
-    public string List(string path = ".") => Output("sandbox.ls", new { handle = Handle, path });
-    public string Glob(string pattern = "*", string path = ".") => Output("sandbox.glob", new { handle = Handle, pattern, path });
-    public string Grep(string query, string path = ".", bool caseSensitive = true) =>
-        Output("sandbox.grep", new { handle = Handle, query, path, case_sensitive = caseSensitive });
+    public string Delete(string path, bool? recursive = null)
+    {
+        var request = new Dictionary<string, object?> { ["handle"] = Handle, ["path"] = path };
+        if (recursive.HasValue) request["recursive"] = recursive.Value;
+        return Output("sandbox.delete", request);
+    }
+    public string List(string? path = null)
+    {
+        var request = new Dictionary<string, object?> { ["handle"] = Handle };
+        if (path is not null) request["path"] = path;
+        return Output("sandbox.ls", request);
+    }
+    public string Glob(string? pattern = null, string? path = null)
+    {
+        var request = new Dictionary<string, object?> { ["handle"] = Handle };
+        if (pattern is not null) request["pattern"] = pattern;
+        if (path is not null) request["path"] = path;
+        return Output("sandbox.glob", request);
+    }
+    public string Grep(string query, string? path = null, bool? caseSensitive = null)
+    {
+        var request = new Dictionary<string, object?> { ["handle"] = Handle, ["query"] = query };
+        if (path is not null) request["path"] = path;
+        if (caseSensitive.HasValue) request["case_sensitive"] = caseSensitive.Value;
+        return Output("sandbox.grep", request);
+    }
 
     /// <summary>Returns Rust-generated filesystem tools bound to this sandbox handle.</summary>
     public IReadOnlyList<AgentTool> AgentTools()
     {
-        EnsureOpen();
         var result = _client.Call("sandbox.tools", new { });
         var options = new JsonSerializerOptions
         {
@@ -66,7 +93,6 @@ public sealed class Sandbox : IDisposable
     public ProcessExecution ExecuteProcess(string command, TimeSpan? timeout = null,
         ulong? cpuTimeSeconds = null, ulong? memoryBytes = null)
     {
-        EnsureOpen();
         var timeoutMs = TimeoutMilliseconds(timeout);
         var result = _client.Call("sandbox.process.execute", new
         {
@@ -76,8 +102,8 @@ public sealed class Sandbox : IDisposable
             cpu_time_seconds = cpuTimeSeconds,
             memory_bytes = memoryBytes,
         });
-        return new ProcessExecution(result.GetProperty("stdout").GetString() ?? "",
-            result.GetProperty("stderr").GetString() ?? "",
+        return new ProcessExecution(result.GetProperty("stdout").GetString()!,
+            result.GetProperty("stderr").GetString()!,
             result.GetProperty("exit_code").ValueKind == JsonValueKind.Null ? null : result.GetProperty("exit_code").GetInt32(),
             result.GetProperty("timed_out").GetBoolean(),
             result.TryGetProperty("isolation_backend", out var backend) && backend.ValueKind == JsonValueKind.String
@@ -87,7 +113,6 @@ public sealed class Sandbox : IDisposable
     public ProcessExecution ExecuteProcessSandbox(string command, TimeSpan? timeout = null,
         ulong? cpuTimeSeconds = null, ulong? memoryBytes = null)
     {
-        EnsureOpen();
         var timeoutMs = TimeoutMilliseconds(timeout);
         var result = _client.Call("sandbox.process.execute", new
         {
@@ -95,39 +120,35 @@ public sealed class Sandbox : IDisposable
             command,
             timeout_ms = timeoutMs,
             process_sandbox = true,
-            cpu_time_seconds = cpuTimeSeconds is > 0 ? cpuTimeSeconds : null,
-            memory_bytes = memoryBytes is > 0 ? memoryBytes : null,
-            disable_cpu_limit = cpuTimeSeconds == 0,
-            disable_memory_limit = memoryBytes == 0,
+            cpu_time_seconds = cpuTimeSeconds,
+            memory_bytes = memoryBytes,
         });
         return ToProcessExecution(result);
     }
 
     public ProcessExecution ExecuteKernelProcess(string command, TimeSpan? timeout = null,
-        ulong? cpuTimeSeconds = null, ulong? memoryBytes = null, bool network = true, bool processSandbox = false)
+        ulong? cpuTimeSeconds = null, ulong? memoryBytes = null, bool? network = null, bool? processSandbox = null)
     {
-        EnsureOpen();
         var timeoutMs = TimeoutMilliseconds(timeout);
-        var result = _client.Call("sandbox.process.execute", new
+        var request = new Dictionary<string, object?>
         {
-            handle = Handle,
-            command,
-            timeout_ms = timeoutMs,
-            kernel_isolation = true,
-            network,
-            process_sandbox = processSandbox,
-            cpu_time_seconds = cpuTimeSeconds is > 0 ? cpuTimeSeconds : null,
-            memory_bytes = memoryBytes is > 0 ? memoryBytes : null,
-            disable_cpu_limit = cpuTimeSeconds == 0,
-            disable_memory_limit = memoryBytes == 0,
-        });
+            ["handle"] = Handle,
+            ["command"] = command,
+            ["timeout_ms"] = timeoutMs,
+            ["kernel_isolation"] = true,
+        };
+        if (network.HasValue) request["network"] = network.Value;
+        if (processSandbox.HasValue) request["process_sandbox"] = processSandbox.Value;
+        if (cpuTimeSeconds.HasValue) request["cpu_time_seconds"] = cpuTimeSeconds.Value;
+        if (memoryBytes.HasValue) request["memory_bytes"] = memoryBytes.Value;
+        var result = _client.Call("sandbox.process.execute", request);
         return ToProcessExecution(result);
     }
 
     private static ProcessExecution ToProcessExecution(JsonElement result)
     {
-        return new ProcessExecution(result.GetProperty("stdout").GetString() ?? "",
-            result.GetProperty("stderr").GetString() ?? "",
+        return new ProcessExecution(result.GetProperty("stdout").GetString()!,
+            result.GetProperty("stderr").GetString()!,
             result.GetProperty("exit_code").ValueKind == JsonValueKind.Null ? null : result.GetProperty("exit_code").GetInt32(),
             result.GetProperty("timed_out").GetBoolean(),
             result.TryGetProperty("isolation_backend", out var backend) && backend.ValueKind == JsonValueKind.String
@@ -139,20 +160,18 @@ public sealed class Sandbox : IDisposable
 
     public JsonElement AssessProfile(JsonElement profile, JsonElement capabilities)
     {
-        EnsureOpen();
         return _client.Call("sandbox.assess", new { profile, capabilities });
     }
     public WasiResult RunWasiModule(byte[] module, JsonElement? profile = null, string[]? args = null,
         Dictionary<string, string>? env = null, byte[]? stdin = null, ulong? fuelLimit = null)
     {
-        EnsureOpen();
         var request = new Dictionary<string, object?>
         {
             ["module_b64"] = Convert.ToBase64String(module),
-            ["args"] = args ?? [],
-            ["env"] = env ?? new Dictionary<string, string>(),
-            ["stdin_b64"] = Convert.ToBase64String(stdin ?? [])
         };
+        if (args is not null) request["args"] = args;
+        if (env is not null) request["env"] = env;
+        if (stdin is not null) request["stdin_b64"] = Convert.ToBase64String(stdin);
         if (profile.HasValue) request["profile"] = profile.Value;
         if (fuelLimit.HasValue) request["fuel_limit"] = fuelLimit.Value;
         var result = _client.Call("sandbox.wasm.execute", request);
@@ -162,8 +181,7 @@ public sealed class Sandbox : IDisposable
     }
     private string Output(string operation, object request)
     {
-        EnsureOpen();
-        return _client.Call(operation, request).GetProperty("output").GetString() ?? "";
+        return _client.Call(operation, request).GetProperty("output").GetString()!;
     }
     public void Dispose()
     {
@@ -171,8 +189,5 @@ public sealed class Sandbox : IDisposable
         _client.Call("handle.close", new { handle = Handle });
         _closed = true;
     }
-    private void EnsureOpen()
-    {
-        if (_closed) throw new ObjectDisposedException(nameof(Sandbox));
-    }
+
 }

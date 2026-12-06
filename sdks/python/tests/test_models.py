@@ -1,3 +1,4 @@
+from mock_model import MockModel
 import asyncio
 import pytest
 from ish.integrations.models import (
@@ -6,8 +7,6 @@ from ish.integrations.models import (
     GeminiModel,
     OpenAIResponsesModel,
     resolve_model,
-    MockModel,
-    LocalModel,
     ModelCascade,
 )
 from ish import ChatMessage, ModelResponse, ToolCall
@@ -30,6 +29,10 @@ def test_openai_compatible_model_default_matches_rust_model_default(monkeypatch)
     monkeypatch.delenv("AZURE_AI_MODEL", raising=False)
     provider = OpenAICompatibleModel(api_key="test")
     assert provider.model == "gpt-4o-mini"
+    assert provider.timeout is None
+    assert provider.retry_attempts is None
+    assert "timeout" not in provider._ish_rust_model_config()
+    assert "retry_attempts" not in provider._ish_rust_model_config()
     assert (
         OpenAICompatibleModel(model="explicit-model", api_key="test").model
         == "explicit-model"
@@ -48,7 +51,18 @@ def test_run_timeout_overrides_rust_provider_model_timeout():
         ]
     )
     cascade_config = _WrappedModel(cascade, None, timeout=4)._ish_rust_model_config()
-    assert [item["timeout"] for item in cascade_config["providers"]] == [4, 4]
+    assert [item["timeout"] for item in cascade_config["providers"]] == [120, 120]
+
+
+def test_wrapped_model_forwards_provider_config_without_classifying_it():
+    class HostModel:
+        def _ish_rust_model_config(self):
+            return {"provider": "host-specific-provider", "model": "custom"}
+
+    assert _WrappedModel(HostModel(), None)._ish_rust_model_config() == {
+        "provider": "host-specific-provider",
+        "model": "custom",
+    }
 
 
 @pytest.mark.parametrize("retry_attempts", [-1, 0, 10, 11])
@@ -177,7 +191,7 @@ def test_tool_translation_gemini():
         AnthropicModel(model="claude-test", max_output_tokens=321),
         GeminiModel(model="gemini-test", max_output_tokens=321),
         OpenAIResponsesModel(model="gpt-test", max_output_tokens=321),
-        LocalModel(model="llama-test", max_tokens=321),
+        OpenAICompatibleModel(model="llama-test", max_output_tokens=321),
     ],
 )
 def test_max_output_tokens_are_kept_in_rust_provider_config(model):
@@ -195,7 +209,7 @@ def test_max_tokens_alias_and_cascade_config_are_consistent():
         ]
         == 123
     )
-    assert LocalModel(model="llama-test", max_output_tokens=456).max_tokens == 456
+    assert OpenAICompatibleModel(model="llama-test", max_output_tokens=456).max_output_tokens == 456
 
 
 def test_cost_rate_provenance_is_preserved_for_provider_and_cascade():
@@ -239,9 +253,7 @@ def test_cache_cost_rates_are_preserved_for_provider_and_cascade():
 
 def test_anthropic_prompt_caching_is_opt_in_and_cascade_configured():
     default_provider = AnthropicModel(model="claude-test")
-    assert (
-        default_provider._ish_rust_model_config()["anthropic_prompt_caching"] is False
-    )
+    assert "anthropic_prompt_caching" not in default_provider._ish_rust_model_config()
 
     provider = AnthropicModel(model="claude-test", anthropic_prompt_caching=True)
     config = provider._ish_rust_model_config()

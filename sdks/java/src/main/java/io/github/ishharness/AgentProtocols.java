@@ -67,7 +67,6 @@ public final class AgentProtocols {
      */
     public void registerEndpoint(
         String name, Function<JsonNode, CompletionStage<JsonNode>> handler) {
-      ensureOpen();
       Objects.requireNonNull(handler, "handler");
       Map<String, Object> args = new LinkedHashMap<>();
       args.put("handle", handle);
@@ -88,7 +87,6 @@ public final class AgentProtocols {
      */
     public JsonNode createMessage(
         String sender, String recipient, String action, Object payload, String correlationId) {
-      ensureOpen();
       Map<String, Object> args = new LinkedHashMap<>();
       args.put("handle", handle);
       args.put("sender", sender);
@@ -106,16 +104,14 @@ public final class AgentProtocols {
      * @return a future containing the recipient callback result
      */
     public java.util.concurrent.CompletableFuture<JsonNode> send(JsonNode message) {
-      ensureOpen();
       String recipient = message.path("recipient").asText();
       var handler = endpoints.get(recipient);
       JsonNode route = invoke("a2a.message.route", Map.of("handle", handle, "message", message));
-      if ("unknown_recipient".equals(route.path("status").asText()))
-        throw new IllegalArgumentException(route.path("error").asText());
       if (!"dispatched".equals(route.path("status").asText()))
-        throw new IllegalStateException(route.path("error").asText());
+        return java.util.concurrent.CompletableFuture.completedFuture(route.deepCopy());
       if (handler == null)
-        throw new IllegalStateException("Rust A2A routing accepted an endpoint without a callback");
+        return java.util.concurrent.CompletableFuture.failedFuture(
+            new IllegalStateException("Rust dispatched an A2A message without a registered host callback"));
       return handler.apply(message).toCompletableFuture();
     }
 
@@ -141,7 +137,6 @@ public final class AgentProtocols {
      * @return an immutable snapshot of the stored messages
      */
     public List<JsonNode> history(String correlationId, Integer limit) {
-      ensureOpen();
       Map<String, Object> args = new LinkedHashMap<>();
       args.put("handle", handle);
       if (correlationId != null) args.put("correlation_id", correlationId);
@@ -153,7 +148,6 @@ public final class AgentProtocols {
 
     /** Removes all messages from this router's history. */
     public void clear() {
-      ensureOpen();
       invoke("a2a.clear", Map.of("handle", handle));
     }
 
@@ -169,9 +163,7 @@ public final class AgentProtocols {
       return client.invoke(operation, JSON.valueToTree(args));
     }
 
-    private void ensureOpen() {
-      if (closed) throw new IllegalStateException("A2ARouter is closed");
-    }
+
   }
 
   /** Handles ACP JSON-RPC messages and delegates agent prompts to a host callback. */
@@ -200,7 +192,6 @@ public final class AgentProtocols {
      * @return a stage containing the JSON-RPC response
      */
     public CompletionStage<JsonNode> handleMessage(String line) {
-      ensureOpen();
       JsonNode dispatch =
           client.invoke(
               "acp.handle_rpc", JSON.valueToTree(Map.of("handle", handle, "request", line)));
@@ -221,7 +212,6 @@ public final class AgentProtocols {
      * @return the stored session status, or null when unavailable
      */
     public String sessionStatus(String sessionId) {
-      ensureOpen();
       JsonNode status =
           client
               .invoke(
@@ -238,8 +228,6 @@ public final class AgentProtocols {
       closed = true;
     }
 
-    private void ensureOpen() {
-      if (closed) throw new IllegalStateException("ACPServer is closed");
-    }
+
   }
 }

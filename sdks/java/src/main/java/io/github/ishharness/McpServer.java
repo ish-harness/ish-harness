@@ -120,16 +120,12 @@ public final class McpServer {
     JsonNode id = action.path("id");
     boolean modern = action.path("modern").asBoolean(false);
     if (actionName.equals("complete")) {
+      if (completionHandler == null)
+        return java.util.concurrent.CompletableFuture.completedFuture(
+            protocol.callbackError(id, "completion"));
       try {
-        CompletionStage<?> pending =
-            completionHandler == null
-                ? java.util.concurrent.CompletableFuture.completedFuture(
-                    JSON.createObjectNode()
-                        .set(
-                            "completion",
-                            JSON.createObjectNode().set("values", JSON.createArrayNode())))
-                : completionHandler.complete(
-                    action.path("reference"), action.path("argument"), action.path("context"));
+        CompletionStage<?> pending = completionHandler.complete(
+            action.path("reference"), action.path("argument"), action.path("context"));
         return pending.handle(
             (result, error) ->
                 error == null
@@ -244,9 +240,9 @@ public final class McpServer {
     ObjectNode payload = JSON.createObjectNode();
     payload.set("id", id);
     payload.putObject("tool_error").put("kind", kind).put("message", message == null ? "" : message);
-    payload.put("modern", modern);
-    payload.put("server_name", name);
-    payload.put("server_version", version);
+    if (modern) payload.put("modern", true);
+    if (name != null) payload.put("server_name", name);
+    if (version != null) payload.put("server_version", version);
     return client.invoke("mcp.server.complete_tool", payload);
   }
 

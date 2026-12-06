@@ -23,23 +23,23 @@ class ScriptedModel:
 
 
 def test_tool_mutation_attributes():
-    @tool(name="default_query")
+    @tool(name='default_query', description='Test helper for default_query.')
     def default_query() -> str:
         return "query"
 
-    @tool(name="explicit_mutator", mutates=True)
+    @tool(name='explicit_mutator', mutates=True, description='Test helper for explicit_mutator.')
     def explicit_mutator() -> str:
         return "mutated"
 
-    @tool(name="explicit_read_only", read_only=True)
+    @tool(name='explicit_read_only', read_only=True, description='Test helper for explicit_read_only.')
     def explicit_read_only() -> str:
         return "readonly"
 
-    @tool(name="legacy_read_only_false", read_only=False)
+    @tool(name='legacy_read_only_false', read_only=False, description='Test helper for legacy_read_only_false.')
     def legacy_read_only_false() -> str:
         return "legacy"
 
-    @tool(name="mutates_false", mutates=False)
+    @tool(name='mutates_false', mutates=False, description='Test helper for mutates_false.')
     def mutates_false() -> str:
         return "not mutated"
 
@@ -60,17 +60,15 @@ def test_tool_mutation_attributes():
 
 
 def test_tool_mutation_flags_are_independent_and_parallel_safe_is_overridable():
-    @tool(name="conflicting_mutator", read_only=True, mutates=True, parallel_safe=True)
+    @tool(name='conflicting_mutator', read_only=True, mutates=True, parallel_safe=True, description='Test helper for conflicting_mutator.')
     def conflicting_mutator() -> str:
         return "mutated"
 
-    @tool(
-        name="conflicting_reader", read_only=False, mutates=False, parallel_safe=False
-    )
+    @tool(name='conflicting_reader', read_only=False, mutates=False, parallel_safe=False, description='Test helper for conflicting_reader.')
     def conflicting_reader() -> str:
         return "read"
 
-    @tool(name="inferred_parallel_reader")
+    @tool(name='inferred_parallel_reader', description='Test helper for inferred_parallel_reader.')
     def inferred_parallel_reader() -> str:
         return "read"
 
@@ -116,7 +114,7 @@ async def test_pure_react_immediate_termination():
     """Verify clean ReAct termination: when tool calls are empty, turn halts without synthetic continuation."""
     writes = []
 
-    @tool(name="write_data", read_only=False)
+    @tool(name='write_data', read_only=False, description='Test helper for write_data.')
     def write_data(text: str) -> str:
         writes.append(text)
         return "Written."

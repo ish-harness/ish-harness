@@ -11,6 +11,10 @@ public final class MetricsInterceptor implements AutoCloseable {
     this.metrics = new Metrics(Objects.requireNonNull(client, "client"));
   }
 
+  public String handle() {
+    return metrics.handle();
+  }
+
   public void onLifecycle(JsonNode request) {
     metrics.onLifecycle(request);
   }

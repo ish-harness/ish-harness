@@ -9,6 +9,8 @@ public sealed class AsyncJobStore : IDisposable
     private readonly string _handle;
     private bool _disposed;
 
+    internal string Handle => _handle;
+
     public AsyncJobStore(IshClient client, string? databasePath = null)
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
@@ -22,14 +24,12 @@ public sealed class AsyncJobStore : IDisposable
 
     public JsonElement? Get(string jobId)
     {
-        EnsureOpen();
         var result = _client.Call("async_jobs.get", new { handle = _handle, job_id = jobId }).GetProperty("job");
         return result.ValueKind == JsonValueKind.Null ? null : result.Clone();
     }
 
     public IReadOnlyList<JsonElement> List()
     {
-        EnsureOpen();
         return _client.Call("async_jobs.list", new { handle = _handle }).GetProperty("jobs")
             .EnumerateArray().Select(item => item.Clone()).ToArray();
     }
@@ -40,7 +40,6 @@ public sealed class AsyncJobStore : IDisposable
     public JsonElement Cancel(string jobId) => Job("async_jobs.cancel", new { job_id = jobId });
     internal JsonElement RecordCallbackResult(string jobId, string result, string? error, bool cancelled)
     {
-        EnsureOpen();
         var payload = new Dictionary<string, object?>
         {
             ["handle"] = _handle,
@@ -54,12 +53,22 @@ public sealed class AsyncJobStore : IDisposable
         }
         return _client.Call("async_jobs.callback_result", payload);
     }
+
+    internal JsonElement ToolAction(string toolName, JsonElement arguments, IReadOnlyList<string> subagents)
+    {
+        return _client.Call("async_jobs.tool_action", new
+        {
+            handle = _handle,
+            tool_name = toolName,
+            arguments,
+            subagents,
+        });
+    }
     public JsonElement Reconcile(string jobId, string outcome, string detail) =>
         Job("async_jobs.reconcile", new { job_id = jobId, outcome, detail });
 
     public JsonElement? Claim(string workerId, double? leaseSeconds = null)
     {
-        EnsureOpen();
         var payload = new Dictionary<string, object> { ["handle"] = _handle, ["worker_id"] = workerId };
         if (leaseSeconds.HasValue) payload["lease_seconds"] = leaseSeconds.Value;
         var result = _client.Call("async_jobs.claim", payload)
@@ -76,7 +85,6 @@ public sealed class AsyncJobStore : IDisposable
 
     public void Release(string jobId, string workerId, string claimToken)
     {
-        EnsureOpen();
         _client.Call("async_jobs.release", new { handle = _handle, job_id = jobId, worker_id = workerId, claim_token = claimToken });
     }
 
@@ -98,12 +106,10 @@ public sealed class AsyncJobStore : IDisposable
 
     private JsonElement Job(string operation, object payload)
     {
-        EnsureOpen();
         var request = JsonSerializer.SerializeToElement(payload, IshClient.JsonDefaults.Options);
         var combined = new Dictionary<string, JsonElement> { ["handle"] = JsonSerializer.SerializeToElement(_handle) };
         foreach (var property in request.EnumerateObject()) combined[property.Name] = property.Value;
         return _client.Call(operation, combined).GetProperty("job").Clone();
     }
 
-    private void EnsureOpen() => ObjectDisposedException.ThrowIf(_disposed, this);
 }

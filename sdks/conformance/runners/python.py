@@ -6,14 +6,13 @@ import tempfile
 from pathlib import Path
 from typing import Any, Optional
 
-from ish import Agent, DecisionsClient, AgentsMdMemory, AnthropicModel, ApprovalRequired, AsyncDelegationFleet, AsyncJobStore, BlobTable, BoundedMailbox, ChatMessage, ConnectorPersistence, Context, ContextOffloader, ContextOffloadInterceptor, DataPlanePolicy, DocumentIndex, DurableWorkflow, EventBus, GeminiModel, KernelSandbox, LocalSandbox, MemoryStore, Metrics, ModelCascade, NativeObjectTable, NetworkPolicy, OTelInterceptor, OTelGenAIInterceptor, MetricsInterceptor, OpenAICompatibleModel, OpenAIResponsesModel, PermissionRule, PermissionsManager, Plan, ProcessSandbox, RegisterAccessRule, RunnerCheckpointStore, SecretMasker, SQLiteLogger, SharedScratchpad, Skill, SkillCatalog, SkillRegistry, Subagent, SubagentDefinition, WorkflowAdapterPersistence, aggregate_eval_artifact_by_tag, assemble_system_prompt, build_eval_artifact, capture_environment_fingerprint, diff_eval_artifacts, evaluate_eval_quality_gate, fetch_page, filesystem_tools, mark_prompt_cacheable, replay_eval_artifact, run_wasi_module, step as ish_step, tool, verify_environment_integrity
+from ish import Agent, DecisionsClient, AgentsMdMemory, AnthropicModel, ApprovalRequired, BlobTable, BoundedMailbox, ChatMessage, ConnectorPersistence, Context, ContextOffloader, DataPlanePolicy, DurableWorkflow, EventBus, GeminiModel, KernelSandbox, LocalSandbox, MemoryStore, Metrics, ModelCascade, NativeObjectTable, OTelInterceptor, OTelGenAIInterceptor, MetricsInterceptor, OpenAICompatibleModel, OpenAIResponsesModel, PermissionRule, PermissionsManager, Plan, ProcessSandbox, RegisterAccessRule, RunnerCheckpointStore, SecretMasker, SQLiteLogger, SharedScratchpad, Skill, SkillCatalog, SkillRegistry, Subagent, SubagentDefinition, WorkflowAdapterPersistence, aggregate_eval_artifact_by_tag, assemble_system_prompt, build_eval_artifact, capture_environment_fingerprint, diff_eval_artifacts, evaluate_eval_quality_gate, fetch_page, filesystem_tools, mark_prompt_cacheable, replay_eval_artifact, run_wasi_module, step as ish_step, tool, verify_environment_integrity
 from ish import _ish_core
 from ish import HostModelProvider, HostModelRequest, ModelResponse, ToolCall
 from ish.skills import parse_skill_markdown
 from ish.abi import abi_invoke, abi_schema
-from ish import ACPServer, A2ARouter, AGUIEvent, AGUIStream, MCPClient, MCPServer, RemoteMCPClient, Tool
-from ish.primitives.interceptors import PlanningInterceptor
-from ish.context import BM25Index, HostObjectTable
+from ish import ACPServer, A2ARouter, AGUIEvent, MCPClient, MCPServer, RemoteMCPClient, Tool
+from ish.context import BM25Index
 from ish.integrations.server import HTTPServerPolicy
 from types import SimpleNamespace
 
@@ -60,7 +59,15 @@ class _ConformanceStorageConnector:
         return self.rows.pop((collection, key), None) is not None
 
 
-@tool(name="echo", description="Echo the supplied value")
+@tool(
+    name="echo",
+    description="Echo the supplied value",
+    parameters_schema={
+        "type": "object",
+        "properties": {"value": {"type": "string"}},
+        "required": ["value"],
+    },
+)
 async def echo(value: str, worker_id: Optional[int] = None) -> str:
     rendered_value = (
         json.dumps(list(value) if isinstance(value, (bytes, bytearray)) else value, separators=(",", ":"))
@@ -73,19 +80,45 @@ async def echo(value: str, worker_id: Optional[int] = None) -> str:
     return f"received:{rendered_value}"
 
 
-@tool(name="echo", description="Execute an approved action.", requires_approval=True)
+@tool(
+    name="echo",
+    description="Execute an approved action.",
+    requires_approval=True,
+    parameters_schema={
+        "type": "object",
+        "properties": {"value": {"type": "string"}},
+        "required": ["value"],
+    },
+)
 async def approved_echo(value: str) -> str:
     TOOL_ARGUMENTS.append(value)
     return f"received:{value}"
 
 
-@tool(name="flaky_query", description="Look up a record.")
+@tool(
+    name="flaky_query",
+    description="Look up a record.",
+    parameters_schema={
+        "type": "object",
+        "properties": {"query": {"type": "string"}},
+        "required": ["query"],
+    },
+)
 async def flaky_query(query: str) -> str:
     TOOL_ARGUMENTS.append(query)
     return "Not found"
 
 
-@tool(name="batch_lookup", description="Look up each supplied record.", unfoldable=True)
+@tool(
+    name="batch_lookup",
+    description="Look up each supplied record.",
+    unfoldable=True,
+    parameters_schema={
+        "type": "object",
+        "properties": {"items": {"type": "array", "items": {"type": "string"}}},
+        "required": ["items"],
+    },
+)
 async def batch_lookup(items: list[str]) -> str:
     TOOL_ARGUMENTS.append(items)
     return f"lookup:{items}"
@@ -122,23 +155,32 @@ cartesian_pairs.parameters_schema = _pair_parameters_schema
 invalid_pairs.parameters_schema = _pair_parameters_schema
 
 
-@tool(name="large_output", description="Return a long record body.")
+@tool(
+    name="large_output",
+    description="Return a long record body.",
+    parameters_schema={
+        "type": "object",
+        "properties": {"value": {"type": "string"}},
+        "required": ["value"],
+    },
+)
 async def large_output(value: str) -> str:
     TOOL_ARGUMENTS.append(value)
     return f"large-output:{'x' * 128}"
 
 
-@tool(name="lookup", description="Look up a host model callback fixture.")
+@tool(
+    name="lookup",
+    description="Look up a host model callback fixture.",
+    parameters_schema={
+        "type": "object",
+        "properties": {"key": {"type": "string"}},
+        "required": ["key"],
+    },
+)
 async def host_model_lookup(key: str) -> str:
     TOOL_ARGUMENTS.append(key)
     return f"value:{key}"
-
-
-class ConformanceWorker:
-    name = "worker"
-
-    async def __call__(self, prompt: str) -> str:
-        return f"done:{prompt}"
 
 
 def metadata_tool(name: str) -> Tool:
@@ -160,13 +202,22 @@ def metadata_tool(name: str) -> Tool:
         execute,
         name=name,
         description="Observe tool metadata scheduling.",
+        parameters_schema={
+            "type": "object",
+            "properties": {"value": {"type": "string"}},
+            "required": ["value"],
+        },
         **{key: flags[key] for key in ("read_only", "mutates", "parallel_safe") if key in flags},
     )
 
 
 async def main():
     host_model_requests: list[HostModelRequest] = []
-    shared_context = Context(initial_data=CASE.get("initial_source_data", {})) if CASE["kind"] in ("portable_subagent_nested", "portable_subagent_depth", "context_result_publication") else None
+    shared_context = None
+    if CASE["kind"] in ("portable_subagent_nested", "portable_subagent_depth", "context_result_publication"):
+        shared_context = Context()
+        for key, value in CASE.get("initial_source_data", {}).items():
+            shared_context.set(key, value)
     irreversible_claim_store = SQLiteLogger(db_path=":memory:") if CASE.get("persistence_claim") else None
     agent_trace_connector = _ConformanceStorageConnector() if CASE.get("storage_connector_test") else None
     agent_trace_store = (
@@ -269,7 +320,6 @@ async def main():
             ChatMessage(role="assistant", content="Next query"),
             ChatMessage(role="tool", name="heavy_query", content="latest-result:" + "y" * 120),
         ]
-    async_fleet = AsyncDelegationFleet(subagents=[ConformanceWorker()]) if CASE["kind"] == "async_delegation" else None
     skill_catalog = SkillCatalog() if CASE["kind"] in ("skill_tool_activation", "skill_tool_roundtrip", "skill_bundle_tool_activation") else None
     skill_tools = []
     skill_bound_tools = []
@@ -280,7 +330,15 @@ async def main():
         echo.parameters_schema["properties"]["worker_id"] = {"type": "integer"}
     if skill_catalog is not None:
         if CASE["kind"] == "skill_bundle_tool_activation":
-            @tool(name="review_document", description="Review a case document.")
+            @tool(
+                name="review_document",
+                description="Review a case document.",
+                parameters_schema={
+                    "type": "object",
+                    "properties": {"case_id": {"type": "string"}},
+                    "required": ["case_id"],
+                },
+            )
             async def review_document(case_id: str) -> str:
                 TOOL_ARGUMENTS.append(case_id)
                 return "bundle-tool-result"
@@ -288,7 +346,7 @@ async def main():
             skill_catalog.register(Skill(
                 name="incident-review",
                 description="Review incident evidence",
-                instructions="Use the timestamped source notes.",
+                content="Use the timestamped source notes.",
             ))
             skill_bound_tools.append(skill_catalog.bind_tool(review_document, "incident-review"))
         else:
@@ -313,8 +371,20 @@ async def main():
             TOOL_ARGUMENTS.append("write_metrics")
             return "written"
         base_tools = [
-            Tool(read_metrics, name="read_metrics", description="Read system metrics", read_only=True),
-            Tool(write_metrics, name="write_metrics", description="Write system metrics", read_only=False),
+            Tool(
+                read_metrics,
+                name="read_metrics",
+                description="Read system metrics",
+                read_only=True,
+                parameters_schema={"type": "object", "properties": {}},
+            ),
+            Tool(
+                write_metrics,
+                name="write_metrics",
+                description="Write system metrics",
+                read_only=False,
+                parameters_schema={"type": "object", "properties": {}},
+            ),
         ]
     elif CASE["kind"] == "tool_metadata_batch":
         base_tools = [metadata_tool("metadata_a"), metadata_tool("metadata_b")]
@@ -388,7 +458,7 @@ async def main():
             "abi": abi_schema(),
         }))
         return
-    planning_interceptor = PlanningInterceptor() if CASE["kind"] == "plan_agent_tool" else None
+    planning_state = Plan() if CASE["kind"] == "plan_agent_tool" else None
     def literal_sanitizer_policy(request):
         if request.get("action") == "sanitize":
             return {"allowed": True, "sanitized_payload": request.get("payload", "").replace("password=hunter2", "password=[REDACTED_PASSWORD]")}
@@ -408,6 +478,30 @@ async def main():
         else None
     )
 
+    agent_instructions = (
+        None if CASE.get("omit_system_prompt") else "Follow the user instruction exactly."
+    )
+    agent_tools = list(base_tools)
+    if planning_state is not None:
+        async def update_plan(steps: list[dict[str, Any]]) -> str:
+            planning_state.update_steps(steps)
+            return planning_state.to_markdown()
+
+        agent_tools.append(Tool(
+            update_plan,
+            name="update_plan",
+            description="Create or update the structured execution plan to organize and track multi-step progress.",
+            parameters_schema=json.loads(
+                planning_state._native.update_tool_parameters_schema_json()
+            ),
+        ))
+    if portable_memory is not None:
+        agent_tools.extend(portable_memory.get_tools())
+        if agent_instructions is not None:
+            memory_prompt = portable_memory.get_system_prompt_block()
+            if memory_prompt:
+                agent_instructions = f"{agent_instructions}\n\n{memory_prompt}".strip()
+
     agent = Agent(
         name=CASE.get("agent_name", "agent"),
         model=configured_model,
@@ -416,8 +510,8 @@ async def main():
             api_key="conformance-test-key", retry_attempts=0, temperature=0.0,
         ) if CASE["kind"] == "speculative_prefetch" else None),
         speculative_gate="read_only",
-        instructions=None if CASE.get("omit_system_prompt") else "Follow the user instruction exactly.",
-        tools=base_tools + (async_fleet.get_tools() if async_fleet else []),
+        instructions=agent_instructions,
+        tools=agent_tools,
         skills=skill_catalog if skill_catalog is not None else None,
         max_active_skills=1,
         resolve_source_data_in_rust=CASE.get("resolve_source_data_in_rust"),
@@ -466,7 +560,6 @@ async def main():
         )] if CASE["kind"] in ("portable_subagent_nested", "portable_subagent_depth") else None),
         context=shared_context,
         persistence=agent_trace_store or agent_checkpoint_store,
-        memory=portable_memory,
         object_table=attached_object_table,
         blob_table=attached_blob_table,
         data_plane_policy=(DataPlanePolicy(policy_engine=literal_sanitizer_policy) if CASE["kind"] == "literal_argument_sanitization" else attached_data_policy),
@@ -474,7 +567,6 @@ async def main():
         known_secrets=CASE.get("known_secrets"),
         secret_masker=attached_secret_masker,
         sovereign=CASE.get("sovereign"),
-        planner=planning_interceptor if planning_interceptor is not None else False,
         max_depth=CASE.get("max_depth", 3),
         pass_by_reference=CASE.get("pass_by_reference", False),
         max_turns=CASE.get("max_turns"),
@@ -483,10 +575,7 @@ async def main():
         max_unfolded_calls=CASE.get("max_unfolded_calls", 32),
         auto_virtualize=CASE.get("auto_virtualize", False),
         virtualize_threshold=CASE.get("virtualize_threshold", 600),
-        context_offload=(
-            ContextOffloadInterceptor(**CASE["context_offload"])
-            if CASE.get("context_offload") else None
-        ),
+        context_offload=CASE.get("context_offload"),
         max_total_tokens=CASE.get("max_total_tokens"),
         max_cost_usd=CASE.get("max_cost_usd"),
         guardrails=CASE.get("guardrails"),
@@ -567,13 +656,6 @@ async def main():
                 "endpoint": interceptor.endpoint,
                 "headers": interceptor.headers,
             }
-            from ish.primitives.types import EntityType, LifecycleContext
-
-            def lifecycle_context(raw):
-                values = dict(raw)
-                values["entity_type"] = EntityType(values["entity_type"])
-                return LifecycleContext(**values)
-
             standard = OTelInterceptor(
                 service_name="conformance-otel",
                 trace_export_data="full",
@@ -584,19 +666,13 @@ async def main():
                 trace_export_data="full",
                 export_to_memory=True,
             )
-            first_context = lifecycle_context(CASE["otel_lifecycle_contexts"][0]["context"])
-            await standard.before(first_context)
-            await standard.on_stream_chunk(first_context, "ignored-stream-chunk")
-            await genai.before(first_context)
-            await genai.on_stream_chunk(first_context, "ignored-stream-chunk")
+            first_context = CASE["otel_lifecycle_contexts"][0]["context"]
+            standard.on_lifecycle({"event": "before_model", "context": first_context})
+            genai.on_lifecycle({"event": "before_model", "context": first_context})
             for entry in CASE["otel_lifecycle_contexts"]:
-                context = lifecycle_context(entry["context"])
-                if entry["event"] in ("after_model", "after_tool"):
-                    await standard.after(context)
-                    await genai.after(context)
-                else:
-                    await standard.on_error(context)
-                    await genai.on_error(context)
+                request = {"event": entry["event"], "context": entry["context"]}
+                standard.on_lifecycle(request)
+                genai.on_lifecycle(request)
             otel_lifecycle_spans = {
                 "standard": standard.exported_spans,
                 "genai": genai.exported_spans,
@@ -606,7 +682,7 @@ async def main():
                 service_name="conformance-otel-network",
                 headers={"x-conformance-export": "kept"},
             )
-            await networked.after(first_context)
+            networked.on_lifecycle({"event": "after_model", "context": first_context})
             import urllib.request
 
             def wait_for_otel_export():
@@ -634,11 +710,9 @@ async def main():
             }
             metrics = MetricsInterceptor()
             for entry in CASE["otel_lifecycle_contexts"]:
-                context = lifecycle_context(entry["context"])
-                if entry["event"] in ("after_model", "after_tool"):
-                    await metrics.after(context)
-                else:
-                    await metrics.on_error(context)
+                metrics.on_lifecycle(
+                    {"event": entry["event"], "context": entry["context"]}
+                )
             otel_metrics_snapshot = metrics.metrics
             direct_metrics = Metrics()
             direct_metrics.record_call("model", 125.0)
@@ -919,111 +993,8 @@ async def main():
     if CASE.get("agent_checkpoint_reconcile") and checkpoint_provider_error:
         failed = checkpoint_provider_error != "provider failure was expected"
         error_message = checkpoint_provider_error
-    async_delegation_results = None
-    if async_fleet is not None and not failed:
-        invalid_named_worker = type("BlankNamedWorker", (), {"name": " ", "run": lambda self, prompt: prompt})()
-        try:
-            async_fleet.register_subagent(invalid_named_worker)
-            invalid_name_rejected = False
-        except (TypeError, ValueError):
-            invalid_name_rejected = True
-        jobs = []
-        for _ in range(100):
-            jobs = json.loads(async_fleet._native.list_json())
-            if jobs and jobs[0]["status"] != "running":
-                break
-            await asyncio.sleep(0.01)
-        async_delegation_results = {
-            "tool_names": [item.name for item in async_fleet.get_tools()],
-            "status": jobs[0]["status"] if jobs else None,
-            "result": jobs[0].get("result") if jobs else None,
-            "invalid_name_rejected": invalid_name_rejected,
-        }
-        store_fd, store_path = tempfile.mkstemp(prefix="ish-conformance-job-store-", suffix=".sqlite")
-        os.close(store_fd)
-        store = AsyncJobStore(store_path)
-        created = store.launch("store-worker", "initial")
-        job_id = created["job_id"]
-        listed = any(job.get("job_id") == job_id for job in store.list())
-        updated = store.update(job_id, "updated")
-        launch_get_list_update = store.get(job_id)["prompt"].endswith("[Updated Guidance]: updated") and listed and updated["prompt"].endswith("[Updated Guidance]: updated")
-        first_claim = store.claim("worker-a")
-        claim_default = bool(first_claim and first_claim["claim"]["worker_id"] == "worker-a")
-        first_token = first_claim["claim"]["token"]
-        renewed = store.renew(job_id, "worker-a", first_token)
-        renew_default = renewed["claim"]["worker_id"] == "worker-a"
-        store.release(job_id, "worker-a", first_token)
-        second_claim = store.claim("worker-b")
-        release_reclaim = bool(second_claim and second_claim["claim"]["worker_id"] == "worker-b")
-        second_token = second_claim["claim"]["token"]
-        try:
-            store.complete_claimed(job_id, "worker-a", first_token, "stale")
-            stale_claim_rejected = False
-        except RuntimeError:
-            stale_claim_rejected = True
-        completed = store.complete_claimed(job_id, "worker-b", second_token, "done")
-        unclaimed_completed = store.complete(store.launch("store-worker", "complete")["job_id"], "plain done")
-        unclaimed_failed = store.fail(store.launch("store-worker", "fail")["job_id"], "plain failure")
-        unclaimed_cancelled = store.cancel(store.launch("store-worker", "cancel")["job_id"])
-        callback_handle = abi_invoke("async_jobs.create", {})["handle"]
-        callback_job = abi_invoke("async_jobs.launch", {"handle": callback_handle, "subagent_name": "worker", "prompt": "callback-result"})["job"]
-        callback_job_id = callback_job["job_id"]
-        callback_transition = abi_invoke("async_jobs.callback_result", {"handle": callback_handle, "job_id": callback_job_id, "result": "callback done"})
-        callback_duplicate = abi_invoke("async_jobs.callback_result", {"handle": callback_handle, "job_id": callback_job_id, "result": "late"})
-        callback_cancel_job = abi_invoke("async_jobs.launch", {"handle": callback_handle, "subagent_name": "worker", "prompt": "callback-cancel"})["job"]
-        callback_cancel = abi_invoke("async_jobs.callback_result", {"handle": callback_handle, "job_id": callback_cancel_job["job_id"], "cancelled": True})
-        abi_invoke("handle.close", {"handle": callback_handle})
-        update_claim_job = store.launch("store-worker", "claimed update")
-        update_claim = store.claim("worker-update")
-        update_claim_token = update_claim["claim"]["token"]
-        claimed_update = store.update_claimed(update_claim_job["job_id"], "worker-update", update_claim_token, "more guidance")
-        claimed_prompt_update = claimed_update["prompt"].endswith("[Updated Guidance]: more guidance")
-        store.cancel(update_claim_job["job_id"])
-        failure_job = store.launch("store-worker", "claimed fail")
-        failure_claim = store.claim("worker-fail")
-        claimed_failure = store.fail_claimed(failure_job["job_id"], "worker-fail", failure_claim["claim"]["token"], "claimed failure")
-        cancel_job = store.launch("store-worker", "claimed cancel")
-        cancel_claim = store.claim("worker-cancel")
-        claimed_cancellation = store.cancel_claimed(cancel_job["job_id"], "worker-cancel", cancel_claim["claim"]["token"])
-        interrupted_job = store.launch("store-worker", "recover me")
-        interrupted_id = interrupted_job["job_id"]
-        store.close()
-        store = None
-        reopened_store = AsyncJobStore(store_path)
-        interrupted = reopened_store.get(interrupted_id)
-        store_close_interrupts_job = interrupted is not None and interrupted["status"] == "interrupted"
-        invalid_reconciliation_rejected = False
-        try:
-            reopened_store.reconcile(interrupted_id, "invalid", "test")
-        except (RuntimeError, ValueError, TypeError):
-            invalid_reconciliation_rejected = True
-        reconciled = reopened_store.reconcile(interrupted_id, "completed", "operator verified")
-        reconciliation_completes_interrupted_job = reconciled["status"] == "completed" and reconciled.get("result") == "operator verified"
-        async_delegation_results["store_contract"] = {
-            "launch_get_list_update": launch_get_list_update,
-            "claim_default": claim_default,
-            "renew_default": renew_default,
-            "release_reclaim": release_reclaim,
-            "stale_claim_rejected": stale_claim_rejected,
-            "claimed_completion": completed["status"] == "completed" and completed["result"] == "done",
-            "unclaimed_completion": unclaimed_completed["status"] == "completed" and unclaimed_completed["result"] == "plain done",
-            "unclaimed_failure": unclaimed_failed["status"] == "failed" and unclaimed_failed["error"] == "plain failure",
-            "unclaimed_cancellation": unclaimed_cancelled["status"] == "cancelled",
-            "callback_result_completion": callback_transition["updated"] is True and callback_transition["status"] == "completed" and callback_transition["job"]["result"] == "callback done",
-            "callback_result_duplicate_ignored": callback_duplicate["updated"] is False and callback_duplicate["job"]["result"] == "callback done",
-            "callback_result_cancellation": callback_cancel["updated"] is True and callback_cancel["status"] == "cancelled",
-            "claimed_prompt_update": claimed_prompt_update,
-            "claimed_failure": claimed_failure["status"] == "failed" and claimed_failure["error"] == "claimed failure",
-            "claimed_cancellation": claimed_cancellation["status"] == "cancelled",
-            "store_close_interrupts_job": store_close_interrupts_job,
-            "reconciliation_completes_interrupted_job": reconciliation_completes_interrupted_job,
-            "invalid_reconciliation_rejected": invalid_reconciliation_rejected,
-        }
-        reopened_store.close()
-        os.remove(store_path)
     state = None
     durable_state_results = None
-    host_context_results = None
     if CASE.get("context_state"):
         context = Context()
         revision = context.set("conformance", CASE["context_value"])
@@ -1053,46 +1024,16 @@ async def main():
             }
             durable_context_persistence.close()
             durable_context_root.cleanup()
-    if CASE["kind"] == "host_context_non_json_value":
-        class HostOnlyValue:
-            def __str__(self):
-                return "host-value-preview"
-
-        context = Context()
-        value = HostOnlyValue()
-        revision = context.set_host_value("opaque", value)
-        null_value_revision = context.set_host_value("null-value", None)
-        null_value_present = context.has("null-value")
-        null_value_deleted = context.delete("null-value")
-        host_context_results = {
-            "revision": revision,
-            "identity_preserved": context.get_host_value("opaque") is value,
-            "has_after_set": context.has("opaque"),
-            "prompt_contains_preview": "host-value-preview" in context.get_system_prompt_block(),
-            "deleted": context.delete("opaque"),
-            "absent_after_delete": not context.has("opaque"),
-            "null_value_revision": null_value_revision,
-            "null_value_present": null_value_present,
-            "null_value_deleted": null_value_deleted,
-            "null_value_absent_after_delete": not context.has("null-value"),
-        }
     document_results = None
     if CASE.get("context_document"):
-        document_context = Context(initial_data={
-            "manual": "# Ledger Manual\n\nThe quartz ledger uses a rotating cipher.\nAster protocol differs from the quartz ledger.\n",
-        }, storage_dir=os.environ["ISH_CONFORMANCE_STORAGE_DIR"])
         document_source = "# Ledger Manual\n\nThe quartz ledger uses a rotating cipher.\nAster protocol differs from the quartz ledger.\n"
-        document_index = DocumentIndex(document_source)
+        document_context = Context(storage_dir=os.environ["ISH_CONFORMANCE_STORAGE_DIR"])
+        document_context.set("manual", document_source)
         document_results = {
             "search": document_context.document_search("manual", "quartz rotating cipher", limit=2),
             "read": document_context.document_read("manual", start_line=4, end_line=4),
             "sections": document_context.section("manual"),
             "section": document_context.section("manual", heading="Ledger Manual"),
-            "index_inspect": document_index.inspect(),
-            "index_search": document_index.search("rotating cipher", limit=2),
-            "index_compare": document_index.compare([("Quartz", "quartz"), ("Aster", "aster")], limit_each=1),
-            "index_full_read": document_index.read(full=True),
-            "index_stats": document_index.stats(),
         }
         default_document_search = document_context.document_search("manual", "quartz rotating cipher")
         explicit_default_document_search = document_context.document_search("manual", "quartz rotating cipher", limit=6)
@@ -1105,12 +1046,6 @@ async def main():
         explicit_default_document_compare = document_context.document_compare("manual", compare_queries, limit_each=1)
         default_grep = document_context.grep("manual", "quartz|Aster")
         explicit_default_grep = document_context.grep("manual", "quartz|Aster", context_lines=2, max_matches=20)
-        default_index_search = document_index.search("rotating cipher")
-        explicit_default_index_search = document_index.search("rotating cipher", limit=6)
-        default_index_compare = document_index.compare(compare_queries)
-        explicit_default_index_compare = document_index.compare(compare_queries, limit_each=1)
-        default_index_read = document_index.read()
-        explicit_default_index_read = document_index.read(start_line=1, end_line=None, path=None, full=False)
         document_context.set("default-lines", "alpha\nbeta\n")
         default_replace_revision = document_context.replace_lines("default-lines", 2, 2, "BETA")
         document_context.set("default-json", {"service": {"name": "before"}})
@@ -1161,9 +1096,6 @@ async def main():
                 "document_read": default_document_read == explicit_default_document_read,
                 "document_compare": default_document_compare == explicit_default_document_compare,
                 "grep": default_grep == explicit_default_grep,
-                "document_index_search": default_index_search == explicit_default_index_search,
-                "document_index_compare": default_index_compare == explicit_default_index_compare,
-                "document_index_read": default_index_read == explicit_default_index_read,
                 "replace_lines": default_replace_revision == 2 and document_context.get("default-lines") == "alpha\nBETA",
                 "patch": default_patch_revision == explicit_default_patch_revision == 2
                 and document_context.get("default-json") == document_context.get("explicit-default-json"),
@@ -1188,14 +1120,6 @@ async def main():
             "section": error_text(lambda: document_context.section("manual", "Ledger Manual", max_depth=-1)),
         }
         document_results["list_formatted"] = document_context.list_formatted()
-        document_index.close()
-        try:
-            document_index.close()
-            close_idempotent = True
-        except Exception:
-            close_idempotent = False
-        document_results["index_close_idempotent"] = close_idempotent
-        document_results["index_post_close_rejected"] = error_text(lambda: document_index.search("quartz")) is not None
     sandbox_web_results = None
     if CASE.get("sandbox_web"):
         sandbox = LocalSandbox(".")
@@ -1212,12 +1136,11 @@ async def main():
             "stdout_bytes": len(wasi_result["stdout"]),
             "stderr_bytes": len(wasi_result["stderr"]),
         }
-        network_policy = NetworkPolicy(["*.example.com"], "deny")
-        default_allow_network_policy = NetworkPolicy([], "allow")
+        domain_rules = ["*.example.com"]
         sandbox_web_results["network_domain_checks"] = {
-            "allowed_subdomain": network_policy.is_allowed("https://api.example.com/v1"),
-            "blocked_domain": network_policy.is_allowed("https://blocked.test/v1"),
-            "default_allow": default_allow_network_policy.is_allowed("https://any.test/v1"),
+            "allowed_subdomain": abi_invoke("security.check_domain", {"url": "https://api.example.com/v1", "allowed_domains": domain_rules, "default_allow": False})["allowed"],
+            "blocked_domain": abi_invoke("security.check_domain", {"url": "https://blocked.test/v1", "allowed_domains": domain_rules, "default_allow": False})["allowed"],
+            "default_allow": abi_invoke("security.check_domain", {"url": "https://any.test/v1", "allowed_domains": [], "default_allow": True})["allowed"],
         }
         with tempfile.TemporaryDirectory(prefix="ish-conformance-sandbox-") as root:
             boundary_sandbox = LocalSandbox(root)
@@ -1236,7 +1159,11 @@ async def main():
                 negative_read_limit_rejected = False
             except Exception:
                 negative_read_limit_rejected = True
-            timeout_zero_output = await boundary_sandbox.execute("true", timeout=0)
+            try:
+                await boundary_sandbox.execute("true", timeout=0)
+                zero_timeout_rejected = False
+            except RuntimeError as error:
+                zero_timeout_rejected = "timeout must be greater than zero" in str(error).lower()
             try:
                 ProcessSandbox(root_dir=root, max_cpu_seconds=-1)
                 invalid_process_option_rejected = False
@@ -1250,7 +1177,7 @@ async def main():
                 "explicit_recursive_delete_succeeds": recursive_delete_output.startswith("Successfully deleted"),
                 "filesystem_tool_recursive_default_succeeds": tool_default_delete_output.startswith("Successfully deleted"),
                 "negative_read_limit_rejected": negative_read_limit_rejected,
-                "zero_timeout_rejected": "timeout must be greater than zero" in timeout_zero_output.lower(),
+                "zero_timeout_rejected": zero_timeout_rejected,
                 "invalid_process_option_rejected": invalid_process_option_rejected,
             }
             write_output = await boundary_sandbox.write_file(
@@ -1311,11 +1238,11 @@ async def main():
         router = A2ARouter()
         router.register_endpoint("worker", lambda message: f"received: {message.payload['task']}")
         a2a_answer = await router.request("client", "worker", "delegate", {"task": "review"})
-        try:
-            await router.request("client", "missing", "delegate", {"task": "review"})
-            a2a_unknown_recipient_rejected = False
-        except KeyError:
-            a2a_unknown_recipient_rejected = len(router.get_history()) == 1
+        unknown_route = await router.request("client", "missing", "delegate", {"task": "review"})
+        a2a_unknown_recipient_rejected = (
+            unknown_route.get("status") == "unknown_recipient"
+            and len(router.get_history()) == 1
+        )
         limited_router = A2ARouter(max_messages=1)
         limited_router.register_endpoint("worker", lambda message: "accepted")
         await limited_router.request("client", "worker", "delegate", {"task": "first"})
@@ -1330,10 +1257,10 @@ async def main():
         created = await acp.handle_message('{"jsonrpc":"2.0","id":4,"method":"session/create"}')
         session_id = created["result"]["sessionId"]
         prompted = await acp.handle_message(json.dumps({"jsonrpc":"2.0","id":5,"method":"session/prompt","params":{"sessionId":session_id,"prompt":"check build"}}))
-        stream = AGUIStream()
-        await stream.emit("thought", "Analyzing")
-        await stream.emit("token", "ok")
-        await stream.close()
+        agui_events = [
+            [event.event_type, event.data]
+            for event in (AGUIEvent("thought", "Analyzing"), AGUIEvent("token", "ok"))
+        ]
         protocol_results = {
             "mcp_tool_names": [item["name"] for item in tool_list["result"]["tools"]],
             "mcp_tool_result": tool_call["result"]["content"][0]["text"],
@@ -1344,54 +1271,7 @@ async def main():
             "a2a_single_capacity_override_enforced": a2a_single_capacity_override_enforced,
             "acp_answer": prompted["result"]["response"],
             "acp_status": acp.session_status(session_id),
-            "agui_events": [[event.event_type, event.data] async for event in stream.events()],
-        }
-        from ish.integrations.protocols.mcp import MCPPromptDefinition, MCPResourceDefinition
-        callback_validation_calls = set()
-
-        def invalid_resource_result(uri: str):
-            callback_validation_calls.add("resource")
-            return {"contents": [{"uri": uri, "text": "invalid", "blob": "aW52YWxpZA=="}]}
-
-        def invalid_prompt_result():
-            callback_validation_calls.add("prompt")
-            return {"messages": [{"role": "system", "content": "invalid"}]}
-
-        def invalid_completion_result(**_request):
-            callback_validation_calls.add("completion")
-            return {"completion": {"values": [1]}}
-
-        validation_server = MCPServer(
-            resources=[MCPResourceDefinition("conformance://invalid-result", "invalid", invalid_resource_result)],
-            prompts=[MCPPromptDefinition("search", invalid_prompt_result, arguments=[{"name": "query"}])],
-            completion_handler=invalid_completion_result,
-            name="conformance",
-            version="1.0.0",
-        )
-        resource_validation = await validation_server.handle_request({
-            "jsonrpc": "2.0", "id": 6, "method": "resources/read", "params": {"uri": "conformance://invalid-result"},
-        })
-        prompt_validation = await validation_server.handle_request({
-            "jsonrpc": "2.0", "id": 7, "method": "prompts/get", "params": {"name": "search", "arguments": {}},
-        })
-        completion_validation = await validation_server.handle_request({
-            "jsonrpc": "2.0", "id": 8, "method": "completion/complete",
-            "params": {"ref": {"type": "ref/prompt", "name": "search"}, "argument": {"name": "query", "value": "x"}},
-        })
-
-        def callback_error_summary(response):
-            error = response["error"]
-            return {"code": error["code"], "message": error["message"], "exceptional": False}
-
-        protocol_results["callback_result_validation"] = {
-            "resource": callback_error_summary(resource_validation),
-            "prompt": callback_error_summary(prompt_validation),
-            "completion": callback_error_summary(completion_validation),
-            "callbacks_invoked": {
-                "resource": "resource" in callback_validation_calls,
-                "prompt": "prompt" in callback_validation_calls,
-                "completion": "completion" in callback_validation_calls,
-            },
+            "agui_events": agui_events,
         }
         transport_command = json.loads(os.environ["ISH_CONFORMANCE_MCP_SERVER_COMMAND"])
         transport_client = MCPClient(command=transport_command, timeout=5)
@@ -1543,7 +1423,6 @@ async def main():
     data_plane_results = None
     portable_helper_results = None
     abi_validation_probe_results = None
-    host_object_table_results = None
     security_results = None
     if CASE.get("security_policy"):
         default_permissions = PermissionsManager()
@@ -1618,10 +1497,10 @@ async def main():
             cache_before = blobs.cached_bytes
             default_mime_reference = blobs.store("default mime payload")
             default_mime_type = blobs.get_metadata(default_mime_reference)["mime_type"]
-            blob_text = blobs.resolve(blob_reference).decode("utf-8")
-            path_matches = str(blobs.get_path(blob_reference)) == metadata["path"] and os.path.isfile(metadata["path"])
+            blob_text = blobs.get(blob_reference).decode("utf-8")
+            blob_path = str(blobs.get_path(blob_reference))
+            path_matches = os.path.isfile(blob_path)
             blob_contains = blobs.contains(blob_reference)
-            blob_handle = BlobTable.is_blob_handle(blob_reference)
             blobs.clear()
             cached_after_clear = blobs.cached_bytes
             contains_after_clear = blobs.contains(blob_reference)
@@ -1667,7 +1546,6 @@ async def main():
                 "blob_cached_bytes_before_clear": cache_before,
                 "blob_path_matches_metadata": path_matches,
                 "blob_contains": blob_contains,
-                "blob_is_handle": blob_handle,
                 "blob_cached_bytes_after_clear": cached_after_clear,
                 "blob_contains_after_clear": contains_after_clear,
                 "blob_override_capacity_bytes": override_capacity,
@@ -1818,6 +1696,80 @@ async def main():
                 "context_offload_invalid_output_error": invalid_output_error,
                 "centralized_ops": centralized_ops,
             }
+            if CASE["id"] == "portable_rust_helper_apis":
+                fleet_handle = abi_invoke("async_jobs.create", {})["handle"]
+                fleet_tools = abi_invoke("async_job.tool_definitions", {})["tools"]
+                unknown = abi_invoke("async_jobs.tool_action", {
+                    "handle": fleet_handle, "tool_name": "launch_subagent",
+                    "arguments": {"subagent_name": "missing", "prompt": "work"},
+                    "subagents": ["worker"],
+                })
+                launched = abi_invoke("async_jobs.tool_action", {
+                    "handle": fleet_handle, "tool_name": "launch_subagent",
+                    "arguments": {"subagent_name": "worker", "prompt": "work"},
+                    "subagents": ["worker"],
+                })
+                job_id = launched["job"]["job_id"]
+                callback_result = abi_invoke("async_jobs.callback_result", {
+                    "handle": fleet_handle, "job_id": job_id, "result": "fixture result",
+                })
+                checked = abi_invoke("async_jobs.tool_action", {
+                    "handle": fleet_handle, "tool_name": "check_subagent",
+                    "arguments": {"job_id": job_id},
+                    "subagents": ["worker"],
+                })
+                portable_helper_results["async_delegation"] = {
+                    "tool_names": [tool["name"] for tool in fleet_tools],
+                    "unknown_subagent_text": unknown["text"],
+                    "launch_action": launched["action"],
+                    "launch_status": launched["job"]["status"],
+                    "callback_updated": callback_result["updated"],
+                    "completed_status": callback_result["status"],
+                    "completed_text_contains_result": "fixture result" in checked["text"],
+                }
+                abi_invoke("handle.close", {"handle": fleet_handle})
+                source = "# Release Guide\n\nAlpha describes deployment.\n\nBeta describes rollback.\n"
+                index_handle = abi_invoke("document_index.create", {"source": source, "format_hint": "markdown"})["handle"]
+                index_args = {"handle": index_handle}
+                inspected = abi_invoke("document_index.inspect", index_args)["output"]
+                searched = abi_invoke("document_index.search", {**index_args, "query": "deployment"})["output"]
+                compared = abi_invoke("document_index.compare", {
+                    **index_args, "queries": [{"label": "deploy", "query": "deployment"}, {"label": "rollback", "query": "rollback"}],
+                })["output"]
+                read = abi_invoke("document_index.read", {**index_args, "start_line": 1, "end_line": 2})["output"]
+                index_stats = abi_invoke("document_index.stats", index_args)
+                portable_helper_results["document_index"] = {
+                    "format": index_stats["format"],
+                    "inspect_has_section": "Release Guide" in inspected,
+                    "search_has_deployment": "deployment" in searched,
+                    "compare_has_labels": "deploy:" in compared and "rollback:" in compared,
+                    "read_has_title": "Release Guide" in read,
+                    "inspect_calls": index_stats["inspect_calls"],
+                    "search_calls": index_stats["search_calls"],
+                    "read_calls": index_stats["read_calls"],
+                }
+                abi_invoke("handle.close", {"handle": index_handle})
+                stream_handle = abi_invoke("agui.stream.create", {})["handle"]
+                abi_invoke("agui.stream.emit", {
+                    "handle": stream_handle, "event_type": "token", "data": {"text": "hello"}, "timestamp": 123.0,
+                })
+                stream_event = abi_invoke("agui.stream.receive", {"handle": stream_handle})
+                abi_invoke("agui.stream.close", {"handle": stream_handle})
+                closed_event = abi_invoke("agui.stream.receive", {"handle": stream_handle})
+                try:
+                    abi_invoke("agui.stream.emit", {"handle": stream_handle, "event_type": "done", "data": {}, "timestamp": 123.0})
+                    closed_emit_rejected = False
+                except Exception:
+                    closed_emit_rejected = True
+                portable_helper_results["agui_stream"] = {
+                    "status": stream_event["status"],
+                    "event_type": stream_event["event"]["event_type"],
+                    "data": stream_event["event"]["data"],
+                    "sse": stream_event["sse"],
+                    "closed_status": closed_event["status"],
+                    "closed_emit_rejected": closed_emit_rejected,
+                }
+                abi_invoke("handle.close", {"handle": stream_handle})
             if CASE["id"] in {"workflow_spec_validation", "workflow_fanout_conditional_loop_and_replay"}:
                 graph_logger = ConnectorPersistence(_ConformanceStorageConnector(), wal_mode="Memory")
                 graph = (
@@ -1915,28 +1867,9 @@ async def main():
         finally:
             bm25.close()
             permissions.close()
-    if CASE["kind"] == "host_object_table":
-        table = HostObjectTable()
-        value = {"value": "identity"}
-        reference = table.store(value)
-        default = object()
-        table.store(value, "$REF:fixed")
-        table.store(None, "$REF:null-value")
-        null_delete = table.delete("$REF:null-value")
-        host_object_table_results = {
-            "reference_prefix": reference.startswith("$REF:"),
-            "identity_preserved": table.get(reference) is value,
-            "bare_reference_resolves": table.get("fixed") is value,
-            "contains_prefixed": table.contains("$REF:fixed"),
-            "missing_returns_default": table.get("missing", default) is default,
-            "null_value_deletes": null_delete,
-            "count_before_clear": len(table),
-        }
-        table.clear()
-        host_object_table_results["count_after_clear"] = len(table)
     plan_results = None
-    if planning_interceptor is not None:
-        plan = planning_interceptor.current_plan
+    if planning_state is not None:
+        plan = planning_state
         plan_results = {
             "steps": [step.model_dump() for step in plan.steps],
             "markdown": plan.to_markdown(),
@@ -2005,10 +1938,13 @@ async def main():
             memory_results["durable_namespace_isolated"] = isolated_memory.get("durable-pref", scope="user") is None
             reopened_memory.close()
             isolated_memory.close()
-        await portable_memory.store_async("async-adapter-probe", "Stored through async API", scope="async")
-        async_value = await portable_memory.get_async("async-adapter-probe", scope="async")
-        async_matches = await portable_memory.search_async("Stored through async API", scope="async")
-        memory_results["store_get_search_roundtrip"] = async_value == "Stored through async API" and async_matches == [{"scope": "async", "key": "async-adapter-probe", "content": "Stored through async API", "value": "Stored through async API"}]
+        portable_memory.store("shared-api-probe", "Stored through shared API", scope="async")
+        stored_value = portable_memory.get("shared-api-probe", scope="async")
+        matches = portable_memory.search("Stored through shared API", scope="async")
+        memory_results["store_get_search_roundtrip"] = stored_value == "Stored through shared API" and [
+            {"scope": entry.scope, "key": entry.key, "content": entry.content}
+            for entry in matches
+        ] == [{"scope": "async", "key": "shared-api-probe", "content": "Stored through shared API"}]
         portable_memory.store("shared-config", "Alpha deployment target", scope="team")
         portable_memory.store("shared-config", "Beta deployment target", scope="project")
         portable_memory.store("shared-config", "Gamma deployment target", scope="team")
@@ -2078,62 +2014,6 @@ async def main():
             event_results["closed_mailbox_rejected"] = False
         except RuntimeError:
             event_results["closed_mailbox_rejected"] = True
-    event_callback_results = None
-    if CASE["kind"] == "host_event_bus_callbacks":
-        bus = EventBus(diagnostic_capacity=1)
-        received = []
-        removed_received = []
-        batch_received = []
-
-        def to_observation(event):
-            return {"topic": event.topic, "source": event.source, "payload": event.payload}
-
-        remove_good = bus.subscribe("callbacks.ok", lambda event: received.append(to_observation(event)))
-        bus.subscribe("callbacks.unmatched", lambda event: removed_received.append(to_observation(event)))
-        bus.publish_sync("callbacks.ok", {"value": 1}, source="conformance")
-        remove_good()
-        bus.publish_sync("callbacks.ok", {"value": 2}, source="conformance")
-        bus.subscribe("callbacks.batch", lambda event: batch_received.append(event.payload))
-        bus.publish_batch([
-            ("callbacks.batch", {"sequence": 1}),
-            ("callbacks.batch", {"sequence": 2}),
-        ], source="conformance")
-        dedup_received = []
-
-        def dedup_handler(event):
-            dedup_received.append(event.payload)
-
-        bus.subscribe("callbacks.dedup.*", dedup_handler)
-        bus.subscribe("callbacks.dedup.p0", dedup_handler)
-        bus.subscribe("callbacks.dedup*", dedup_handler)
-        bus.publish_sync("callbacks.dedup.p0", {"sequence": 1}, source="conformance")
-
-        def fail_sync(_event):
-            raise RuntimeError("callback failure")
-
-        async def fail_async(_event):
-            raise RuntimeError("async callback failure")
-
-        bus.subscribe("callbacks.fail.sync", fail_sync)
-        bus.publish_sync("callbacks.fail.sync", {"sequence": 1}, source="conformance")
-        bus.subscribe("callbacks.fail.async", fail_async)
-        bus.publish_sync("callbacks.fail.async", {"sequence": 2}, source="conformance")
-        await asyncio.sleep(0)
-        await asyncio.sleep(0)
-        failures = bus.delivery_failures
-        event_callback_results = {
-            "received": received,
-            "unmatched_count": len(removed_received),
-            "batch_payloads": batch_received,
-            "dedup_callback_count": len(dedup_received),
-            "failure_count_before_clear": len(failures),
-            "last_failure_topic": failures[-1].topic if failures else None,
-            "last_failure_type": failures[-1].error_type if failures else None,
-            "failure_timestamp_present": bool(failures and failures[-1].timestamp > 0),
-            "failure_count_after_clear": 0,
-        }
-        bus.clear_delivery_failures()
-        event_callback_results["failure_count_after_clear"] = len(bus.delivery_failures)
     mailbox_a2a_limit_results = None
     if CASE.get("mailbox_a2a_limit_probes"):
         def capture_error(call):
@@ -2391,10 +2271,10 @@ async def main():
             nonlocal calls
             calls += 1
             return {"answer": 42}
-        wf = DurableWorkflow(lambda value: work(value), name="adapter", persistence=store)
+        wf = DurableWorkflow([work], name="adapter", persistence=store)
         try:
-            first = await wf.run(1, workflow_id="adapter-workflow")
-            replay = await wf.run(1, workflow_id="adapter-workflow")
+            first = await wf.run({"value": 1}, workflow_id="adapter-workflow")
+            replay = await wf.run({"value": 1}, workflow_id="adapter-workflow")
             workflow_results = {"first": first, "replay": replay, "callback_count": calls}
         finally:
             await store.close()
@@ -2416,7 +2296,8 @@ async def main():
             except ApprovalRequired as approval:
                 pending = await store.get_step_snapshot(approval.snapshot_id)
                 paused_count = callback_state["count"]
-                resumed = await workflow.resume(approval.snapshot_id, {"value": 1})
+                abi_invoke("workflow.approve", {"handle": store._native.handle, "snapshot_id": approval.snapshot_id})
+                resumed = await workflow.run({"value": 1}, workflow_id=workflow_id)
                 replayed = await workflow.run({"value": 1}, workflow_id=workflow_id)
                 final = await store.get_step_result(workflow_id, "callback_lifecycle")
                 workflow_results = {
@@ -2447,7 +2328,8 @@ async def main():
             except ApprovalRequired as approval:
                 pending = await store.get_step_snapshot(approval.snapshot_id)
                 paused_count = calls["count"]
-                resumed = await workflow.resume(approval.snapshot_id, {"invoice": "INV-42"})
+                abi_invoke("workflow.approve", {"handle": store._native.handle, "snapshot_id": approval.snapshot_id})
+                resumed = await workflow.run({"invoice": "INV-42"}, workflow_id=workflow_id)
                 replayed = await workflow.run({"invoice": "INV-42"}, workflow_id=workflow_id)
                 final = await store.get_step_result(workflow_id, "approve_invoice")
                 workflow_results = {
@@ -2461,32 +2343,57 @@ async def main():
         finally:
             await store.close()
     if CASE["kind"] == "workflow_implicit_positions":
-        store = SQLiteLogger(db_path=":memory:")
+        persistence_handle = abi_invoke("persistence.create", {"mode": "Memory"})["handle"]
         calls = 0
         workflow_id = "implicit-position-workflow"
-
-        @ish_step(name="repeat_same")
-        async def repeat_same(state):
-            nonlocal calls
-            calls += 1
-            return state
-
-        async def run_steps(state):
-            await repeat_same(state)
-            await repeat_same(state, _key="explicit-key")
-            return await repeat_same(state)
-
         try:
             for _ in range(2):
-                workflow = DurableWorkflow(run_steps, persistence=store)
-                await workflow.run({"value": "same"}, workflow_id=workflow_id)
-            steps = await store.get_workflow_steps(workflow_id)
+                positions = abi_invoke("workflow.positions.create", {})["handle"]
+                for explicit_key in (None, "explicit-key", None):
+                    if explicit_key is None:
+                        position = abi_invoke(
+                            "workflow.positions.next",
+                            {"handle": positions, "step_name": "repeat_same"},
+                        )["position"]
+                        step_key = abi_invoke(
+                            "workflow.step_key",
+                            {
+                                "step_name": "repeat_same",
+                                "position": position,
+                                "input": {"args": [{"value": "same"}], "kwargs": {}},
+                            },
+                        )["step_key"]
+                    else:
+                        step_key = explicit_key
+                    request = {
+                        "handle": persistence_handle,
+                        "workflow_id": workflow_id,
+                        "step_name": "repeat_same",
+                        "step_key": step_key,
+                        "input": {"args": [{"value": "same"}], "kwargs": {}},
+                    }
+                    prepared = abi_invoke("workflow.callback_step.prepare", request)
+                    if prepared["status"] != "replay":
+                        calls += 1
+                        abi_invoke(
+                            "workflow.callback_step.finish",
+                            {
+                                **request,
+                                "status": "completed",
+                                "output": {"value": "same"},
+                            },
+                        )
+                abi_invoke("handle.close", {"handle": positions})
+            steps = abi_invoke(
+                "persistence.workflow.steps",
+                {"handle": persistence_handle, "workflow_id": workflow_id},
+            )["steps"]
             workflow_results = {
                 "step_keys": sorted({step["step_key"] for step in steps}),
                 "callback_count": calls,
             }
         finally:
-            await store.close()
+            abi_invoke("handle.close", {"handle": persistence_handle})
     if CASE["kind"] == "workflow_approval_reject":
         store = SQLiteLogger()
         calls = {"count": 0}
@@ -2503,7 +2410,7 @@ async def main():
                 raise AssertionError("workflow step did not pause for approval")
             except ApprovalRequired as approval:
                 snapshot_id = approval.snapshot_id
-            await workflow.reject(snapshot_id, "policy denied")
+            await store.reject_workflow_step(snapshot_id, "policy denied")
             final = await store.get_step_snapshot(snapshot_id)
             workflow_results = {
                 "pending_status": "pending_approval",
@@ -3066,7 +2973,6 @@ async def main():
         "total_cost_usd": (stream_metrics.get("total_cost_usd", 0.0) if CASE["kind"] in ("provider_streaming", "provider_model_name_default", "provider_inference") else (result.get("total_cost_usd", 0.0) if isinstance(result, dict) else getattr(result, "total_cost_usd", 0.0))) if not failed else 0.0,
         "state": state,
         "durable_state_results": durable_state_results,
-        "host_context_results": host_context_results,
         "context_result_publication": context_result_publication,
         "decision_results": decision_results,
         "otel_resolution": otel_resolution,
@@ -3086,15 +2992,12 @@ async def main():
         "data_plane_results": data_plane_results,
         "portable_helper_results": portable_helper_results,
         "abi_validation_probe_results": abi_validation_probe_results,
-        "host_object_table_results": host_object_table_results,
         "security_results": security_results,
         "plan_results": plan_results,
         "memory_results": memory_results,
         "event_results": event_results,
-        "event_callback_results": event_callback_results,
         "mailbox_a2a_limit_results": mailbox_a2a_limit_results,
         "protocol_event_probes": protocol_event_probes,
-        "async_delegation_results": async_delegation_results,
         "workflow_results": workflow_results,
         "evaluation_results": evaluation_results,
         "persistence_results": persistence_results,
@@ -3126,8 +3029,6 @@ async def main():
         "abi": abi_schema(),
     }))
     agent.runner.close()
-    if async_fleet is not None:
-        await async_fleet.close()
 
 
 asyncio.run(main())
