@@ -8,7 +8,7 @@
 [![C%23](https://img.shields.io/badge/C%23-.NET_10%2B-purple.svg)](sdks/csharp/)
 [![Java](https://img.shields.io/badge/Java-JDK_25%2B-red.svg)](sdks/java/)
 
-**ISH** (**I**solated **S**tate **H**arness) is an unconstrained, protocol-driven execution harness for AI agents and durable workflows.
+**ISH (Isolated State Harness)** is a Rust-powered runtime for building tool-using AI agents and durable workflows. It exposes the same portable runtime through SDKs for Rust, Python, TypeScript, Go, C#, and Java.
 
 The name draws inspiration from the classical Sanskrit root **_īś_** (**ईश्**), meaning **“to govern, command, or master”** — reflecting sovereign authority and precise execution control over LLMs, tools, subagents, and environments without forcing model-driven agents into a fixed workflow. Deterministic pipelines are available through the separate, unified `DurableWorkflow` primitive.
 
@@ -234,6 +234,13 @@ Use `libish_core.so` on Linux and `ish_core.dll` on Windows.
 ## Examples
 
 Runnable examples for all six languages are maintained in the [ISH examples repository](https://github.com/ish-harness/ish-examples). See its README for the example index and setup instructions.
+
+## ISH projects
+
+- [ISH Code](https://github.com/ish-harness/ish-code) is the standalone Rust coding-agent CLI built on this runtime.
+- [ISH documentation](https://ish-harness.github.io/) explains setup, agents, memory, context, workflows, and integrations.
+- [ISH examples](https://github.com/ish-harness/ish-examples) contains runnable projects for all six SDKs.
+- [ISH benchmarks](https://github.com/ish-harness/ish-benchmarks) contains benchmark methodology, suites, and saved results.
 
 ## License
 
