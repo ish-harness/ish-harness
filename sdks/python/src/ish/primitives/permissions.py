@@ -206,9 +206,9 @@ class DataPlanePolicy(_BaseTypeMixin):
             decision = _normalize_policy_callback_result("sanitize", result)
             if not decision["allowed"]:
                 raise DataPlanePolicyViolationError(
-                    decision.get("reason") or "Custom policy denied sanitization",
-                    calling_agent or "agent",
-                    source_tool or "unknown",
+                    decision.get("reason", "Custom policy denied sanitization"),
+                    calling_agent if calling_agent is not None else "agent",
+                    source_tool if source_tool is not None else "unknown",
                 )
             if decision.get("sanitized_payload") is not None:
                 return decision["sanitized_payload"]
@@ -254,6 +254,12 @@ class DataPlanePolicy(_BaseTypeMixin):
         return _ish_core.NativeDataPlanePolicy(rules, self.default_mode, *options)
 
 
+def _to_native_policy(policy: Optional[Any]) -> Optional[Any]:
+    if hasattr(policy, "to_native"):
+        return policy.to_native()
+    return policy if isinstance(policy, _ish_core.NativeDataPlanePolicy) else None
+
+
 class SecretMasker:
     def __init__(
         self,
@@ -268,27 +274,25 @@ class SecretMasker:
         self._native = _ish_core.NativeSecretMasker(
             list(known_secrets or []), **options
         )
-    session_id = property(lambda self: self._native.session_id)
-    tenant_id = property(lambda self: self._native.tenant_id)
-    default_ttl_secs = property(lambda self: self._native.default_ttl_secs)
-    has_token = lambda self, token: self._native.has_token(token)
-    is_valid_token = lambda self, token: self._native.is_valid_token(token)
-    revoke_token = lambda self, token: self._native.revoke_token(token)
-    register = lambda self, secret, provenance="system": self._native.register(
-        secret, provenance
-    )
-    register_capability = (
-        lambda self, secret, provenance="system", calling_principal="*", allowed_targets=None, allowed_argument_paths=None, ttl_secs=None: (
-            self._native.register_capability(
-                secret,
-                provenance,
-                calling_principal,
-                allowed_targets,
-                allowed_argument_paths,
-                ttl_secs,
-            )
-        )
-    )
+    @property
+    def session_id(self):
+        return self._native.session_id
+    @property
+    def tenant_id(self):
+        return self._native.tenant_id
+    @property
+    def default_ttl_secs(self):
+        return self._native.default_ttl_secs
+    def has_token(self, token):
+        return self._native.has_token(token)
+    def is_valid_token(self, token):
+        return self._native.is_valid_token(token)
+    def revoke_token(self, token):
+        return self._native.revoke_token(token)
+    def register(self, secret, provenance='system'):
+        return self._native.register(secret, provenance)
+    def register_capability(self, secret, provenance='system', calling_principal='*', allowed_targets=None, allowed_argument_paths=None, ttl_secs=None):
+        return self._native.register_capability(secret, provenance, calling_principal, allowed_targets, allowed_argument_paths, ttl_secs)
 
     def resolve_secret_reference(
         self,
@@ -298,23 +302,15 @@ class SecretMasker:
         argument_path: str = "*",
         policy: Optional[Any] = None,
     ) -> str:
-        np = (
-            policy.to_native()
-            if policy is not None and hasattr(policy, "to_native")
-            else policy
-            if isinstance(policy, _ish_core.NativeDataPlanePolicy)
-            else None
-        )
         try:
             return self._native.resolve_secret_reference(
-                token, principal, target_tool, argument_path, np
+                token, principal, target_tool, argument_path, _to_native_policy(policy)
             )
         except Exception as e:
             raise SecurityPolicyError(str(e)) from e
 
-    mask = lambda self, text, provenance="unknown": (
-        self._native.mask(text, provenance) if isinstance(text, str) and text else text
-    )
+    def mask(self, text, provenance='unknown'):
+        return self._native.mask(text, provenance) if isinstance(text, str) and text else text
 
     def unmask(
         self,
@@ -328,19 +324,12 @@ class SecretMasker:
         _opaque_host_ids: Optional[set[int]] = None,
         _skip_plain_policy_sanitization: bool = False,
     ) -> Any:
-        np = (
-            policy.to_native()
-            if policy is not None and hasattr(policy, "to_native")
-            else policy
-            if isinstance(policy, _ish_core.NativeDataPlanePolicy)
-            else None
-        )
         try:
             return self._native.unmask_nested(
                 val,
                 calling_agent=calling_agent,
                 target_tool=target_tool,
-                policy=np,
+                policy=_to_native_policy(policy),
                 py_policy=policy,
                 opaque_ids=_opaque_host_ids,
                 argument_path=argument_path,

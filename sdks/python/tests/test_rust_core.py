@@ -33,6 +33,20 @@ def test_rust_core_available():
     assert HAS_RUST_CORE is True
 
 
+def test_runner_execution_options_are_validated_by_rust():
+    validate = ish._ish_core.validate_runner_execution_options_py
+    validate(None, None)
+    validate(0, 0.25)
+    with pytest.raises(ValueError, match="worker_id must be an integer or None"):
+        validate(True, None)
+    with pytest.raises(ValueError, match="worker_id must be an integer or None"):
+        validate(1.5, None)
+    with pytest.raises(ValueError, match="timeout must be a positive finite number"):
+        validate(None, 0)
+    with pytest.raises(ValueError, match="timeout must be a positive finite number"):
+        validate(None, float("nan"))
+
+
 def test_rust_native_object_table():
     table = NativeObjectTable()
     assert table.is_empty()

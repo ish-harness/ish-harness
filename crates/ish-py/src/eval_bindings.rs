@@ -1,4 +1,5 @@
 use ish_core::approvals::plan_agent_resume_json;
+use ish_core::eval_aggregate::aggregate_eval_artifact_by_tag;
 use ish_core::eval_diff::diff_eval_artifacts;
 use ish_core::eval_quality::evaluate_eval_quality_gate;
 use ish_core::protocols::{
@@ -222,19 +223,71 @@ pub fn aggregate_eval_results_direct<'py>(
 }
 
 #[pyfunction]
+pub fn aggregate_eval_artifact_by_tag_direct<'py>(
+    py: Python<'py>,
+    artifact: Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let artifact_value = python_json_value(py, &artifact).map_err(|error| {
+        PyValueError::new_err(format!(
+            "Evaluation artifact must contain finite JSON values: {error}"
+        ))
+    })?;
+    let aggregated = aggregate_eval_artifact_by_tag(&artifact_value).map_err(|error| {
+        PyValueError::new_err(format!(
+            "Evaluation artifact must contain finite JSON values: {error}"
+        ))
+    })?;
+    pythonize::pythonize(py, &aggregated).map_err(|error| {
+        PyValueError::new_err(format!(
+            "Evaluation artifact must contain finite JSON values: {error}"
+        ))
+    })
+}
+
+#[pyfunction]
 pub fn diff_eval_artifacts_direct<'py>(
     py: Python<'py>,
     before: Bound<'py, PyAny>,
     after: Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    check_finite_py(&before)?;
-    check_finite_py(&after)?;
-    let before_val: Value =
-        pythonize::depythonize(&before).map_err(|e| PyValueError::new_err(e.to_string()))?;
-    let after_val: Value =
-        pythonize::depythonize(&after).map_err(|e| PyValueError::new_err(e.to_string()))?;
-    let diff = diff_eval_artifacts(&before_val, &after_val).map_err(PyValueError::new_err)?;
-    pythonize::pythonize(py, &diff).map_err(|e| PyValueError::new_err(e.to_string()))
+    let before_val = python_json_value(py, &before).map_err(|error| {
+        PyValueError::new_err(format!(
+            "Evaluation artifact must contain finite JSON values: {error}"
+        ))
+    })?;
+    let after_val = python_json_value(py, &after).map_err(|error| {
+        PyValueError::new_err(format!(
+            "Evaluation artifact must contain finite JSON values: {error}"
+        ))
+    })?;
+    let diff = diff_eval_artifacts(&before_val, &after_val).map_err(|error| {
+        PyValueError::new_err(format!(
+            "Evaluation artifact must contain finite JSON values: {error}"
+        ))
+    })?;
+    pythonize::pythonize(py, &diff).map_err(|error| {
+        PyValueError::new_err(format!(
+            "Evaluation artifact must contain finite JSON values: {error}"
+        ))
+    })
+}
+
+fn python_json_value(py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<Value> {
+    let json = py.import("json")?;
+    let normalized = if value.is_instance_of::<pyo3::types::PyString>() {
+        json.call_method1("loads", (value,))?
+    } else {
+        value.clone()
+    };
+    check_finite_py(&normalized)?;
+    let kwargs = pyo3::types::PyDict::new(py);
+    kwargs.set_item("sort_keys", true)?;
+    kwargs.set_item("separators", (",", ":"))?;
+    kwargs.set_item("allow_nan", false)?;
+    let text: String = json
+        .call_method("dumps", (&normalized,), Some(&kwargs))?
+        .extract()?;
+    serde_json::from_str(&text).map_err(|error| PyValueError::new_err(error.to_string()))
 }
 
 #[pyfunction]

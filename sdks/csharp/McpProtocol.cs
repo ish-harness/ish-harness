@@ -39,17 +39,17 @@ public sealed class McpProtocol
         IReadOnlyList<JsonElement>? resources = null, IReadOnlyList<JsonElement>? resourceTemplates = null,
         IReadOnlyList<JsonElement>? prompts = null, string? instructions = null, string? serverName = null,
         string? serverVersion = null)
-    {
-        var payload = new Dictionary<string, object?> { ["request"] = request };
-        if (tools is { Count: > 0 }) payload["tools"] = tools;
-        if (resources is { Count: > 0 }) payload["resources"] = resources;
-        if (resourceTemplates is { Count: > 0 }) payload["resource_templates"] = resourceTemplates;
-        if (prompts is { Count: > 0 }) payload["prompts"] = prompts;
-        if (serverName is not null) payload["server_name"] = serverName;
-        if (instructions is not null) payload["instructions"] = instructions;
-        if (serverVersion is not null) payload["server_version"] = serverVersion;
-        return _client.Call("mcp.server.dispatch", payload);
-    }
+        => _client.Call("mcp.server.dispatch", new
+        {
+            request,
+            tools,
+            resources,
+            resource_templates = resourceTemplates,
+            prompts,
+            instructions,
+            server_name = serverName,
+            server_version = serverVersion,
+        });
     internal JsonElement ServerDispatchRaw(string request, string? serverName = null, string? serverVersion = null)
     {
         var payload = new Dictionary<string, object?> { ["request"] = request };
@@ -126,6 +126,21 @@ public sealed class McpProtocol
         if (serverName is not null) request["server_name"] = serverName;
         if (resourceUri is not null) request["resource_uri"] = resourceUri;
         if (promptDescription is not null) request["prompt_description"] = promptDescription;
+        if (serverVersion is not null) request["server_version"] = serverVersion;
+        return _client.Call("mcp.server.complete_result", request);
+    }
+    internal JsonElement CompleteCallback(JsonElement action, JsonElement result, bool callbackError,
+        string? callbackErrorMessage = null, string? serverName = null, string? serverVersion = null)
+    {
+        var request = new Dictionary<string, object?>
+        {
+            ["id"] = action.GetProperty("id"),
+            ["result"] = result,
+            ["action"] = action,
+            ["callback_error"] = callbackError,
+            ["callback_error_message"] = callbackErrorMessage ?? string.Empty,
+        };
+        if (serverName is not null) request["server_name"] = serverName;
         if (serverVersion is not null) request["server_version"] = serverVersion;
         return _client.Call("mcp.server.complete_result", request);
     }

@@ -1,13 +1,6 @@
 import copy, json
 
 
-def _tc(fn, hdl=lambda _e: None, exc=BaseException):
-    try:
-        return fn()
-    except exc as e:
-        return hdl(e)
-
-
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field
 from enum import Enum
@@ -22,16 +15,20 @@ current_agent_depth: ContextVar[int] = ContextVar("current_agent_depth", default
 current_agent_chain: ContextVar[tuple[str, ...]] = ContextVar(
     "current_agent_chain", default=()
 )
-parse_traceparent = lambda value: _ish_core.parse_traceparent_py(value)
-format_traceparent = lambda trace_id, parent_id, trace_flags="01": (
-    _ish_core.format_traceparent_py(trace_id, parent_id, trace_flags)
-)
-parse_trace_context = lambda traceparent, tracestate=None: (
-    _ish_core.parse_trace_context_py(traceparent, tracestate)
-)
-derive_child_trace_context = lambda traceparent, child_span_id, tracestate=None: (
-    _ish_core.derive_child_trace_context_py(traceparent, child_span_id, tracestate)
-)
+def parse_traceparent(value):
+    return _ish_core.parse_traceparent_py(value)
+
+
+def format_traceparent(trace_id, parent_id, trace_flags="01"):
+    return _ish_core.format_traceparent_py(trace_id, parent_id, trace_flags)
+
+
+def parse_trace_context(traceparent, tracestate=None):
+    return _ish_core.parse_trace_context_py(traceparent, tracestate)
+
+
+def derive_child_trace_context(traceparent, child_span_id, tracestate=None):
+    return _ish_core.derive_child_trace_context_py(traceparent, child_span_id, tracestate)
 
 
 class EntityType(str, Enum):
@@ -45,20 +42,26 @@ class EntityType(str, Enum):
 
 
 class _BaseTypeMixin:
-    model_dump = lambda self, mode="python", exclude_none=False: (
-        (d := asdict(self)),
-        {k: v for k, v in d.items() if v is not None} if exclude_none else d,
-    )[-1]
-    model_dump_json = lambda self, *args, **kwargs: json.dumps(
-        self.model_dump(), default=str
-    )
-    model_copy = lambda self, update=None: (
-        (c := copy.copy(self)),
-        [setattr(c, k, v) for k, v in (update or {}).items()],
-        c,
-    )[-1]
-    dict = lambda self, *args, **kwargs: self.model_dump(*args, **kwargs)
-    get = lambda self, key, default=None: getattr(self, key, default)
+    def model_dump(self, mode="python", exclude_none=False):
+        value = asdict(self)
+        if exclude_none:
+            return {key: item for key, item in value.items() if item is not None}
+        return value
+
+    def model_dump_json(self, *args, **kwargs):
+        return json.dumps(self.model_dump(), default=str)
+
+    def model_copy(self, update=None):
+        copied = copy.copy(self)
+        for key, value in (update or {}).items():
+            setattr(copied, key, value)
+        return copied
+
+    def dict(self, *args, **kwargs):
+        return self.model_dump(*args, **kwargs)
+
+    def get(self, key, default=None):
+        return getattr(self, key, default)
 
 
 @dataclass(slots=True)
@@ -77,11 +80,11 @@ class ChatMessage(_BaseTypeMixin):
     name: Optional[str] = None
 
     def __post_init__(self):
-        self.tool_calls is not None and setattr(
-            self,
-            "tool_calls",
-            [ToolCall(**tc) if isinstance(tc, dict) else tc for tc in self.tool_calls],
-        )
+        if self.tool_calls is not None:
+            self.tool_calls = [
+                ToolCall(**call) if isinstance(call, dict) else call
+                for call in self.tool_calls
+            ]
 
 
 @dataclass(slots=True)
@@ -99,11 +102,11 @@ class ModelResponse(_BaseTypeMixin):
     reasoning_tokens: int = 0
 
     def __post_init__(self):
-        self.tool_calls and setattr(
-            self,
-            "tool_calls",
-            [ToolCall(**tc) if isinstance(tc, dict) else tc for tc in self.tool_calls],
-        )
+        if self.tool_calls:
+            self.tool_calls = [
+                ToolCall(**call) if isinstance(call, dict) else call
+                for call in self.tool_calls
+            ]
 
 
 @dataclass(slots=True)
@@ -124,10 +127,13 @@ class LifecycleContext(_BaseTypeMixin):
     def __post_init__(self):
         if isinstance(self.entity_type, str):
             self.entity_type = EntityType(self.entity_type)
-    output = property(
-        lambda self: self.output_payload,
-        lambda self, val: (setattr(self, "output_payload", val), None)[-1],
-    )
+    @property
+    def output(self):
+        return self.output_payload
+
+    @output.setter
+    def output(self, value):
+        self.output_payload = value
 
 
 @dataclass(slots=True)

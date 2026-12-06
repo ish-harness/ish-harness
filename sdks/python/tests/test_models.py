@@ -18,9 +18,6 @@ def test_agent_runtime_defaults_are_left_to_rust():
     agent = Agent()
     assert agent.max_turns is None
     assert _WrappedModel(agent.model, agent.runner)._ish_rust_model_config() == {}
-    assert _WrappedModel(
-        agent.model, agent.runner, timeout=3.5
-    )._ish_rust_model_config() == {"timeout": 3.5}
     assert "You are a helpful AI assistant." in agent._assemble_instructions()
 
 
@@ -39,10 +36,10 @@ def test_openai_compatible_model_default_matches_rust_model_default(monkeypatch)
     )
 
 
-def test_run_timeout_overrides_rust_provider_model_timeout():
+def test_run_timeout_is_forwarded_without_python_provider_policy():
     provider = OpenAICompatibleModel(model="gpt-4.1-mini", timeout=120)
-    wrapped = _WrappedModel(provider, None, timeout=7.5)
-    assert wrapped._ish_rust_model_config()["timeout"] == 7.5
+    wrapped = _WrappedModel(provider, None)
+    assert wrapped._ish_rust_model_config()["timeout"] == 120
 
     cascade = ModelCascade(
         [
@@ -50,7 +47,7 @@ def test_run_timeout_overrides_rust_provider_model_timeout():
             AnthropicModel(model="claude-3-5-sonnet", timeout=120),
         ]
     )
-    cascade_config = _WrappedModel(cascade, None, timeout=4)._ish_rust_model_config()
+    cascade_config = _WrappedModel(cascade, None)._ish_rust_model_config()
     assert [item["timeout"] for item in cascade_config["providers"]] == [120, 120]
 
 

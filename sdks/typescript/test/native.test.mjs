@@ -21,6 +21,7 @@ import {
   A2ARouter,
   AGUIEvent,
   Agent,
+  AgentHttpServer,
   HostSubagent,
   AgentsMdMemory,
   ApprovalRequiredError,
@@ -311,7 +312,7 @@ test("TypeScript leaves OTel and secret-masker defaults to Rust", () => {
   const calls = [];
   const client = {
     invoke(operation, payload) {
-      calls.push({ operation, payload });
+      calls.push({ operation, payload: JSON.parse(JSON.stringify(payload)) });
       if (operation === "security.masker.create") return { handle: "masker-test" };
       if (operation === "otel.exporter.create") {
         return { handle: "exporter-test", endpoint: "http://localhost:4318/v1/traces", headers: {} };
@@ -322,6 +323,7 @@ test("TypeScript leaves OTel and secret-masker defaults to Rust", () => {
   new SecretMasker(client, ["secret"]);
   new OTelInterceptor(client);
   buildOtlpSpan(client, { traceId: "trace-test", spanId: "span-test" });
+  new OTelInterceptor(client, { exportTimeoutMs: 2500 });
   assert.deepEqual(calls[0], {
     operation: "security.masker.create",
     payload: { known_secrets: ["secret"] },
@@ -330,6 +332,10 @@ test("TypeScript leaves OTel and secret-masker defaults to Rust", () => {
   assert.deepEqual(calls[2], {
     operation: "otel.build_span",
     payload: { trace_id: "trace-test", span_id: "span-test" },
+  });
+  assert.deepEqual(calls[3], {
+    operation: "otel.exporter.create",
+    payload: { export_timeout_ms: 2500 },
   });
 });
 
@@ -5483,6 +5489,55 @@ test("HttpServerPolicy exposes shared Rust bind and request security checks", ()
   }
 });
 
+test("AgentHttpServer delegates health routing and response formatting to Rust", async () => {
+  const ish = new IshClient();
+  const server = new AgentHttpServer(ish, {
+    name: "test-agent",
+    run: async () => ({ content: "unused" }),
+  }, { host: "127.0.0.1", port: 0, maxBodyBytes: 4 });
+  try {
+    const address = await server.start();
+    const response = await fetch(`http://${address.host}:${address.port}/health`);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("content-type"), "application/json; charset=utf-8");
+    assert.deepEqual(await response.json(), { status: "ok" });
+    const tooLarge = await fetch(`http://${address.host}:${address.port}/run`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: "12345",
+    });
+    assert.equal(tooLarge.status, 413);
+    assert.deepEqual(await tooLarge.json(), { error: "Request body too large" });
+  } finally {
+    await server.stop();
+    ish.close();
+  }
+});
+
+test("AgentHttpServer uses Rust's approval response plan for approval signals", async () => {
+  const ish = new IshClient();
+  const server = new AgentHttpServer(ish, {
+    name: "approval-agent",
+    run: async () => {
+      throw new ApprovalRequiredError("review needed", {
+        id: "call-1", name: "write_file", arguments: { path: "note.txt" },
+      }, "snapshot-1");
+    },
+  }, { host: "127.0.0.1", port: 0, publicBaseUrl: "https://agent.example" });
+  try {
+    const address = await server.start();
+    const response = await fetch(`http://${address.host}:${address.port}/run`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ prompt: "write a note" }),
+    });
+    assert.equal(response.status, 202);
+    const payload = await response.json();
+    assert.equal(payload.snapshot_id, "snapshot-1");
+    assert.equal(payload.resume_url, "https://agent.example/v1/approvals/snapshot-1");
+  } finally {
+    await server.stop();
+    ish.close();
+  }
+});
+
 test("EventBus uses Rust MQTT topic grammar for subscriptions", () => {
   const ish = new IshClient();
   const bus = new EventBus(ish, "mqtt");
@@ -5524,7 +5579,7 @@ test("Sandbox leaves process timeout defaults and validation to Rust", () => {
   const calls = [];
   const client = {
     invoke(operation, payload) {
-      calls.push({ operation, payload });
+      calls.push({ operation, payload: JSON.parse(JSON.stringify(payload)) });
       return operation === "sandbox.create"
         ? { handle: "sandbox-test" }
         : { stdout: "", stderr: "", exit_code: 0, timed_out: false };
@@ -6073,7 +6128,7 @@ test("RemoteAgent forwards the original URL and leaves absent timeouts to Rust",
   const client = {
     invoke(operation, payload) {
       assert.equal(operation, "remote_agent.run");
-      requests.push(payload);
+      requests.push(JSON.parse(JSON.stringify(payload)));
       return { result: { content: "done" } };
     },
   };

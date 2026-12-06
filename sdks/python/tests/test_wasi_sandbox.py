@@ -1,4 +1,3 @@
-import base64
 import pytest
 
 
@@ -78,33 +77,32 @@ def test_rust_wasi_runner_uses_runtime_isolation_when_profile_is_omitted():
     assert result["stderr"] == b""
 
 
-def test_wasi_wrapper_omits_unset_options_for_rust_defaults(monkeypatch):
-    import json
+def test_wasi_wrapper_forwards_inputs_to_rust_binding(monkeypatch):
     from ish.integrations import sandbox
 
-    requests = []
+    calls = []
 
-    def invoke(operation, payload):
-        requests.append((operation, json.loads(payload)))
-        return json.dumps({
-            "ok": True,
-            "data": {
-                "exit_code": 0,
-                "timed_out": False,
-                "output_truncated": False,
-                "stdout_b64": "",
-                "stderr_b64": "",
-            },
-        })
+    def invoke(module, **options):
+        calls.append((module, options))
+        return {"exit_code": 0, "stdout": b"", "stderr": b""}
 
-    monkeypatch.setattr(sandbox._ish_core, "ish_invoke_json_py", invoke)
-    sandbox.run_wasi_module(EMPTY_WASI_COMMAND)
-
-    operation, request = requests[0]
-    assert operation == "sandbox.wasm.execute"
-    assert request == {
-        "module_b64": base64.b64encode(EMPTY_WASI_COMMAND).decode("ascii")
+    monkeypatch.setattr(sandbox._ish_core, "run_wasi_module_py", invoke)
+    assert sandbox.run_wasi_module(EMPTY_WASI_COMMAND) == {
+        "exit_code": 0,
+        "stdout": b"",
+        "stderr": b"",
     }
+
+    assert calls == [(
+        EMPTY_WASI_COMMAND,
+        {
+            "profile": None,
+            "args": None,
+            "env": None,
+            "stdin": b"",
+            "fuel_limit": None,
+        },
+    )]
 
 
 def test_rust_wasi_runner_rejects_invalid_module_and_host_code():

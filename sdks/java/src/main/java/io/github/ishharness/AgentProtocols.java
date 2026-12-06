@@ -75,6 +75,12 @@ public final class AgentProtocols {
       endpoints.put(name, handler);
     }
 
+    public boolean unregisterEndpoint(String name) {
+      JsonNode result = invoke("a2a.endpoint.unregister", Map.of("handle", handle, "name", name));
+      endpoints.remove(name);
+      return result.path("removed").asBoolean();
+    }
+
         /**
      * Creates a validated A2A message and assigns a correlation identifier when omitted.
      *
@@ -95,6 +101,11 @@ public final class AgentProtocols {
       args.put("payload", payload);
       if (correlationId != null) args.put("correlation_id", correlationId);
       return invoke("a2a.message.create", args).path("message").deepCopy();
+    }
+
+    public boolean appendMessage(JsonNode message) {
+      return invoke("a2a.message.append", Map.of("handle", handle, "message", message))
+          .path("appended").asBoolean();
     }
 
         /**

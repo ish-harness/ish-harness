@@ -29,6 +29,54 @@ def _rust_operation(operation: str, payload: dict[str, Any]) -> dict[str, Any]:
     return envelope["data"]
 
 
+class ApprovalResumeSupport:
+    """Typed thin access to Rust approval resume operations."""
+
+    def __init__(self, persistence_handle: str):
+        self.persistence_handle = persistence_handle
+
+    def begin(self, snapshot_id: str, **options: Any) -> dict[str, Any]:
+        return _rust_operation("approval.resume.begin", {
+            "handle": self.persistence_handle, "snapshot_id": snapshot_id, **options,
+        })
+
+    def inspect(self, snapshot_id: str, **options: Any) -> dict[str, Any]:
+        return _rust_operation("approval.resume.inspect", {
+            "handle": self.persistence_handle, "snapshot_id": snapshot_id, **options,
+        })
+
+    @staticmethod
+    def history(history: list[Any], action_results: list[dict[str, Any]], **options: Any) -> dict[str, Any]:
+        return _rust_operation("approval.resume.history", {
+            "history": history, "action_results": action_results, **options,
+        })
+
+    def save_progress(self, snapshot_id: str, expected_revision: int, claim_token: str,
+                      history: list[Any], approved: Optional[bool] = None) -> dict[str, Any]:
+        payload = {
+            "handle": self.persistence_handle, "snapshot_id": snapshot_id,
+            "expected_revision": expected_revision, "claim_token": claim_token,
+            "history": history,
+        }
+        if approved is not None:
+            payload["approved"] = approved
+        return _rust_operation("approval.resume.save_progress", payload)
+
+    def finish(self, snapshot_id: str, claim_token: str, status: Optional[str] = None) -> dict[str, Any]:
+        payload = {"handle": self.persistence_handle, "snapshot_id": snapshot_id,
+                   "claim_token": claim_token}
+        if status is not None:
+            payload["status"] = status
+        return _rust_operation("approval.resume.finish", payload)
+
+    def settle(self, snapshot_id: str, claim_token: str, outcome: str,
+               **details: Any) -> dict[str, Any]:
+        return _rust_operation("approval.resume.settle", {
+            "handle": self.persistence_handle, "snapshot_id": snapshot_id,
+            "claim_token": claim_token, "outcome": outcome, **details,
+        })
+
+
 def _json_default(obj: Any) -> Any:
     if hasattr(obj, "model_dump") and callable(obj.model_dump):
         return obj.model_dump()
@@ -196,13 +244,28 @@ def capture_environment_fingerprint(base_dir=None, max_files=None):
     if not response.get("ok"):
         raise ValueError(response.get("error", "Environment fingerprint failed"))
     return response["data"]
-verify_environment_integrity = lambda fingerprint, base_dir=None: {
-    k: {"expected": exp, "current": cur}
-    for k, (exp, cur) in _ish_core.verify_env_integrity_py(
+def verify_environment_integrity(fingerprint, base_dir=None):
+    return _ish_core.verify_env_integrity_py(
         fingerprint.get("file_hashes", {}),
         str(Path(base_dir) if base_dir else Path.cwd()),
-    ).items()
-}
+    )
+
+
+def _serialize_tool_calls(tool_calls: Any) -> Optional[str]:
+    if not tool_calls:
+        return None
+    return json.dumps([
+        c.model_dump() if hasattr(c, "model_dump") else getattr(c, "__dict__", c)
+        for c in tool_calls
+    ])
+
+
+def _dump_optional_finite_json(value: Any, label: str) -> Optional[str]:
+    return _dump_finite_json(value, label) if value is not None else None
+
+
+def _span_entity_type(et: Any) -> str:
+    return et.value if hasattr(et, "value") else str(et).lower()
 
 
 class SQLiteLogger:
@@ -301,48 +364,27 @@ class SQLiteLogger:
             ) from exc
         return json.loads(self._native.save_claimed_eval_run(run_id, artifact_json))
 
-    get_eval_run = lambda self, run_id: (
-        json.loads(p) if (p := self._native.get_eval_run(run_id)) is not None else None
-    )
-    list_eval_runs = lambda self, limit=100: json.loads(
-        self._native.list_eval_runs(limit)
-    )
-    _record_commit_latency = lambda self, elapsed_ms: self._native.record_commit_latency(
-        elapsed_ms
-    )
-    traces = property(
-        lambda self: {
-            r[0]: {
-                "trace_id": r[0],
-                "agent_name": r[1],
-                "status": r[2],
-                "input_prompt": r[3],
-                "start_time": r[4],
-                "end_time": r[5],
-            }
-            for r in self._native.list_traces()
-        }
-    )
-    spans = property(
-        lambda self: {
-            trace_id: self._map_spans_with_parents(rows)
-            for trace_id, rows in self._native.list_spans_by_trace()
-        }
-    )
-    _spans = property(lambda self: self.spans)
-    _map_row = lambda self, r: {
-        "snapshot_id": r[0],
-        "workflow_id": r[1],
-        "step_name": r[2],
-        "step_key": r[3],
-        "status": r[4],
-        "input": json.loads(r[5]) if r[5] else None,
-        "output": json.loads(r[6]) if r[6] else None,
-        "error": r[7],
-        "duration_ms": r[8],
-    }
-    initialize = lambda self: _c((None, None)[-1])
-    flush = lambda self: _c(self._native.flush())
+    def get_eval_run(self, run_id):
+        return json.loads(p) if (p := self._native.get_eval_run(run_id)) is not None else None
+    def list_eval_runs(self, limit=100):
+        return json.loads(self._native.list_eval_runs(limit))
+    def _record_commit_latency(self, elapsed_ms):
+        return self._native.record_commit_latency(elapsed_ms)
+    @property
+    def traces(self):
+        return {r[0]: {'trace_id': r[0], 'agent_name': r[1], 'status': r[2], 'input_prompt': r[3], 'start_time': r[4], 'end_time': r[5]} for r in self._native.list_traces()}
+    @property
+    def spans(self):
+        return {trace_id: self._map_spans_with_parents(rows) for (trace_id, rows) in self._native.list_spans_by_trace()}
+    @property
+    def _spans(self):
+        return self.spans
+    def _map_row(self, r):
+        return {'snapshot_id': r[0], 'workflow_id': r[1], 'step_name': r[2], 'step_key': r[3], 'status': r[4], 'input': json.loads(r[5]) if r[5] else None, 'output': json.loads(r[6]) if r[6] else None, 'error': r[7], 'duration_ms': r[8]}
+    def initialize(self):
+        return _c()
+    def flush(self):
+        return _c(self._native.flush())
 
     async def close(self) -> None:
         if self._closed:
@@ -370,33 +412,19 @@ class SQLiteLogger:
             ) from exc
         return json.loads(self._native.claim_irreversible_intent(intent_json))
 
-    await_durable_ack = lambda self, seq, timeout_ms=None: _c(
-        (self._native.await_durable_ack(seq, timeout_ms), None)[-1]
-    )
-    ring_buffer_stats = lambda self: self._native.ring_buffer_stats()
-    persist_intent = (
-        lambda self, intent_id, step_id, idempotency_key, tool_name, arguments_json, capability_tier="StableIdempotency": (
-            _c(
-                self._native.persist_intent(
-                    intent_id,
-                    step_id,
-                    idempotency_key,
-                    tool_name,
-                    arguments_json,
-                    capability_tier,
-                )
-            )
-        )
-    )
-    update_intent_status = (
-        lambda self, intent_id, status, result_json=None, error=None: _c(
-            self._native.update_intent_status(intent_id, status, result_json, error)
-        )
-    )
-    get_intent = lambda self, intent_id: _c(self._native.get_intent(intent_id))
-    get_intent_by_idempotency_key = lambda self, key: _c(
-        self._native.get_intent_by_idempotency_key(key)
-    )
+    def await_durable_ack(self, seq, timeout_ms=None):
+        self._native.await_durable_ack(seq, timeout_ms)
+        return _c()
+    def ring_buffer_stats(self):
+        return self._native.ring_buffer_stats()
+    def persist_intent(self, intent_id, step_id, idempotency_key, tool_name, arguments_json, capability_tier='StableIdempotency'):
+        return _c(self._native.persist_intent(intent_id, step_id, idempotency_key, tool_name, arguments_json, capability_tier))
+    def update_intent_status(self, intent_id, status, result_json=None, error=None):
+        return _c(self._native.update_intent_status(intent_id, status, result_json, error))
+    def get_intent(self, intent_id):
+        return _c(self._native.get_intent(intent_id))
+    def get_intent_by_idempotency_key(self, key):
+        return _c(self._native.get_intent_by_idempotency_key(key))
 
     def execute_transactional_side_effect_sync(
         self,
@@ -549,107 +577,46 @@ class SQLiteLogger:
         )
         return _c()
 
-    save_snapshot_claimed = (
-        lambda self, snapshot_id, expected_revision, claim_token, updated_at=None, snapshot_data=None, **kwargs: _c(
-            (
-                (revision := self._native.save_snapshot_claimed(
-                    snapshot_id,
-                    expected_revision,
-                    claim_token,
-                    _dump_finite_json(
-                        _snapshot_payload(snapshot_data, kwargs), "Snapshot payload"
-                    ),
-                    updated_at,
-                )),
-                {"saved": revision is not None, "revision": revision},
-            )[-1]
+    def save_snapshot_claimed(self, snapshot_id, expected_revision, claim_token, updated_at=None, snapshot_data=None, **kwargs):
+        payload_json = _dump_finite_json(
+            _snapshot_payload(snapshot_data, kwargs), "Snapshot payload"
         )
-    )
-    get_snapshot = lambda self, snapshot_id: _c(
-        json.loads(raw) if (raw := self._native.get_snapshot(snapshot_id)) else None
-    )
-    get_snapshot_with_revision = lambda self, snapshot_id: _c(
-        (json.loads(v[0]), v[1])
-        if (v := self._native.get_snapshot_with_revision(snapshot_id))
-        else None
-    )
-    claim_approval_resume = lambda self, snapshot_id, expected_revision, claim_token: (
-        _c(
-            self._native.claim_approval_resume(
-                snapshot_id, expected_revision, claim_token
-            )
+        revision = self._native.save_snapshot_claimed(
+            snapshot_id, expected_revision, claim_token, payload_json, updated_at
         )
-    )
-    finish_approval_resume = lambda self, snapshot_id, claim_token, status: _c(
-        self._native.finish_approval_resume(snapshot_id, claim_token, status)
-    )
-    get_approval_resume_claim = lambda self, snapshot_id: _c(
-        {"status": v[0], "updated_at": v[1]}
-        if (v := self._native.get_approval_resume_claim(snapshot_id))
-        else None
-    )
-    reconcile_approval_resume = (
-        lambda self, snapshot_id, resolution, process_stopped=False, safe_to_retry=False: (
-            _c(
-                self._native.reconcile_approval_resume(
-                    snapshot_id, resolution, process_stopped, safe_to_retry
+        return _c({"saved": revision is not None, "revision": revision})
+    def get_snapshot(self, snapshot_id):
+        return _c(json.loads(raw) if (raw := self._native.get_snapshot(snapshot_id)) else None)
+    def get_snapshot_with_revision(self, snapshot_id):
+        return _c((json.loads(v[0]), v[1]) if (v := self._native.get_snapshot_with_revision(snapshot_id)) else None)
+    def claim_approval_resume(self, snapshot_id, expected_revision, claim_token):
+        return _c(self._native.claim_approval_resume(snapshot_id, expected_revision, claim_token))
+    def finish_approval_resume(self, snapshot_id, claim_token, status):
+        return _c(self._native.finish_approval_resume(snapshot_id, claim_token, status))
+    def get_approval_resume_claim(self, snapshot_id):
+        return _c({'status': v[0], 'updated_at': v[1]} if (v := self._native.get_approval_resume_claim(snapshot_id)) else None)
+    def reconcile_approval_resume(self, snapshot_id, resolution, process_stopped=False, safe_to_retry=False):
+        return _c(self._native.reconcile_approval_resume(snapshot_id, resolution, process_stopped, safe_to_retry))
+    def save_session_message(self, session_id, role, content=None, tool_calls=None, tool_call_id=None, name=None, created_at=None):
+        self._native.save_session_message(
+            session_id, role, content, _serialize_tool_calls(tool_calls), tool_call_id, name, created_at
+        )
+        return _c()
+    def get_session_history(self, session_id):
+        from ish.primitives.types import ChatMessage
+
+        messages = []
+        for row in self._native.get_session_messages(session_id):
+            messages.append(
+                ChatMessage(
+                    role=row[0],
+                    content=row[1],
+                    tool_calls=json.loads(row[2]) if row[2] else None,
+                    tool_call_id=row[3],
+                    name=row[4],
                 )
             )
-        )
-    )
-    save_session_message = (
-        lambda self, session_id, role, content=None, tool_calls=None, tool_call_id=None, name=None, created_at=None: (
-            _c(
-                (
-                    (
-                        tc_json := (
-                            json.dumps(
-                                [
-                                    tc.model_dump()
-                                    if hasattr(tc, "model_dump")
-                                    else tc.__dict__
-                                    if hasattr(tc, "__dict__")
-                                    else tc
-                                    for tc in tool_calls
-                                ]
-                            )
-                            if tool_calls
-                            else None
-                        )
-                    ),
-                    self._native.save_session_message(
-                        session_id,
-                        role,
-                        content,
-                        tc_json,
-                        tool_call_id,
-                        name,
-                        created_at,
-                    ),
-                    None,
-                )[-1]
-            )
-        )
-    )
-    get_session_history = lambda self, session_id: _c(
-        (
-            (
-                cm := __import__(
-                    "ish.primitives.types", fromlist=["ChatMessage"]
-                ).ChatMessage
-            ),
-            [
-                cm(
-                    role=r[0],
-                    content=r[1],
-                    tool_calls=json.loads(r[2]) if r[2] else None,
-                    tool_call_id=r[3],
-                    name=r[4],
-                )
-                for r in self._native.get_session_messages(session_id)
-            ],
-        )[-1]
-    )
+        return _c(messages)
 
     async def log_span(self, ctx: Any) -> None:
         tid, et, out_val = (
@@ -657,15 +624,13 @@ class SQLiteLogger:
             getattr(ctx, "entity_type", "model"),
             getattr(ctx, "output_payload", None),
         )
-        output_json = (
-            _dump_finite_json(out_val, "Span output") if out_val is not None else None
-        )
+        output_json = _dump_optional_finite_json(out_val, "Span output")
         try:
             self._native.log_span(
                 getattr(ctx, "span_id", "sp_0"),
                 tid,
                 getattr(ctx, "entity_name", "entity"),
-                et.value if hasattr(et, "value") else str(et).lower(),
+                _span_entity_type(et),
                 output_json,
                 getattr(ctx, "duration_ms", 0.0) or 0.0,
                 getattr(ctx, "parent_span_id", None),
@@ -693,49 +658,16 @@ class SQLiteLogger:
         )
         return _c()
 
-    get_step_result = lambda self, workflow_id, step_name, step_key=None: _c(
-        self._map_row(r)
-        if (r := self._native.get_step_result(workflow_id, step_name, step_key))
-        else None
-    )
-    get_step_snapshot = lambda self, snapshot_id: _c(
-        self._map_row(r) if (r := self._native.get_step_snapshot(snapshot_id)) else None
-    )
-    get_workflow_steps = lambda self, workflow_id: _c(
-        [self._map_row(r) for r in self._native.get_workflow_steps(workflow_id)]
-    )
-    get_workflow_execution_claims = lambda self, workflow_id: _c(
-        [
-            {
-                "workflow_id": r[0],
-                "step_name": r[1],
-                "step_key": r[2],
-                "input": json.loads(r[3]),
-                "status": r[4],
-                "output": json.loads(r[5]) if r[5] else None,
-                "error": r[6],
-                "updated_at": r[7],
-            }
-            for r in self._native.get_workflow_step_claims(workflow_id)
-        ]
-    )
-    reconcile_workflow_execution_claim = (
-        lambda self, workflow_id, step_name, step_key, resolution, output=None, process_stopped=False, safe_to_retry=False: (
-            _c(
-                self._native.reconcile_workflow_step_claim(
-                    workflow_id,
-                    step_name,
-                    step_key,
-                    resolution,
-                    _dump_finite_json(output, "Workflow claim output")
-                    if resolution == "completed"
-                    else None,
-                    process_stopped,
-                    safe_to_retry,
-                )
-            )
-        )
-    )
+    def get_step_result(self, workflow_id, step_name, step_key=None):
+        return _c(self._map_row(r) if (r := self._native.get_step_result(workflow_id, step_name, step_key)) else None)
+    def get_step_snapshot(self, snapshot_id):
+        return _c(self._map_row(r) if (r := self._native.get_step_snapshot(snapshot_id)) else None)
+    def get_workflow_steps(self, workflow_id):
+        return _c([self._map_row(r) for r in self._native.get_workflow_steps(workflow_id)])
+    def get_workflow_execution_claims(self, workflow_id):
+        return _c([{'workflow_id': r[0], 'step_name': r[1], 'step_key': r[2], 'input': json.loads(r[3]), 'status': r[4], 'output': json.loads(r[5]) if r[5] else None, 'error': r[6], 'updated_at': r[7]} for r in self._native.get_workflow_step_claims(workflow_id)])
+    def reconcile_workflow_execution_claim(self, workflow_id, step_name, step_key, resolution, output=None, process_stopped=False, safe_to_retry=False):
+        return _c(self._native.reconcile_workflow_step_claim(workflow_id, step_name, step_key, resolution, _dump_finite_json(output, 'Workflow claim output') if resolution == 'completed' else None, process_stopped, safe_to_retry))
 
     def list_workflows(self, limit: int = 100):
         return _c(
@@ -764,38 +696,12 @@ class SQLiteLogger:
             ]
         )
 
-    _map_spans_with_parents = lambda self, rows: [
-        {
-            "span_id": r[0],
-            "trace_id": r[1],
-            "parent_span_id": r[2],
-            "entity_name": r[3],
-            "entity_type": r[4],
-            "status": "completed",
-            "output_json": r[5],
-            "duration_ms": r[6],
-        }
-        for r in rows
-    ]
-    _list_spans_sync = lambda self, trace_id: (
-        self._map_spans_with_parents(detailed(trace_id))
-        if callable(
-            (detailed := getattr(self._native, "list_spans_with_parents", None))
-        )
-        else [
-            {
-                "span_id": r[0],
-                "trace_id": r[1],
-                "entity_name": r[2],
-                "entity_type": r[3],
-                "status": "completed",
-                "output_json": r[4],
-                "duration_ms": r[5],
-            }
-            for r in self._native.list_spans(trace_id)
-        ]
-    )
-    list_spans = lambda self, trace_id: _c(self._list_spans_sync(trace_id))
+    def _map_spans_with_parents(self, rows):
+        return [{'span_id': r[0], 'trace_id': r[1], 'parent_span_id': r[2], 'entity_name': r[3], 'entity_type': r[4], 'status': 'completed', 'output_json': r[5], 'duration_ms': r[6]} for r in rows]
+    def _list_spans_sync(self, trace_id):
+        return self._map_spans_with_parents(detailed(trace_id)) if callable((detailed := getattr(self._native, 'list_spans_with_parents', None))) else [{'span_id': r[0], 'trace_id': r[1], 'entity_name': r[2], 'entity_type': r[3], 'status': 'completed', 'output_json': r[4], 'duration_ms': r[5]} for r in self._native.list_spans(trace_id)]
+    def list_spans(self, trace_id):
+        return _c(self._list_spans_sync(trace_id))
 
 
 class RunnerCheckpointStore:

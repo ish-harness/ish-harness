@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "ish-harness"
-version = "0.1.1"
+version = "0.1.2"
 description = "Isolated State Harness: A lightweight agent runtime with built-in SQLite persistence and zero graph overhead."
 readme = "README.md"
 requires-python = ">=3.11"

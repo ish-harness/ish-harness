@@ -13,12 +13,14 @@ consumer only needs the Java dependency and JDK 25+; no Rust toolchain or
 separate native download is needed.
 
 ```java
-import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.ishharness.Agent;
 import io.github.ishharness.IshClient;
 
-try (IshClient ish = IshClient.load()) {
-    var request = new ObjectMapper().createObjectNode().put("text", "hello");
-    var result = ish.invoke("crypto.sha256", request);
+try (IshClient ish = IshClient.load();
+     IshClient.AgentRequest request = new IshClient.AgentRequest("Say hello in one sentence.")
+         .model("gpt-4o-mini");
+     Agent agent = new Agent(ish, request)) {
+    System.out.println(agent.run().path("content").asText());
 }
 ```
 
@@ -76,14 +78,23 @@ Linux or Windows. Native access may require
 ## API sketch
 
 ```java
+import com.fasterxml.jackson.databind.JsonNode;
+import io.github.ishharness.Agent;
+import io.github.ishharness.IshClient;
+import java.nio.file.Path;
+
 try (IshClient ish = new IshClient(Path.of("target/release/libish_core.dylib"))) {
-    var request = new IshClient.AgentRequest(
-            "gpt-4o-mini", "You are a helpful assistant.", "Say hello.")
-            .provider("openai_chat")
-            .maxTurns(8);
-    JsonNode result = ish.runAgent(request);
+    try (Agent agent = new Agent(
+            ish,
+            new IshClient.AgentRequest("Say hello.")
+                .model("gpt-4o-mini"))) {
+        JsonNode result = agent.run("Say hello.");
+    }
 }
 ```
+
+`Agent` is a reusable thin facade; `IshClient` sends the request plan and run
+to Rust. The facade owns no native handle, so `close()` is a no-op.
 
 `ModelCascade` builds the ordered provider list for the Rust model fallback
 runtime; pass it to `AgentRequest.modelCascade(...)`. Configure fallback

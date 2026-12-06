@@ -1,7 +1,161 @@
+use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
+use base64::Engine;
 use ish_core::sandbox::LocalSandbox as CoreLocalSandbox;
 use ish_core::sandbox::ProcessLimits;
 use pyo3::prelude::*;
+use pyo3::types::{PyBytes, PyDict};
+use serde_json::{Map, Value};
 use std::time::Duration;
+
+fn wasi_request(
+    module: &[u8],
+    profile: Option<Value>,
+    args: Option<Value>,
+    env: Option<Value>,
+    stdin: &[u8],
+    fuel_limit: Option<u64>,
+) -> Value {
+    let mut request = Map::from_iter([(
+        "module_b64".to_string(),
+        Value::String(BASE64_STANDARD.encode(module)),
+    )]);
+    if let Some(args) = args {
+        request.insert("args".into(), args);
+    }
+    if let Some(env) = env {
+        request.insert("env".into(), env);
+    }
+    if !stdin.is_empty() {
+        request.insert(
+            "stdin_b64".into(),
+            Value::String(BASE64_STANDARD.encode(stdin)),
+        );
+    }
+    if let Some(fuel_limit) = fuel_limit {
+        request.insert("fuel_limit".into(), Value::from(fuel_limit));
+    }
+    if let Some(profile) = profile {
+        request.insert("profile".into(), profile);
+    }
+    Value::Object(request)
+}
+
+fn optional_python_json(value: Option<&Bound<'_, PyAny>>) -> PyResult<Option<Value>> {
+    Ok(value
+        .filter(|value| !value.is_none())
+        .map(pythonize::depythonize)
+        .transpose()?)
+}
+
+#[pyfunction]
+#[pyo3(signature = (module, *, profile=None, args=None, env=None, stdin=None, fuel_limit=None))]
+pub fn run_wasi_module_py<'py>(
+    py: Python<'py>,
+    module: &Bound<'py, PyAny>,
+    profile: Option<&Bound<'py, PyAny>>,
+    args: Option<&Bound<'py, PyAny>>,
+    env: Option<&Bound<'py, PyAny>>,
+    stdin: Option<&Bound<'py, PyAny>>,
+    fuel_limit: Option<u64>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let module = module.extract::<Vec<u8>>()?;
+    let stdin = stdin
+        .map(|value| value.extract::<Vec<u8>>())
+        .transpose()?
+        .unwrap_or_default();
+    let request = wasi_request(
+        &module,
+        optional_python_json(profile)?,
+        optional_python_json(args)?,
+        optional_python_json(env)?,
+        &stdin,
+        fuel_limit,
+    );
+    let request_json = serde_json::to_string(&request)
+        .map_err(|error| pyo3::exceptions::PyValueError::new_err(error.to_string()))?;
+    let response = ish_core::ffi::ish_invoke_json("sandbox.wasm.execute", &request_json);
+    let mut envelope: Value = serde_json::from_str(&response)
+        .map_err(|error| pyo3::exceptions::PyRuntimeError::new_err(error.to_string()))?;
+    if envelope.get("ok").and_then(Value::as_bool) != Some(true) {
+        return Err(pyo3::exceptions::PyValueError::new_err(
+            envelope
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("Rust WASI execution failed")
+                .to_string(),
+        ));
+    }
+    let data = envelope
+        .get_mut("data")
+        .and_then(Value::as_object_mut)
+        .ok_or_else(|| {
+            pyo3::exceptions::PyRuntimeError::new_err("Rust WASI response omitted data")
+        })?;
+    let stdout = decode_wasi_output(data, "stdout_b64")?;
+    let stderr = decode_wasi_output(data, "stderr_b64")?;
+    let result = PyDict::new(py);
+    for (key, value) in data.iter() {
+        let converted = pythonize::pythonize(py, value)?;
+        result.set_item(key, converted)?;
+    }
+    result.set_item("stdout", PyBytes::new(py, &stdout))?;
+    result.set_item("stderr", PyBytes::new(py, &stderr))?;
+    Ok(result.into_any())
+}
+
+fn decode_wasi_output(data: &mut Map<String, Value>, key: &str) -> PyResult<Vec<u8>> {
+    let encoded = data
+        .remove(key)
+        .and_then(|value| value.as_str().map(str::to_string))
+        .ok_or_else(|| {
+            pyo3::exceptions::PyRuntimeError::new_err(format!(
+                "Rust WASI response contained invalid output encoding: missing {key}"
+            ))
+        })?;
+    BASE64_STANDARD.decode(encoded).map_err(|error| {
+        pyo3::exceptions::PyRuntimeError::new_err(format!(
+            "Rust WASI response contained invalid output encoding: {error}"
+        ))
+    })
+}
+
+#[cfg(test)]
+mod wasi_binding_tests {
+    use super::wasi_request;
+    use serde_json::json;
+
+    #[test]
+    fn wasi_request_omits_unset_options_and_empty_stdin() {
+        assert_eq!(
+            wasi_request(b"wasm", None, None, None, b"", None),
+            json!({
+                "module_b64": "d2FzbQ=="
+            })
+        );
+    }
+
+    #[test]
+    fn wasi_request_preserves_explicit_empty_options() {
+        assert_eq!(
+            wasi_request(
+                b"wasm",
+                Some(json!({})),
+                Some(json!([])),
+                Some(json!({})),
+                b"input",
+                Some(0)
+            ),
+            json!({
+                "module_b64": "d2FzbQ==",
+                "stdin_b64": "aW5wdXQ=",
+                "profile": {},
+                "args": [],
+                "env": {},
+                "fuel_limit": 0
+            })
+        );
+    }
+}
 
 // 12. NativeSandbox
 #[pyclass(name = "NativeSandbox")]

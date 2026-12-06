@@ -1,18 +1,6 @@
 import asyncio, json, urllib.parse
 
 
-def _tc(fn, hdl=lambda _e: None, exc=BaseException):
-    try:
-        return fn()
-    except exc as e:
-        return hdl(e)
-
-
-def _w(cm, fn):
-    with cm:
-        return fn()
-
-
 from typing import Any, Optional, TYPE_CHECKING
 from ish import _ish_core
 
@@ -170,7 +158,8 @@ class HTTPServer:
             self._handle_client, self.host, self.port
         )
         sockets = self.server.sockets or ()
-        sockets and setattr(self, "port", int(sockets[0].getsockname()[1]))
+        if sockets:
+            self.port = int(sockets[0].getsockname()[1])
 
     async def serve_forever(self) -> None:
         not self.server and await self.start()
@@ -451,6 +440,5 @@ class HTTPServer:
         )
 
 
-serve = lambda agent, host="127.0.0.1", port=8000, **kwargs: HTTPServer(
-    agent=agent, host=host, port=port, **kwargs
-)
+def serve(agent, host='127.0.0.1', port=8000, **kwargs):
+    return HTTPServer(agent=agent, host=host, port=port, **kwargs)

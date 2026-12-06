@@ -823,6 +823,24 @@ def check_call_path_records(
                                 errors.append(f"{label}: Python wrapper does not construct the recorded PyO3 class")
                             elif py_symbol != "NativeMetrics" and not re.search(rf"\b(?:self\.)?_native\.{re.escape(str(py_symbol))}\s*\(", py_callable[0]):
                                 errors.append(f"{label}: Python wrapper does not call the recorded PyO3 method {py_symbol!r}")
+            elif kind == "pyo3_free_function":
+                binding = detail.get("binding")
+                if not isinstance(binding, dict):
+                    errors.append(f"{label}: Python free-function evidence has no PyO3 binding")
+                    continue
+                binding_source = binding.get("source")
+                rust_symbol = binding.get("symbol")
+                source = detail.get("source")
+                python_symbol = detail.get("symbol")
+                if not isinstance(binding_source, str) or not (ROOT / binding_source).is_file():
+                    errors.append(f"{label}: Python free-function binding source is missing")
+                    continue
+                binding_body = rust_free_function_body(source_text(ROOT / binding_source), str(rust_symbol))
+                if binding_body is None:
+                    errors.append(f"{label}: PyO3 free function {rust_symbol!r} was not found in Rust source")
+                py_body = python_named_callable([source_text(ROOT / str(source))], str(python_symbol), str(python_symbol), None)
+                if py_body is None or not re.search(rf"_ish_core\.{re.escape(str(rust_symbol))}\s*\(", py_body[0]):
+                    errors.append(f"{label}: Python helper does not call the recorded PyO3 free function {rust_symbol!r}")
             elif kind == "pyo3_class_method":
                 binding = detail.get("binding")
                 if not isinstance(binding, dict):
@@ -917,6 +935,9 @@ def check_call_path_records(
                     leaf = core_call.rsplit("::", 1)[-1].rsplit(".", 1)[-1]
                     if not pyfunction_body or not re.search(rf"\b{re.escape(leaf)}\s*\(", pyfunction_body):
                         errors.append(f"{label}: recorded core call {core_call!r} is absent from the exact PyO3 function body")
+                operation = detail.get("operation")
+                if operation and (not pyfunction_body or json.dumps(operation)[1:-1] not in pyfunction_body):
+                    errors.append(f"{label}: mapped Rust ABI operation {operation!r} is absent from the exact PyO3 function body")
             elif kind == "python_inherited_method":
                 symbol = detail.get("symbol", "")
                 operation = detail.get("operation")
@@ -934,10 +955,15 @@ def check_call_path_records(
                     kind == "rust_bridge_with_host_callback_adapter"
                     and item.get("public_path") == "ish.primitives.workflows.DurableWorkflow.run"
                 ):
-                    workflow_body = python_named_callable(
-                        [source_text(ROOT / source)], "run", "run", "DurableWorkflow"
-                    )
-                    body = workflow_body[0] if workflow_body else ""
+                    wf_text = source_text(ROOT / source)
+                    workflow_body = python_named_callable([wf_text], "run", "run", "DurableWorkflow")
+                    graph_body = python_named_callable([wf_text], "_run_graph", "_run_graph", "DurableWorkflow")
+                    seq_body = python_named_callable([wf_text], "_run_sequence", "_run_sequence", "DurableWorkflow")
+                    body = "\n".join([
+                        workflow_body[0] if workflow_body else "",
+                        graph_body[0] if (workflow_body and "_run_graph" in workflow_body[0] and graph_body) else "",
+                        seq_body[0] if (workflow_body and "_run_sequence" in workflow_body[0] and seq_body) else "",
+                    ])
                     adapter_source = source_text(ROOT / "crates/ish-py/src/persistence_bindings.rs")
                     if not all(token in body for token in (
                         "workflow_graph_run_py", "workflow_sequence_run_py",

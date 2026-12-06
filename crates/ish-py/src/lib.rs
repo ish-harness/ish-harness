@@ -48,6 +48,7 @@ use pyo3::types::{
     PyAny, PyByteArray, PyBytes, PyCFunction, PyDict, PyFloat, PyList, PyModule, PyTuple,
 };
 use pythonize::{depythonize, pythonize};
+pub(crate) use runner_bindings::PyNativeRegisterScopes;
 use runner_bindings::{extract_structured_json_py, prepare_runner_trace_context_py};
 pub use runner_bindings::{PyCancellationToken, PyNativeRunner};
 pub use sandbox_bindings::*;
@@ -213,31 +214,6 @@ fn normalize_tool_execution_metadata_py(metadata_json: &str) -> PyResult<String>
 }
 
 #[pyfunction]
-fn mark_prompt_cacheable_py(content: &str) -> PyResult<String> {
-    serde_json::to_string(&ish_core::models::mark_prompt_cacheable(content))
-        .map_err(|error| pyo3::exceptions::PyValueError::new_err(error.to_string()))
-}
-
-#[pyfunction]
-fn requires_reasoning_effort_none_for_tools_py(_model: &str) -> bool {
-    false
-}
-
-#[pyfunction]
-#[pyo3(signature = (model_config_json=None, explicit=None))]
-fn checkpoint_execution_fingerprint_py(
-    model_config_json: Option<&str>,
-    explicit: Option<&str>,
-) -> PyResult<String> {
-    let model_config = model_config_json
-        .map(serde_json::from_str)
-        .transpose()
-        .map_err(|error| pyo3::exceptions::PyValueError::new_err(error.to_string()))?;
-    ish_core::fingerprint::checkpoint_execution_fingerprint(model_config.as_ref(), explicit)
-        .map_err(pyo3::exceptions::PyValueError::new_err)
-}
-
-#[pyfunction]
 #[pyo3(signature = (checkpoint_run_id=None, resume_checkpoint=false, execution_fingerprint=None))]
 fn validate_runner_checkpoint_controls_py(
     checkpoint_run_id: Option<&str>,
@@ -250,6 +226,39 @@ fn validate_runner_checkpoint_controls_py(
         execution_fingerprint,
     )
     .map_err(pyo3::exceptions::PyValueError::new_err)
+}
+
+#[pyfunction]
+fn validate_runner_execution_options_py(
+    worker_id: &Bound<'_, PyAny>,
+    timeout_seconds: &Bound<'_, PyAny>,
+) -> PyResult<()> {
+    let worker_id = depythonize::<serde_json::Value>(worker_id).map_err(|_| {
+        pyo3::exceptions::PyValueError::new_err("worker_id must be an integer or None")
+    })?;
+    let timeout_seconds = if timeout_seconds.is_none() {
+        None
+    } else if timeout_seconds.is_instance_of::<pyo3::types::PyBool>() {
+        return Err(pyo3::exceptions::PyValueError::new_err(
+            "timeout must be a positive finite number",
+        ));
+    } else {
+        Some(timeout_seconds.extract::<f64>().map_err(|_| {
+            pyo3::exceptions::PyValueError::new_err("timeout must be a positive finite number")
+        })?)
+    };
+    ish_core::ffi::validate_runner_execution_options(&worker_id, timeout_seconds)
+        .map_err(pyo3::exceptions::PyValueError::new_err)
+}
+
+#[pyfunction]
+fn runner_worker_id_py(worker_id: &Bound<'_, PyAny>) -> PyResult<Option<i64>> {
+    let worker_id = depythonize::<serde_json::Value>(worker_id).map_err(|_| {
+        pyo3::exceptions::PyValueError::new_err("worker_id must be an integer or None")
+    })?;
+    ish_core::ffi::validate_runner_execution_options(&worker_id, None)
+        .map_err(pyo3::exceptions::PyValueError::new_err)?;
+    Ok(worker_id.as_i64())
 }
 
 #[pyfunction]
@@ -1433,6 +1442,7 @@ fn _ish_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(workflow_sequence_run_py, m)?)?;
     m.add_function(wrap_pyfunction!(workflow_callback_step_run_py, m)?)?;
     m.add_class::<PyNativeRunner>()?;
+    m.add_class::<PyNativeRegisterScopes>()?;
     m.add_class::<PyCancellationToken>()?;
     m.add_class::<PyProviderModel>()?;
     m.add_class::<PyWorkflow>()?;
@@ -1440,6 +1450,7 @@ fn _ish_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyNativeDataPlanePolicy>()?;
     m.add_class::<PySecretMasker>()?;
     m.add_class::<PySandbox>()?;
+    m.add_function(wrap_pyfunction!(run_wasi_module_py, m)?)?;
     m.add_class::<PyBm25Index>()?;
     m.add_class::<PyLwwScratchpad>()?;
     m.add_class::<PyCycleDetector>()?;
@@ -1454,7 +1465,6 @@ fn _ish_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(sanitize_nested_data_plane_py, m)?)?;
     m.add_function(wrap_pyfunction!(find_forged_secret_path_py, m)?)?;
     m.add_function(wrap_pyfunction!(check_network_domain_py, m)?)?;
-    m.add_function(wrap_pyfunction!(parse_skill_markdown_py, m)?)?;
     m.add_function(wrap_pyfunction!(capture_env_fingerprint_py, m)?)?;
     m.add_function(wrap_pyfunction!(verify_env_integrity_py, m)?)?;
     m.add_function(wrap_pyfunction!(assemble_system_prompt_py, m)?)?;
@@ -1481,14 +1491,18 @@ fn _ish_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(validate_approved_actions_py, m)?)?;
     m.add_function(wrap_pyfunction!(validate_tool_names_py, m)?)?;
     m.add_function(wrap_pyfunction!(normalize_tool_execution_metadata_py, m)?)?;
-    m.add_function(wrap_pyfunction!(mark_prompt_cacheable_py, m)?)?;
-    m.add_function(wrap_pyfunction!(checkpoint_execution_fingerprint_py, m)?)?;
-    m.add_function(wrap_pyfunction!(validate_runner_checkpoint_controls_py, m)?)?;
-    m.add_function(wrap_pyfunction!(schema_bindings::minify_json_schema_py, m)?)?;
     m.add_function(wrap_pyfunction!(
-        requires_reasoning_effort_none_for_tools_py,
+        runner_bindings::runner_checkpoint_execution_fingerprint_py,
         m
     )?)?;
+    m.add_function(wrap_pyfunction!(
+        runner_bindings::runner_cache_identity_py,
+        m
+    )?)?;
+    m.add_function(wrap_pyfunction!(validate_runner_checkpoint_controls_py, m)?)?;
+    m.add_function(wrap_pyfunction!(validate_runner_execution_options_py, m)?)?;
+    m.add_function(wrap_pyfunction!(runner_worker_id_py, m)?)?;
+    m.add_function(wrap_pyfunction!(schema_bindings::minify_json_schema_py, m)?)?;
     m.add_function(wrap_pyfunction!(evaluate_case_assertions_py, m)?)?;
     m.add_function(wrap_pyfunction!(evaluate_case_result_py, m)?)?;
     m.add_function(wrap_pyfunction!(
@@ -1498,6 +1512,10 @@ fn _ish_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(aggregate_eval_results_py, m)?)?;
     m.add_function(wrap_pyfunction!(
         eval_bindings::aggregate_eval_results_direct,
+        m
+    )?)?;
+    m.add_function(wrap_pyfunction!(
+        eval_bindings::aggregate_eval_artifact_by_tag_direct,
         m
     )?)?;
     m.add_function(wrap_pyfunction!(evaluate_case_suite_py, m)?)?;

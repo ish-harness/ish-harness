@@ -6856,13 +6856,7 @@
         ],
         "properties": {
           "id": {},
-          "result": {
-            "type": [
-              "object",
-              "string"
-            ],
-            "description": "Host callback result. For binary resources, pass bytes as unsigned integers in 0..255 with mime_type; Rust base64-encodes them and wraps them into contents. Rust also wraps resource text and base64 blob values."
-          },
+          "result": {},
           "modern": {
             "type": "boolean"
           },
@@ -6897,6 +6891,61 @@
               "string",
               "null"
             ]
+          },
+          "action": {
+            "type": "object",
+            "required": [
+              "action",
+              "id"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "call_tool",
+                  "read_resource",
+                  "get_prompt",
+                  "complete"
+                ]
+              },
+              "id": {},
+              "name": {
+                "type": "string"
+              },
+              "callback_id": {
+                "type": "string"
+              },
+              "arguments": {
+                "type": "object"
+              },
+              "modern": {
+                "type": "boolean"
+              },
+              "output_schema": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "uri": {
+                "type": "string"
+              },
+              "prompt_description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "additionalProperties": true,
+            "description": "Optional Rust dispatch plan. When present, Rust selects the callback result normalization and response contract."
+          },
+          "callback_error": {
+            "type": "boolean",
+            "default": false
+          },
+          "callback_error_message": {
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -7813,6 +7862,11 @@
             "type": "number",
             "exclusiveMinimum": 0,
             "description": "Timeout in seconds; invalid or omitted values use the Rust default."
+          },
+          "export_timeout_ms": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "Timeout in milliseconds; Rust converts this to seconds and applies the shared upper bound."
           }
         },
         "additionalProperties": false

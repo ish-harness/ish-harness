@@ -11,7 +11,7 @@ readme = "README.md"
 
 [dependencies]
 hex.workspace = true
-ish-data-plane = { version = "0.1.1", path = "../ish-data-plane" }
+ish-data-plane = { version = "0.1.2", path = "../ish-data-plane" }
 parking_lot.workspace = true
 regex.workspace = true
 rusqlite.workspace = true

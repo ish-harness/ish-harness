@@ -95,7 +95,7 @@ its saved state. Use different namespaces for different tenants or users.
 arbitrary application variables; they receive a reduced environment. This
 reduces ambient credential exposure, but the shell can still inspect host files
 and other resources, so it is not a complete secret boundary.
-- **Orchestration, Protocols & Observability**: `SubagentSupport`, `AsyncJobStore`, `McpProtocol`, `McpServer`, `StartMcpStdioTransport`, `StartMcpHTTPTransport`, `ValidateAGUIEvent`, `FormatAGUISSE`, `HttpServerPolicy`, `EvaluationClient`, `EventBus`, `BoundedMailbox`, `DurableMailbox`, `Metrics`, `MetricsInterceptor`, and `OTelInterceptor`.
+- **Orchestration, Protocols & Observability**: `SubagentSupport`, `AsyncJobStore`, `McpProtocol`, `McpServer`, `StartMcpStdioTransport`, `StartMcpHTTPTransport`, `ValidateAGUIEvent`, `FormatAGUISSE`, `HttpServerPolicy`, `AgentHttpServer`, `A2ARouter`, `ACPServer`, `ProgressiveContext`, `ApprovalResumeSupport`, `EvaluationClient`, `EventBus`, `BoundedMailbox`, `DurableMailbox`, `Metrics`, `MetricsInterceptor`, and `OTelInterceptor`.
 
 `EventBus` exposes Rust-backed publish, subscribe, poll, history, inbox, and
 diagnostic operations. It does not register Go callback handlers or dispatch

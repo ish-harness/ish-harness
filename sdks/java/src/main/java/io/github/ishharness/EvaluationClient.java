@@ -332,17 +332,22 @@ public final class EvaluationClient {
         .asBoolean();
   }
 
-  public JsonNode saveClaimedRun(String persistenceHandle, String runId, JsonNode artifact) {
-    final String artifactJson;
+  private static String writeArtifactJson(JsonNode artifact) {
     try {
-      artifactJson = JSON.writeValueAsString(artifact);
+      return JSON.writeValueAsString(artifact);
     } catch (Exception error) {
       throw new IllegalArgumentException("Could not serialize evaluation artifact", error);
     }
+  }
+
+  public JsonNode saveClaimedRun(String persistenceHandle, String runId, JsonNode artifact) {
     JsonNode saved =
         invoke(
             "eval.run.save_claimed",
-            Map.of("handle", persistenceHandle, "run_id", runId, "artifact_json", artifactJson));
+            Map.of(
+                "handle", persistenceHandle,
+                "run_id", runId,
+                "artifact_json", writeArtifactJson(artifact)));
     try {
       return JSON.readTree(saved.path("artifact_json").asText());
     } catch (Exception error) {

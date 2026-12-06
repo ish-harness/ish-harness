@@ -2,20 +2,15 @@ from __future__ import annotations
 import json
 
 
-def _tc(fn, hdl=lambda _e: None, exc=BaseException):
-    try:
-        return fn()
-    except exc as e:
-        return hdl(e)
-
-
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional, Union
 from ish import _ish_core
 from ish.primitives.base import Tool, tool
 
-parse_skill_markdown = lambda content: _ish_core.parse_skill_markdown_py(content)
+def parse_skill_markdown(content):
+    parsed = _invoke("skills.parse_markdown", {"content": content})
+    return parsed["frontmatter"], parsed["body"]
 
 
 def _invoke(operation: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -148,7 +143,8 @@ class SkillCatalog:
             directory=Path(directory) if directory else None,
         )
 
-    get = lambda self, name: self._materialize(name)
+    def get(self, name):
+        return self._materialize(name)
 
     def list_skills(self) -> list[Skill]:
         skills = self.list()
@@ -158,7 +154,8 @@ class SkillCatalog:
             if (skill := self._materialize(name, description)) is not None
         ]
 
-    list = lambda self: [tuple(item) for item in _invoke("skills.list", {"handle": self._handle})["skills"]]
+    def list(self):
+        return [tuple(item) for item in _invoke('skills.list', {'handle': self._handle})['skills']]
 
     def search(self, query: str, limit: Optional[int] = None) -> list[Skill]:
         payload = {"handle": self._handle, "query": query}

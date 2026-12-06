@@ -23,6 +23,38 @@ public final class ApprovalResumeSupport {
     this.persistenceHandle = persistenceHandle;
   }
 
+  /** Lists persisted approval progress for a saved snapshot. */
+  public JsonNode history(JsonNode history, JsonNode actionResults, JsonNode warning, JsonNode actions) {
+    ObjectNode request = JSON.createObjectNode();
+    request.set("history", Objects.requireNonNull(history, "history"));
+    request.set("action_results", Objects.requireNonNull(actionResults, "actionResults"));
+    if (warning != null) request.set("warning", warning);
+    if (actions != null) request.set("actions", actions);
+    return client.invoke("approval.resume.history", request);
+  }
+
+  /** Inspects a saved approval snapshot and its current revision. */
+  public JsonNode inspect(String snapshotId, Boolean verifyEnvironment, String onDrift, String baseDir) {
+    ObjectNode request = JSON.createObjectNode()
+        .put("handle", persistenceHandle)
+        .put("snapshot_id", Objects.requireNonNull(snapshotId, "snapshotId"));
+    if (verifyEnvironment != null) request.put("verify_environment", verifyEnvironment);
+    if (onDrift != null) request.put("on_drift", onDrift);
+    if (baseDir != null) request.put("base_dir", baseDir);
+    return client.invoke("approval.resume.inspect", request);
+  }
+
+  /** Settles a revision-bound resume claim. */
+  public JsonNode settle(String snapshotId, String claimToken, String outcome, JsonNode details) {
+    ObjectNode request = JSON.createObjectNode()
+        .put("handle", persistenceHandle)
+        .put("snapshot_id", Objects.requireNonNull(snapshotId, "snapshotId"))
+        .put("claim_token", Objects.requireNonNull(claimToken, "claimToken"))
+        .put("outcome", Objects.requireNonNull(outcome, "outcome"));
+    if (details != null && details.isObject()) details.fields().forEachRemaining(entry -> request.set(entry.getKey(), entry.getValue().deepCopy()));
+    return client.invoke("approval.resume.settle", request);
+  }
+
   /**
    * Claims a saved approval snapshot using its current revision and approves it.
    *

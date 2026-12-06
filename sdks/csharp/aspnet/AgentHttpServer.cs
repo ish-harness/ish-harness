@@ -32,12 +32,16 @@ public sealed class AgentHttpServer : IAsyncDisposable
     private readonly string? _authToken;
     private readonly long _maxBodyBytes;
     private readonly TimeSpan _requestTimeout;
+    private readonly string? _webhookUrl;
+    private readonly string? _publicBaseUrl;
+    private readonly double? _webhookTimeoutSeconds;
     private WebApplication? _app;
     private Uri? _baseAddress;
 
     public AgentHttpServer(IshClient client, HttpAgentAdapter agent, string host,
         int port, string? authToken = null, long? maxBodyBytes = null,
-        TimeSpan? requestTimeout = null)
+        TimeSpan? requestTimeout = null, string? webhookUrl = null,
+        string? publicBaseUrl = null, double? webhookTimeoutSeconds = null)
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _policy = new HttpServerPolicy(_client);
@@ -45,6 +49,9 @@ public sealed class AgentHttpServer : IAsyncDisposable
         _host = host;
         _port = port;
         _authToken = authToken;
+        _webhookUrl = webhookUrl;
+        _publicBaseUrl = publicBaseUrl;
+        _webhookTimeoutSeconds = webhookTimeoutSeconds;
         var bindPlan = _policy.ValidateBindPlan(host, authToken is not null, requestTimeout?.TotalSeconds);
         _maxBodyBytes = maxBodyBytes ?? bindPlan.MaxBodyBytes;
         _requestTimeout = TimeSpan.FromSeconds(bindPlan.RequestTimeoutSeconds);
@@ -167,6 +174,10 @@ public sealed class AgentHttpServer : IAsyncDisposable
                 data = new { error = validation.Error },
             }), cancellationToken).ConfigureAwait(false);
         }
+        catch (ApprovalRequiredException approval)
+        {
+            await SendApprovalRequiredAsync(context, approval, cancellationToken).ConfigureAwait(false);
+        }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
     }
 
@@ -241,6 +252,36 @@ public sealed class AgentHttpServer : IAsyncDisposable
 
     private Task SendOutcomeAsync(HttpContext context, string outcome, JsonNode? value, CancellationToken token)
         => SendPlanAsync(context, _client.Call("server.response_plan", new { outcome, data = value }), token);
+
+    private async Task SendApprovalRequiredAsync(
+        HttpContext context, ApprovalRequiredException approval, CancellationToken token)
+    {
+        var responseRequest = new Dictionary<string, object?>
+        {
+            ["outcome"] = "approval_required",
+            ["snapshot_id"] = approval.SnapshotId,
+            ["reason"] = approval.Reason,
+            ["action"] = approval.Action,
+        };
+        if (_publicBaseUrl is not null) responseRequest["public_base_url"] = _publicBaseUrl;
+        var responsePlan = _client.Call("server.response_plan", responseRequest);
+        if (!string.IsNullOrWhiteSpace(_webhookUrl))
+        {
+            var webhook = new Dictionary<string, object?>
+            {
+                ["url"] = _webhookUrl,
+                ["host"] = _baseAddress?.Host ?? _host,
+                ["port"] = _baseAddress?.Port ?? _port,
+                ["snapshot_id"] = approval.SnapshotId,
+                ["reason"] = approval.Reason,
+                ["action"] = approval.Action,
+            };
+            if (_publicBaseUrl is not null) webhook["public_base_url"] = _publicBaseUrl;
+            if (_webhookTimeoutSeconds is not null) webhook["timeout_seconds"] = _webhookTimeoutSeconds;
+            _client.Call("server.notify_webhook", webhook);
+        }
+        await SendPlanAsync(context, responsePlan, token).ConfigureAwait(false);
+    }
 
     private async Task SendPlanAsync(HttpContext context, JsonElement encoded, CancellationToken token)
     {

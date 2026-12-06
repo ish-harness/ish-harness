@@ -2,6 +2,7 @@ package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.Map;
 import java.util.Objects;
 
@@ -9,17 +10,20 @@ import java.util.Objects;
 public final class HttpServerPolicy {
   private static final ObjectMapper JSON = new ObjectMapper();
 
-  public record RequestValidation(boolean allowed, int status, String error) {}
+  public record RequestValidation(
+      @JsonProperty("allowed") boolean allowed,
+      @JsonProperty("status") int status,
+      @JsonProperty("error") String error) {}
 
   public record RoutePlan(
-      String action,
-      String prompt,
-      boolean ndjson,
-      String topic,
-      String snapshotId,
-      boolean approved,
-      JsonNode feedback,
-      String path) {}
+      @JsonProperty("action") String action,
+      @JsonProperty("prompt") String prompt,
+      @JsonProperty("ndjson") boolean ndjson,
+      @JsonProperty("topic") String topic,
+      @JsonProperty("snapshot_id") String snapshotId,
+      @JsonProperty("approved") boolean approved,
+      @JsonProperty("feedback") JsonNode feedback,
+      @JsonProperty("path") String path) {}
 
   private final IshClient client;
 
@@ -91,18 +95,9 @@ public final class HttpServerPolicy {
     Map<String, Object> request = new java.util.LinkedHashMap<>();
     request.put("method", Objects.requireNonNull(method, "method"));
     request.put("target", Objects.requireNonNull(target, "target"));
-    if (body != null) request.put("body", body);
-    if (accept != null) request.put("accept", accept);
-    JsonNode result = client.invoke("server.route", JSON.valueToTree(request));
-    return new RoutePlan(
-        result.path("action").asText(),
-        result.hasNonNull("prompt") ? result.path("prompt").asText() : null,
-        result.path("ndjson").asBoolean(),
-        result.hasNonNull("topic") ? result.path("topic").asText() : null,
-        result.hasNonNull("snapshot_id") ? result.path("snapshot_id").asText() : null,
-        result.path("approved").asBoolean(),
-        result.get("feedback"),
-        result.hasNonNull("path") ? result.path("path").asText() : null);
+    request.put("body", body);
+    request.put("accept", accept);
+    return JSON.convertValue(client.invoke("server.route", JSON.valueToTree(request)), RoutePlan.class);
   }
 
   public RoutePlan planRoute(String method, String target) {

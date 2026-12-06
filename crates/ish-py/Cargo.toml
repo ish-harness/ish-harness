@@ -17,10 +17,11 @@ default = ["wasm"]
 wasm = ["ish-core/wasm"]
 
 [dependencies]
+base64.workspace = true
 hex.workspace = true
-ish-core = { version = "0.1.1", path = "../ish-core", default-features = false }
-ish-data-plane = { version = "0.1.1", path = "../ish-data-plane" }
-ish-workflows = { version = "0.1.1", path = "../ish-workflows" }
+ish-core = { version = "0.1.2", path = "../ish-core", default-features = false }
+ish-data-plane = { version = "0.1.2", path = "../ish-data-plane" }
+ish-workflows = { version = "0.1.2", path = "../ish-workflows" }
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

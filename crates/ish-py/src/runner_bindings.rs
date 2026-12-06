@@ -1,4 +1,125 @@
 use super::*;
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Mutex, OnceLock};
+
+type NativeRunnerCacheEntry = (String, Py<PyNativeRunner>, Vec<Py<PyAny>>);
+
+static NATIVE_RUNNER_CACHE: OnceLock<Mutex<VecDeque<NativeRunnerCacheEntry>>> = OnceLock::new();
+const NATIVE_RUNNER_CACHE_LIMIT: usize = 4;
+
+fn apply_model_timeout_override(config: &mut serde_json::Value, timeout: Option<f64>) {
+    let Some(timeout) = timeout else { return };
+    let Some(object) = config.as_object_mut() else {
+        return;
+    };
+    if !object.contains_key("providers")
+        && (object.is_empty() || object.contains_key("provider") || object.contains_key("model"))
+    {
+        object.insert("timeout".into(), serde_json::json!(timeout));
+    }
+}
+
+type RegisterValue = Py<PyDict>;
+
+#[derive(Default)]
+struct RegisterScopes {
+    source: HashMap<Option<i64>, RegisterValue>,
+    inherited: HashMap<Option<i64>, RegisterValue>,
+}
+
+/// Rust-owned, worker-scoped host register snapshots used by Python callback
+/// adapters. Python ContextVars carry this handle across async callback tasks;
+/// the register contents and worker fallback rules stay here.
+#[pyclass(name = "NativeRegisterScopes")]
+pub(crate) struct PyNativeRegisterScopes {
+    scopes: Mutex<RegisterScopes>,
+}
+
+#[pymethods]
+impl PyNativeRegisterScopes {
+    #[new]
+    #[pyo3(signature = (source=None, inherited=None))]
+    fn new(
+        py: Python<'_>,
+        source: Option<&Bound<'_, PyDict>>,
+        inherited: Option<&Bound<'_, PyDict>>,
+    ) -> Self {
+        let mut scopes = RegisterScopes::default();
+        scopes.source.insert(
+            None,
+            source
+                .map(|value| value.clone().unbind())
+                .unwrap_or_else(|| PyDict::new(py).unbind()),
+        );
+        scopes.inherited.insert(
+            None,
+            inherited
+                .map(|value| value.clone().unbind())
+                .unwrap_or_else(|| PyDict::new(py).unbind()),
+        );
+        Self {
+            scopes: Mutex::new(scopes),
+        }
+    }
+
+    fn source(&self, py: Python<'_>, worker_id: Option<i64>) -> Py<PyDict> {
+        let scopes = self.scopes.lock().unwrap();
+        scopes
+            .source
+            .get(&worker_id)
+            .or_else(|| scopes.source.get(&None))
+            .map(|value| value.clone_ref(py))
+            .unwrap_or_else(|| PyDict::new(py).unbind())
+    }
+
+    fn inherited(&self, py: Python<'_>, worker_id: Option<i64>) -> Py<PyDict> {
+        let scopes = self.scopes.lock().unwrap();
+        scopes
+            .inherited
+            .get(&worker_id)
+            .or_else(|| scopes.inherited.get(&None))
+            .map(|value| value.clone_ref(py))
+            .unwrap_or_else(|| PyDict::new(py).unbind())
+    }
+
+    fn set_source(&self, worker_id: Option<i64>, value: &Bound<'_, PyDict>) {
+        let replacement = value.clone().unbind();
+        let previous = self
+            .scopes
+            .lock()
+            .unwrap()
+            .source
+            .insert(worker_id, replacement);
+        drop(previous);
+    }
+
+    fn set_inherited(&self, worker_id: Option<i64>, value: &Bound<'_, PyDict>) {
+        let replacement = value.clone().unbind();
+        let previous = self
+            .scopes
+            .lock()
+            .unwrap()
+            .inherited
+            .insert(worker_id, replacement);
+        drop(previous);
+    }
+
+    fn clone_scopes(&self, py: Python<'_>) -> Self {
+        let scopes = self.scopes.lock().unwrap();
+        let clone_map = |values: &HashMap<Option<i64>, RegisterValue>| {
+            values
+                .iter()
+                .map(|(worker, value)| (*worker, value.clone_ref(py)))
+                .collect()
+        };
+        Self {
+            scopes: Mutex::new(RegisterScopes {
+                source: clone_map(&scopes.source),
+                inherited: clone_map(&scopes.inherited),
+            }),
+        }
+    }
+}
 
 fn runner_error_to_pyerr_typed(py: Python<'_>, error: ish_core::runner::CoreRunnerError) -> PyErr {
     let legacy_message = error.to_string();
@@ -237,6 +358,50 @@ pub fn prepare_runner_trace_context_py(raw: &Bound<'_, PyAny>) -> PyResult<(Stri
 }
 
 #[pyfunction]
+#[pyo3(signature = (model, explicit=None))]
+pub fn runner_checkpoint_execution_fingerprint_py(
+    model: &Bound<'_, PyAny>,
+    explicit: Option<&str>,
+) -> PyResult<String> {
+    if explicit.is_some() {
+        return ish_core::fingerprint::checkpoint_execution_fingerprint(None, explicit)
+            .map_err(pyo3::exceptions::PyValueError::new_err);
+    }
+    let config = match model.getattr("_ish_rust_model_config") {
+        Ok(getter) if getter.is_callable() => Some(getter.call0().map_err(|error| {
+            pyo3::exceptions::PyValueError::new_err(format!(
+                "Could not derive a checkpoint execution fingerprint from model config: {error}"
+            ))
+        })?),
+        _ => None,
+    };
+    let model_config = config
+        .as_ref()
+        .filter(|value| value.is_instance_of::<PyDict>())
+        .map(|value| {
+            depythonize::<serde_json::Value>(value).map_err(|error| {
+                pyo3::exceptions::PyValueError::new_err(format!(
+                    "Checkpoint model config must be finite JSON: {error}"
+                ))
+            })
+        })
+        .transpose()?;
+    ish_core::fingerprint::checkpoint_execution_fingerprint(model_config.as_ref(), None)
+        .map_err(pyo3::exceptions::PyValueError::new_err)
+}
+
+#[pyfunction]
+pub fn runner_cache_identity_py(value: &Bound<'_, PyAny>) -> PyResult<String> {
+    let config = depythonize::<serde_json::Value>(value).map_err(|error| {
+        pyo3::exceptions::PyValueError::new_err(format!(
+            "Runner model configuration must be finite JSON: {error}"
+        ))
+    })?;
+    serde_json::to_string(&config)
+        .map_err(|error| pyo3::exceptions::PyValueError::new_err(error.to_string()))
+}
+
+#[pyfunction]
 pub fn extract_structured_json_py(content: &str) -> PyResult<&str> {
     ish_core::engine::extract_structured_json(content)
         .map_err(pyo3::exceptions::PyValueError::new_err)
@@ -279,8 +444,99 @@ impl Default for PyCancellationToken {
 
 #[pymethods]
 impl PyNativeRunner {
+    #[classmethod]
+    fn _cache_size(_cls: &Bound<'_, pyo3::types::PyType>) -> usize {
+        NATIVE_RUNNER_CACHE
+            .get_or_init(|| Mutex::new(VecDeque::new()))
+            .lock()
+            .expect("native runner cache lock poisoned")
+            .len()
+    }
+
+    #[classmethod]
+    #[pyo3(signature = (cache_key, cache_refs, model, tools, max_turns=None, artifact_barrier=false, expected_artifacts=None, max_artifact_retries=2, config_json=None, secret_masker=None, policy=None, blob_table=None, object_table=None, policy_engine=None, persistence=None, speculative_draft_model=None, lifecycle_observer=None, context_store=None, model_timeout_override=None))]
+    #[allow(clippy::too_many_arguments)]
+    fn _cached(
+        _cls: &Bound<'_, pyo3::types::PyType>,
+        py: Python<'_>,
+        cache_key: String,
+        cache_refs: Vec<Py<PyAny>>,
+        model: Py<PyAny>,
+        tools: Vec<Py<PyAny>>,
+        max_turns: Option<usize>,
+        artifact_barrier: bool,
+        expected_artifacts: Option<Vec<String>>,
+        max_artifact_retries: usize,
+        config_json: Option<String>,
+        secret_masker: Option<&PySecretMasker>,
+        policy: Option<&PyNativeDataPlanePolicy>,
+        blob_table: Option<&PyBlobTable>,
+        object_table: Option<&PyObjectTable>,
+        policy_engine: Option<Py<PyAny>>,
+        persistence: Option<&PySqliteWalLogger>,
+        speculative_draft_model: Option<Py<PyAny>>,
+        lifecycle_observer: Option<Py<PyAny>>,
+        context_store: Option<&PyContextStore>,
+        model_timeout_override: Option<f64>,
+    ) -> PyResult<Py<Self>> {
+        let cache = NATIVE_RUNNER_CACHE.get_or_init(|| Mutex::new(VecDeque::new()));
+        {
+            let mut cache = cache.lock().expect("native runner cache lock poisoned");
+            if let Some(index) = cache.iter().position(|(key, _, _)| key == &cache_key) {
+                let entry = cache.remove(index).expect("cache entry index exists");
+                let runner = entry.1.clone_ref(py);
+                cache.push_front(entry);
+                return Ok(runner);
+            }
+        }
+
+        let runner = Py::new(
+            py,
+            Self::new(
+                model,
+                tools,
+                max_turns,
+                artifact_barrier,
+                expected_artifacts,
+                max_artifact_retries,
+                config_json,
+                secret_masker,
+                policy,
+                blob_table,
+                object_table,
+                policy_engine,
+                persistence,
+                speculative_draft_model,
+                lifecycle_observer,
+                context_store,
+                model_timeout_override,
+            )?,
+        )?;
+        let mut cache = cache.lock().expect("native runner cache lock poisoned");
+        // The GIL serializes calls to this factory. Keep the duplicate check as
+        // a defensive guard for future callers that release it during setup.
+        if let Some(index) = cache.iter().position(|(key, _, _)| key == &cache_key) {
+            let entry = cache.remove(index).expect("cache entry index exists");
+            let existing = entry.1.clone_ref(py);
+            cache.push_front(entry);
+            return Ok(existing);
+        }
+        cache.push_front((cache_key, runner.clone_ref(py), cache_refs));
+        let mut evicted = Vec::new();
+        while cache.len() > NATIVE_RUNNER_CACHE_LIMIT {
+            if let Some(entry) = cache.pop_back() {
+                evicted.push(entry);
+            }
+        }
+        drop(cache);
+        // Dropping cached Python references can run host finalizers. Do so
+        // after releasing the cache mutex to avoid reentrant deadlocks.
+        drop(evicted);
+        Ok(runner)
+    }
+
     #[new]
-    #[pyo3(signature = (model, tools, max_turns=None, artifact_barrier=false, expected_artifacts=None, max_artifact_retries=2, config_json=None, secret_masker=None, policy=None, blob_table=None, object_table=None, policy_engine=None, persistence=None, speculative_draft_model=None, lifecycle_observer=None, context_store=None))]
+    #[pyo3(signature = (model, tools, max_turns=None, artifact_barrier=false, expected_artifacts=None, max_artifact_retries=2, config_json=None, secret_masker=None, policy=None, blob_table=None, object_table=None, policy_engine=None, persistence=None, speculative_draft_model=None, lifecycle_observer=None, context_store=None, model_timeout_override=None))]
     pub fn new(
         model: Py<PyAny>,
         tools: Vec<Py<PyAny>>,
@@ -298,20 +554,66 @@ impl PyNativeRunner {
         speculative_draft_model: Option<Py<PyAny>>,
         lifecycle_observer: Option<Py<PyAny>>,
         context_store: Option<&PyContextStore>,
+        model_timeout_override: Option<f64>,
     ) -> PyResult<Self> {
+        if let Some(timeout) = model_timeout_override {
+            ish_core::ffi::validate_runner_execution_options(
+                &serde_json::Value::Null,
+                Some(timeout),
+            )
+            .map_err(pyo3::exceptions::PyValueError::new_err)?;
+        }
         let shared_err: Arc<Mutex<Option<PyErr>>> = Arc::new(Mutex::new(None));
-        let allow_event_loop_sync = config_json
-            .as_deref()
-            .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
-            .and_then(|value| value.get("allow_event_loop_sync")?.as_bool())
-            .unwrap_or(false);
+        let allow_event_loop_sync = Python::attach(|py| -> PyResult<bool> {
+            let model_supports_sync = model.bind(py).hasattr("_generate_sync")?;
+            let inspect = py.import("inspect")?;
+            let mut has_read_only_tool = false;
+            let mut has_async_tool = false;
+            for tool in &tools {
+                let bound = tool.bind(py);
+                has_read_only_tool |= bound
+                    .getattr("read_only")
+                    .and_then(|value| value.extract::<bool>())
+                    .unwrap_or(false);
+                let function = bound
+                    .getattr("func")
+                    .unwrap_or_else(|_| bound.clone().into_any());
+                let direct_async = inspect
+                    .call_method1("iscoroutinefunction", (function,))?
+                    .extract::<bool>()?;
+                let callable_async = bound
+                    .getattr("__call__")
+                    .ok()
+                    .and_then(|call| {
+                        inspect
+                            .call_method1("iscoroutinefunction", (call,))
+                            .and_then(|value| value.extract::<bool>())
+                            .ok()
+                    })
+                    .unwrap_or(false);
+                has_async_tool |= direct_async || callable_async;
+            }
+            let in_tool_callback = py
+                .import("ish.primitives.runner")?
+                .getattr("_inside_native_tool_callback")?
+                .call_method0("get")?
+                .extract::<bool>()?;
+            Ok(model_supports_sync
+                && !has_read_only_tool
+                && !has_async_tool
+                && !in_tool_callback
+                && policy_engine.is_none())
+        })?;
         let model_backend: Arc<dyn ModelBackend> = Python::attach(|py| {
             let bound = model.bind(py);
-            let native_config = bound
+            let mut native_config = bound
                 .call_method0("_ish_rust_model_config")
                 .ok()
                 .filter(|value| !value.is_none())
                 .and_then(|value| depythonize::<serde_json::Value>(&value).ok());
+            if let Some(config) = native_config.as_mut() {
+                apply_model_timeout_override(config, model_timeout_override);
+            }
             if let Some(config) = native_config.filter(|value| {
                 value
                     .get("providers")
@@ -957,5 +1259,40 @@ impl PyNativeRunner {
             }
             Err(err) => Err(runner_error_to_pyerr_typed(py, err)),
         }
+    }
+}
+
+#[cfg(test)]
+mod model_timeout_override_tests {
+    use super::apply_model_timeout_override;
+    use serde_json::json;
+
+    #[test]
+    fn timeout_override_only_changes_single_provider_configuration() {
+        let mut single = json!({"provider": "openai_chat", "model": "gpt-4o-mini"});
+        apply_model_timeout_override(&mut single, Some(7.5));
+        assert_eq!(single["timeout"], 7.5);
+
+        let mut default = json!({});
+        apply_model_timeout_override(&mut default, Some(4.0));
+        assert_eq!(default, json!({"timeout": 4.0}));
+
+        let mut cascade = json!({"providers": [{"model": "a", "timeout": 120.0}]});
+        let cascade_before = cascade.clone();
+        apply_model_timeout_override(&mut cascade, Some(4.0));
+        assert_eq!(cascade, cascade_before);
+
+        let mut unrelated = json!({"provider_options": {"model": "a"}});
+        let unrelated_before = unrelated.clone();
+        apply_model_timeout_override(&mut unrelated, Some(4.0));
+        assert_eq!(unrelated, unrelated_before);
+    }
+
+    #[test]
+    fn absent_timeout_does_not_change_provider_configuration() {
+        let mut config = json!({"provider": "openai_chat", "model": "gpt-4o-mini"});
+        let before = config.clone();
+        apply_model_timeout_override(&mut config, None);
+        assert_eq!(config, before);
     }
 }

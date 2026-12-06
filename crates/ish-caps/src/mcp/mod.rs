@@ -650,6 +650,7 @@ pub fn server_dispatch_with_templates(
             }
             return json!({
                 "action": "call_tool", "id": id, "name": name,
+                "callback_id": format!("tool:{name}"),
                 "arguments": arguments, "modern": modern,
                 "output_schema": tool.get("outputSchema").cloned().unwrap_or(Value::Null),
             });
@@ -738,17 +739,21 @@ pub fn server_dispatch_with_templates(
                     return json!({
                         "action": "read_resource",
                         "id": id,
+                        "callback_id": format!("template:{pattern}"),
                         "uri": uri,
                         "modern": modern,
                         "name": template.get("name").cloned().unwrap_or(Value::Null),
+                        "mime_type": template.get("mimeType").cloned().unwrap_or(Value::Null),
                         "arguments": arguments,
                         "template_uri": pattern,
                     });
                 }
                 return json!({"action": "respond", "response": rpc_error(Some(id), -32602, "Unknown resource URI")});
             };
-            return json!({"action": "read_resource", "id": id, "uri": uri, "modern": modern,
+            return json!({"action": "read_resource", "id": id,
+                "callback_id": format!("resource:{uri}"), "uri": uri, "modern": modern,
                 "name": resource.get("name").cloned().unwrap_or(Value::Null),
+                "mime_type": resource.get("mimeType").cloned().unwrap_or(Value::Null),
                 "arguments": {}});
         }
         "prompts/list" => {
@@ -823,7 +828,9 @@ pub fn server_dispatch_with_templates(
                     }
                 }
             }
-            return json!({"action": "get_prompt", "id": id, "name": name,
+            return json!({"action": "get_prompt", "id": id,
+                "callback_id": format!("prompt:{name}"), "name": name,
+                "prompt_description": prompt.get("description").cloned().unwrap_or(Value::Null),
                 "arguments": arguments, "modern": modern});
         }
         "completion/complete" => {
@@ -890,7 +897,8 @@ pub fn server_dispatch_with_templates(
             {
                 return json!({"action": "respond", "response": rpc_error(Some(id), -32602, "Completion context arguments must be an object of strings")});
             }
-            return json!({"action": "complete", "id": id, "reference": reference, "argument": argument,
+            return json!({"action": "complete", "id": id, "callback_id": "completion",
+                "reference": reference, "argument": argument,
                 "context": context, "modern": modern});
         }
         _ => {
@@ -1065,6 +1073,111 @@ pub fn complete_server_result(
         }
     }
     Ok(rpc_result(id, result, modern, server_name, server_version))
+}
+
+/// Finish an MCP host callback using the action selected by the Rust dispatcher.
+/// Callback selection and user-code invocation stay in the host; response kind,
+/// error envelopes, output normalization, and schema checks stay here.
+pub fn complete_server_callback(
+    action: &Value,
+    result: Value,
+    callback_error: bool,
+    error_message: &str,
+    server_name: &str,
+    server_version: &str,
+) -> Result<Value, String> {
+    let id = action
+        .get("id")
+        .cloned()
+        .ok_or_else(|| "MCP callback action is missing id".to_string())?;
+    let action_name = action
+        .get("action")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "MCP callback action is missing action".to_string())?;
+    let modern = action
+        .get("modern")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let server_name = if server_name.is_empty() {
+        "ish-mcp-server"
+    } else {
+        server_name
+    };
+    let server_version = if server_version.is_empty() {
+        env!("CARGO_PKG_VERSION")
+    } else {
+        server_version
+    };
+
+    match action_name {
+        "call_tool" => {
+            let output_schema = action.get("output_schema").filter(|value| !value.is_null());
+            let tool_result = if callback_error {
+                prepare_tool_result(
+                    Value::String(format!("Error executing tool: {error_message}")),
+                    output_schema,
+                    true,
+                )?
+            } else {
+                prepare_tool_result(result, output_schema, false)?
+            };
+            Ok(complete_tool_call_with_schema(
+                id,
+                tool_result,
+                output_schema,
+                modern,
+                server_name,
+                server_version,
+            ))
+        }
+        "read_resource" | "get_prompt" | "complete" => {
+            if callback_error {
+                let message = match action_name {
+                    "read_resource" => "Resource read failed",
+                    "get_prompt" => "Prompt generation failed",
+                    _ => "Completion provider failed",
+                };
+                return Ok(server_error(id, -32603, message));
+            }
+            let (kind, resource_uri, prompt_description, cacheable) = match action_name {
+                "read_resource" => (
+                    "resource",
+                    action.get("uri").and_then(Value::as_str),
+                    None,
+                    true,
+                ),
+                "get_prompt" => (
+                    "prompt",
+                    None,
+                    action.get("prompt_description").and_then(Value::as_str),
+                    false,
+                ),
+                _ => ("completion", None, None, false),
+            };
+            match complete_server_result(
+                id.clone(),
+                result,
+                kind,
+                resource_uri,
+                prompt_description,
+                modern,
+                cacheable,
+                server_name,
+                server_version,
+            ) {
+                Ok(response) => Ok(response),
+                Err(_) => {
+                    let message = match action_name {
+                        "read_resource" => "Resource read failed",
+                        "get_prompt" => "Prompt generation failed",
+                        _ => "Completion provider failed",
+                    };
+                    Ok(server_error(id, -32603, message))
+                }
+            }
+        }
+        _ => Err(format!("Unsupported MCP callback action '{action_name}'")),
+    }
 }
 
 fn normalize_server_callback_result(
@@ -1915,5 +2028,83 @@ mod tests {
                 "Tool output schema is invalid or unsupported"
             );
         }
+    }
+
+    #[test]
+    fn rust_dispatch_plan_completes_tool_callback_and_owns_tool_error_shape() {
+        let action = json!({
+            "action": "call_tool",
+            "callback_id": "tool:lookup",
+            "id": 42,
+            "modern": false,
+            "output_schema": {"type":"object", "properties":{"value":{"type":"integer"}}}
+        });
+        let success = complete_server_callback(&action, json!({"value":7}), false, "", "ish", "1")
+            .expect("complete successful callback");
+        assert_eq!(success["id"], 42);
+        assert_eq!(success["result"]["structuredContent"]["value"], 7);
+        assert_eq!(success["result"]["isError"], false);
+
+        let failure =
+            complete_server_callback(&action, Value::Null, true, "handler failed", "ish", "1")
+                .expect("complete failed callback");
+        assert_eq!(failure["result"]["isError"], true);
+        assert!(failure["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("handler failed"));
+    }
+
+    #[test]
+    fn rust_dispatch_plan_completes_resource_and_canonical_callback_failures() {
+        let action = json!({
+            "action":"read_resource", "callback_id":"resource:file:///guide",
+            "id":"resource-1", "uri":"file:///guide", "modern":true
+        });
+        let success = complete_server_callback(&action, json!("guide text"), false, "", "ish", "1")
+            .expect("complete resource callback");
+        assert_eq!(success["result"]["contents"][0]["text"], "guide text");
+        assert_eq!(success["result"]["ttlMs"], 0);
+
+        let failure = complete_server_callback(
+            &action,
+            Value::Null,
+            true,
+            "host-specific detail must not change the protocol error",
+            "ish",
+            "1",
+        )
+        .expect("complete failed resource callback");
+        assert_eq!(failure["error"]["message"], "Resource read failed");
+
+        let invalid_resource = complete_server_callback(
+            &action,
+            json!({"contents":[{"uri":"file:///guide","text":4}]}),
+            false,
+            "",
+            "ish",
+            "1",
+        )
+        .expect("invalid callback output is a protocol error response");
+        assert_eq!(invalid_resource["error"]["code"], -32603);
+        assert_eq!(invalid_resource["error"]["message"], "Resource read failed");
+
+        let completion_action = json!({
+            "action":"complete", "id":2, "modern":false
+        });
+        let invalid_completion = complete_server_callback(
+            &completion_action,
+            json!({"completion":{"values":[1]}}),
+            false,
+            "",
+            "ish",
+            "1",
+        )
+        .expect("invalid callback output is a protocol error response");
+        assert_eq!(invalid_completion["error"]["code"], -32603);
+        assert_eq!(
+            invalid_completion["error"]["message"],
+            "Completion provider failed"
+        );
     }
 }

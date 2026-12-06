@@ -1,6 +1,8 @@
 import json
 import asyncio
 
+import pytest
+
 from ish import _ish_core
 from ish.context import BM25Index, Context, SharedScratchpad, _invoke_core
 from ish.events import EventBus
@@ -156,6 +158,11 @@ def test_runner_omits_unset_source_dereference_overrides(monkeypatch):
         def __init__(self, **kwargs):
             captured.update(kwargs)
 
+        @classmethod
+        def _cached(cls, **kwargs):
+            captured.update(kwargs)
+            return cls()
+
         def close(self):
             pass
 
@@ -170,6 +177,32 @@ def test_runner_omits_unset_source_dereference_overrides(monkeypatch):
         runner.close()
 
 
+def test_runner_forwards_timeout_override_to_rust_without_local_rewriting(monkeypatch):
+    from ish.integrations.models import OpenAICompatibleModel
+    from ish.primitives.runner import Runner
+
+    captured = {}
+
+    class FakeNativeRunner:
+        @classmethod
+        def _cached(cls, **kwargs):
+            captured.update(kwargs)
+            return cls()
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(_ish_core, "NativeRunner", FakeNativeRunner)
+    provider = OpenAICompatibleModel(model="gpt-4o-mini", timeout=120)
+    runner = Runner(model=provider, timeout=7.5)
+    try:
+        runner._build_native_runner(False, [], timeout=7.5)
+        assert captured["model_timeout_override"] == 7.5
+        assert captured["model"]._ish_rust_model_config()["timeout"] == 120
+    finally:
+        runner.close()
+
+
 def test_runner_omits_unfolded_call_default_for_rust(monkeypatch):
     from mock_model import MockModel
     from ish.primitives.runner import Runner
@@ -179,6 +212,11 @@ def test_runner_omits_unfolded_call_default_for_rust(monkeypatch):
     class FakeNativeRunner:
         def __init__(self, **kwargs):
             captured.update(kwargs)
+
+        @classmethod
+        def _cached(cls, **kwargs):
+            captured.update(kwargs)
+            return cls()
 
         def close(self):
             pass
@@ -202,6 +240,11 @@ def test_runner_omits_structured_output_retry_default_for_rust(monkeypatch):
         def __init__(self, **kwargs):
             captured.update(kwargs)
 
+        @classmethod
+        def _cached(cls, **kwargs):
+            captured.update(kwargs)
+            return cls()
+
         def close(self):
             pass
 
@@ -218,6 +261,21 @@ def test_runner_omits_structured_output_retry_default_for_rust(monkeypatch):
         runner.close()
 
 
+def test_native_runner_reuse_is_owned_by_the_rust_binding():
+    from mock_model import MockModel
+    from ish.primitives.runner import Runner
+
+    runner = Runner(model=MockModel())
+    try:
+        first = runner._build_native_runner(False, [])
+        second = runner._build_native_runner(False, [])
+        assert first is second
+        assert not hasattr(runner, "_native_cache")
+        assert not hasattr(runner, "_native_cache_refs")
+    finally:
+        runner.close()
+
+
 def test_runner_leaves_unset_sovereign_mode_to_rust(monkeypatch):
     from mock_model import MockModel
     from ish.primitives.runner import Runner
@@ -227,6 +285,11 @@ def test_runner_leaves_unset_sovereign_mode_to_rust(monkeypatch):
     class FakeNativeRunner:
         def __init__(self, **kwargs):
             captured.update(kwargs)
+
+        @classmethod
+        def _cached(cls, **kwargs):
+            captured.update(kwargs)
+            return cls()
 
         def close(self):
             pass
@@ -253,6 +316,11 @@ def test_runner_omits_policy_defaults_but_preserves_explicit_values(monkeypatch)
     class FakeNativeRunner:
         def __init__(self, **kwargs):
             captured.update(kwargs)
+
+        @classmethod
+        def _cached(cls, **kwargs):
+            captured.update(kwargs)
+            return cls()
 
         def close(self):
             pass
@@ -316,6 +384,11 @@ def test_runner_preserves_explicit_policy_options(monkeypatch):
         def __init__(self, **kwargs):
             captured.update(kwargs)
 
+        @classmethod
+        def _cached(cls, **kwargs):
+            captured.update(kwargs)
+            return cls()
+
         def close(self):
             pass
 
@@ -356,6 +429,11 @@ def test_runner_preserves_explicit_artifact_options(monkeypatch):
         def __init__(self, **kwargs):
             captured.update(kwargs)
 
+        @classmethod
+        def _cached(cls, **kwargs):
+            captured.update(kwargs)
+            return cls()
+
         def close(self):
             pass
 
@@ -385,6 +463,11 @@ def test_runner_does_not_gate_auto_virtualization_on_python_blob_table(monkeypat
         def __init__(self, **kwargs):
             captured.update(kwargs)
 
+        @classmethod
+        def _cached(cls, **kwargs):
+            captured.update(kwargs)
+            return cls()
+
         def close(self):
             pass
 
@@ -404,3 +487,12 @@ def test_cycle_detector_defaults_are_left_to_rust(monkeypatch):
     handle = _invoke_core("cycle_detector.create", {})["handle"]
     assert calls == [("cycle_detector.create", {})]
     _invoke_core("handle.close", {"handle": handle})
+
+
+def test_runner_worker_id_normalization_is_rust_owned():
+    assert _ish_core.runner_worker_id_py(None) is None
+    assert _ish_core.runner_worker_id_py(0) == 0
+    assert _ish_core.runner_worker_id_py(-2) == -2
+    for value in (True, 1.5, "2", 2**80):
+        with pytest.raises(ValueError, match="worker_id must be an integer or None"):
+            _ish_core.runner_worker_id_py(value)

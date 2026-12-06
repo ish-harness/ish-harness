@@ -160,15 +160,22 @@ class AsyncDelegationFleet:
 
     def get_tools(self) -> list[Tool]:
         definitions = abi_invoke("async_job.tool_definitions", {})["tools"]
-        return [
-            Tool(
-                func=lambda _name=definition["name"], **arguments: self._tool_action(_name, arguments),
-                name=definition["name"],
-                description=definition.get("description"),
-                parameters_schema=definition.get("parameters"),
+        tools: list[Tool] = []
+        for definition in definitions:
+            tool_name = definition["name"]
+
+            def invoke_tool(_name=tool_name, **arguments):
+                return self._tool_action(_name, arguments)
+
+            tools.append(
+                Tool(
+                    func=invoke_tool,
+                    name=tool_name,
+                    description=definition.get("description"),
+                    parameters_schema=definition.get("parameters"),
+                )
             )
-            for definition in definitions
-        ]
+        return tools
 
     async def _run_callback(self, job: dict[str, Any], callback: Callable[[str], Any]) -> None:
         job_id = job["job_id"]

@@ -1,13 +1,6 @@
 import asyncio, contextlib, inspect, json, os
 
 
-def _tc(fn, hdl=lambda _e: None, exc=BaseException):
-    try:
-        return fn()
-    except exc as e:
-        return hdl(e)
-
-
 from typing import Any, AsyncIterator, Callable, Optional, Union
 from ish import _ish_core
 from .types import (
@@ -238,9 +231,8 @@ class Agent:
             else model,
         )
         self._closed = False
-        (
-            reasoning_effort is not None and hasattr(self._model, "reasoning_effort")
-        ) and setattr(self._model, "reasoning_effort", reasoning_effort)
+        if reasoning_effort is not None and hasattr(self._model, "reasoning_effort"):
+            self._model.reasoning_effort = reasoning_effort
         (
             self.primitives,
             self._user_tool_names,
@@ -248,9 +240,12 @@ class Agent:
             self._subagent_map,
         ) = ({}, set(), set(), {})
         self._native_subagents = []
-        [self._wrap_tool(t) for t in tools or []]
-        [self._wrap_subagent(s) for s in subagents or []]
-        self._subagent_map and self._register_subagent_task_tool()
+        for item in tools or []:
+            self._wrap_tool(item)
+        for item in subagents or []:
+            self._wrap_subagent(item)
+        if self._subagent_map:
+            self._register_subagent_task_tool()
         for w in workflows or []:
             (
                 wrap := (
@@ -260,7 +255,9 @@ class Agent:
                     if callable(w)
                     else None
                 )
-            ) and self.primitives.update({wrap.name: wrap})
+            )
+            if wrap is not None:
+                self.primitives.update({wrap.name: wrap})
         self.skill_registry = skills if isinstance(skills, SkillRegistry) else None
         if self.skill_registry is not None:
             # Skill descriptors and activation policy come from the shared Rust
@@ -278,7 +275,8 @@ class Agent:
         self.persistence = (
             resolve_persistence(persistence) if persistence is not None else None
         )
-        self.context is not None and self.attach_context(self.context)
+        if self.context is not None:
+            self.attach_context(self.context)
         self.runner = Runner(
             model=self.model,
             primitives=self.primitives,
@@ -332,16 +330,16 @@ class Agent:
             sovereign=self.sovereign,
         )
         self.runner.skill_catalog = self.skill_registry
-        initial_source_data and setattr(
-            self.runner,
-            "source_data",
-            {**dict(self.runner.source_data), **initial_source_data},
-        )
-        inherited_source_data and setattr(
-            self.runner,
-            "inherited_source_data",
-            {**dict(self.runner.inherited_source_data), **inherited_source_data},
-        )
+        if initial_source_data:
+            self.runner.source_data = {
+                **dict(self.runner.source_data),
+                **initial_source_data,
+            }
+        if inherited_source_data:
+            self.runner.inherited_source_data = {
+                **dict(self.runner.inherited_source_data),
+                **inherited_source_data,
+            }
 
     def _wrap_tool(self, t: Any) -> Optional[BasePrimitive]:
         if w := (
@@ -371,9 +369,8 @@ class Agent:
         self._subagent_map[w.name] = w
         return w
 
-    _build_subagent_prompt = lambda self, prompt, sub_agent=None: (
-        self._build_subagent_prompt_for_context(prompt, sub_agent)
-    )
+    def _build_subagent_prompt(self, prompt, sub_agent=None):
+        return self._build_subagent_prompt_for_context(prompt, sub_agent)
 
     def _build_subagent_prompt_for_context(
         self, prompt: str, sub_agent: Optional[Any]
@@ -576,7 +573,9 @@ class Agent:
     def __exit__(self, exc_type: Any, exc: Any, traceback: Any) -> None:
         self.close()
 
-    model = property(lambda self: self._model)
+    @property
+    def model(self):
+        return self._model
 
 
     @contextlib.asynccontextmanager
@@ -621,7 +620,10 @@ class Agent:
                 (current_agent_depth, d_tok, cdepth),
                 (current_agent_chain, c_tok, cchain),
             ):
-                _tc(lambda: var.reset(tok), lambda _e: var.set(prev), ValueError)
+                try:
+                    var.reset(tok)
+                except ValueError:
+                    var.set(prev)
 
     async def run(
         self,
@@ -676,6 +678,11 @@ class Agent:
     async def __call__(self, prompt: str, **kwargs: Any) -> Any:
         return await self.run(prompt, **kwargs)
 
+    def _bind_persistence_loop(self) -> None:
+        bind_loop = getattr(self.persistence, "_bind_asyncio_loop", None)
+        if callable(bind_loop):
+            bind_loop(asyncio.get_running_loop())
+
     async def stream(
         self,
         prompt: str,
@@ -692,18 +699,15 @@ class Agent:
         known_secrets: Optional[list[str]] = None,
     ) -> AsyncIterator[StreamEvent]:
         self._ensure_open()
-        bind_loop = getattr(self.persistence, "_bind_asyncio_loop", None)
-        if callable(bind_loop):
-            bind_loop(asyncio.get_running_loop())
+        self._bind_persistence_loop()
         parent_trace_id, _ = self.runner._prepare_trace_context(trace_context)
-        trace_id = parent_trace_id or trace_id
         async with self._depth_guard():
-            runner_stream, stream_completed = (
+            async with contextlib.aclosing(
                 self.runner.stream(
                     agent_name=self.name,
                     system_prompt=self._assemble_instructions(),
                     user_prompt=prompt,
-                    trace_id=trace_id,
+                    trace_id=parent_trace_id or trace_id,
                     existing_history=existing_history,
                     session_id=session_id,
                     expected_artifacts=expected_artifacts,
@@ -714,16 +718,10 @@ class Agent:
                     trace_context=trace_context,
                     worker_id=worker_id,
                     known_secrets=known_secrets,
-                ),
-                False,
-            )
-            try:
+                )
+            ) as runner_stream:
                 async for ev in runner_stream:
                     yield ev
-                stream_completed = True
-            finally:
-                if not stream_completed:
-                    await runner_stream.aclose()
             self.last_history = list(self.runner.current_history)
 
     async def stream_sse(
@@ -742,11 +740,9 @@ class Agent:
             yield ev
 
     async def get_resume_claim(self, snapshot_id: str) -> Optional[dict[str, Any]]:
-        (
-            getter := getattr(self.persistence, "get_approval_resume_claim", None)
-        ) is None and (_ for _ in ()).throw(
-            RuntimeError("Approval claim inspection requires Rust SQLite persistence.")
-        )
+        getter = getattr(self.persistence, "get_approval_resume_claim", None)
+        if getter is None:
+            raise RuntimeError("Approval claim inspection requires Rust SQLite persistence.")
         return await getter(snapshot_id)
 
     async def reconcile_resume(
@@ -757,13 +753,11 @@ class Agent:
         process_stopped: bool = False,
         safe_to_retry: bool = False,
     ) -> bool:
-        (
-            reconcile := getattr(self.persistence, "reconcile_approval_resume", None)
-        ) is None and (_ for _ in ()).throw(
-            RuntimeError(
+        reconcile = getattr(self.persistence, "reconcile_approval_resume", None)
+        if reconcile is None:
+            raise RuntimeError(
                 "Approval claim reconciliation requires Rust SQLite persistence."
             )
-        )
         return await reconcile(
             snapshot_id,
             resolution,
@@ -775,14 +769,10 @@ class Agent:
 
 
 class RemoteAgent:
-    __init__ = lambda self, url, api_key=None, timeout=None: (
-        (
-            setattr(self, "url", url),
-            setattr(self, "api_key", api_key),
-            setattr(self, "timeout", timeout),
-        ),
-        None,
-    )[-1]
+    def __init__(self, url, api_key=None, timeout=None):
+        self.url = url
+        self.api_key = api_key
+        self.timeout = timeout
 
     async def run(self, prompt: str) -> AgentResult:
         request = {"url": self.url, "prompt": prompt}

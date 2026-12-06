@@ -1791,6 +1791,14 @@ func (m *McpProtocol) ServerDispatch(request map[string]any, tools []map[string]
 	return m.client.Invoke("mcp.server.dispatch", payload)
 }
 
+func (m *McpProtocol) serverDispatchWithDescriptors(request map[string]any, tools, resources, templates, prompts any, instructions *string, serverName, serverVersion string) (map[string]any, error) {
+	return m.client.Invoke("mcp.server.dispatch", map[string]any{
+		"request": request, "tools": tools, "resources": resources,
+		"resource_templates": templates, "prompts": prompts,
+		"instructions": instructions, "server_name": serverName, "server_version": serverVersion,
+	})
+}
+
 func (m *McpProtocol) CompleteToolValue(id any, value any, outputSchema any, isError bool, modern bool, serverName string, serverVersion string) (map[string]any, error) {
 	payload := map[string]any{
 		"id": id, "tool_value": value, "is_error": isError, "modern": modern,
@@ -1822,23 +1830,28 @@ func (m *McpProtocol) completeToolError(id any, kind string, message string, mod
 }
 
 func (m *McpProtocol) CompleteResult(id any, result any, kind string, modern bool, resourceUri string, promptDescription string, cacheable bool, serverName string, serverVersion string) (map[string]any, error) {
+	payload := struct {
+		ID                any    `json:"id"`
+		Result            any    `json:"result"`
+		Modern            bool   `json:"modern"`
+		Cacheable         bool   `json:"cacheable"`
+		Kind              string `json:"kind,omitempty"`
+		ServerName        string `json:"server_name,omitempty"`
+		ResourceURI       string `json:"resource_uri,omitempty"`
+		PromptDescription string `json:"prompt_description,omitempty"`
+		ServerVersion     string `json:"server_version,omitempty"`
+	}{id, result, modern, cacheable, kind, serverName, resourceUri, promptDescription, serverVersion}
+	return m.client.Invoke("mcp.server.complete_result", payload)
+}
+
+func (m *McpProtocol) completeCallback(action map[string]any, result any, callbackErr error, serverName string, serverVersion string) (map[string]any, error) {
 	payload := map[string]any{
-		"id": id, "result": result, "modern": modern, "cacheable": cacheable,
+		"id": action["id"], "result": result, "action": action,
+		"callback_error": callbackErr != nil,
+		"server_name":    serverName, "server_version": serverVersion,
 	}
-	if kind != "" {
-		payload["kind"] = kind
-	}
-	if serverName != "" {
-		payload["server_name"] = serverName
-	}
-	if resourceUri != "" {
-		payload["resource_uri"] = resourceUri
-	}
-	if promptDescription != "" {
-		payload["prompt_description"] = promptDescription
-	}
-	if serverVersion != "" {
-		payload["server_version"] = serverVersion
+	if callbackErr != nil {
+		payload["callback_error_message"] = callbackErr.Error()
 	}
 	return m.client.Invoke("mcp.server.complete_result", payload)
 }
@@ -1853,37 +1866,37 @@ func (m *McpProtocol) callbackError(id any, failureKind string) (map[string]any,
 
 // McpServerTool registers a Go tool handler on McpServer.
 type McpServerTool struct {
-	Name         string
-	Description  string
-	InputSchema  any
-	OutputSchema any
-	Handler      func(ctx context.Context, args map[string]any) (any, error)
+	Name         string                                                      `json:"name"`
+	Description  string                                                      `json:"description,omitempty"`
+	InputSchema  any                                                         `json:"inputSchema,omitempty"`
+	OutputSchema any                                                         `json:"outputSchema,omitempty"`
+	Handler      func(ctx context.Context, args map[string]any) (any, error) `json:"-"`
 }
 
 // McpServerResource registers a static resource callback on McpServer.
 type McpServerResource struct {
-	URI         string
-	Name        string
-	Description string
-	MimeType    string
-	Read        func(ctx context.Context, uri string) (any, error)
+	URI         string                                             `json:"uri"`
+	Name        string                                             `json:"name"`
+	Description string                                             `json:"description,omitempty"`
+	MimeType    string                                             `json:"mimeType,omitempty"`
+	Read        func(ctx context.Context, uri string) (any, error) `json:"-"`
 }
 
 // McpServerResourceTemplate registers a URI template callback on McpServer.
 type McpServerResourceTemplate struct {
-	URITemplate string
-	Name        string
-	Description string
-	MimeType    string
-	Read        func(ctx context.Context, args map[string]any) (any, error)
+	URITemplate string                                                      `json:"uriTemplate"`
+	Name        string                                                      `json:"name"`
+	Description string                                                      `json:"description,omitempty"`
+	MimeType    string                                                      `json:"mimeType,omitempty"`
+	Read        func(ctx context.Context, args map[string]any) (any, error) `json:"-"`
 }
 
 // McpServerPrompt registers a prompt callback on McpServer.
 type McpServerPrompt struct {
-	Name        string
-	Description string
-	Arguments   []map[string]any
-	Handler     func(ctx context.Context, args map[string]any) (any, error)
+	Name        string                                                      `json:"name"`
+	Description string                                                      `json:"description,omitempty"`
+	Arguments   []map[string]any                                            `json:"arguments,omitempty"`
+	Handler     func(ctx context.Context, args map[string]any) (any, error) `json:"-"`
 }
 
 // McpServer handles JSON-RPC MCP requests using Rust dispatch + Go host callbacks.
@@ -1896,11 +1909,7 @@ type McpServer struct {
 	resourceList []McpServerResource
 	templateList []McpServerResourceTemplate
 	promptList   []McpServerPrompt
-	tools        map[string]McpServerTool
-	resources    map[string]McpServerResource
-	templates    map[string]McpServerResourceTemplate
-	prompts      map[string]McpServerPrompt
-	completion   func(ctx context.Context, ref any, arg any, compCtx any) (any, error)
+	callbacks    map[string]func(context.Context, map[string]any) (any, error)
 }
 
 func NewMcpServer(client *IshClient, name string, version string, instructions *string, tools []McpServerTool, resources []McpServerResource, templates []McpServerResourceTemplate, prompts []McpServerPrompt, completion func(context.Context, any, any, any) (any, error)) *McpServer {
@@ -1928,6 +1937,41 @@ func NewMcpServer(client *IshClient, name string, version string, instructions *
 			pm[p.Name] = p
 		}
 	}
+	callbacks := make(map[string]func(context.Context, map[string]any) (any, error))
+	for name, tool := range tm {
+		tool := tool
+		callbacks["tool:"+name] = func(ctx context.Context, action map[string]any) (any, error) {
+			args, _ := action["arguments"].(map[string]any)
+			return tool.Handler(ctx, args)
+		}
+	}
+	for uri, resource := range rm {
+		resource := resource
+		callbacks["resource:"+uri] = func(ctx context.Context, action map[string]any) (any, error) {
+			value, err := resource.Read(ctx, asString(action["uri"]))
+			return mcpResourceCallbackValue(value, action["mime_type"], err)
+		}
+	}
+	for uri, template := range rtm {
+		template := template
+		callbacks["template:"+uri] = func(ctx context.Context, action map[string]any) (any, error) {
+			args, _ := action["arguments"].(map[string]any)
+			value, err := template.Read(ctx, args)
+			return mcpResourceCallbackValue(value, action["mime_type"], err)
+		}
+	}
+	for name, prompt := range pm {
+		prompt := prompt
+		callbacks["prompt:"+name] = func(ctx context.Context, action map[string]any) (any, error) {
+			args, _ := action["arguments"].(map[string]any)
+			return prompt.Handler(ctx, args)
+		}
+	}
+	if completion != nil {
+		callbacks["completion"] = func(ctx context.Context, action map[string]any) (any, error) {
+			return completion(ctx, action["reference"], action["argument"], action["context"])
+		}
+	}
 	return &McpServer{
 		protocol:     NewMcpProtocol(client),
 		name:         name,
@@ -1937,63 +1981,12 @@ func NewMcpServer(client *IshClient, name string, version string, instructions *
 		resourceList: append([]McpServerResource(nil), resources...),
 		templateList: append([]McpServerResourceTemplate(nil), templates...),
 		promptList:   append([]McpServerPrompt(nil), prompts...),
-		tools:        tm,
-		resources:    rm,
-		templates:    rtm,
-		prompts:      pm,
-		completion:   completion,
+		callbacks:    callbacks,
 	}
 }
 
 func (s *McpServer) HandleRequest(ctx context.Context, request map[string]any) (map[string]any, error) {
-	toolDescs := make([]map[string]any, 0, len(s.toolList))
-	for _, t := range s.toolList {
-		m := map[string]any{"name": t.Name}
-		if t.Description != "" {
-			m["description"] = t.Description
-		}
-		if t.InputSchema != nil {
-			m["inputSchema"] = t.InputSchema
-		}
-		if t.OutputSchema != nil {
-			m["outputSchema"] = t.OutputSchema
-		}
-		toolDescs = append(toolDescs, m)
-	}
-	resDescs := make([]map[string]any, 0, len(s.resourceList))
-	for _, r := range s.resourceList {
-		m := map[string]any{"uri": r.URI, "name": r.Name}
-		if r.Description != "" {
-			m["description"] = r.Description
-		}
-		if r.MimeType != "" {
-			m["mimeType"] = r.MimeType
-		}
-		resDescs = append(resDescs, m)
-	}
-	tmplDescs := make([]map[string]any, 0, len(s.templateList))
-	for _, rt := range s.templateList {
-		m := map[string]any{"uriTemplate": rt.URITemplate, "name": rt.Name}
-		if rt.Description != "" {
-			m["description"] = rt.Description
-		}
-		if rt.MimeType != "" {
-			m["mimeType"] = rt.MimeType
-		}
-		tmplDescs = append(tmplDescs, m)
-	}
-	promptDescs := make([]map[string]any, 0, len(s.promptList))
-	for _, p := range s.promptList {
-		m := map[string]any{"name": p.Name}
-		if p.Arguments != nil {
-			m["arguments"] = p.Arguments
-		}
-		if p.Description != "" {
-			m["description"] = p.Description
-		}
-		promptDescs = append(promptDescs, m)
-	}
-	action, err := s.protocol.ServerDispatch(request, toolDescs, resDescs, tmplDescs, promptDescs, s.instructions, s.name, s.version)
+	action, err := s.protocol.serverDispatchWithDescriptors(request, s.toolList, s.resourceList, s.templateList, s.promptList, s.instructions, s.name, s.version)
 	if err != nil {
 		return nil, err
 	}
@@ -2005,74 +1998,26 @@ func (s *McpServer) HandleRequest(ctx context.Context, request map[string]any) (
 		resp, _ := action["response"].(map[string]any)
 		return resp, nil
 	}
-	id := action["id"]
-	modern, _ := action["modern"].(bool)
-	switch actionName {
-	case "complete":
-		if s.completion == nil {
-			return s.protocol.callbackError(id, "completion")
-		}
-		compRes, cErr := s.completion(ctx, action["reference"], action["argument"], action["context"])
-		if cErr != nil {
-			return s.protocol.callbackError(id, "completion")
-		}
-		return s.protocol.CompleteResult(id, compRes, "completion", modern, "", "", false, s.name, s.version)
-	case "read_resource":
-		uri := asString(action["uri"])
-		tmplURI := asString(action["template_uri"])
-		args, _ := action["arguments"].(map[string]any)
-		var val any
-		var mimeType string
-		var readErr error
-		if tmplURI != "" {
-			if rt, ok := s.templates[tmplURI]; ok && rt.Read != nil {
-				mimeType = rt.MimeType
-				val, readErr = rt.Read(ctx, args)
-			} else {
-				readErr = errors.New("template not registered")
-			}
-		} else if r, ok := s.resources[uri]; ok && r.Read != nil {
-			mimeType = r.MimeType
-			val, readErr = r.Read(ctx, uri)
-		} else {
-			readErr = errors.New("resource not registered")
-		}
-		if readErr != nil {
-			return s.protocol.callbackError(id, "resource")
-		}
-		if rawBytes, ok := val.([]byte); ok {
-			bytes := make([]int, len(rawBytes))
-			for index, value := range rawBytes {
-				bytes[index] = int(value)
-			}
-			val = map[string]any{"mime_type": mimeType, "bytes": bytes}
-		}
-		return s.protocol.CompleteResult(id, val, "resource", modern, uri, "", false, s.name, s.version)
-	case "get_prompt":
-		promptName := asString(action["name"])
-		p, ok := s.prompts[promptName]
-		if !ok || p.Handler == nil {
-			return s.protocol.callbackError(id, "prompt")
-		}
-		args, _ := action["arguments"].(map[string]any)
-		val, pErr := p.Handler(ctx, args)
-		if pErr != nil {
-			return s.protocol.callbackError(id, "prompt")
-		}
-		return s.protocol.CompleteResult(id, val, "prompt", modern, "", p.Description, false, s.name, s.version)
-	default:
-		toolName := asString(action["name"])
-		t, ok := s.tools[toolName]
-		if !ok || t.Handler == nil {
-			return s.protocol.completeToolError(id, "unknown_tool", toolName, modern, s.name, s.version)
-		}
-		args, _ := action["arguments"].(map[string]any)
-		val, tErr := t.Handler(ctx, args)
-		if tErr != nil {
-			return s.protocol.completeToolError(id, "execution", tErr.Error(), modern, s.name, s.version)
-		}
-		return s.protocol.CompleteToolValue(id, val, action["output_schema"], false, modern, s.name, s.version)
+	result, callbackErr := s.invokeHostCallback(ctx, action)
+	return s.protocol.completeCallback(action, result, callbackErr, s.name, s.version)
+}
+
+func (s *McpServer) invokeHostCallback(ctx context.Context, action map[string]any) (any, error) {
+	callback := s.callbacks[asString(action["callback_id"])]
+	if callback == nil {
+		return nil, errors.New("MCP callback is not registered")
 	}
+	return callback(ctx, action)
+}
+
+func mcpResourceCallbackValue(value any, mimeType any, callbackErr error) (any, error) {
+	if callbackErr != nil {
+		return nil, callbackErr
+	}
+	if rawBytes, ok := value.([]byte); ok {
+		return map[string]any{"base64": base64.StdEncoding.EncodeToString(rawBytes), "mime_type": mimeType}, nil
+	}
+	return value, nil
 }
 
 // McpTransportClient wraps Rust's stdio and HTTP MCP client transports.

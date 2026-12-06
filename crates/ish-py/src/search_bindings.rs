@@ -1,11 +1,9 @@
 use ish_core::search::{
-    capture_environment_fingerprint, parse_skill_markdown, verify_environment_integrity,
-    Bm25Index as CoreBm25Index, LwwScratchpad as CoreLwwScratchpad,
+    capture_environment_fingerprint, verify_environment_integrity, Bm25Index as CoreBm25Index,
+    LwwScratchpad as CoreLwwScratchpad,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::PyAny;
-use pythonize::pythonize;
 
 // 13. NativeBm25Index & NativeLwwScratchpad & Search/Skill Utilities
 #[pyclass(name = "NativeBm25Index")]
@@ -117,16 +115,6 @@ impl PyLwwScratchpad {
 }
 
 #[pyfunction]
-pub fn parse_skill_markdown_py<'py>(
-    py: Python<'py>,
-    content: &str,
-) -> PyResult<(Bound<'py, PyAny>, String)> {
-    let (fm, body) = parse_skill_markdown(content);
-    let py_fm = pythonize(py, &fm)?;
-    Ok((py_fm, body))
-}
-
-#[pyfunction]
 pub fn capture_env_fingerprint_py(
     base_dir: &str,
     max_files: usize,
@@ -138,6 +126,17 @@ pub fn capture_env_fingerprint_py(
 pub fn verify_env_integrity_py(
     expected: std::collections::HashMap<String, String>,
     base_dir: &str,
-) -> std::collections::HashMap<String, (String, String)> {
+) -> std::collections::HashMap<String, std::collections::HashMap<String, String>> {
     verify_environment_integrity(&expected, base_dir)
+        .into_iter()
+        .map(|(path, (expected, current))| {
+            (
+                path,
+                std::collections::HashMap::from([
+                    ("expected".to_owned(), expected),
+                    ("current".to_owned(), current),
+                ]),
+            )
+        })
+        .collect()
 }

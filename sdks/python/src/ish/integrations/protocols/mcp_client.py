@@ -229,34 +229,29 @@ async def load_mcp_tools(
     headers: Optional[dict[str, str]] = None,
     cwd: Optional[str] = None,
 ) -> MCPToolSet:
-    (
-        client := (
-            RemoteMCPClient(url=url, headers=headers)
-            if url
-            else MCPClient(command=command, cwd=cwd)
-            if command
-            else None
-        )
-    ) is None and (_ for _ in ()).throw(
-        ValueError("Must specify either 'url' or 'command'.")
+    client = (
+        RemoteMCPClient(url=url, headers=headers)
+        if url
+        else MCPClient(command=command, cwd=cwd)
+        if command
+        else None
     )
+    if client is None:
+        raise ValueError("Must specify either 'url' or 'command'.")
     try:
         await client.start()
         tools = []
         listed = await client.list_tools()
-        response = json.loads(
-            _ish_core.ish_invoke_json_py(
-                "mcp.client.tools",
-                json.dumps({"result": {"tools": [
+        descriptors = json.loads(
+            _ish_core.mcp_client_tools_py(
+                json.dumps({"tools": [
                     {"name": item.name, "description": item.description,
                      "inputSchema": item.inputSchema, "outputSchema": item.outputSchema}
                     for item in listed
-                ]}}),
+                ]})
             )
         )
-        if not response.get("ok"):
-            raise ValueError(response.get("error", "Rust MCP tool normalization failed"))
-        for d in response["data"]["tools"]:
+        for d in descriptors:
 
             async def execute(_tool_name=d["name"], **kwargs: Any) -> Any:
                 return await client.call_tool(_tool_name, kwargs)

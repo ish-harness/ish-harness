@@ -20,15 +20,15 @@ default = ["wasm"]
 wasm = ["ish-caps/wasm"]
 
 [dependencies]
-ish-caps = { version = "0.1.1", path = "../ish-caps", default-features = false }
-ish-context = { version = "0.1.1", path = "../ish-context" }
-ish-data-plane = { version = "0.1.1", path = "../ish-data-plane" }
-ish-engine = { version = "0.1.1", path = "../ish-engine" }
-ish-eval = { version = "0.1.1", path = "../ish-eval" }
-ish-models = { version = "0.1.1", path = "../ish-models" }
-ish-storage = { version = "0.1.1", path = "../ish-storage" }
-ish-testkit = { version = "0.1.1", path = "../ish-testkit" }
-ish-workflows = { version = "0.1.1", path = "../ish-workflows" }
+ish-caps = { version = "0.1.2", path = "../ish-caps", default-features = false }
+ish-context = { version = "0.1.2", path = "../ish-context" }
+ish-data-plane = { version = "0.1.2", path = "../ish-data-plane" }
+ish-engine = { version = "0.1.2", path = "../ish-engine" }
+ish-eval = { version = "0.1.2", path = "../ish-eval" }
+ish-models = { version = "0.1.2", path = "../ish-models" }
+ish-storage = { version = "0.1.2", path = "../ish-storage" }
+ish-testkit = { version = "0.1.2", path = "../ish-testkit" }
+ish-workflows = { version = "0.1.2", path = "../ish-workflows" }
 base64.workspace = true
 serde.workspace = true
 serde_json.workspace = true

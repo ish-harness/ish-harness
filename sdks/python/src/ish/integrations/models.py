@@ -48,7 +48,8 @@ class HostModelProvider:
 class _RustDefaultModel:
     """Defer the default provider, model name, and credentials to Rust."""
 
-    _ish_rust_model_config = lambda self: {}
+    def _ish_rust_model_config(self):
+        return {}
 
     def _generate_sync(
         self, messages: list[ChatMessage], **kwargs: Any
@@ -61,6 +62,12 @@ class _RustDefaultModel:
         self, messages: list[ChatMessage], **kwargs: Any
     ) -> ModelResponse:
         return self._generate_sync(messages, **kwargs)
+
+
+def _normalize_tool_dicts(tools: Optional[list[Any]]) -> list[Any]:
+    if not tools:
+        return []
+    return [i.to_openai_tool() if hasattr(i, "to_openai_tool") else i for i in tools]
 
 
 class OpenAICompatibleModel:
@@ -106,7 +113,8 @@ class OpenAICompatibleModel:
         self.stream_options_include_usage = stream_options_include_usage
         self.anthropic_prompt_caching = anthropic_prompt_caching
         self.reasoning_effort, self.store = reasoning_effort, store
-        encode = lambda value: json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False) if value is not None else None
+        def encode(value):
+            return json.dumps(value, sort_keys=True, separators=(',', ':'), allow_nan=False) if value is not None else None
         native_options = {
             "prompt_cost_per_million_tokens": prompt_cost_per_million_tokens,
             "completion_cost_per_million_tokens": completion_cost_per_million_tokens,
@@ -131,32 +139,11 @@ class OpenAICompatibleModel:
             self.rust_provider, self.model, self.base_url, self.api_key,
             temperature, **native_options,
         )
-    _ish_rust_model_config = lambda self: {
-        "provider": self.rust_provider,
-        "model": self.model,
-        "base_url": self.base_url,
-        "api_key": self.api_key,
-        **({"temperature": self.temperature} if self.temperature is not None else {}),
-        **({"timeout": self.timeout} if self.timeout is not None else {}),
-        **({"retry_attempts": self.retry_attempts} if self.retry_attempts is not None else {}),
-        "prompt_cost_per_million_tokens": self.prompt_cost_per_million_tokens,
-        "completion_cost_per_million_tokens": self.completion_cost_per_million_tokens,
-        "cached_prompt_cost_per_million_tokens": self.cached_prompt_cost_per_million_tokens,
-        "cache_write_cost_per_million_tokens": self.cache_write_cost_per_million_tokens,
-        "cost_rate_provenance": self.cost_rate_provenance,
-        "max_output_tokens": self.max_output_tokens,
-        "extra_headers": self.extra_headers,
-        "extra_body": self.extra_body,
-        "stream_options_include_usage": self.stream_options_include_usage,
-        **({"anthropic_prompt_caching": self.anthropic_prompt_caching} if self.anthropic_prompt_caching is not None else {}),
-        "reasoning_effort": self.reasoning_effort,
-        **({"store": self.store} if self.store is not None else {}),
-    }
+    def _ish_rust_model_config(self):
+        return {'provider': self.rust_provider, 'model': self.model, 'base_url': self.base_url, 'api_key': self.api_key, **({'temperature': self.temperature} if self.temperature is not None else {}), **({'timeout': self.timeout} if self.timeout is not None else {}), **({'retry_attempts': self.retry_attempts} if self.retry_attempts is not None else {}), 'prompt_cost_per_million_tokens': self.prompt_cost_per_million_tokens, 'completion_cost_per_million_tokens': self.completion_cost_per_million_tokens, 'cached_prompt_cost_per_million_tokens': self.cached_prompt_cost_per_million_tokens, 'cache_write_cost_per_million_tokens': self.cache_write_cost_per_million_tokens, 'cost_rate_provenance': self.cost_rate_provenance, 'max_output_tokens': self.max_output_tokens, 'extra_headers': self.extra_headers, 'extra_body': self.extra_body, 'stream_options_include_usage': self.stream_options_include_usage, **({'anthropic_prompt_caching': self.anthropic_prompt_caching} if self.anthropic_prompt_caching is not None else {}), 'reasoning_effort': self.reasoning_effort, **({'store': self.store} if self.store is not None else {})}
 
     async def aclose(self) -> None:
         return None
-
-    queue_response = lambda self, response: None
 
     async def generate(
         self,
@@ -164,15 +151,10 @@ class OpenAICompatibleModel:
         tools: Optional[list[Any]] = None,
         **kwargs: Any,
     ) -> ModelResponse:
-        nt = [
-            i.to_openai_tool() if hasattr(i, "to_openai_tool") else i
-            for i in tools or []
-            if isinstance(i, dict) or hasattr(i, "to_openai_tool")
-        ]
         raw = json.loads(
             await self._native.generate_json(
                 json.dumps([m.model_dump() for m in messages], default=str),
-                json.dumps(nt, default=str),
+                json.dumps(_normalize_tool_dicts(tools), default=str),
             )
         )
         res = ModelResponse(

@@ -29,23 +29,7 @@ def evaluate_eval_quality_gate(
 def aggregate_eval_artifact_by_tag(
     artifact: Union[str, dict[str, Any]],
 ) -> dict[str, Any]:
-    try:
-        art_obj = json.loads(artifact) if isinstance(artifact, str) else artifact
-        req = json.dumps(
-            {"artifact": art_obj},
-            sort_keys=True,
-            separators=(",", ":"),
-            allow_nan=False,
-        )
-    except (TypeError, ValueError) as exc:
-        raise ValueError(
-            f"Evaluation artifact must contain finite JSON values: {exc}"
-        ) from exc
-    resp = json.loads(_ish_core.ish_invoke_json_py("eval.aggregate_by_tag", req))
-    not resp.get("ok") and (_ for _ in ()).throw(
-        ValueError(resp.get("error", "Rust tag aggregation failed"))
-    )
-    return resp["data"]
+    return _ish_core.aggregate_eval_artifact_by_tag_direct(artifact)
 
 
 def _invoke_eval(operation: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -70,7 +54,8 @@ class EvalCase(_BaseTypeMixin):
     expected_tool_calls: Optional[list[dict[str, Any]]] = None
 
     def __post_init__(self):
-        not self.id and setattr(self, "id", _ish_core.evaluation_case_id_py(self.input))
+        if not self.id:
+            self.id = _ish_core.evaluation_case_id_py(self.input)
 
 
 @dataclass(slots=True)
@@ -110,12 +95,4 @@ def replay_eval_artifact(artifact: Union[str, dict[str, Any]]) -> dict[str, Any]
 def diff_eval_artifacts(
     before: Union[str, dict[str, Any]], after: Union[str, dict[str, Any]]
 ) -> dict[str, Any]:
-    try:
-        return _ish_core.diff_eval_artifacts_direct(
-            json.loads(before) if isinstance(before, str) else before,
-            json.loads(after) if isinstance(after, str) else after,
-        )
-    except Exception as exc:
-        raise ValueError(
-            f"Evaluation artifact must contain finite JSON values: {exc}"
-        ) from exc
+    return _ish_core.diff_eval_artifacts_direct(before, after)

@@ -292,6 +292,24 @@ pub(super) fn dispatch(
                 .get("result")
                 .cloned()
                 .ok_or("mcp.server.complete_result requires result")?;
+            if let Some(action) = args.get("action") {
+                return crate::mcp::complete_server_callback(
+                    action,
+                    result,
+                    args.get("callback_error")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
+                    args.get("callback_error_message")
+                        .and_then(Value::as_str)
+                        .unwrap_or(""),
+                    args.get("server_name")
+                        .and_then(Value::as_str)
+                        .unwrap_or(""),
+                    args.get("server_version")
+                        .and_then(Value::as_str)
+                        .unwrap_or(""),
+                );
+            }
             crate::mcp::complete_server_result(
                 id,
                 result,
@@ -555,6 +573,35 @@ pub(super) fn dispatch(
 #[cfg(test)]
 mod tests {
     use serde_json::{json, Value};
+
+    #[test]
+    fn complete_result_accepts_rust_dispatch_plan_for_success_and_failure() {
+        let invoke = |payload: Value| {
+            serde_json::from_str::<Value>(&crate::ffi::ish_invoke_json(
+                "mcp.server.complete_result",
+                &payload.to_string(),
+            ))
+            .unwrap()
+        };
+        let action = json!({
+            "action":"call_tool", "id":42, "modern":false,
+            "output_schema":{"type":"object","properties":{"value":{"type":"integer"}}}
+        });
+        let success = invoke(json!({"id":42,"result":{"value":7},"action":action}));
+        assert_eq!(success["ok"], true, "{success}");
+        assert_eq!(success["data"]["result"]["structuredContent"]["value"], 7);
+
+        let failed = invoke(json!({
+            "id":42,"result":null,"action":action,"callback_error":true,
+            "callback_error_message":"fixture failure"
+        }));
+        assert_eq!(failed["ok"], true, "{failed}");
+        assert_eq!(failed["data"]["result"]["isError"], true);
+        assert!(failed["data"]["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("fixture failure"));
+    }
     use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::thread;

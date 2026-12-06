@@ -82,7 +82,8 @@ var request = new AgentRunRequest
         ReturnDirect = true
     }]
 };
-var result = ish.Run(request);
+var agent = new Agent(ish, request);
+var result = agent.Run("Review the records.");
 ```
 
 `ApprovalResumeSupport` exposes direct Rust persistence operations for approval

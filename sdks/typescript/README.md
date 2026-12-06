@@ -170,7 +170,9 @@ other resources, so it is not a complete secret boundary.
 `PermissionsManager`, `DataPlanePolicy`, `SecretMasker`, and `SecurityClient`
 wrap the portable Rust permission, masking, sanitization, and domain checks.
 `HttpServerPolicy` exposes Rust's shared remote-bind, bearer-token, and
-request-body-size checks for host-native HTTP server integrations.
+request-body-size checks for host-native HTTP server integrations. `AgentHttpServer`
+provides a Node.js socket/SSE adapter and delegates request, route, response, and
+stream planning to those Rust operations.
 `SecretMasker` also exposes session/tenant metadata, token validity and
 revocation, scoped capability registration, policy-aware resolution, and
 recursive JSON unmasking using the same Rust capability checks as Python.
