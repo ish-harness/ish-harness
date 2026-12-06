@@ -26,8 +26,8 @@ def main() -> None:
         os.environ.get("ISH_NUGET_PACKAGE_DIR", str(ROOT / "dist" / "nuget"))
     ).resolve()
     required_nugets = {
-        "Ish.Harness.0.1.1.nupkg",
-        "Ish.Harness.AspNetCore.0.1.1.nupkg",
+        "Ish.Harness.0.1.2.nupkg",
+        "Ish.Harness.AspNetCore.0.1.2.nupkg",
     }
     available_nugets = {package.name for package in nuget_source.glob("*.nupkg")}
     missing_nugets = required_nugets - available_nugets
@@ -53,7 +53,7 @@ def main() -> None:
                 "package",
                 "Ish.Harness",
                 "--version",
-                "0.1.1",
+                "0.1.2",
                 "--source",
                 str(nuget_source),
             ],
@@ -68,7 +68,7 @@ def main() -> None:
                 "package",
                 "Ish.Harness.AspNetCore",
                 "--version",
-                "0.1.1",
+                "0.1.2",
                 "--source",
                 str(nuget_source),
             ],
@@ -111,7 +111,7 @@ def main() -> None:
   <modelVersion>4.0.0</modelVersion>
   <groupId>smoke</groupId><artifactId>ish-java-package-smoke</artifactId><version>1</version>
   <properties><maven.compiler.release>25</maven.compiler.release><project.build.sourceEncoding>UTF-8</project.build.sourceEncoding></properties>
-  <dependencies><dependency><groupId>io.github.ish-harness</groupId><artifactId>ish-harness</artifactId><version>0.1.1</version></dependency></dependencies>
+  <dependencies><dependency><groupId>io.github.ish-harness</groupId><artifactId>ish-harness</artifactId><version>0.1.2</version></dependency></dependencies>
   <build><plugins><plugin><groupId>org.codehaus.mojo</groupId><artifactId>exec-maven-plugin</artifactId><version>3.5.0</version></plugin></plugins></build>
 </project>
 """,
@@ -146,8 +146,8 @@ public final class PackageSmoke {
         maven_package_dir = os.environ.get("ISH_MAVEN_PACKAGE_DIR")
         if maven_package_dir:
             package_dir = pathlib.Path(maven_package_dir)
-            package_jar = package_dir / "ish-harness-0.1.1.jar"
-            package_pom = package_dir / "ish-harness-0.1.1.pom"
+            package_jar = package_dir / "ish-harness-0.1.2.jar"
+            package_pom = package_dir / "ish-harness-0.1.2.pom"
             if not package_jar.is_file() or not package_pom.is_file():
                 raise SystemExit(
                     "The Java package smoke requires both the published JAR and POM "

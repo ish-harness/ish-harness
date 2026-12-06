@@ -135,7 +135,7 @@ from .evaluation import (
     replay_eval_artifact,
 )
 
-__version__, HAS_RUST_CORE = ("0.1.1", True)
+__version__, HAS_RUST_CORE = ("0.1.2", True)
 def model_supports_temperature(model):
     return abi_invoke("model.supports_temperature", {"model": model})["supported"]
 (
