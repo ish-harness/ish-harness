@@ -4373,24 +4373,38 @@ fn run_case() -> Result<Value, InvokeError> {
         });
         if test_case.get("id").and_then(Value::as_str) == Some("portable_rust_helper_apis") {
             let fleet_handle = invoke("async_jobs.create", json!({}))?["handle"]
-                .as_str().unwrap_or_default().to_string();
+                .as_str()
+                .unwrap_or_default()
+                .to_string();
             let fleet_tools = invoke("async_job.tool_definitions", json!({}))?["tools"].clone();
-            let unknown = invoke("async_jobs.tool_action", json!({
-                "handle": fleet_handle, "tool_name": "launch_subagent",
-                "arguments": {"subagent_name":"missing","prompt":"work"}, "subagents":["worker"]
-            }))?;
-            let launched = invoke("async_jobs.tool_action", json!({
-                "handle": fleet_handle, "tool_name": "launch_subagent",
-                "arguments": {"subagent_name":"worker","prompt":"work"}, "subagents":["worker"]
-            }))?;
+            let unknown = invoke(
+                "async_jobs.tool_action",
+                json!({
+                    "handle": fleet_handle, "tool_name": "launch_subagent",
+                    "arguments": {"subagent_name":"missing","prompt":"work"}, "subagents":["worker"]
+                }),
+            )?;
+            let launched = invoke(
+                "async_jobs.tool_action",
+                json!({
+                    "handle": fleet_handle, "tool_name": "launch_subagent",
+                    "arguments": {"subagent_name":"worker","prompt":"work"}, "subagents":["worker"]
+                }),
+            )?;
             let job_id = launched["job"]["job_id"].as_str().unwrap_or_default();
-            let callback_result = invoke("async_jobs.callback_result", json!({
-                "handle": fleet_handle,"job_id":job_id,"result":"fixture result"
-            }))?;
-            let checked = invoke("async_jobs.tool_action", json!({
-                "handle": fleet_handle,"tool_name":"check_subagent",
-                "arguments":{"job_id":job_id},"subagents":["worker"]
-            }))?;
+            let callback_result = invoke(
+                "async_jobs.callback_result",
+                json!({
+                    "handle": fleet_handle,"job_id":job_id,"result":"fixture result"
+                }),
+            )?;
+            let checked = invoke(
+                "async_jobs.tool_action",
+                json!({
+                    "handle": fleet_handle,"tool_name":"check_subagent",
+                    "arguments":{"job_id":job_id},"subagents":["worker"]
+                }),
+            )?;
             portable_helper_results["async_delegation"] = json!({
                 "tool_names": fleet_tools.as_array().into_iter().flatten().filter_map(|t| t["name"].as_str()).collect::<Vec<_>>(),
                 "unknown_subagent_text": unknown["text"],
@@ -4401,14 +4415,35 @@ fn run_case() -> Result<Value, InvokeError> {
                 "completed_text_contains_result": checked["text"].as_str().unwrap_or("").contains("fixture result")
             });
             invoke("handle.close", json!({"handle":fleet_handle}))?;
-            let source = "# Release Guide\n\nAlpha describes deployment.\n\nBeta describes rollback.\n";
-            let index_handle = invoke("document_index.create", json!({"source":source,"format_hint":"markdown"}))?["handle"]
-                .as_str().unwrap_or_default().to_string();
+            let source =
+                "# Release Guide\n\nAlpha describes deployment.\n\nBeta describes rollback.\n";
+            let index_handle = invoke(
+                "document_index.create",
+                json!({"source":source,"format_hint":"markdown"}),
+            )?["handle"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string();
             let index_args = json!({"handle":index_handle});
-            let inspected = invoke("document_index.inspect", index_args.clone())?["output"].as_str().unwrap_or_default().to_string();
-            let searched = invoke("document_index.search", json!({"handle":index_handle,"query":"deployment"}))?["output"].as_str().unwrap_or_default().to_string();
+            let inspected = invoke("document_index.inspect", index_args.clone())?["output"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string();
+            let searched = invoke(
+                "document_index.search",
+                json!({"handle":index_handle,"query":"deployment"}),
+            )?["output"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string();
             let compared = invoke("document_index.compare", json!({"handle":index_handle,"queries":[{"label":"deploy","query":"deployment"},{"label":"rollback","query":"rollback"}]}))?["output"].as_str().unwrap_or_default().to_string();
-            let read = invoke("document_index.read", json!({"handle":index_handle,"start_line":1,"end_line":2}))?["output"].as_str().unwrap_or_default().to_string();
+            let read = invoke(
+                "document_index.read",
+                json!({"handle":index_handle,"start_line":1,"end_line":2}),
+            )?["output"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string();
             let index_stats = invoke("document_index.stats", index_args)?;
             portable_helper_results["document_index"] = json!({
                 "format":index_stats["format"],"inspect_has_section":inspected.contains("Release Guide"),
@@ -4418,12 +4453,22 @@ fn run_case() -> Result<Value, InvokeError> {
                 "search_calls":index_stats["search_calls"],"read_calls":index_stats["read_calls"]
             });
             invoke("handle.close", json!({"handle":index_handle}))?;
-            let stream_handle = invoke("agui.stream.create", json!({}))?["handle"].as_str().unwrap_or_default().to_string();
-            invoke("agui.stream.emit", json!({"handle":stream_handle,"event_type":"token","data":{"text":"hello"},"timestamp":123.0}))?;
+            let stream_handle = invoke("agui.stream.create", json!({}))?["handle"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string();
+            invoke(
+                "agui.stream.emit",
+                json!({"handle":stream_handle,"event_type":"token","data":{"text":"hello"},"timestamp":123.0}),
+            )?;
             let stream_event = invoke("agui.stream.receive", json!({"handle":stream_handle}))?;
             invoke("agui.stream.close", json!({"handle":stream_handle}))?;
             let closed_event = invoke("agui.stream.receive", json!({"handle":stream_handle}))?;
-            let closed_emit_rejected = invoke("agui.stream.emit", json!({"handle":stream_handle,"event_type":"done","data":{},"timestamp":123.0})).is_err();
+            let closed_emit_rejected = invoke(
+                "agui.stream.emit",
+                json!({"handle":stream_handle,"event_type":"done","data":{},"timestamp":123.0}),
+            )
+            .is_err();
             portable_helper_results["agui_stream"] = json!({
                 "status":stream_event["status"],"event_type":stream_event["event"]["event_type"],
                 "data":stream_event["event"]["data"],"sse":stream_event["sse"],
