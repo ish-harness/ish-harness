@@ -7,6 +7,10 @@
 [![Go](https://img.shields.io/badge/Go-1.26%2B-00ADD8.svg)](sdks/go/)
 [![C%23](https://img.shields.io/badge/C%23-.NET_10%2B-purple.svg)](sdks/csharp/)
 [![Java](https://img.shields.io/badge/Java-JDK_25%2B-red.svg)](sdks/java/)
+[![PyPI downloads/month](https://api.pepy.tech/badge/ish-harness/month)](https://pepy.tech/projects/ish-harness?timeRange=threeMonths&category=version&includeCIDownloads=true&granularity=daily&viewType=line&versions=Total%2C0.*)
+[![npm downloads/month](https://img.shields.io/npm/dm/ish-harness)](https://www.npmjs.com/package/ish-harness)
+[![Recent crates.io downloads](https://img.shields.io/crates/dr/ish-harness)](https://crates.io/crates/ish-harness)
+[![NuGet downloads](https://img.shields.io/nuget/dt/Ish.Harness)](https://www.nuget.org/packages/Ish.Harness)
 
 **ISH (Isolated State Harness)** is a Rust-powered runtime for building tool-using AI agents and durable workflows. It exposes the same portable runtime through SDKs for Rust, Python, TypeScript, Go, C#, and Java.
 
