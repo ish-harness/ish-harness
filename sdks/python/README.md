@@ -5,16 +5,19 @@
 [![Core](https://img.shields.io/badge/Core-Rust%20%2B%20PyO3-blue.svg)](https://github.com/ish-harness/ish-harness/tree/main/crates/ish-core)
 [![Docs](https://img.shields.io/badge/Docs-ish--harness.github.io-blue.svg)](https://ish-harness.github.io/)
 
-Official Python bindings for the **Isolated State Harness (`ish-harness`)** Rust runtime, built with PyO3. Build autonomous agents, tools, durable workflows, context stores, and MCP/sandbox integrations backed by the shared Rust core.
+Official Python bindings for the **Isolated State Harness (`ish-harness`)** Rust runtime, built with PyO3. Build autonomous agents, host-language tools, durable workflows, context stores, and MCP/sandbox integrations backed by the shared Rust core.
 
 ---
 
-## Documentation
+## Official Documentation
 
-- **[Quickstart](https://ish-harness.github.io/docs/getting-started/quickstart)** — Installation, model setup, and your first agent.
-- **[Agent API](https://ish-harness.github.io/docs/api-reference/agent)** — Agent options, tools, lifecycle hooks, and execution.
-- **[Model Providers](https://ish-harness.github.io/docs/integrations/models)** — Provider configuration and `ModelCascade` fallback.
-- **[Persistence](https://ish-harness.github.io/docs/persistence)** — SQLite WAL, state snapshots, and approval gates.
+- **[Getting Started & Quickstart](https://ish-harness.github.io/docs/getting-started/quickstart)** — Installation, model setup, and your first agent.
+- **[SDK Installation Guide](https://ish-harness.github.io/docs/getting-started/sdks)** — Package coordinates and platform wheels.
+- **[Agent API Reference](https://ish-harness.github.io/docs/api-reference/agent)** — Agent options, tools, streaming, cancellation, and subagents.
+- **[Model Providers & Cascades](https://ish-harness.github.io/docs/integrations/models)** — OpenAI-compatible, Anthropic, Gemini, and `ModelCascade` fallback.
+- **[Context & State](https://ish-harness.github.io/docs/api-reference/context)** — `Context` store, progressive retrieval, and optimistic concurrency.
+- **[Persistence & Approvals](https://ish-harness.github.io/docs/persistence)** — SQLite WAL traces, state snapshots, and approval gates.
+- **[MCP & Protocols](https://ish-harness.github.io/docs/integrations/protocols/mcp)** — MCP, A2A, ACP, and AG-UI integrations.
 - **[Runnable Examples](https://github.com/ish-harness/ish-examples/tree/main/python)** — End-to-end Python examples.
 
 ---
@@ -56,16 +59,46 @@ asyncio.run(main())
 
 ---
 
-## Key Capabilities
+## Tools & Streaming
 
-| Capability | ISH Harness |
-| :--- | :--- |
-| **Execution Loop** | **Rust-owned model/tool loop** with async Python tools, streaming, and cancellation. |
-| **Subagent Context** | **Isolated by default**, with explicit context forwarding and shared-context tools. |
-| **Telemetry & Persistence** | **Embedded SQLite WAL** (`traces`, `spans`, `snapshots`, `memories`) out of the box. |
-| **Approval Gates** | **Native state snapshots** (`requires_approval=True`) and resumable `DurableWorkflow`. |
-| **HTTP Server** | **Zero-dependency native HTTP & SSE server** on `asyncio.start_server`. |
-| **Context, Skills & MCP** | `Context` (progressive retrieval + `expected_rev`), `SkillCatalog`, `MemoryStore`, MCP, and sandboxing. |
+Attach Python tool functions with `@agent.tool` and stream events with `agent.stream()` (see the [Agent API Reference](https://ish-harness.github.io/docs/api-reference/agent)):
+
+```python
+import asyncio
+from ish import Agent, OpenAICompatibleModel
+
+async def main():
+    agent = Agent(
+        name="weather-assistant",
+        model=OpenAICompatibleModel(model="gpt-4o-mini"),
+    )
+
+    @agent.tool
+    def get_weather(city: str) -> dict:
+        """Get the current weather for a city."""
+        return {"city": city, "forecast": "Sunny, 20C"}
+
+    try:
+        async for event in agent.stream("What is the weather in Boston?"):
+            print(event)
+    finally:
+        agent.close()
+
+asyncio.run(main())
+```
+
+---
+
+## Context, Workflows, Persistence & Protocols
+
+| Capability | Details | Documentation |
+| :--- | :--- | :--- |
+| **Execution Loop** | Rust-owned model/tool loop with async Python tools, streaming, and cancellation. | [Agent API](https://ish-harness.github.io/docs/api-reference/agent) |
+| **Subagent Context** | Isolated by default, with explicit context forwarding and shared-context tools. | [Agent API](https://ish-harness.github.io/docs/api-reference/agent) |
+| **Context, Skills & Memory** | `Context` (progressive retrieval + `expected_rev`), `SkillCatalog`, `MemoryStore`. | [Context Docs](https://ish-harness.github.io/docs/api-reference/context) |
+| **Telemetry & Persistence** | Embedded SQLite WAL (`traces`, `spans`, `snapshots`, `memories`) out of the box. | [Persistence](https://ish-harness.github.io/docs/persistence) |
+| **Approval Gates & Workflows** | Native state snapshots (`requires_approval=True`) and `DurableWorkflow`. | [Persistence](https://ish-harness.github.io/docs/persistence) |
+| **HTTP Server & Protocols** | Zero-dependency native HTTP & SSE server, MCP, A2A, ACP, and AG-UI. | [Protocols](https://ish-harness.github.io/docs/integrations/protocols) |
 
 ---
 

@@ -8,13 +8,15 @@ Official Java 25+ bindings for the **Isolated State Harness (`ish-harness`)** Ru
 
 ---
 
-## Documentation
+## Official Documentation
 
-- **[Quickstart](https://ish-harness.github.io/docs/getting-started/quickstart)** — Installation, model setup, and your first agent.
-- **[Java SDK Guide](https://ish-harness.github.io/docs/getting-started/sdks)** — Coordinates and runtime configuration.
-- **[Agent API](https://ish-harness.github.io/docs/api-reference/agent)** — Agent options, tools, lifecycle hooks, and execution.
-- **[Model Providers](https://ish-harness.github.io/docs/integrations/models)** — Provider configuration and `ModelCascade` fallback.
-- **[Persistence](https://ish-harness.github.io/docs/persistence)** — SQLite WAL, state snapshots, and approval gates.
+- **[Getting Started & Quickstart](https://ish-harness.github.io/docs/getting-started/quickstart)** — Installation, model setup, and your first agent.
+- **[SDK Installation Guide](https://ish-harness.github.io/docs/getting-started/sdks)** — Coordinates and bundled native runtime libraries.
+- **[Agent API Reference](https://ish-harness.github.io/docs/api-reference/agent)** — Agent options, tools, streaming, cancellation, and subagents.
+- **[Model Providers & Cascades](https://ish-harness.github.io/docs/integrations/models)** — OpenAI-compatible, Anthropic, Gemini, and `ModelCascade` fallback.
+- **[Context & State](https://ish-harness.github.io/docs/api-reference/context)** — `ContextStore`, progressive retrieval, and optimistic concurrency.
+- **[Persistence & Approvals](https://ish-harness.github.io/docs/persistence)** — SQLite WAL traces, state snapshots, and approval gates.
+- **[MCP & Protocols](https://ish-harness.github.io/docs/integrations/protocols/mcp)** — MCP, A2A, ACP, and AG-UI integrations.
 - **[Runnable Examples](https://github.com/ish-harness/ish-examples/tree/main/java)** — End-to-end Java examples.
 
 ---
@@ -60,13 +62,38 @@ try (IshClient ish = IshClient.load();
 
 ---
 
-## Key Capabilities
+## Tools & Streaming
 
-- **Agents & Java Tools** — Synchronous and streaming `Agent` execution with Java tool callbacks, cancellation tokens, and policy hooks.
-- **Model Providers & Cascades** — OpenAI-compatible, Anthropic, Gemini, and ordered `ModelCascade` fallback configuration.
-- **Context, Skills & Memory** — `ContextStore` (progressive retrieval and optimistic concurrency), `SkillCatalog`, `MemoryStore`, and `ContextOffloader`.
-- **Durable Workflows & Persistence** — SQLite WAL traces, state snapshots, approval gates, and resumable workflows.
-- **MCP & Sandboxing** — MCP client/transport helpers and sandboxed execution tools.
+Attach Java tool callbacks and stream events with `agent.stream(...)` (see the [Agent API Reference](https://ish-harness.github.io/docs/api-reference/agent)):
+
+```java
+import io.github.ishharness.Agent;
+import io.github.ishharness.IshClient;
+import java.util.Map;
+
+try (IshClient ish = IshClient.load();
+     IshClient.AgentRequest request = new IshClient.AgentRequest("What is the weather in Boston?")
+         .model("gpt-4o-mini")
+         .tool("get_weather", "Get the current weather for a city.",
+             Map.of("type", "object",
+                    "properties", Map.of("city", Map.of("type", "string")),
+                    "required", new String[]{"city"}),
+             args -> Map.of("city", args.path("city").asText(), "forecast", "Sunny, 20C"));
+     Agent agent = new Agent(ish, request)) {
+    agent.stream(event -> System.out.println(event));
+}
+```
+
+---
+
+## Context, Workflows, Persistence & Protocols
+
+Visit [ish-harness.github.io](https://ish-harness.github.io/) for complete guides on all runtime capabilities:
+
+- **Context, Skills & Memory** ([Context docs](https://ish-harness.github.io/docs/api-reference/context)): `ContextStore` (progressive retrieval and optimistic concurrency), `SkillCatalog`, `MemoryStore`, and `ContextOffloader`.
+- **Model Cascades & Interceptors** ([Models](https://ish-harness.github.io/docs/integrations/models) · [Interceptors](https://ish-harness.github.io/docs/api-reference/interceptors)): `ModelCascade` fallback, lifecycle hooks, guardrails, and policy callbacks.
+- **Durable Workflows & SQLite WAL** ([Persistence](https://ish-harness.github.io/docs/persistence)): `DurableWorkflow`, traces, state snapshots, and approval gates.
+- **MCP & Sandboxing** ([MCP docs](https://ish-harness.github.io/docs/integrations/protocols/mcp)): MCP clients and sandboxed execution tools.
 
 ---
 

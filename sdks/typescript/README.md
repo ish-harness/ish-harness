@@ -4,17 +4,19 @@
 [![Node.js](https://img.shields.io/badge/Node.js-22%2B-green.svg)](https://nodejs.org/)
 [![Docs](https://img.shields.io/badge/Docs-ish--harness.github.io-blue.svg)](https://ish-harness.github.io/)
 
-TypeScript and Node.js bindings for the **Isolated State Harness (`ish-harness`)** Rust runtime. Build autonomous agents, tools, durable workflows, context stores, and MCP/sandbox integrations backed by the shared Rust core.
+TypeScript and Node.js bindings for the **Isolated State Harness (`ish-harness`)** Rust runtime. Build autonomous agents, host-language tools, durable workflows, context stores, and MCP/sandbox integrations backed by the shared Rust core.
 
 ---
 
-## Documentation
+## Official Documentation
 
-- **[Quickstart](https://ish-harness.github.io/docs/getting-started/quickstart)** — Installation, model setup, and your first agent.
-- **[TypeScript SDK Guide](https://ish-harness.github.io/docs/getting-started/sdks)** — Coordinates, runtime options, and streaming.
-- **[Agent API](https://ish-harness.github.io/docs/api-reference/agent)** — Agent options, tools, lifecycle hooks, and execution.
-- **[Model Providers](https://ish-harness.github.io/docs/integrations/models)** — Provider configuration and `ModelCascade` fallback.
-- **[Persistence](https://ish-harness.github.io/docs/persistence)** — SQLite WAL, state snapshots, and approval gates.
+- **[Getting Started & Quickstart](https://ish-harness.github.io/docs/getting-started/quickstart)** — Installation, model setup, and your first agent.
+- **[SDK Installation Guide](https://ish-harness.github.io/docs/getting-started/sdks)** — Package coordinates, native binaries, and runtime overrides.
+- **[Agent API Reference](https://ish-harness.github.io/docs/api-reference/agent)** — Agent options, tools, streaming, cancellation, and subagents.
+- **[Model Providers & Cascades](https://ish-harness.github.io/docs/integrations/models)** — OpenAI-compatible, Anthropic, Gemini, and `ModelCascade` fallback.
+- **[Context & State](https://ish-harness.github.io/docs/api-reference/context)** — `ContextStore`, progressive retrieval, and optimistic concurrency.
+- **[Persistence & Approvals](https://ish-harness.github.io/docs/persistence)** — SQLite WAL traces, state snapshots, and approval gates.
+- **[MCP & Protocols](https://ish-harness.github.io/docs/integrations/protocols/mcp)** — MCP, A2A, ACP, and AG-UI integrations.
 - **[Runnable Examples](https://github.com/ish-harness/ish-examples/tree/main/typescript)** — End-to-end TypeScript examples.
 
 ---
@@ -52,18 +54,54 @@ try {
 }
 ```
 
-For live token/event streaming, use `agent.stream(...)` with an async-iterable loop and optional `AbortSignal` cancellation.
+---
+
+## Tools, Streaming & Cancellation
+
+Attach JavaScript/TypeScript tools, stream live events with `agent.stream()`, and cancel runs with `AbortSignal` (see the [Agent API Reference](https://ish-harness.github.io/docs/api-reference/agent)):
+
+```typescript
+import { Agent } from "ish-harness";
+
+const controller = new AbortController();
+const agent = new Agent();
+
+try {
+  for await (const event of agent.stream("What is the weather in Boston?", {
+    name: "weather-assistant",
+    model: { provider: "openai_chat", name: "gpt-4o-mini" },
+    signal: controller.signal,
+    tools: [
+      {
+        name: "get_weather",
+        description: "Get the current weather for a city.",
+        parameters: {
+          type: "object",
+          properties: { city: { type: "string" } },
+          required: ["city"],
+        },
+        execute: async ({ city }) => ({ city, forecast: "Sunny, 20C" }),
+      },
+    ],
+  })) {
+    console.log(event.type, event);
+  }
+} finally {
+  agent.close();
+}
+```
 
 ---
 
-## Key Capabilities
+## Context, Workflows, Persistence & Protocols
 
-- **Agents & Host Tools** — Async `Agent` facade with TypeScript/JavaScript tool callbacks, `AbortSignal` cancellation, and `Agent.stream()` async-iterable events.
-- **Model Providers & Cascades** — Built-in OpenAI-compatible, Anthropic, Gemini, and `ModelCascade` ordered fallback support.
-- **Context, Skills & Memory** — `ContextStore` (progressive retrieval, optimistic concurrency via `expectedRev`), `SkillCatalog` (`SKILL.md` loading), `MemoryStore`, and `ContextOffloader`.
-- **Durable Workflows & Persistence** — SQLite WAL telemetry/traces, state snapshots, approval gates, and resumable workflow execution.
-- **MCP & Sandboxing** — MCP stdio/HTTP client support and local/sandboxed execution tools.
-- **Low-Level ABI Access** — `createClient()` exposes `invoke()`, `schema()`, and `validate()` for direct Rust operation calls.
+The SDK exposes the full Rust runtime surface—visit [ish-harness.github.io](https://ish-harness.github.io/) for full guides:
+
+- **Context, Skills & Memory** ([Context docs](https://ish-harness.github.io/docs/api-reference/context)): `ContextStore` (progressive document retrieval and optimistic concurrency via `expectedRev`), `SkillCatalog` (`SKILL.md` discovery), `MemoryStore`, and `ContextOffloader`.
+- **Model Cascades & Interceptors** ([Models](https://ish-harness.github.io/docs/integrations/models) · [Interceptors](https://ish-harness.github.io/docs/api-reference/interceptors)): `ModelCascade` ordered fallback, lifecycle hooks, guardrails, and policy callbacks.
+- **Durable Workflows & SQLite WAL** ([Persistence](https://ish-harness.github.io/docs/persistence)): Resumable workflow execution, traces, spans, state snapshots, and approval gates.
+- **MCP & Sandboxing** ([MCP docs](https://ish-harness.github.io/docs/integrations/protocols/mcp)): MCP stdio/HTTP clients and local/sandboxed execution tools.
+- **Low-Level ABI** ([Native Interface](https://ish-harness.github.io/docs/api-reference/overview)): `createClient()` provides `invoke()`, `schema()`, and `validate()` for direct Rust operation calls.
 
 ---
 
@@ -79,7 +117,7 @@ npm run build
 npm test
 ```
 
-You can override the bundled native library path with `ISH_CORE_LIBRARY` or `ISH_LIBRARY_PATH`.
+Override the bundled native library path with `ISH_CORE_LIBRARY` or `ISH_LIBRARY_PATH`.
 
 ---
 

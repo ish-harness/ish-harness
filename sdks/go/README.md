@@ -4,17 +4,19 @@
 [![Go](https://img.shields.io/badge/Go-1.26%2B-00ADD8.svg)](https://go.dev/)
 [![Docs](https://img.shields.io/badge/Docs-ish--harness.github.io-blue.svg)](https://ish-harness.github.io/)
 
-Official Go bindings for the **Isolated State Harness (`ish-harness`)** Rust runtime. Build autonomous agents, tools, durable workflows, context stores, and MCP/sandbox integrations backed by the shared Rust core.
+Official Go bindings for the **Isolated State Harness (`ish-harness`)** Rust runtime. Build autonomous agents, Go tool callbacks, durable workflows, context stores, and MCP/sandbox integrations backed by the shared Rust core.
 
 ---
 
-## Documentation
+## Official Documentation
 
-- **[Quickstart](https://ish-harness.github.io/docs/getting-started/quickstart)** — Installation, model setup, and your first agent.
-- **[Go SDK Guide](https://ish-harness.github.io/docs/getting-started/sdks)** — Native library loading and runtime options.
-- **[Agent API](https://ish-harness.github.io/docs/api-reference/agent)** — Agent options, tools, lifecycle hooks, and execution.
-- **[Model Providers](https://ish-harness.github.io/docs/integrations/models)** — Provider configuration and `ModelCascade` fallback.
-- **[Persistence](https://ish-harness.github.io/docs/persistence)** — SQLite WAL, state snapshots, and approval gates.
+- **[Getting Started & Quickstart](https://ish-harness.github.io/docs/getting-started/quickstart)** — Installation, model setup, and your first agent.
+- **[SDK Installation Guide](https://ish-harness.github.io/docs/getting-started/sdks)** — Native library loading and platform targets.
+- **[Agent API Reference](https://ish-harness.github.io/docs/api-reference/agent)** — Agent options, tools, streaming, cancellation, and subagents.
+- **[Model Providers & Cascades](https://ish-harness.github.io/docs/integrations/models)** — OpenAI-compatible, Anthropic, Gemini, and `ModelCascade` fallback.
+- **[Context & State](https://ish-harness.github.io/docs/api-reference/context)** — `ContextStore`, progressive retrieval, and optimistic concurrency.
+- **[Persistence & Approvals](https://ish-harness.github.io/docs/persistence)** — SQLite WAL traces, state snapshots, and approval gates.
+- **[MCP & Protocols](https://ish-harness.github.io/docs/integrations/protocols/mcp)** — MCP, A2A, ACP, and AG-UI integrations.
 - **[Runnable Examples](https://github.com/ish-harness/ish-examples/tree/main/go)** — End-to-end Go examples.
 
 ---
@@ -68,13 +70,41 @@ func main() {
 
 ---
 
-## Key Capabilities
+## Tools & Streaming
 
-- **Agents & Go Tools** — Synchronous and streaming `Agent` execution with Go tool callbacks, `context.Context` cancellation, and policy hooks.
-- **Model Providers & Cascades** — OpenAI-compatible, Anthropic, Gemini, and ordered `ModelCascade` fallback configuration.
-- **Context, Skills & Memory** — `ContextStore` (progressive retrieval and optimistic concurrency), `SkillCatalog`, `MemoryStore`, and `ContextOffloader`.
-- **Durable Workflows & Persistence** — SQLite WAL traces, state snapshots, approval gates, and resumable workflows.
-- **MCP, HTTP & Sandboxing** — MCP client/transport helpers, `AgentHttpServer`, and sandboxed execution tools.
+Register Go tool callbacks and stream events with `client.Stream` (see the [Agent API Reference](https://ish-harness.github.io/docs/api-reference/agent)):
+
+```go
+result, err := client.Stream(ctx, ish.AgentRunRequest{
+	Model:      &ish.AgentModel{Provider: "openai_chat", Name: "gpt-4o-mini"},
+	UserPrompt: ish.StringPtr("What is the weather in Boston?"),
+	Tools: []ish.AgentTool{{
+		Name:        "get_weather",
+		Description: "Get the current weather for a city.",
+		Parameters: map[string]any{
+			"type":       "object",
+			"properties": map[string]any{"city": map[string]any{"type": "string"}},
+			"required":   []string{"city"},
+		},
+		Execute: func(_ context.Context, args map[string]any) (any, error) {
+			return map[string]any{"city": args["city"], "forecast": "Sunny, 20C"}, nil
+		},
+	}},
+}, func(event map[string]any) {
+	fmt.Println(event["type"], event)
+})
+```
+
+---
+
+## Context, Workflows, Persistence & Protocols
+
+Visit [ish-harness.github.io](https://ish-harness.github.io/) for complete guides on all runtime capabilities:
+
+- **Context, Skills & Memory** ([Context docs](https://ish-harness.github.io/docs/api-reference/context)): `ContextStore` (progressive retrieval and optimistic concurrency), `SkillCatalog`, `MemoryStore`, and `ContextOffloader`.
+- **Model Cascades & Interceptors** ([Models](https://ish-harness.github.io/docs/integrations/models) · [Interceptors](https://ish-harness.github.io/docs/api-reference/interceptors)): `ModelCascade` fallback, lifecycle hooks, guardrails, and policy callbacks.
+- **Durable Workflows & SQLite WAL** ([Persistence](https://ish-harness.github.io/docs/persistence)): `DurableWorkflow`, traces, state snapshots, and approval gates.
+- **MCP, HTTP & Sandboxing** ([MCP docs](https://ish-harness.github.io/docs/integrations/protocols/mcp)): MCP clients, `AgentHttpServer`, and sandboxed execution tools.
 
 ---
 

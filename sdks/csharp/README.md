@@ -4,17 +4,19 @@
 [![.NET](https://img.shields.io/badge/.NET-10.0-purple.svg)](https://dotnet.microsoft.com/)
 [![Docs](https://img.shields.io/badge/Docs-ish--harness.github.io-blue.svg)](https://ish-harness.github.io/)
 
-Official .NET 10 bindings for the **Isolated State Harness (`ish-harness`)** Rust runtime. Build autonomous agents, tools, durable workflows, context stores, and MCP/sandbox integrations backed by the shared Rust core.
+Official .NET 10 bindings for the **Isolated State Harness (`ish-harness`)** Rust runtime. Build autonomous agents, host-language tools, durable workflows, context stores, and MCP/sandbox integrations backed by the shared Rust core.
 
 ---
 
-## Documentation
+## Official Documentation
 
-- **[Quickstart](https://ish-harness.github.io/docs/getting-started/quickstart)** — Installation, model setup, and your first agent.
-- **[.NET SDK Guide](https://ish-harness.github.io/docs/getting-started/sdks)** — Package coordinates and runtime configuration.
-- **[Agent API](https://ish-harness.github.io/docs/api-reference/agent)** — Agent options, tools, lifecycle hooks, and execution.
-- **[Model Providers](https://ish-harness.github.io/docs/integrations/models)** — Provider configuration and `ModelCascade` fallback.
-- **[Persistence](https://ish-harness.github.io/docs/persistence)** — SQLite WAL, state snapshots, and approval gates.
+- **[Getting Started & Quickstart](https://ish-harness.github.io/docs/getting-started/quickstart)** — Installation, model setup, and your first agent.
+- **[SDK Installation Guide](https://ish-harness.github.io/docs/getting-started/sdks)** — Package coordinates and native runtime packaging.
+- **[Agent API Reference](https://ish-harness.github.io/docs/api-reference/agent)** — Agent options, tools, streaming, cancellation, and subagents.
+- **[Model Providers & Cascades](https://ish-harness.github.io/docs/integrations/models)** — OpenAI-compatible, Anthropic, Gemini, and `ModelCascade` fallback.
+- **[Context & State](https://ish-harness.github.io/docs/api-reference/context)** — `ContextStore`, progressive retrieval, and optimistic concurrency.
+- **[Persistence & Approvals](https://ish-harness.github.io/docs/persistence)** — SQLite WAL traces, state snapshots, and approval gates.
+- **[MCP & Protocols](https://ish-harness.github.io/docs/integrations/protocols/mcp)** — MCP, A2A, ACP, and AG-UI integrations.
 - **[Runnable Examples](https://github.com/ish-harness/ish-examples/tree/main/csharp)** — End-to-end C# examples.
 
 ---
@@ -25,13 +27,13 @@ Official .NET 10 bindings for the **Isolated State Harness (`ish-harness`)** Rus
 dotnet add package Ish.Harness
 ```
 
-Optional ASP.NET Core HTTP server adapter:
+Optional ASP.NET Core Kestrel HTTP server adapter:
 
 ```bash
 dotnet add package Ish.Harness.AspNetCore
 ```
 
-Requires **.NET 10**. The `Ish.Harness` NuGet package bundles native Rust libraries for **Linux x64**, **Linux ARM64**, **macOS ARM64**, and **Windows x64**—NuGet selects the matching runtime asset automatically with no Rust toolchain required.
+Requires **.NET 10**. `Ish.Harness` bundles native Rust libraries for **Linux x64**, **Linux ARM64**, **macOS ARM64**, and **Windows x64**—NuGet selects the matching runtime asset automatically with no Rust toolchain required.
 
 ---
 
@@ -56,14 +58,47 @@ Console.WriteLine(result.GetProperty("content").GetString());
 
 ---
 
-## Key Capabilities
+## Tools & Streaming
 
-- **Agents & .NET Tools** — Synchronous and streaming `Agent` execution with C# tool callbacks, `CancellationToken` support, and policy hooks.
-- **Model Providers & Cascades** — OpenAI-compatible, Anthropic, Gemini, and ordered `ModelCascade` fallback configuration.
-- **Context, Skills & Memory** — `ContextStore` (progressive retrieval and optimistic concurrency), `SkillCatalog`, `MemoryStore`, and `ContextOffloader`.
-- **Durable Workflows & Persistence** — SQLite WAL traces, state snapshots, approval gates, and resumable workflows.
-- **MCP & Sandboxing** — MCP client/transport helpers and sandboxed execution tools.
-- **Optional HTTP Server** — Pair with [`Ish.Harness.AspNetCore`](https://www.nuget.org/packages/Ish.Harness.AspNetCore) for Kestrel-based `AgentHttpServer` endpoints.
+Attach .NET tool callbacks, stream events, and pass a `CancellationToken` (see the [Agent API Reference](https://ish-harness.github.io/docs/api-reference/agent)):
+
+```csharp
+using System;
+using System.Collections.Generic;
+using System.Text.Json;
+using Ish.Harness;
+
+using var client = new IshClient();
+var request = new AgentRunRequest
+{
+    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    Tools = new List<AgentTool>
+    {
+        new AgentTool
+        {
+            Name = "get_weather",
+            Description = "Get the current weather for a city.",
+            Parameters = JsonSerializer.Deserialize<JsonElement>(
+                """{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}"""),
+            Execute = (_, args) => new { city = args.GetProperty("city").GetString(), forecast = "Sunny, 20C" }
+        }
+    }
+};
+
+var result = client.Stream(request with { UserPrompt = "What is the weather in Boston?" },
+    evt => Console.WriteLine(evt));
+```
+
+---
+
+## Context, Workflows, Persistence & Protocols
+
+Visit [ish-harness.github.io](https://ish-harness.github.io/) for complete guides on all runtime capabilities:
+
+- **Context, Skills & Memory** ([Context docs](https://ish-harness.github.io/docs/api-reference/context)): `ContextStore` (progressive retrieval and optimistic concurrency), `SkillCatalog`, `MemoryStore`, and `ContextOffloader`.
+- **Model Cascades & Interceptors** ([Models](https://ish-harness.github.io/docs/integrations/models) · [Interceptors](https://ish-harness.github.io/docs/api-reference/interceptors)): `ModelCascade` fallback, lifecycle hooks, guardrails, and policy callbacks.
+- **Durable Workflows & SQLite WAL** ([Persistence](https://ish-harness.github.io/docs/persistence)): Resumable workflows, traces, snapshots, and approval gates.
+- **MCP, HTTP & Sandboxing** ([MCP docs](https://ish-harness.github.io/docs/integrations/protocols/mcp)): MCP clients, sandboxed tools, and [`Ish.Harness.AspNetCore`](https://www.nuget.org/packages/Ish.Harness.AspNetCore) for `AgentHttpServer`.
 
 ---
 
@@ -76,7 +111,7 @@ cargo build -p ish-core --release --locked
 dotnet test sdks/csharp/tests/Ish.Tests.csproj
 ```
 
-To override the bundled native library at runtime, pass a path to `new IshClient(path)` or set `ISH_NATIVE_LIBRARY`.
+Override the bundled native library at runtime by passing a path to `new IshClient(path)` or setting `ISH_NATIVE_LIBRARY`.
 
 ---
 

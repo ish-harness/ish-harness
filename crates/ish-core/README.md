@@ -6,15 +6,18 @@
 
 Core Rust agent execution runtime and C ABI for the **Isolated State Harness (`ish-harness`)**.
 
-> For most Rust applications, prefer the higher-level [`ish-harness`](https://crates.io/crates/ish-harness) facade crate, which re-exports `ish-core`.
+> For most Rust applications, prefer the higher-level [`ish-harness`](https://crates.io/crates/ish-harness) facade crate, which re-exports `ish-core` and includes the `ish` CLI.
 
 ---
 
-## Documentation
+## Official Documentation
 
 - **[Rust Quickstart](https://ish-harness.github.io/docs/getting-started/rust)** — Setup, model configuration, and your first agent.
-- **[Agent API](https://ish-harness.github.io/docs/api-reference/agent)** — `Agent`, `CoreRunner`, tools, and lifecycle hooks.
-- **[Persistence](https://ish-harness.github.io/docs/persistence)** — SQLite WAL, state snapshots, and approval gates.
+- **[Agent API Reference](https://ish-harness.github.io/docs/api-reference/agent)** — `Agent`, `CoreRunner`, tools, streaming, and cancellation.
+- **[Model Providers & Cascades](https://ish-harness.github.io/docs/integrations/models)** — OpenAI-compatible, Anthropic, Gemini, and `ModelCascade` fallback.
+- **[Context & State](https://ish-harness.github.io/docs/api-reference/context)** — `ContextStore`, progressive retrieval, and optimistic concurrency.
+- **[Persistence & Approvals](https://ish-harness.github.io/docs/persistence)** — SQLite WAL traces, state snapshots, and approval gates.
+- **[Native Interface (C ABI)](https://ish-harness.github.io/docs/api-reference/overview)** — FFI surface powering the Python, TypeScript, Go, .NET, and Java SDKs.
 - **[Repository](https://github.com/ish-harness/ish-harness)** — Full workspace and multi-language SDKs.
 
 ---
@@ -32,6 +35,8 @@ Requires **Rust 1.97+**.
 ---
 
 ## Quickstart
+
+Set `OPENAI_API_KEY` (and optionally `OPENAI_BASE_URL`), then run an agent:
 
 ```rust
 use std::{env, io, sync::Arc};
@@ -63,11 +68,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Key Capabilities
 
-- **Agent & Runner Engine** — `Agent` builder, `CoreRunner`, tool execution (`ToolBackend`), streaming, and cancellation.
-- **Models & Cascades** — OpenAI-compatible, Anthropic, Gemini, and `ModelCascade` provider routing.
-- **Context, Skills & Memory** — `ContextStore`, progressive document retrieval, `SkillCatalog`, and scoped memory.
-- **Durable Workflows & SQLite WAL** — Resumable workflows, traces, spans, snapshots, and approval gates.
-- **Shared C ABI** — Stable FFI surface powering the Python, TypeScript, Go, .NET, and Java SDKs.
+- **Agent & Runner Engine** ([Agent API](https://ish-harness.github.io/docs/api-reference/agent)): `Agent` builder, `CoreRunner`, custom `ToolBackend` implementations, streaming, and cancellation.
+- **Models & Cascades** ([Models](https://ish-harness.github.io/docs/integrations/models)): OpenAI-compatible, Anthropic, Gemini, and `ModelCascade` ordered fallback.
+- **Context, Skills & Memory** ([Context Docs](https://ish-harness.github.io/docs/api-reference/context)): `ContextStore`, progressive document retrieval, `SkillCatalog`, and scoped memory.
+- **Durable Workflows & SQLite WAL** ([Persistence](https://ish-harness.github.io/docs/persistence)): Resumable workflows, traces, spans, snapshots, and approval gates.
+- **Shared C ABI** ([Native Interface](https://ish-harness.github.io/docs/api-reference/overview)): Stable FFI surface shared across Python, TypeScript, Go, .NET, and Java.
 
 ---
 
