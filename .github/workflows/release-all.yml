@@ -314,8 +314,8 @@ jobs:
           npm = sorted(p.name for p in (root / "npm").glob("*.tgz"))
           if len([name for name in pypi if name.endswith(".whl")]) != 4 or not any(name.endswith(".tar.gz") for name in pypi):
               raise SystemExit(f"Unexpected PyPI artifact set: {pypi}")
-          if len(nuget) != 2:
-              raise SystemExit(f"Expected two NuGet packages, found: {nuget}")
+          if nuget != [f"Ish.Harness.{os.environ['RELEASE_VERSION']}.nupkg"]:
+              raise SystemExit(f"Expected the one NuGet package Ish.Harness, found: {nuget}")
           if len([name for name in java if name.endswith(".jar")]) != 3 or not any(name.endswith(".pom") for name in java):
               raise SystemExit(f"Unexpected Maven artifact set: {java}")
           if len(npm) != 1:
@@ -485,7 +485,7 @@ jobs:
           manifest = json.loads((root / 'release-manifest.json').read_text())
           actual = sorted(p.name for p in (root / 'nuget').glob('*.nupkg'))
           expected = sorted(manifest.get('nuget', []))
-          if len(expected) != 2 or actual != expected:
+          if len(expected) != 1 or actual != expected:
               raise SystemExit(f'Prepared NuGet packages differ from manifest: {actual} != {expected}')
           PY
       - name: Authenticate with NuGet trusted publishing
