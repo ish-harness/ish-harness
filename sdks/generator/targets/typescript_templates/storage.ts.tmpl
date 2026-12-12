@@ -1,0 +1,124 @@
+// StorageConnector and workflow-persistence callback dispatch to host objects, and the exact JSON codec of the SDK
+// (JavaScript numbers are doubles: integers beyond 2^53 travel as bigint; non-finite numbers are written as the bare
+// tokens NaN, Infinity and -Infinity, which Rust rejects). Records, revisions, query semantics and every storage decision
+// are Rust's; this module only calls the host connector and encodes its values.
+import type {
+  StorageConnector,
+  StorageInteger,
+  StorageJsonObject,
+  WorkflowPersistenceAdapter,
+} from "../index.js";
+
+/** Parse Rust JSON, keeping integers beyond Number.MAX_SAFE_INTEGER (literals without fraction or exponent) exact as bigint. */
+export function parseJson(text: string): any {
+  const parse = JSON.parse as (text: string, reviver: (key: string, value: unknown, context?: { source?: string }) => unknown) => unknown;
+  return parse(text, (_key, value, context) => {
+    if (typeof value !== "number" || Number.isSafeInteger(value)) return value;
+    const source = context?.source;
+    if (source === undefined && Number.isInteger(value)) {
+      throw new Error("This Node.js version cannot losslessly parse large JSON integers; use Node.js with JSON.parse reviver source support");
+    }
+    return source !== undefined && ![".", "e", "E"].some((mark) => source.includes(mark)) ? BigInt(source) : value;
+  });
+}
+
+const rawJSON = (JSON as unknown as { rawJSON?: (text: string) => unknown }).rawJSON;
+const NON_FINITE = `\uE000ish-non-finite-${Math.random().toString(36).slice(2)}:`;
+
+/** Encode JSON: bigint values as exact JSON integers, non-finite numbers as bare NaN / Infinity / -Infinity tokens (Rust
+ * rejects them), an unencodable value as null. */
+export function stringifyJson(value: unknown, item: (value: unknown) => unknown = (v) => v): string {
+  const encoded = JSON.stringify(value, (_key, raw: unknown) => {
+    const v = item(raw);
+    if (typeof v === "bigint") {
+      if (!rawJSON) throw new Error("This Node.js version cannot serialize exact JSON integers (JSON.rawJSON)");
+      return rawJSON(v.toString());
+    }
+    return typeof v === "number" && !Number.isFinite(v) ? `${NON_FINITE}${v}` : v;
+  });
+  return encoded === undefined ? "null"
+    : ["NaN", "Infinity", "-Infinity"].reduce((text, token) => text.replaceAll(`"${NON_FINITE}${token}"`, token), encoded);
+}
+
+
+/** `map` of a host callback's value, or of its promise's value. A blocking call gets the promise itself back: the kernel
+ * rejects it and Rust ends the call with async_handler_in_sync_call (the rule of every SDK). */
+export function mapResult<T>(value: unknown, map: (value: unknown) => T): T | Promise<T> {
+  return typeof (value as { then?: unknown } | null)?.then === "function" ? (value as Promise<unknown>).then(map) : map(value);
+}
+
+/** A host callback's JSON answer (null for undefined), or the promise of it. */
+export function jsonAnswer(value: unknown): string | Promise<string> {
+  return mapResult(value, (result) => stringifyJson(result ?? null));
+}
+/** Encode a StorageConnector value: bigint within Rust's 64-bit range; with rejectUnsafeNumbers, no unsafe integer numbers. */
+export function stringifyStorageJson(value: unknown, rejectUnsafeNumbers = false): string {
+  return stringifyJson(value, (item) => {
+    if (rejectUnsafeNumbers && typeof item === "number" && Number.isInteger(item) && !Number.isSafeInteger(item)) {
+      throw new RangeError("StorageConnector integer numbers must be safe integers; use bigint or a decimal string");
+    }
+    if (typeof item === "bigint" && (item < -(1n << 63n) || item > (1n << 64n) - 1n)) {
+      throw new RangeError("StorageConnector integers must fit Rust JSON's signed or unsigned 64-bit range");
+    }
+    return item;
+  });
+}
+
+/** A u64 as a JavaScript value: a safe integer number, a bigint, or a decimal string (converted to bigint). */
+export function storageInteger(value: unknown, field: string): StorageInteger | undefined {
+  if (value == null) return undefined;
+  if (typeof value === "bigint") {
+    if (value < 0n || value > (1n << 64n) - 1n) throw new RangeError(`${field} must be an unsigned 64-bit integer`);
+    return value;
+  }
+  if (typeof value === "string" && value !== "" && [...value].every((char) => char >= "0" && char <= "9")) {
+    const parsed = BigInt(value);
+    if (parsed > (1n << 64n) - 1n) throw new RangeError(`${field} must be an unsigned 64-bit integer`);
+    return parsed;
+  }
+  if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0) return value;
+  throw new RangeError(`${field} must be a non-negative safe integer, bigint, or decimal string`);
+}
+
+/** Rust's storage-connector callback request -> the host connector method; the result is encoded for Rust. */
+export function storageConnectorDispatch(
+  connector: StorageConnector,
+): (requestJson: string) => string | Promise<string> {
+  return (requestJson: string): string | Promise<string> => {
+    const request = parseJson(requestJson) as StorageJsonObject;
+    const collection = String(request.collection ?? "");
+    const key = String(request.key ?? "");
+    const operation = String(request.op ?? "");
+    const invoke = () => {
+      switch (operation) {
+        case "{{storage.op.get}}": return connector.get(collection, key);
+        case "{{storage.op.put}}": return connector.put(collection, key, request.record as StorageJsonObject);
+        case "{{storage.op.put_if}}": return connector.putIf(collection, key, request.record as StorageJsonObject,
+          storageInteger(request.expected_revision, "expected_revision"));
+        case "{{storage.op.query}}": return connector.query!(collection, request.filters as StorageJsonObject,
+          request.order_by == null ? undefined : String(request.order_by), Boolean(request.descending), storageInteger(request.limit, "limit"));
+        case "{{storage.op.scan}}": return connector.scan!(collection);
+        case "{{storage.op.delete}}": return connector.delete(collection, key);
+        default: throw new Error(`Unknown storage connector operation '${operation}'`);
+      }
+    };
+    return mapResult(invoke(), (result) => stringifyStorageJson(result ?? null, true));
+  };
+}
+
+/** Rust's workflow-persistence callback request -> the host adapter method. */
+export function workflowAdapterDispatch(
+  adapter: WorkflowPersistenceAdapter,
+): (requestJson: string) => string | Promise<string> {
+  return (requestJson: string): string | Promise<string> => {
+    const request = parseJson(requestJson);
+    let result: unknown;
+    switch (request.method) {
+      case "{{storage.workflow.get_step_result}}": result = adapter.getStepResult(request.arguments); break;
+      case "{{storage.workflow.claim_workflow_step}}": result = adapter.claimWorkflowStep(request.arguments); break;
+      case "{{storage.workflow.save_step_result}}": result = adapter.saveStepResult(request.arguments); break;
+      default: throw new Error(`Unknown workflow persistence callback '${request.method}'`);
+    }
+    return jsonAnswer(result);
+  };
+}

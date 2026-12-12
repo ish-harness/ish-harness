@@ -179,13 +179,16 @@ pub(super) fn dispatch(
             Ok(json!({"text":text}))
         }
         "async_jobs.create" => {
+            // Unset keeps Rust's default SQLite synchronous setting (FULL) for a durable store.
+            let synchronous = super::overrides::sqlite_synchronous(args, "sqlite_synchronous")?;
             let id = next_handle("async_jobs");
             let store = match args.get("db_path").and_then(Value::as_str) {
-                Some(path) => AsyncJobStore::open_sqlite(path)?,
+                Some(path) => AsyncJobStore::open_sqlite_with_synchronous(path, synchronous)?,
                 None => AsyncJobStore::new(),
             };
+            let sqlite_synchronous = store.sqlite_synchronous();
             reg.async_jobs.insert(id.clone(), store);
-            Ok(json!({"handle": id}))
+            Ok(json!({"handle": id, "sqlite_synchronous": sqlite_synchronous}))
         }
         "async_jobs.launch" => {
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");

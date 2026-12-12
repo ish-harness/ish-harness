@@ -1,0 +1,456 @@
+{
+  "functions": {
+    "approved_action_index_py": {
+      "sig": "tool_name, arguments_json, approved_actions_json",
+      "op": "approval.actions.index",
+      "payload": {
+        "tool_name": "tool_name",
+        "arguments": "json.loads(arguments_json)",
+        "approved_actions": "json.loads(approved_actions_json)"
+      },
+      "nulls": [
+        "arguments"
+      ],
+      "ret": "r['index']"
+    },
+    "validate_approved_actions_py": {
+      "sig": "approved_actions_json",
+      "op": "approval.actions.validate",
+      "payload": {
+        "approved_actions": "json.loads(approved_actions_json)"
+      },
+      "ret_none": true
+    },
+    "validate_tool_names_py": {
+      "sig": "names_json",
+      "op": "tool.names.validate",
+      "payload": {
+        "names": "json.loads(names_json)"
+      },
+      "ret_none": true
+    },
+    "normalize_tool_execution_metadata_py": {
+      "sig": "metadata_json",
+      "op": "tool.execution_metadata.normalize",
+      "payload": {
+        "descriptor": "json.loads(metadata_json)"
+      },
+      "ret": "json.dumps({'read_only': r['read_only'], 'mutates': r['mutates'], 'parallel_safe': r['parallel_safe']}, separators=(',', ':'), ensure_ascii=False, sort_keys=True)"
+    },
+    "tool_operation_request_py": {
+      "sig": "tool_json, arguments_json=None",
+      "op": "tool.operation.request",
+      "payload": {
+        "tool": "json.loads(tool_json)",
+        "arguments": "None if arguments_json is None else json.loads(arguments_json)"
+      },
+      "ret": "json.dumps(r, separators=(',', ':'), ensure_ascii=False)"
+    },
+    "tool_operation_result_py": {
+      "sig": "tool_json, data_json",
+      "op": "tool.operation.result",
+      "payload": {
+        "tool": "json.loads(tool_json)",
+        "data": "json.loads(data_json)"
+      },
+      "ret": "r['text']"
+    },
+    "validate_runner_checkpoint_controls_py": {
+      "sig": "checkpoint_run_id=None, resume_checkpoint=None, execution_fingerprint=None",
+      "op": "runner.checkpoint.validate_controls",
+      "payload": {
+        "checkpoint_run_id": "checkpoint_run_id",
+        "resume_checkpoint": "resume_checkpoint",
+        "execution_fingerprint": "execution_fingerprint"
+      },
+      "ret_none": true
+    },
+    "extract_structured_json_py": {
+      "sig": "content",
+      "op": "output.extract_structured_json",
+      "payload": {
+        "content": "content"
+      },
+      "ret": "r['json']"
+    },
+    "validate_runner_execution_options_py": {
+      "sig": "worker_id, timeout_seconds",
+      "op": "runner.options.validate",
+      "payload": {
+        "worker_id": "worker_id",
+        "timeout_seconds": "timeout_seconds"
+      },
+      "ret_none": true
+    },
+    "runner_worker_id_py": {
+      "sig": "worker_id",
+      "op": "runner.options.validate",
+      "payload": {
+        "worker_id": "worker_id"
+      },
+      "ret": "r['worker_id']"
+    },
+    "accepts_secret_path_py": {
+      "sig": "paths_json, schema_json, path",
+      "op": "tool.accepts_secret_path",
+      "payload": {
+        "secret_input_paths": "json.loads(paths_json)",
+        "schema": "json.loads(schema_json)",
+        "path": "path"
+      },
+      "ret": "r['accepted']"
+    },
+    "subagent_task_tool_schema_py": {
+      "sig": "subagents_json",
+      "op": "subagent.task.schema",
+      "payload": {
+        "host_subagents": "[{'name': n, 'description': d} for n, d in json.loads(subagents_json)]"
+      },
+      "ret": "json.dumps(r['parameters'], separators=(',', ':'), ensure_ascii=False, sort_keys=True)"
+    },
+    "normalize_subagent_task_arguments_py": {
+      "sig": "arguments_json",
+      "op": "subagent.task.normalize",
+      "payload": {
+        "arguments": "json.loads(arguments_json)"
+      },
+      "ret": "json.dumps(r, separators=(',', ':'), ensure_ascii=False, sort_keys=True)"
+    },
+    "generate_id_py": {
+      "sig": "prefix, hex_chars",
+      "op": "id.generate",
+      "payload": {
+        "prefix": "prefix",
+        "hex_chars": "hex_chars"
+      },
+      "ret": "r['id']"
+    },
+    "validate_agent_config_options_py": {
+      "sig": "options_json",
+      "op": "agent.options.validate",
+      "payload": {
+        "options": "json.loads(options_json)"
+      }
+    },
+    "get_crypto_backend_info_py": {
+      "sig": "payload_bytes=0",
+      "op": "crypto.info",
+      "ret": "{'hash_algorithm': 'SHA-256', 'backend': r['backend'], 'cpu_features': r['cpu_features'], 'payload_bytes': payload_bytes}"
+    },
+    "hash_sha256_py": {
+      "sig": "data, forced_backend=None",
+      "op": "crypto.sha256",
+      "pre": [
+        "import base64"
+      ],
+      "payload": {
+        "data_b64": "base64.b64encode(data).decode('ascii')",
+        "forced_backend": "forced_backend"
+      },
+      "ret": "(r['sha256'], {'hash_algorithm': 'SHA-256', 'backend': r['backend'], 'cpu_features': r['cpu_features'], 'payload_bytes': r['payload_bytes']})"
+    },
+    "offload_large_output_py": {
+      "sig": "output, max_bytes, offload_dir, entity_name, span_id, preview_chars",
+      "op": "context.offload_output",
+      "payload": {
+        "output": "output",
+        "max_bytes": "max_bytes",
+        "directory": "offload_dir",
+        "entity_name": "entity_name",
+        "span_id": "span_id",
+        "preview_chars": "preview_chars"
+      },
+      "ret": "r['offloaded']"
+    },
+    "context_check_storage_path_py": {
+      "sig": "storage_dir, filename",
+      "op": "context.check_storage_path",
+      "payload": {
+        "storage_dir": "storage_dir",
+        "filename": "filename"
+      },
+      "ret": "r['path']"
+    },
+    "context_create_storage_dir_py": {
+      "sig": "storage_dir",
+      "op": "context.storage.create",
+      "payload": {
+        "storage_dir": "storage_dir"
+      },
+      "ret": "r['path']"
+    },
+    "context_write_file_py": {
+      "sig": "storage_dir, filename, content",
+      "op": "context.file.write",
+      "payload": {
+        "storage_dir": "storage_dir",
+        "filename": "filename",
+        "content": "content"
+      },
+      "ret": "r['path']"
+    },
+    "context_read_file_py": {
+      "sig": "storage_dir, filename",
+      "op": "context.file.read",
+      "payload": {
+        "storage_dir": "storage_dir",
+        "filename": "filename"
+      },
+      "ret": "r['content']"
+    },
+    "validate_http_server_bind_py": {
+      "sig": "host, has_auth_token",
+      "op": "server.validate_bind",
+      "payload": {
+        "host": "host",
+        "has_auth_token": "has_auth_token"
+      },
+      "ret_none": true
+    },
+    "validate_http_request_py": {
+      "sig": "authorization, content_length, max_body_bytes, auth_token=None",
+      "op": "server.validate_request",
+      "payload": {
+        "authorization": "authorization",
+        "content_length": "content_length",
+        "max_body_bytes": "max_body_bytes",
+        "auth_token": "auth_token"
+      },
+      "ret": "(r['allowed'], r['status'], r.get('error', ''))"
+    }
+  },
+  "classes": {
+    "NativeBoundedMailbox": {
+      "init": {
+        "sig": "self, max_messages=None, max_bytes=None, max_msg_bytes=None, policy=None, max_tenant_backlog_bytes=None, tenant_id=None",
+        "op": "events.mailbox.create",
+        "payload": {
+          "max_queue_messages": "max_messages",
+          "max_queue_bytes": "max_bytes",
+          "max_message_bytes": "max_msg_bytes",
+          "max_tenant_backlog_bytes": "max_tenant_backlog_bytes",
+          "overflow_policy": "policy",
+          "tenant_id": "tenant_id"
+        },
+        "attrs": {
+          "_max_tenant_backlog_bytes": "r['quota']['max_tenant_backlog_bytes']"
+        }
+      },
+      "methods": {
+        "send": {
+          "sig": "self, topic, payload, message_class=None",
+          "op": "events.mailbox.send",
+          "payload": {
+            "topic": "topic",
+            "payload": "payload",
+            "message_class": "message_class"
+          },
+          "nulls": [
+            "payload"
+          ],
+          "ret": "r['sequence']"
+        },
+        "pop": {
+          "sig": "self",
+          "op": "events.mailbox.pop",
+          "ret": "r['message']"
+        },
+        "len": {
+          "sig": "self",
+          "op": "events.mailbox.stats",
+          "ret": "r['len']"
+        },
+        "is_empty": {
+          "sig": "self",
+          "op": "events.mailbox.stats",
+          "ret": "r['len'] == 0"
+        },
+        "current_bytes": {
+          "sig": "self",
+          "op": "events.mailbox.stats",
+          "ret": "r['current_bytes']"
+        },
+        "stats": {
+          "sig": "self",
+          "op": "events.mailbox.stats",
+          "ret": "(r['len'], r['current_bytes'])"
+        },
+        "max_tenant_backlog_bytes": {
+          "sig": "self",
+          "property": true,
+          "body": [
+            "return self._max_tenant_backlog_bytes"
+          ]
+        },
+        "drain_delivery_gaps": {
+          "sig": "self",
+          "op": "events.mailbox.delivery_gaps",
+          "ret": "r['delivery_gaps']"
+        },
+        "static_telemetry_tags": {
+          "sig": "self, message_class, status",
+          "op": "events.mailbox.telemetry_tags",
+          "handle": false,
+          "payload": {
+            "message_class": "message_class",
+            "status": "status"
+          },
+          "ret": "list(r['tags'].items())"
+        }
+      }
+    },
+    "NativeRunner": {
+      "bases": "",
+      "doc": "An agent configuration run through the agent.run operation: every run sends one request to Rust.",
+      "methods": {
+        "_handlers": {
+          "sig": "self, tool_loop=None",
+          "handlers": {
+            "base": "{name: _tool_handler(tool, _or(tool_loop, self._loop)) for name, tool in self._tools.items()}",
+            "optional": [
+              [
+                "__ish_tool_stage",
+                "_HANDLER_TOOL_STAGES",
+                "bool(self._staged)",
+                "_StagedTools(self._staged, self._loop)"
+              ],
+              [
+                "__ish_model",
+                "_HANDLER_MODEL",
+                "bool(self._host_model)",
+                "_model_handler(self._model, self._loop)"
+              ],
+              [
+                "__ish_draft_model",
+                "_HANDLER_DRAFT",
+                "self._draft is not None",
+                "_model_handler(self._draft, self._loop)"
+              ],
+              [
+                "__ish_policy_decision",
+                "_HANDLER_POLICY",
+                "self._policy_engine is not None",
+                "_json_result_handler(self._policy_engine, self._loop)"
+              ],
+              [
+                "__ish_lifecycle",
+                "_HANDLER_LIFECYCLE",
+                "self._lifecycle is not None",
+                "_json_result_handler(self._lifecycle, self._loop)"
+              ],
+              [
+                "__ish_host_subagent",
+                "0",
+                "self._subagent_callback is not None",
+                "lambda _n, args: _tool_text(self._subagent_callback(invocation_json=args), self._loop)"
+              ],
+              [
+                "__ish_host_persistence",
+                "0",
+                "self._host_persistence is not None",
+                "_persistence_handler(self._host_persistence, self._loop)"
+              ]
+            ]
+          }
+        },
+        "_payload": {
+          "sig": "self, fields",
+          "body": [
+            "return {**self._request, \"registered_tools\": [*self._tools, *self._staged], **_drop(fields)}"
+          ]
+        },
+        "_execute": {
+          "sig": "self, payload, cancellation_token=None",
+          "body": [
+            "handlers, mask = self._handlers()",
+            "token = cancellation_token._token if cancellation_token is not None else _kernel.Token()",
+            "try:",
+            "    raw = _kernel.run(\"ish_ffi_agent_run_completion_v2\", payload, handlers, token=token, mask=mask)",
+            "finally:",
+            "    if cancellation_token is None:",
+            "        token.close()",
+            "data = json.loads(raw)[\"data\"]",
+            "data[\"_model_usages\"] = data.get(\"model_usages\", [])",
+            "return data"
+          ]
+        },
+        "run_sync": {
+          "sig": "self, fields, cancellation_token=None",
+          "body": [
+            "_refuse_on_loop(\"NativeRunner.run_sync\")",
+            "return self._execute(self._payload(fields), cancellation_token)"
+          ]
+        },
+        "_stream": {
+          "sig": "self, fields, cancellation_token=None",
+          "doc": "The run `run_sync` makes, over Rust's pull stream (lazy: it starts at the first pull; see _RunStream).",
+          "body": [
+            "payload = self._payload(fields)",
+            "return _RunStream(lambda handle: self._execute({**payload, \"stream_handle\": handle}, cancellation_token))"
+          ]
+        },
+        "stream_sync": {
+          "sig": "self, fields, on_event, cancellation_token=None",
+          "body": [
+            "_refuse_on_loop(\"NativeRunner.stream_sync\")",
+            "return self._stream(fields, cancellation_token).run(on_event)"
+          ]
+        }
+      },
+      "init": {
+        "sig": "self, model, tools, max_turns=None, artifact_barrier=None, expected_artifacts=None, max_artifact_retries=None, config_json=None, secret_masker=None, policy=None, blob_table=None, object_table=None, policy_engine=None, persistence=None, speculative_draft_model=None, lifecycle_observer=None, context_store=None, model_timeout_override=None, plan_in_rust=None, host_subagent_callback=None, host_persistence=None, workflows=()",
+        "body": [
+          "tools, workflows = list(tools), list(workflows)",
+          "self._loop = _running_loop()  # async host callbacks run on the loop that built the runner",
+          "self._model, self._draft = model, speculative_draft_model",
+          "self._policy_engine, self._lifecycle = policy_engine, lifecycle_observer",
+          "self._subagent_callback = host_subagent_callback",
+          "self._host_persistence = host_persistence  # a host persistence object: Rust calls the hooks it implements",
+          "stages = [_probe(tool, \"_ish_uses_staged_invocation\", bool, False) for tool in [*tools, *workflows]]",
+          "handles = {\"secret_masker_handle\": secret_masker, \"data_policy_handle\": policy, \"blob_table_handle\": blob_table,",
+          "           \"object_table_handle\": object_table, \"persistence_handle\": persistence, \"context_handle\": context_store}",
+          "r = _call(\"agent.host_runner.prepare\", _drop({",
+          "    **_config_fields(config_json), \"model_config\": _model_config(model),",
+          "    \"model_timeout_override\": model_timeout_override,",
+          "    \"host_model_provider\": bool(getattr(model, \"__ish_host_model_provider__\", False)),",
+          "    \"host_model_options\": _object(getattr(model, \"options\", None)), \"max_turns\": max_turns,",
+          "    \"artifact_barrier\": bool(artifact_barrier), \"expected_artifacts\": list(_or(expected_artifacts, ())),",
+          "    \"max_artifact_retries\": max_artifact_retries, \"speculative_draft_model\": speculative_draft_model is not None,",
+          "    \"handles\": {key: getattr(handle, \"_handle\", None) for key, handle in handles.items()},",
+          "    \"tools\": [_tool_record(tool, staged) for tool, staged in zip(tools, stages)]}))",
+          "# workflows (agent.run `workflows`): Rust builds their descriptors like the tools' and plans them as workflow tools",
+          "flows = _call(\"agent.host_runner.prepare\", {\"tools\": [_tool_record(flow, staged) for flow, staged in zip(workflows, stages[len(tools):])]})",
+          "self._request = {**_warned(r)[\"request\"], **_drop({\"workflows\": _nonempty(flows[\"request\"][\"tools\"])})}",
+          "self._host_model = r[\"host_model\"]",
+          "# the handles stay open while this runner can use them (a Native* object closes its handle when collected)",
+          "self._handles = list(handles.values())",
+          "self._tools, self._staged = _tool_tables([*tools, *workflows], [*r[\"tool_names\"], *flows[\"tool_names\"]], stages)"
+        ]
+      }
+    }
+  },
+  "consts": {
+    "A2A_MESSAGE_LOG_DEFAULT_CAPACITY": {
+      "op": "a2a.limits",
+      "ret": "r['default_capacity']"
+    },
+    "A2A_MESSAGE_LOG_DEFAULT_MAX_BYTES": {
+      "op": "a2a.limits",
+      "ret": "r['default_max_bytes']"
+    }
+  },
+  "gaps": [
+    {
+      "symbol": "NativeEventBus.publish / publish_event / publish_batch / publish_batch_events (events.json)",
+      "missing": "PyO3 stored the payload text verbatim (any string, non-JSON allowed, input formatting preserved) and polled/history payloads returned that exact text. events.publish and events.publish_batch take a JSON Value and store Value.to_string() (compact, key-sorted), so non-JSON payload text (e.g. 'plain text') cannot be represented (json.loads raises) and non-canonical JSON text ('{\"a\": 1}') is re-serialized. Needs an optional raw-text field (e.g. payload_text) on events.publish / events.publish_batch events[]. test_rust_core.py only uses compact JSON text, which works."
+    },
+    {
+      "symbol": "hash_sha256_py / get_crypto_backend_info_py",
+      "missing": "info['hash_algorithm'] ('SHA-256'): crypto.info and crypto.sha256 responses carry backend/cpu_features (sha256 also payload_bytes) but no hash_algorithm. The generated code hardcodes the literal 'SHA-256' (a constant, no logic); test_rust_core.py:718 asserts it. get_crypto_backend_info_py also echoes its payload_bytes argument (crypto.info has no payload_bytes input). Ask for hash_algorithm (and payload_bytes echo) in crypto.info."
+    },
+    {
+      "symbol": "context_check_storage_path_py (storage_dir=None)",
+      "missing": "PyO3 raised PermissionError('Context has no storage_dir configured.') when storage_dir is None; the op errors 'Cannot resolve storage directory: ...' (same exception type, different message)."
+    }
+  ]
+}

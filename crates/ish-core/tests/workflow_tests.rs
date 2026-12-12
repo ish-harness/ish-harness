@@ -583,6 +583,28 @@ fn plan_steps_are_normalized_and_readable_through_generic_abi() {
             {"id": "2", "title": "Verify behavior", "status": "pending", "notes": null}
         ])
     );
+
+    // plan.agent_tools returns exactly the tool descriptors plan.markdown carries, bound to the handle.
+    let tools: Value = serde_json::from_str(&ish_invoke_json(
+        "plan.agent_tools",
+        &steps_request.to_string(),
+    ))
+    .unwrap();
+    let markdown: Value = serde_json::from_str(&ish_invoke_json(
+        "plan.markdown",
+        &steps_request.to_string(),
+    ))
+    .unwrap();
+    assert_eq!(tools["ok"], true);
+    assert_eq!(tools["data"]["tools"], markdown["data"]["tools"]);
+    assert_eq!(tools["data"]["tools"][0]["name"], "update_plan");
+    assert_eq!(tools["data"]["tools"][0]["base_payload"]["handle"], handle);
+    let missing: Value = serde_json::from_str(&ish_invoke_json(
+        "plan.agent_tools",
+        r#"{"handle":"plan_missing"}"#,
+    ))
+    .unwrap();
+    assert_eq!(missing["ok"], false);
 }
 
 #[test]

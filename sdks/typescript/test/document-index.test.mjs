@@ -5,14 +5,14 @@ import { ContextStore, DocumentIndex, IshClient, ProgressiveContext } from "../d
 test("DocumentIndex projects Rust retrieval and handle lifetime", () => {
   const client = new IshClient();
   const source = "service:\n  name: ledger\n  retries: 4\n";
-  const index = new DocumentIndex(client, source);
+  const index = new DocumentIndex(client, { source });
   try {
     assert.match(index.inspect(), /format=yaml/);
-    assert.match(index.search("ledger"), /ledger/);
-    assert.match(index.compare([{ label: "name", query: "ledger" }]), /name:/);
+    assert.match(index.search({ query: "ledger" }), /ledger/);
+    assert.match(index.compare({ queries: [{ label: "name", query: "ledger" }] }), /name:/);
     assert.equal(index.read({ path: "service.name" }), 'path=service.name\n"ledger"');
     assert.equal(index.read({ full: true }), source);
-    assert.throws(() => index.search("ledger", -1), /limit must be a non-negative integer/);
+    assert.throws(() => index.search({ query: "ledger", limit: -1 }), /limit must be a non-negative integer/);
     assert.equal(index.stats().search_calls, 2);
     assert.equal(index.stats().full_read_calls, 1);
   } finally {

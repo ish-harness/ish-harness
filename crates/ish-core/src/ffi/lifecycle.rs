@@ -109,8 +109,11 @@ pub fn configure_agent_lifecycle_observers(
     else {
         return Ok(());
     };
-    let specs: Vec<ObserverSpec> = serde_json::from_value(specs.clone())
-        .map_err(|error| format!("Invalid lifecycle_observers configuration: {error}"))?;
+    let specs: Vec<ObserverSpec> = serde_json::from_value(specs.clone()).map_err(|error| {
+        super::invalid_argument(format!(
+            "Invalid lifecycle_observers configuration: {error}"
+        ))
+    })?;
     if specs.is_empty() {
         return Ok(());
     }
@@ -143,6 +146,37 @@ pub fn configure_agent_lifecycle_observers(
     let host = config.lifecycle_observer.take();
     config.lifecycle_observer = Some(Arc::new(ObserverChain { host, builtins }));
     Ok(())
+}
+
+/// The `agent.run` lifecycle observer for a metrics or OTel exporter handle (`metrics.observer`,
+/// `otel.exporter.observer`): `{kind, handle, events?, entity_types?}`, validated exactly as
+/// `agent.run` validates `lifecycle_observers`, so a host never assembles the descriptor itself.
+pub(super) fn observer_descriptor(
+    kind: &str,
+    args: &Value,
+    registry: &UniversalHandleRegistry,
+) -> Result<Value, String> {
+    let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
+    let known = match kind {
+        "metrics" => registry.metrics.contains_key(handle),
+        _ => registry.otel_exporters.contains_key(handle),
+    };
+    if !known {
+        return Err(if kind == "metrics" {
+            "Invalid metrics handle".into()
+        } else {
+            "Invalid OTel exporter handle".into()
+        });
+    }
+    let mut observer = json!({"kind": kind, "handle": handle});
+    for field in ["events", "entity_types"] {
+        if let Some(value) = args.get(field).filter(|value| !value.is_null()) {
+            observer[field] = value.clone();
+        }
+    }
+    serde_json::from_value::<ObserverSpec>(observer.clone())
+        .map_err(|error| super::invalid_argument(format!("Invalid lifecycle observer: {error}")))?;
+    Ok(json!({"observer": observer}))
 }
 
 pub(super) fn record_otel_lifecycle(exporter: &Mutex<OTelExporter>, request: &Value) -> Value {

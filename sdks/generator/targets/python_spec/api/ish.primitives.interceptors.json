@@ -1,0 +1,70 @@
+{
+ "module": "ish.primitives.interceptors",
+ "path": "primitives/interceptors.py",
+ "items": [
+  {
+   "stmt": [
+    "from ish._ops_gen import Op"
+   ]
+  },
+  {
+   "stmt": [
+    "import json"
+   ]
+  },
+  {
+   "stmt": [
+    "from dataclasses import dataclass"
+   ]
+  },
+  {
+   "stmt": [
+    "from typing import Any, Literal, NotRequired, Optional, TypedDict"
+   ]
+  },
+  {
+   "stmt": [
+    "from ish import _ish_core"
+   ]
+  },
+  {
+   "stmt": [
+    "from .types import _BaseTypeMixin"
+   ]
+  },
+  {
+   "bases": "(TypedDict)",
+   "class": "LifecycleObserver",
+   "items": [
+    {
+     "stmt": [
+      "kind: Literal[\"metrics\", \"otel_exporter\"]"
+     ]
+    },
+    {
+     "stmt": [
+      "handle: str"
+     ]
+    },
+    {
+     "stmt": [
+      "events: NotRequired[list[Literal[",
+      "    \"before_model\", \"after_model\", \"model_error\", \"model_chunk\",",
+      "    \"before_tool\", \"after_tool\", \"tool_error\",",
+      "]]]"
+     ]
+    },
+    {
+     "stmt": [
+      "entity_types: NotRequired[list[Literal[\"agent\", \"model\", \"tool\", \"subagent\", \"workflow\"]]]"
+     ]
+    }
+   ]
+  },
+  {
+   "stmt": [
+    "from ish.facades import Plan"
+   ]
+  }
+ ]
+}

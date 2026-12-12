@@ -63,7 +63,7 @@ pub(super) fn openai_chat_request_body(
         body["reasoning_effort"] = json!(effort);
     }
     if !tools.is_empty() {
-        body["tools"] = json!(tools);
+        body["tools"] = json!(crate::schema_annotations::strip_tool_annotations(tools));
     }
     body
 }

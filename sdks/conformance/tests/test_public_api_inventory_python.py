@@ -23,16 +23,12 @@ def test_python_surface_excludes_inherited_runtime_methods_but_keeps_sdk_methods
 
     tool_set = next(
         row for row in rows
-        if row.get("module") == "ish.integrations.protocols.mcp"
-        and row.get("type") == "MCPToolSet"
+        if row.get("module") == "ish.facades"
+        and row.get("type") == "McpToolSet"
     )
     tool_set_members = {member["name"] for member in tool_set["members"]}
     assert "close" in tool_set_members
     assert "append" not in tool_set_members
 
-    native_runner = next(
-        row for row in rows if row.get("type") == "NativeRunner"
-    )
-    assert {"run_sync", "stream_sync"}.issubset(
-        {member["name"] for member in native_runner["members"]}
-    )
+    # NativeRunner is the C-ABI module's internal runner behind Agent, no longer a root export.
+    assert not any(row.get("type") == "NativeRunner" for row in rows)

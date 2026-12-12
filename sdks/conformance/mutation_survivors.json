@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "survivors": {
+    "csharp": {},
+    "go": {},
+    "java": {},
+    "python": {
+      "context.check_storage_path": {
+        "case": "context_document_search_and_line_read",
+        "reason": "validate_only: Context._chk_storage asks Rust to validate the filename before write_file/read_file and discards the returned path, so the only Rust-derived behaviour is accept/reject, which fault injection covers; the file read or written is then produced by Rust (context_write_file_py / context_read_file_py)"
+      },
+      "persistence.step.save": {
+        "case": "persistence_irreversible_claim_and_completed_replay",
+        "reason": "acknowledgement: Rust answers persistence.step.save with the caller's own snapshot_id echoed back, and the public PersistenceStore.save_step_snapshot returns None (unchanged public API), so the only Rust-derived behaviour is accept/reject, which fault injection covers; the saved step is then read back through persistence.step.get, whose answer the case asserts"
+      }
+    },
+    "typescript": {}
+  },
+  "description": "Operations whose Rust answer can be poisoned without any conformance case noticing. Ratchet: new survivors fail, fixed ones must be removed."
+}

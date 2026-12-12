@@ -1,0 +1,41 @@
+{
+ "module": "ish.decisions",
+ "path": "decisions.py",
+ "items": [
+  {
+   "stmt": [
+    "\"\"\"Typed client for Rust-owned model decision requests.\"\"\""
+   ]
+  },
+  {
+   "stmt": [
+    "from __future__ import annotations"
+   ]
+  },
+  {
+   "stmt": [
+    "from ish._ops_gen import Op"
+   ]
+  },
+  {
+   "stmt": [
+    "import json"
+   ]
+  },
+  {
+   "stmt": [
+    "from typing import Any"
+   ]
+  },
+  {
+   "stmt": [
+    "from ish import _ish_core"
+   ]
+  },
+  {
+   "stmt": [
+    "from ish.facades import DecisionsClient"
+   ]
+  }
+ ]
+}

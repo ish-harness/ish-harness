@@ -1,0 +1,23 @@
+#@ filesystem_tools
+def filesystem_tools(sandbox_or_path=None, *, root_dir=None):
+    """Create the portable Rust-defined filesystem tool set for an agent.
+
+    The Python callback wrappers remain for compatibility. Their names,
+    descriptions, schemas, and capability metadata come from the Rust catalog
+    shared with the TypeScript, C#, and Java sandbox wrappers.
+    """
+    target = root_dir if root_dir is not None else _ish_core._nonempty(sandbox_or_path)
+    sandbox = LocalSandbox(root_dir=target) if target is None or isinstance(target, (str, Path)) else target
+    catalog = _ish_core._unwrap(Op.SandboxTools, _ish_core.ish_invoke_json_py(Op.SandboxTools, "{}"))
+    tools = []
+    for descriptor in catalog["tools"]:
+        target_tool = getattr(sandbox, descriptor["name"])
+
+        async def invoke_tool(_target=target_tool, _base=descriptor.get("base_payload", {}), **arguments):
+            return await _target(**{**_base, **arguments})
+
+        item = Tool(invoke_tool, name=descriptor["name"], description=descriptor["description"],
+                    read_only=descriptor["read_only"], mutates=descriptor["mutates"])
+        item.parameters_schema, item.parallel_safe = descriptor["parameters"], descriptor["parallel_safe"]
+        tools.append(item)
+    return tools

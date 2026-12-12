@@ -1,0 +1,50 @@
+#@ _signature_facts
+def _signature_facts(func: Any) -> Any:
+    """What tool.schema_from_signature reads off a host callable (Rust applies the naming and schema rules): its
+    name, docstring and each parameter's name, kind, annotation (as a type descriptor) and default. Host
+    introspection only; None without a callable, parameters None when the signature cannot be read."""
+    if func is None:
+        return None
+    hints = _or_default(typing.get_type_hints, func, {}, Exception)
+    parameters = _or_default(
+        lambda f: [_parameter_fact(p, hints) for p in inspect.signature(f).parameters.values()], func, None,
+        (TypeError, ValueError))
+    facts = {"name": getattr(func, "__name__", None), "doc": getattr(func, "__doc__", None), "parameters": parameters}
+    return json.loads(json.dumps(facts, default=repr))
+
+
+def _parameter_fact(parameter: inspect.Parameter, hints: dict[str, Any]) -> dict[str, Any]:
+    empty = parameter.default is inspect.Parameter.empty
+    return {"name": parameter.name, "kind": parameter.kind.name,
+            "annotation": _type_fact(hints.get(parameter.name, parameter.annotation)),
+            "has_default": not empty, "default": None if empty else parameter.default}
+
+
+def _or_default(fn: Any, arg: Any, default: Any, errors: Any) -> Any:
+    """fn(arg), or `default` when it raises one of `errors` (host introspection that may not apply)."""
+    try:
+        return fn(arg)
+    except errors:
+        return default
+
+
+def _type_fact(annotation: Any) -> Any:
+    """A Python annotation as a type descriptor: {type}, {origin, args} or {origin: "Literal", values}."""
+    if annotation is inspect.Parameter.empty:
+        return None
+    origin, args = typing.get_origin(annotation), typing.get_args(annotation)
+    if origin is typing.Literal:
+        return {"origin": "Literal", "values": list(args)}
+    if origin is None:
+        return {"type": _type_name(annotation)}
+    return {"origin": _type_name(origin), "args": [_type_fact(arg) for arg in args]}
+
+
+def _type_name(value: Any) -> str:
+    return getattr(value, "_name", None) or getattr(value, "__name__", None) or repr(value)
+
+#@ Subagent._agent_name
+@staticmethod
+def _agent_name(name, agent_instance):
+    """A subagent wrapping an agent object is named after it unless named explicitly."""
+    return name or getattr(agent_instance, "name", "subagent")

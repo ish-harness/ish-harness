@@ -24,6 +24,20 @@ pub struct HostModelRequest {
 #[async_trait]
 pub trait HostModelCallback: Send + Sync {
     async fn generate(&self, request: HostModelRequest) -> Result<ModelResponse, String>;
+
+    /// Streaming form: the host may deliver text chunks through `on_chunk` before the response.
+    /// The default calls [`generate`](Self::generate) and emits the whole content as one chunk.
+    async fn generate_stream(
+        &self,
+        request: HostModelRequest,
+        on_chunk: &mut (dyn FnMut(String) + Send),
+    ) -> Result<ModelResponse, String> {
+        let response = self.generate(request).await?;
+        if let Some(content) = response.content.as_ref().filter(|text| !text.is_empty()) {
+            on_chunk(content.clone());
+        }
+        Ok(response)
+    }
 }
 
 /// Adapter that lets each language SDK provide a custom model implementation
@@ -50,7 +64,8 @@ impl HostModelBackend {
     ) -> HostModelRequest {
         HostModelRequest {
             messages: messages.to_vec(),
-            tools: tools.to_vec(),
+            // ISH-private schema markers (x-ish-unfoldable, ...) never reach a host provider.
+            tools: crate::schema_annotations::strip_tool_annotations(tools),
             output_schema: output_schema.cloned(),
             options: self.options.clone(),
         }
@@ -108,14 +123,9 @@ impl ModelBackend for HostModelBackend {
         output_schema: Option<&Value>,
         on_chunk: &mut (dyn FnMut(String) + Send),
     ) -> Result<ModelResponse, String> {
-        let response = self
-            .callback
-            .generate(self.request(history, tools, output_schema))
-            .await?;
-        if let Some(content) = response.content.as_ref().filter(|text| !text.is_empty()) {
-            on_chunk(content.clone());
-        }
-        Ok(response)
+        self.callback
+            .generate_stream(self.request(history, tools, output_schema), on_chunk)
+            .await
     }
 
     async fn generate_stream_with_tools_and_schema_model_error(
@@ -195,5 +205,33 @@ mod tests {
         );
         assert_eq!(response.tool_calls[0].name, "lookup");
         assert_eq!(chunks, ["host response"]);
+    }
+
+    #[tokio::test]
+    async fn host_provider_never_receives_ish_private_schema_markers() {
+        let seen = Arc::new(Mutex::new(None));
+        let backend = HostModelBackend::with_options(
+            Arc::new(CaptureCallback { seen: seen.clone() }),
+            serde_json::json!({}),
+        );
+        let tools = vec![
+            serde_json::json!({"type": "function", "function": {"name": "lookup",
+            "parameters": {"type": "object", "x-ish-unfoldable": true,
+                "properties": {"q": {"type": "string", "x-ish-unfold-strategy": "zip"}}}}}),
+        ];
+        backend
+            .generate_stream_with_tools_and_schema(
+                &[ChatMessage::user("q")],
+                &tools,
+                None,
+                &mut |_| {},
+            )
+            .await
+            .unwrap();
+        let observed = seen.lock().clone().unwrap();
+        assert_eq!(
+            observed.tools[0]["function"]["parameters"],
+            serde_json::json!({"type": "object", "properties": {"q": {"type": "string"}}})
+        );
     }
 }

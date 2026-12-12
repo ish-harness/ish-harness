@@ -91,6 +91,9 @@ pub(super) fn dispatch(
             let graph_value = args.get("graph").cloned().unwrap_or_else(|| args.clone());
             let (node_count, max_steps) =
                 crate::workflows::Workflow::validate_spec_json(&graph_value.to_string())?;
+            if let Some(registered) = args.get("registered_handlers") {
+                refuse_unregistered_step_handlers(&graph_value, registered)?;
+            }
             Ok(json!({"valid": true, "node_count": node_count, "max_steps": max_steps}))
         }
         "workflow.step_decision" => {
@@ -220,7 +223,8 @@ pub(super) fn dispatch(
             let step_key = args
                 .get("step_key")
                 .and_then(Value::as_str)
-                .ok_or("workflow.callback_step.prepare requires step_key")?;
+                .filter(|key| !key.is_empty())
+                .ok_or_else(|| super::invalid_argument("step_key is required"))?;
             let input = args.get("input").cloned().unwrap_or(Value::Null);
             let preparation = crate::workflows::prepare_durable_step_with_store(
                 store.as_ref(),
@@ -258,7 +262,8 @@ pub(super) fn dispatch(
             let step_key = args
                 .get("step_key")
                 .and_then(Value::as_str)
-                .ok_or("workflow.callback_step.finish requires step_key")?;
+                .filter(|key| !key.is_empty())
+                .ok_or_else(|| super::invalid_argument("step_key is required"))?;
             let input = args.get("input").cloned().unwrap_or(Value::Null);
             let duration_ms = args
                 .get("duration_ms")
@@ -272,9 +277,9 @@ pub(super) fn dispatch(
                     .ok_or("workflow.callback_step.finish requires error for failed status")?
                     .to_string()),
                 _ => {
-                    return Err(
-                        "workflow.callback_step.finish status must be completed or failed".into(),
-                    )
+                    return Err(super::invalid_argument(
+                        "workflow.callback_step.finish status must be completed or failed",
+                    ))
                 }
             };
             let outcome = crate::workflows::finish_durable_step_with_store(
@@ -370,6 +375,33 @@ pub(super) fn dispatch(
     })())
 }
 
+/// The "no callback registered" refusal of a workflow graph run: every step handler must be one
+/// of `registered` (the handler names the host can service). One rule for every SDK, raised
+/// before any step runs (`workflow.graph.validate` and the graph run entry point).
+pub(crate) fn refuse_unregistered_step_handlers(
+    graph: &Value,
+    registered: &Value,
+) -> Result<(), String> {
+    let registered = registered
+        .as_array()
+        .ok_or("registered_handlers must be an array of strings")?
+        .iter()
+        .map(|name| {
+            name.as_str()
+                .ok_or("registered_handlers must be an array of strings")
+        })
+        .collect::<Result<std::collections::HashSet<&str>, _>>()?;
+    for node in graph["nodes"].as_array().into_iter().flatten() {
+        let handler = node["handler"].as_str().unwrap_or("");
+        if !registered.contains(handler) {
+            return Err(format!(
+                "no callback registered for workflow step '{handler}'"
+            ));
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod graph_validation_tests {
     use super::dispatch;
@@ -402,6 +434,40 @@ mod graph_validation_tests {
         .unwrap()
         .unwrap_err();
         assert!(invalid.contains("entry node 'missing' does not exist"));
+    }
+
+    #[test]
+    fn callback_step_prepare_and_finish_reject_an_empty_step_key() {
+        let registry = UniversalHandleRegistry::default();
+        registry.persistence.insert(
+            "wal_empty_key".into(),
+            crate::persistence::SqliteWalLogger::from_connector(
+                std::sync::Arc::new(crate::persistence::InMemoryStorageConnector::new()),
+                crate::persistence::WalMode::Memory,
+                16,
+                crate::persistence::OverflowPolicy::Reject,
+            ),
+        );
+        for op in [
+            "workflow.callback_step.prepare",
+            "workflow.callback_step.finish",
+        ] {
+            for key in [json!(""), json!(null)] {
+                let error = dispatch(
+                    op,
+                    &json!({"handle":"wal_empty_key","workflow_id":"w","step_name":"s","step_key":key,
+                            "status":"completed"}),
+                    &registry,
+                )
+                .unwrap()
+                .unwrap_err();
+                assert_eq!(
+                    error,
+                    crate::ffi::invalid_argument("step_key is required"),
+                    "{op}"
+                );
+            }
+        }
     }
 }
 

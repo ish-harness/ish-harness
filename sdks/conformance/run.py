@@ -19,11 +19,13 @@ import socketserver
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import operation_exercise
+
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 LIBRARY_CANDIDATES = [
-    Path(os.environ["ISH_CONFORMANCE_NATIVE_LIBRARY"]) if os.environ.get("ISH_CONFORMANCE_NATIVE_LIBRARY") else None,
+    Path(os.environ["ISH_NATIVE_LIBRARY"]) if os.environ.get("ISH_NATIVE_LIBRARY") else None,
     ROOT / "target" / "release" / "libish_core.dylib",
     ROOT / "target" / "release" / "libish_core.so",
     ROOT / "target" / "release" / "ish_core.dll",
@@ -372,6 +374,11 @@ class MockHandler(BaseHTTPRequestHandler):
                 "function": {"name": "invalid_pairs",
                              "arguments": '{"left":["L1","L2"],"right":["R1","R2"]}'},
             }]}
+        elif case["kind"] == "tool_errors" and call == 1:
+            message = {"role": "assistant", "content": None, "tool_calls": [{
+                "id": "conformance-tool-error", "type": "function",
+                "function": {"name": "failing_lookup", "arguments": '{"value":"bad"}'},
+            }]}
         elif case["kind"] in ("tool_array_fanout", "tool_array_fanout_limit") and call == 1:
             message = {"role": "assistant", "content": None, "tool_calls": [{
                 "id": "conformance-array-fanout", "type": "function",
@@ -441,6 +448,28 @@ class MockHandler(BaseHTTPRequestHandler):
             }]}
         elif case["kind"] == "host_subagent_callback":
             message = {"role": "assistant", "content": "unexpected extra model turn"}
+        elif case["kind"] == "host_subagent_normalized_arguments" and call == 1:
+            # Legacy aliases: Rust must hand the host the normalised `subagent_name`/`prompt` fields.
+            message = {"role": "assistant", "content": None, "tool_calls": [{
+                "id": "conformance-host-subagent-alias", "type": "function",
+                "function": {"name": "task", "arguments": json.dumps({
+                    "subagent_type": "reviewer", "description": "Inspect the shared API.", "context": "ticket T-42",
+                }, separators=(",", ":"))},
+            }]}
+        elif case["kind"] == "host_subagent_unknown_name" and call == 1:
+            message = {"role": "assistant", "content": None, "tool_calls": [{
+                "id": "conformance-host-subagent-unknown", "type": "function",
+                "function": {"name": "task", "arguments": '{"subagent_name":"missing","prompt":"x"}'},
+            }]}
+        elif case["kind"] == "host_subagent_unknown_name":
+            message = {"role": "assistant", "content": "recovered"}
+        elif case["kind"] == "host_subagent_nested_depth" and call == 1:
+            message = {"role": "assistant", "content": None, "tool_calls": [{
+                "id": "conformance-host-subagent-nested", "type": "function",
+                "function": {"name": "task", "arguments": '{"subagent_name":"reviewer","prompt":"Inspect the shared API."}'},
+            }]}
+        elif case["kind"] == "host_subagent_nested_depth":
+            message = {"role": "assistant", "content": "done"}
         elif case["kind"] == "portable_subagent_defaults" and body.get("model") == "gpt-4.1":
             message = {"role": "assistant", "content": None, "tool_calls": [{"id": "conformance-default-subagent-call", "type": "function", "function": {"name": "task", "arguments": '{"subagent_name":"reviewer","prompt":"Review the source evidence."}'}}]}
         elif case["kind"] == "portable_subagent_depth" and body.get("model") == "parent-test-model":
@@ -691,10 +720,9 @@ def command_for(sdk):
             )
         return [str(binary)]
     if sdk == "python":
-        # The Python SDK extension is built for the SDK's virtual environment.
-        # Using the interpreter that happened to launch this matrix can load an
-        # incompatible abi3 extension (or a different dependency set), making
-        # conformance depend on the caller's shell rather than the SDK setup.
+        # Run in the SDK's virtual environment so conformance depends on the SDK
+        # setup, not on the interpreter that launched this matrix. The SDK loads
+        # the shared C library through ISH_NATIVE_LIBRARY (see run_one).
         venv_python = ROOT / "sdks" / "python" / ".venv" / (
             "Scripts/python.exe" if os.name == "nt" else "bin/python"
         )
@@ -703,14 +731,14 @@ def command_for(sdk):
     if sdk == "typescript":
         return ["node", str(HERE / "runners" / "typescript.mjs")]
     if sdk == "csharp":
-        return ["dotnet", str(HERE / "csharp" / "bin" / "Release" / "net10.0" / "Conformance.dll")]
+        return ["dotnet", str(ROOT / "sdks" / "csharp" / "conformance" / "bin" / "Release" / "net10.0" / "Conformance.dll")]
     if sdk == "java":
         classpath = Path(tempfile.gettempdir()) / "ish-conformance-java-classpath.txt"
-        entries = [str(ROOT / "sdks" / "java" / "target" / "test-classes"),
+        entries = [str(ROOT / "sdks" / "java" / "conformance" / "target" / "classes"),
                    str(ROOT / "sdks" / "java" / "target" / "classes"),
                    classpath.read_text(encoding="utf-8").strip()]
         return ["java", "--enable-native-access=ALL-UNNAMED", "-cp", os.pathsep.join(entries),
-                "io.github.ishharness.ConformanceRunner"]
+                "io.github.ishharness.conformance.ConformanceRunner"]
     if sdk == "go":
         exe_name = "ish_go_conformance_runner.exe" if os.name == "nt" else "ish_go_conformance_runner"
         go_dir = ROOT / "sdks" / "go"
@@ -737,15 +765,19 @@ def prepare_managed_runners(sdks):
     """Compile managed-language conformance runners once before the case loop."""
     if "csharp" in sdks:
         subprocess.run(
-            ["dotnet", "build", "-c", "Release", str(HERE / "csharp" / "Conformance.csproj")],
+            ["dotnet", "build", "-c", "Release", "-v", "q", "--nologo",
+             str(ROOT / "sdks" / "csharp" / "conformance" / "Conformance.csproj")],
             cwd=ROOT,
             check=True,
+            env={**os.environ, "DOTNET_ROLL_FORWARD": os.environ.get("DOTNET_ROLL_FORWARD", "Major")},
         )
         PREBUILT_COMMANDS["csharp"] = command_for("csharp")
     if "java" in sdks:
         if not os.environ.get("JAVA_HOME"):
             java_homes = [
+                Path("/opt/homebrew/opt/openjdk/libexec/openjdk.jdk/Contents/Home"),
                 Path("/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home"),
+                Path("/usr/local/opt/openjdk/libexec/openjdk.jdk/Contents/Home"),
                 Path("/usr/local/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home"),
             ]
             java_home = next((path for path in java_homes if (path / "bin" / "java").is_file()), None)
@@ -755,11 +787,20 @@ def prepare_managed_runners(sdks):
         classpath = Path(tempfile.gettempdir()) / "ish-conformance-java-classpath.txt"
         subprocess.run(
             ["mvn", "-q", "-f", str(ROOT / "sdks" / "java" / "pom.xml"),
-             "test-compile", "dependency:build-classpath",
-             f"-Dmdep.outputFile={classpath}", "-Dmdep.includeScope=test"],
+             "compile", "dependency:build-classpath",
+             f"-Dmdep.outputFile={classpath}", "-Dmdep.includeScope=runtime"],
             cwd=ROOT,
             check=True,
         )
+        # The conformance runner is plain source in sdks/java/conformance/src (not part of the Maven artifact).
+        runner_out = ROOT / "sdks" / "java" / "conformance" / "target" / "classes"
+        shutil.rmtree(runner_out, ignore_errors=True)
+        runner_out.mkdir(parents=True)
+        sources = sorted(str(p) for p in (ROOT / "sdks" / "java" / "conformance" / "src").rglob("*.java"))
+        runner_classpath = os.pathsep.join([str(ROOT / "sdks" / "java" / "target" / "classes"),
+                                            classpath.read_text(encoding="utf-8").strip()])
+        subprocess.run(["javac", "-proc:none", "-d", str(runner_out), "-cp", runner_classpath, *sources],
+                       cwd=ROOT, check=True)
         PREBUILT_COMMANDS["java"] = command_for("java")
 
 
@@ -781,8 +822,12 @@ def normalize_for_cross_sdk_comparison(value):
     return value
 
 
+TRACES = {}
+
+
 def run_one(sdk, case):
     server, state, url = start_mock(case)
+    trace_file = Path(tempfile.gettempdir()) / f"ish-abi-trace-{uuid.uuid4().hex}.tsv"
     mcp_notification_marker = Path(tempfile.gettempdir()) / f"ish-mcp-notification-{uuid.uuid4().hex}.json"
     case_json = json.dumps(case, separators=(",", ":"))
     case_file = None
@@ -791,7 +836,6 @@ def run_one(sdk, case):
     env.update({
         "ISH_CONFORMANCE_MOCK_URL": url,
         "ISH_NATIVE_LIBRARY": str(SDK_LIB),
-        "ISH_CORE_LIBRARY": str(SDK_LIB),
         "OPENAI_API_KEY": "",
         "ANTHROPIC_API_KEY": "",
         "GEMINI_API_KEY": "",
@@ -803,6 +847,10 @@ def run_one(sdk, case):
             str(mcp_notification_marker),
         ]),
         "ISH_CONFORMANCE_MCP_NOTIFY_MARKER": str(mcp_notification_marker),
+        # The same MCP stdio peer as two strings, for operation_sequence payloads ("$env:NAME").
+        "ISH_CONFORMANCE_PYTHON": sys.executable,
+        "ISH_CONFORMANCE_MCP_SERVER_SCRIPT": str(HERE / "fixtures" / "mcp_stdio_server.py"),
+        "ISH_ABI_TRACE_FILE": str(trace_file),
     })
     # Linux limits each environment string to roughly 128 KiB. The full ABI
     # probe case exceeds that limit, so transport large case payloads by file.
@@ -820,6 +868,9 @@ def run_one(sdk, case):
         artifact_path.write_text("conformance artifact\n")
     try:
         completed = subprocess.run(command_for(sdk), cwd=ROOT, env=env, text=True, capture_output=True, timeout=180)
+        if trace_file.exists():
+            TRACES[(case["id"], sdk)] = operation_exercise.parse_trace(trace_file.read_text(encoding="utf-8", errors="replace"))
+            trace_file.unlink()
         if completed.returncode != 0:
             raise RuntimeError(f"{sdk}/{case['id']} exited {completed.returncode}\nSTDOUT:\n{completed.stdout}\nSTDERR:\n{completed.stderr}")
         lines = [line for line in completed.stdout.splitlines() if line.strip()]
@@ -859,6 +910,7 @@ def run_one(sdk, case):
             raise AssertionError("published skills.get ABI schema omitted optional file_path")
         actual = {
             "content": output.get("content"),
+            "trace_id": output.get("trace_id"),
             "stream_summary": output.get("stream_summary"),
             "error": output.get("error", False),
             "error_message": output.get("error_message"),
@@ -866,6 +918,25 @@ def run_one(sdk, case):
             "tool_arguments": output.get("tool_arguments", []),
             "tool_calls": output.get("tool_calls", 0),
             "tool_metadata_results": output.get("tool_metadata_results"),
+            "tool_error_results": output.get("tool_error_results"),
+            "host_tool_approval_results": output.get("host_tool_approval_results"),
+            "stream_pull_results": output.get("stream_pull_results"),
+            "cancel_code_results": output.get("cancel_code_results"),
+            "workflow_pending_raise_results": output.get("workflow_pending_raise_results"),
+            "event_bus_wait_results": output.get("event_bus_wait_results"),
+            "json_numbers_results": output.get("json_numbers_results"),
+            "agent_workflows_results": output.get("agent_workflows_results"),
+            "agent_resume_claim_results": output.get("agent_resume_claim_results"),
+            "agent_stream_policy_results": output.get("agent_stream_policy_results"),
+            "agent_sse_results": output.get("agent_sse_results"),
+            "agent_sse_forms_results": output.get("agent_sse_forms_results"),
+            "agent_call_forms_results": output.get("agent_call_forms_results"),
+            "agent_registration_forms_results": output.get("agent_registration_forms_results"),
+            "agent_stream_forms_results": output.get("agent_stream_forms_results"),
+            "agent_policy_forms_results": output.get("agent_policy_forms_results"),
+            "host_handler_forms_results": output.get("host_handler_forms_results"),
+            "blocking_call_in_async_context_results": output.get("blocking_call_in_async_context_results"),
+            "agent_history_results": output.get("agent_history_results"),
             "prompt_tokens": output.get("prompt_tokens", 0),
             "completion_tokens": output.get("completion_tokens", 0),
             "total_tokens": output.get("total_tokens", 0),
@@ -886,8 +957,11 @@ def run_one(sdk, case):
             "prompt_results": output.get("prompt_results"),
             "data_plane_results": output.get("data_plane_results"),
             "portable_helper_results": output.get("portable_helper_results"),
+            "operation_sequence_results": output.get("operation_sequence_results"),
             "http_server_policy_results": output.get("http_server_policy_results"),
+            "http_socket_results": output.get("http_socket_results"),
             "host_model_results": output.get("host_model_results"),
+            "host_subagent_results": output.get("host_subagent_results"),
             "security_results": output.get("security_results"),
             "plan_results": output.get("plan_results"),
             "memory_results": output.get("memory_results"),
@@ -993,6 +1067,9 @@ def run_one(sdk, case):
             actual["error_category"] = None
         if "content" in expected and actual["content"] != expected["content"]:
             raise AssertionError(f"content expected {expected['content']!r}, got {actual['content']!r}")
+        # Rust's default trace id (no trace_id in the request): `tr_` and 32 hex digits in every SDK.
+        if "trace_id_pattern" in expected and not re.fullmatch(expected["trace_id_pattern"], str(actual["trace_id"])):
+            raise AssertionError(f"trace_id expected to match {expected['trace_id_pattern']!r}, got {actual['trace_id']!r}")
         if "host_model_results" in expected and actual.get("host_model_results") != expected["host_model_results"]:
             raise AssertionError(
                 f"host model callback contract expected {expected['host_model_results']!r}, "
@@ -1232,8 +1309,27 @@ def run_one(sdk, case):
             raise AssertionError(f"event callback behavior differed: {actual.get('event_callback_results')!r}")
         if "http_server_policy_results" in expected and actual.get("http_server_policy_results") != expected["http_server_policy_results"]:
             raise AssertionError(f"HTTP server policy behavior differed: {actual.get('http_server_policy_results')!r}")
+        if "http_socket_results" in expected and actual.get("http_socket_results") != expected["http_socket_results"]:
+            raise AssertionError(f"HTTP server socket behavior differed: {json.dumps(actual.get('http_socket_results'), indent=1)}")
+        if "tool_error_results" in expected and actual.get("tool_error_results") != expected["tool_error_results"]:
+            raise AssertionError(f"host tool failure handling differed: {actual.get('tool_error_results')!r}")
+        # u-errors: each unified behaviour reports one result object per case kind; every runner must match.
+        for key in ("host_tool_approval_results", "stream_pull_results", "cancel_code_results", "workflow_pending_raise_results", "event_bus_wait_results", "json_numbers_results",
+                    # leftovers: the agent surface every SDK exposes the same way (one result object per case kind).
+                    "agent_workflows_results", "agent_resume_claim_results", "agent_stream_policy_results", "agent_sse_results", "agent_sse_forms_results",
+                    "agent_history_results", "agent_call_forms_results", "agent_registration_forms_results",
+                    "agent_stream_forms_results", "agent_policy_forms_results", "host_handler_forms_results",
+                    "blocking_call_in_async_context_results"):
+            if key in expected and actual.get(key) != expected[key]:
+                raise AssertionError(f"{key} differed: {actual.get(key)!r}")
         if "host_subagent_results" in expected and actual.get("host_subagent_results") != expected["host_subagent_results"]:
             raise AssertionError(f"host subagent callback behavior differed: {actual.get('host_subagent_results')!r}")
+        if "second_request_tool_message" in expected:
+            tool_messages = [
+                message.get("content") for message in actual["request_messages"][1] if message.get("role") == "tool"
+            ]
+            if tool_messages != [expected["second_request_tool_message"]]:
+                raise AssertionError(f"Rust-owned tool result differed: {tool_messages!r}")
         if case["kind"] == "host_subagent_callback" and actual["request_tools"]:
             request_tools = actual["request_tools"][0]
             tool_names = [item.get("function", {}).get("name") for item in request_tools]
@@ -1326,6 +1422,10 @@ def run_one(sdk, case):
                 raise AssertionError(f"filesystem operation behavior differed: {sandbox!r}")
         if "protocol_results" in expected and actual["protocol_results"] != expected["protocol_results"]:
             raise AssertionError(f"MCP/ACP/A2A/AG-UI observations differed: {actual['protocol_results']!r}")
+        if "operation_sequence" in case and "operation_sequence_results" not in expected:
+            raise AssertionError("a case with an operation_sequence must state expected.operation_sequence_results")
+        if "operation_sequence_results" in expected and actual["operation_sequence_results"] != expected["operation_sequence_results"]:
+            raise AssertionError(f"operation sequence results differed: {actual['operation_sequence_results']!r}")
         if "mailbox_a2a_limit_results" in expected and actual["mailbox_a2a_limit_results"] != expected["mailbox_a2a_limit_results"]:
             raise AssertionError(f"mailbox/A2A limit observations differed: {actual['mailbox_a2a_limit_results']!r}")
         if "protocol_event_probes" in expected and actual.get("protocol_event_probes") != expected["protocol_event_probes"]:
@@ -1564,6 +1664,45 @@ def run_one(sdk, case):
             artifact_path.unlink(missing_ok=True)
 
 
+def newest_rust_input_mtime():
+    """Latest modification time among sources that feed the native artifacts."""
+    inputs = [
+        *ROOT.joinpath("crates").rglob("*.rs"),
+        *ROOT.joinpath("crates").rglob("Cargo.toml"),
+        *ROOT.joinpath("crates").rglob("operation-schemas.json"),
+        ROOT / "Cargo.toml",
+        ROOT / "Cargo.lock",
+    ]
+    return max((path.stat().st_mtime for path in inputs if path.is_file()), default=0.0)
+
+
+def ensure_native_artifacts_current(sdks):
+    """Refuse to run SDK cases against native artifacts older than the Rust sources.
+
+    A stale library silently runs old behavior, so a "pass" would say nothing
+    about the current tree. The shared C library, which every SDK loads, is rebuilt
+    automatically. Set
+    ISH_CONFORMANCE_ALLOW_STALE=1 to bypass (for prebuilt artifacts whose
+    timestamps do not reflect their sources).
+    """
+    if os.environ.get("ISH_CONFORMANCE_ALLOW_STALE") == "1":
+        return
+    newest = newest_rust_input_mtime()
+    stale = []
+    user_supplied = bool(os.environ.get("ISH_NATIVE_LIBRARY"))
+    if SDK_LIB.is_file() and SDK_LIB.stat().st_mtime < newest:
+        if user_supplied:
+            stale.append(f"{SDK_LIB} (ISH_NATIVE_LIBRARY) is older than the Rust sources")
+        else:
+            print(f"native library {SDK_LIB.name} is older than the Rust sources; rebuilding", flush=True)
+            subprocess.run(["cargo", "build", "--release", "-p", "ish-core"], cwd=ROOT, check=True)
+    # Every SDK reaches Rust through the same shared C library (SDK_LIB), checked above.
+    if stale:
+        raise SystemExit("stale native artifacts would make these results meaningless:\n  - "
+                         + "\n  - ".join(stale)
+                         + "\nRebuild them, or set ISH_CONFORMANCE_ALLOW_STALE=1 to run anyway.")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--sdk", choices=["all", "rust", "python", "typescript", "csharp", "java", "go"], default="all")
@@ -1575,7 +1714,9 @@ def main():
     args = parser.parse_args()
     results_path = args.results.expanduser().resolve()
     if not SDK_LIB.is_file():
-        raise SystemExit(f"Rust native library not found: {SDK_LIB}; build ish-core or set ISH_CONFORMANCE_NATIVE_LIBRARY")
+        raise SystemExit(f"Rust native library not found: {SDK_LIB}; build ish-core or set ISH_NATIVE_LIBRARY")
+    selected = {"rust", "python", "typescript", "csharp", "java", "go"} if args.sdk == "all" else {args.sdk}
+    ensure_native_artifacts_current(selected)
     if args.require_surface_complete:
         completed = subprocess.run([sys.executable, str(HERE / "public_api_inventory.py")],
                                    cwd=ROOT, text=True, capture_output=True)
@@ -1819,6 +1960,16 @@ def main():
     sdks = ["rust", "python", "typescript", "csharp", "java", "go"] if args.sdk == "all" else [args.sdk]
     prepare_managed_runners(sdks)
     expected_sdks = capabilities["sdk_languages"]
+    # A case may carry an `sdks` list when only some SDKs implement the behaviour
+    # (for example Rust-owned host-subagent dispatch); every other case runs everywhere.
+    scoped_sdks = {case["id"]: case["sdks"] for case in suite["cases"] if "sdks" in case}
+    unknown_scopes = {sdk for scope in scoped_sdks.values() for sdk in scope} - set(expected_sdks)
+    if unknown_scopes:
+        raise SystemExit(f"cases.json scopes cases to unknown SDKs: {sorted(unknown_scopes)}")
+
+    def case_sdks(case_id):
+        return scoped_sdks.get(case_id, expected_sdks)
+
     expected_cases = required_case_ids
     report = {"schema_version": 1, "results": {}, "errors": []}
     for case in suite["cases"]:
@@ -1832,6 +1983,8 @@ def main():
             case["context_offload"]["offload_dir"] = case["storage_path"]
         results = {}
         for sdk in sdks:
+            if sdk not in case_sdks(case["id"]):
+                continue
             try:
                 results[sdk] = run_one(sdk, case)
                 print(f"PASS {case['id']} {sdk}", flush=True)
@@ -1841,7 +1994,8 @@ def main():
             else:
                 # Cross-SDK equivalence checks compare semantic observations, not runtime metadata.
                 comparable = normalize_for_cross_sdk_comparison(
-                    {key: value for key, value in results[sdk].items() if key != "error_message"}
+                    # trace_id is a fresh random id per run; its format is checked per case.
+                    {key: value for key, value in results[sdk].items() if key not in ("error_message", "trace_id")}
                 )
                 if "canonical" not in report:
                     report["canonical"] = {}
@@ -1861,17 +2015,27 @@ def main():
         for sdk in results
     ]
     completed_set = {(row["case"], row["sdk"]) for row in completed_pairs}
-    expected_pairs = {(case_id, sdk) for case_id in expected_cases for sdk in expected_sdks}
+    expected_pairs = {(case_id, sdk) for case_id in expected_cases for sdk in case_sdks(case_id)}
     missing_pairs = [
         {"case": case_id, "sdk": sdk}
         for case_id, sdk in sorted(expected_pairs - completed_set)
     ]
+    if os.environ.get("ISH_OPERATION_TRACE_DUMP"):
+        Path(os.environ["ISH_OPERATION_TRACE_DUMP"]).write_text(json.dumps(
+            {f"{case}|{sdk}": rows for (case, sdk), rows in TRACES.items()}), encoding="utf-8")
+    if args.sdk == "all" and not args.case:
+        unit_ops = None if os.environ.get("ISH_SKIP_UNIT_TEST_TRACES") else operation_exercise.collect_unit_test_ops(SDK_LIB)
+        for message in operation_exercise.evaluate(TRACES, unit_test_ops=unit_ops):
+            report["errors"].append({"case": "operation_exercise", "sdk": "all", "error": message})
+            print(f"FAIL operation_exercise: {message}", file=sys.stderr, flush=True)
+        (HERE / "operation-differential.json").write_text(
+            json.dumps(operation_exercise.differential(TRACES), indent=2, sort_keys=True) + "\n", encoding="utf-8")
     matrix_complete = not missing_pairs and not report["errors"]
     selected_case_ids = {case["id"] for case in suite["cases"]}
     contract_coverage = []
     for contract in capabilities["portable_contracts"]:
         case_ids_for_contract = expected_cases if "all_cases" in contract["cases"] else contract["cases"]
-        required_contract_pairs = {(case_id, sdk) for case_id in case_ids_for_contract for sdk in expected_sdks}
+        required_contract_pairs = {(case_id, sdk) for case_id in case_ids_for_contract for sdk in case_sdks(case_id)}
         covered_contract_pairs = required_contract_pairs & completed_set
         contract_coverage.append({
             "id": contract["id"],
@@ -1894,7 +2058,7 @@ def main():
             cases = feature.get("cases", [])
             if cases:
                 required_feature_pairs = {
-                    (case_id, sdk) for case_id in cases for sdk in expected_sdks
+                    (case_id, sdk) for case_id in cases for sdk in case_sdks(case_id)
                 }
                 covered_feature_pairs = required_feature_pairs & completed_set
                 sources_exist = all((ROOT / source).is_file() for source in feature.get("source_files", []))

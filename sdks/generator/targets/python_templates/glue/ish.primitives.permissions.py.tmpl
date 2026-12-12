@@ -1,0 +1,7 @@
+#@ _normalize_policy_callback_result
+def _normalize_policy_callback_result(action: str, result: Any) -> dict[str, Any]:
+    """Rust normalizes a host policy callback's result (a pydantic model is dumped to a dict first)."""
+    dump = getattr(result, "model_dump", None)
+    result = dump() if callable(dump) else result
+    raw = _ish_core.ish_invoke_json_py(Op.DataPolicyNormalizeCallbackResult, json.dumps({"action": action, "result": result}))
+    return _ish_core._unwrap(Op.DataPolicyNormalizeCallbackResult, raw)

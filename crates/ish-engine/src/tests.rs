@@ -1140,11 +1140,12 @@ mod typed_approval_tests {
                 "id": "call-delete-prod"
             })
         );
-        let display = error.to_string();
-        let payload = display
-            .strip_prefix("ISH_APPROVAL_REQUIRED:")
-            .expect("typed approval errors must keep the legacy marker");
-        let value: Value = serde_json::from_str(payload).expect("approval payload must be JSON");
+        assert_eq!(
+            error.to_string(),
+            format!("Approval required: {}", details.reason)
+        );
+        let (code, value) = error.abi_error_details();
+        assert_eq!(code, Some("approval_required"));
         assert_eq!(value["reason"], details.reason);
         assert_eq!(value["snapshot_id"], details.snapshot_id);
         assert_eq!(value["action"], details.action);
@@ -1152,7 +1153,54 @@ mod typed_approval_tests {
     }
 
     #[tokio::test]
-    async fn legacy_approval_api_keeps_serialized_error_shape() {
+    async fn approval_pause_is_persisted_under_its_snapshot_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let logger =
+            crate::persistence::SqliteWalLogger::new(dir.path().join("approval.sqlite")).unwrap();
+        let called = Arc::new(AtomicBool::new(false));
+        let mut core = runner(Arc::clone(&called));
+        core.config.wal_logger = Some(logger.clone());
+        let error = core
+            .run_with_history_events_typed(
+                "persisted-approval".into(),
+                None,
+                "Delete the production database".into(),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            )
+            .await
+            .expect_err("approval must stop dispatch");
+        let CoreRunnerError::ApprovalRequired(details) = &error else {
+            panic!("expected typed approval error, got {error:?}");
+        };
+        let payload = logger
+            .get_snapshot(&details.snapshot_id)
+            .unwrap()
+            .expect("the approval pause must be persisted");
+        let snapshot: Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(snapshot["snapshot_id"], details.snapshot_id.as_str());
+        assert_eq!(snapshot["status"], "pending_approval");
+        let pending: Value =
+            serde_json::from_str(snapshot["pending_actions_json"].as_str().unwrap()).unwrap();
+        assert_eq!(pending[0]["id"], "call-delete-prod");
+        assert_eq!(pending[0]["name"], "delete_database");
+        let history: Value =
+            serde_json::from_str(snapshot["history_json"].as_str().unwrap()).unwrap();
+        assert!(history.as_array().unwrap().iter().any(|message| {
+            message["role"] == "assistant" && message["tool_calls"][0]["id"] == "call-delete-prod"
+        }));
+        // The persisted pause plans a resume through the shared Rust planner.
+        let plan = ish_data_plane::approvals::plan_agent_resume(&snapshot, true, None).unwrap();
+        assert_eq!(plan.snapshot_id, details.snapshot_id);
+        assert!(!called.load(Ordering::Acquire));
+    }
+
+    #[tokio::test]
+    async fn string_approval_api_reports_the_approval_text() {
         let called = Arc::new(AtomicBool::new(false));
         let core = runner(Arc::clone(&called));
         let error = core
@@ -1164,18 +1212,10 @@ mod typed_approval_tests {
             .await
             .expect_err("approval must stop dispatch before the callback");
 
-        let payload = error
-            .strip_prefix("ISH_APPROVAL_REQUIRED:")
-            .expect("legacy approval marker must remain stable");
-        let value: Value = serde_json::from_str(payload).expect("approval payload must be JSON");
         assert_eq!(
-            value["reason"],
-            "Action 'delete_database' requires manual approval"
+            error,
+            "Approval required: Action 'delete_database' requires manual approval"
         );
-        assert!(value["snapshot_id"].as_str().unwrap().starts_with("snap_"));
-        assert_eq!(value["action"]["name"], "delete_database");
-        assert_eq!(value["action"]["arguments"]["db_name"], "prod_db");
-        assert_eq!(value["action"]["id"], "call-delete-prod");
         assert!(!called.load(Ordering::Acquire));
     }
 }
@@ -1673,6 +1713,7 @@ mod tool_handle_resolution_tests {
                 target_tool: "host_handle_tool".into(),
                 resource: "handle".into(),
                 handle: "$REF:obj_123".into(),
+                callback_failure: None,
             })
         );
         assert!(!called.load(Ordering::Acquire));

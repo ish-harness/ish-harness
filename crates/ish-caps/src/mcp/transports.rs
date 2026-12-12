@@ -1,15 +1,15 @@
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{oneshot, Mutex as AsyncMutex};
 
 use super::{
-    client_catalog_continue, client_catalog_page, client_notification, client_request,
+    client_catalog_continue_bounded, client_catalog_page, client_notification, client_request,
     client_result_for_id, client_route_response, client_tool_text, MCP_LEGACY_VERSION,
-    MCP_MODERN_VERSION,
+    MCP_MAX_CATALOG_PAGES, MCP_MODERN_VERSION,
 };
 use crate::os_sandbox::configure_child_environment;
 
@@ -58,6 +58,8 @@ pub struct NativeMcpClient {
     timeout: Duration,
     client_name: String,
     client_version: String,
+    /// Most catalog pages one list request follows.
+    max_catalog_pages: AtomicUsize,
 }
 
 impl NativeMcpClient {
@@ -95,6 +97,7 @@ impl NativeMcpClient {
         cmd.stdout(std::process::Stdio::piped());
         cmd.stderr(std::process::Stdio::piped());
 
+        crate::os_sandbox::prepare_child_signal();
         let mut child = cmd
             .spawn()
             .map_err(|e| format!("Failed to spawn MCP process: {e}"))?;
@@ -145,6 +148,7 @@ impl NativeMcpClient {
                 .map(|value| value.trim().to_string())
                 .filter(|value| !value.is_empty())
                 .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string()),
+            max_catalog_pages: AtomicUsize::new(MCP_MAX_CATALOG_PAGES),
         };
 
         client.initialize().await?;
@@ -189,6 +193,7 @@ impl NativeMcpClient {
                 .map(|value| value.trim().to_string())
                 .filter(|value| !value.is_empty())
                 .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string()),
+            max_catalog_pages: AtomicUsize::new(MCP_MAX_CATALOG_PAGES),
         };
 
         mcp_client.initialize().await?;
@@ -380,8 +385,12 @@ impl NativeMcpClient {
             items.extend(page_items);
             pages += 1;
 
-            let should_continue =
-                client_catalog_continue(next_cursor.as_deref(), &seen_cursors, pages)?;
+            let should_continue = client_catalog_continue_bounded(
+                next_cursor.as_deref(),
+                &seen_cursors,
+                pages,
+                self.max_catalog_pages(),
+            )?;
             if !should_continue {
                 return Ok(items);
             }
@@ -389,6 +398,17 @@ impl NativeMcpClient {
             seen_cursors.push(next.clone());
             cursor = Some(next);
         }
+    }
+
+    /// Follow at most `pages` catalog pages per list request (at least 1).
+    pub fn set_max_catalog_pages(&self, pages: usize) {
+        self.max_catalog_pages
+            .store(pages.max(1), Ordering::Relaxed);
+    }
+
+    /// Most catalog pages one list request follows.
+    pub fn max_catalog_pages(&self) -> usize {
+        self.max_catalog_pages.load(Ordering::Relaxed)
     }
 
     pub async fn list_tools(&self) -> Result<Vec<Value>, String> {

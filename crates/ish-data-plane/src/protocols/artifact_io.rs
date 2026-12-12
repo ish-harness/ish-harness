@@ -68,7 +68,7 @@ pub fn offload_large_output(
     if fs::write(&fp, output.as_bytes()).is_err() {
         return None;
     }
-    let abs = fs::canonicalize(&fp).ok()?;
+    let abs = crate::paths::canonicalize(&fp).ok()?;
     let preview: String = output.chars().take(preview_chars).collect();
     Some(format!(
         "[Output truncated: {} bytes offloaded to file://{}]\nPreview:\n{}...",
@@ -79,7 +79,7 @@ pub fn offload_large_output(
 }
 
 pub fn context_check_storage_path(storage_dir: &str, filename: &str) -> Result<PathBuf, String> {
-    let base = fs::canonicalize(storage_dir)
+    let base = crate::paths::canonicalize(storage_dir)
         .map_err(|e| format!("Cannot resolve storage directory: {e}"))?;
     let rel = Path::new(filename);
     if rel.is_absolute()
@@ -100,16 +100,16 @@ pub fn context_check_storage_path(storage_dir: &str, filename: &str) -> Result<P
             // Resolve every existing component so an in-tree symlink cannot
             // redirect a later read or write outside the configured root.
             if candidate.exists() {
-                let resolved = fs::canonicalize(&candidate)
+                let resolved = crate::paths::canonicalize(&candidate)
                     .map_err(|e| format!("Cannot resolve storage path: {e}"))?;
-                if !resolved.starts_with(&base) {
+                if crate::paths::strip_canonical_prefix(&resolved, &base).is_none() {
                     return Err("Access outside storage_dir is denied.".to_string());
                 }
                 candidate = resolved;
             }
         }
     }
-    if !candidate.starts_with(&base) {
+    if crate::paths::strip_canonical_prefix(&candidate, &base).is_none() {
         return Err("Access outside storage_dir is denied.".to_string());
     }
     Ok(candidate)
@@ -132,7 +132,7 @@ pub fn context_create_storage_dir(storage_dir: &str) -> Result<PathBuf, String> 
     }
     fs::create_dir_all(storage_dir)
         .map_err(|error| format!("Cannot create storage directory: {error}"))?;
-    fs::canonicalize(storage_dir)
+    crate::paths::canonicalize(storage_dir)
         .map_err(|error| format!("Cannot resolve storage directory: {error}"))
 }
 
@@ -157,7 +157,7 @@ pub fn context_write_file(
         .map_err(|error| format!("Cannot write artifact: {error}"))?;
     std::io::Write::write_all(&mut file, content.as_bytes())
         .map_err(|error| format!("Cannot write artifact: {error}"))?;
-    let base = fs::canonicalize(storage_dir)
+    let base = crate::paths::canonicalize(storage_dir)
         .map_err(|error| format!("Cannot resolve storage directory: {error}"))?;
     Ok(base.join(relative).to_string_lossy().into_owned())
 }

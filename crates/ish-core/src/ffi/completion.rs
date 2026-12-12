@@ -1,0 +1,957 @@
+//! Completion-based host callbacks.
+//!
+//! The synchronous callback mode (`IshToolCallCallback`) blocks the Rust thread inside a host
+//! function pointer until the host returns a result. A host whose handlers are asynchronous
+//! (Node.js through koffi, Python through ctypes and asyncio) cannot return synchronously, so its
+//! handlers serialize and a handler that waits on another deadlocks.
+//!
+//! In completion mode Rust instead hands the host a pending request `(id, name, args_json)`
+//! through a notify function pointer and waits on that id only. The host returns from the notify
+//! at once and completes the id later, from any thread, with `ish_ffi_callback_complete`,
+//! `ish_ffi_callback_fail` or `ish_ffi_callback_cancel`. Any number of requests of one run can be
+//! outstanding at the same time.
+//!
+//! Ids are process-wide, start at 1 and are never reused. A request ends exactly once: by
+//! completion, by cancellation of the run token, or by its deadline. Completing an id that is not
+//! pending is a status code, never undefined behaviour.
+
+use super::host_ops::HostCall;
+use super::IshCompletionCallback;
+use parking_lot::{Condvar, Mutex};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::ffi::CString;
+use std::os::raw::{c_char, c_void};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
+use tokio_util::sync::CancellationToken;
+
+/// The completion was delivered to the waiting request.
+pub const COMPLETION_OK: i32 = 0;
+/// The id was never issued.
+pub const COMPLETION_UNKNOWN_ID: i32 = 1;
+/// The id was issued but already finished (completed, cancelled, timed out or abandoned).
+pub const COMPLETION_ALREADY_COMPLETED: i32 = 2;
+/// A required pointer was null or a string was not valid UTF-8.
+pub const COMPLETION_INVALID_ARGUMENT: i32 = 3;
+
+pub(crate) const CANCELLED: &str = "operation cancelled";
+/// Prefix of the error of a request that missed its deadline. Error code `handler_timeout`.
+pub(crate) const HANDLER_TIMEOUT_PREFIX: &str = "HandlerTimeout:";
+/// Prefix of the error of a run whose host reported a handler failure. Error code
+/// `stream_handler_failed`.
+pub(crate) const STREAM_HANDLER_FAILED_PREFIX: &str = "StreamHandlerFailed: ";
+/// Reserved callback name Rust sends (with id 0) when it abandons a pending request.
+pub(crate) const CANCEL_NOTICE: &str = "__ish_cancel";
+/// How often a waiting request looks at its cancellation token. Completions wake it at once.
+const POLL: Duration = Duration::from_millis(5);
+
+thread_local! {
+    /// Set on the host callback thread of a request the run awaits even after its token fired.
+    pub(crate) static AWAITED_THROUGH_CANCEL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[derive(Default)]
+struct Slot {
+    result: Mutex<Option<Result<String, String>>>,
+    ready: Condvar,
+    /// Set by the first completion, so a second one is `COMPLETION_ALREADY_COMPLETED` even after the waiter took
+    /// the result out of `result`.
+    completed: std::sync::atomic::AtomicBool,
+    /// Partial output of a streaming request (`ish_ffi_callback_chunk`), when the waiting caller
+    /// accepts it.
+    chunks: Option<ChunkSink>,
+    /// Set when the host failed the request (`ish_ffi_callback_fail`).
+    host_failed: std::sync::atomic::AtomicBool,
+}
+
+/// Receiver of the partial output of one streaming request.
+pub(crate) type ChunkSink = Arc<dyn Fn(String) + Send + Sync>;
+
+std::thread_local! {
+    /// Sink for the partial output of the next request issued on this thread (see [`with_chunk_sink`]).
+    static CHUNK_SINK: std::cell::RefCell<Option<ChunkSink>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Run `body` so that a completion request it issues on this thread accepts partial output: each
+/// `ish_ffi_callback_chunk(id, text)` for that request is sent to `sink`.
+pub(crate) fn with_chunk_sink<R>(sink: ChunkSink, body: impl FnOnce() -> R) -> R {
+    let previous = CHUNK_SINK.with(|slot| slot.borrow_mut().replace(sink));
+    let result = body();
+    CHUNK_SINK.with(|slot| *slot.borrow_mut() = previous);
+    result
+}
+
+/// Deliver partial output to the pending request `id`. Returns a `COMPLETION_*` status; a request
+/// that does not accept partial output ignores it (`COMPLETION_OK`).
+pub(crate) fn chunk(id: u64, text: String) -> i32 {
+    let registry = registry();
+    let pending = registry.pending.lock();
+    match pending.get(&id) {
+        Some(slot) => {
+            if slot.result.lock().is_some() {
+                return COMPLETION_ALREADY_COMPLETED;
+            }
+            if let Some(sink) = &slot.chunks {
+                sink(text);
+            }
+            COMPLETION_OK
+        }
+        None if id == 0 || id >= registry.next.load(Ordering::SeqCst) => COMPLETION_UNKNOWN_ID,
+        None => COMPLETION_ALREADY_COMPLETED,
+    }
+}
+
+struct Registry {
+    next: AtomicU64,
+    pending: Mutex<HashMap<u64, Arc<Slot>>>,
+}
+
+fn registry() -> &'static Registry {
+    static REGISTRY: OnceLock<Registry> = OnceLock::new();
+    REGISTRY.get_or_init(|| Registry {
+        next: AtomicU64::new(1),
+        pending: Mutex::new(HashMap::new()),
+    })
+}
+
+/// A fresh id from the completion request counter (also the id of a failed classic callback, so
+/// every host callback failure has a process-unique id).
+pub(crate) fn allocate_id() -> u64 {
+    registry().next.fetch_add(1, Ordering::SeqCst)
+}
+
+/// Deliver `outcome` to the request waiting on `id`. Returns a `COMPLETION_*` status.
+pub(crate) fn finish(id: u64, outcome: Result<String, String>) -> i32 {
+    finish_with(id, outcome, false)
+}
+
+/// The host failed request `id` with `error` (`ish_ffi_callback_fail`): its error is a host callback
+/// failure with that id. Returns a `COMPLETION_*` status.
+pub(crate) fn fail(id: u64, error: String) -> i32 {
+    finish_with(id, Err(error), true)
+}
+
+fn finish_with(id: u64, outcome: Result<String, String>, host_failed: bool) -> i32 {
+    let registry = registry();
+    let pending = registry.pending.lock();
+    match pending.get(&id) {
+        Some(slot) => {
+            if slot.completed.swap(true, Ordering::SeqCst) {
+                return COMPLETION_ALREADY_COMPLETED;
+            }
+            slot.host_failed.store(host_failed, Ordering::SeqCst);
+            let mut result = slot.result.lock();
+            *result = Some(outcome);
+            slot.ready.notify_all();
+            COMPLETION_OK
+        }
+        None if id == 0 || id >= registry.next.load(Ordering::SeqCst) => COMPLETION_UNKNOWN_ID,
+        None => COMPLETION_ALREADY_COMPLETED,
+    }
+}
+
+/// Rust side of one completion-mode host.
+pub(crate) struct CompletionHost {
+    pub(crate) notify: IshCompletionCallback,
+    pub(crate) user_data: usize,
+    pub(crate) token: Option<CancellationToken>,
+    pub(crate) timeout: Option<Duration>,
+    /// Cancelled when the native call that owns this host returns: a Rust thread that outlived
+    /// the call (an abandoned model or tool request) stops waiting at once.
+    pub(crate) closed: CancellationToken,
+    /// Ids of this host's requests still waiting for a completion. Whoever removes an id (its
+    /// waiting thread, or [`CompletionHost::close`]) sends its `__ish_cancel`, so the host gets one
+    /// notice for every request Rust abandons, also when the call returns before the waiting thread
+    /// noticed the cancellation.
+    pub(crate) inflight: Mutex<std::collections::HashSet<u64>>,
+}
+
+/// Allocations that Rust threads detached from a finished native call may still read for a
+/// moment (a host whose `closed` token was just cancelled). They are freed after a grace period.
+type Retired = (Instant, Box<dyn std::any::Any + Send>);
+
+pub(crate) fn retire<T: Send + 'static>(value: Box<T>) {
+    static RETIRED: OnceLock<Mutex<std::collections::VecDeque<Retired>>> = OnceLock::new();
+    const GRACE: Duration = Duration::from_secs(30);
+    let mut retired = RETIRED
+        .get_or_init(|| Mutex::new(std::collections::VecDeque::new()))
+        .lock();
+    let now = Instant::now();
+    while retired
+        .front()
+        .is_some_and(|(at, _)| now.duration_since(*at) >= GRACE)
+    {
+        retired.pop_front();
+    }
+    retired.push_back((now, value));
+}
+
+impl CompletionHost {
+    /// Close the host when its native call returns: every request still waiting gets its
+    /// `__ish_cancel` notice first (the host's `notify` is still valid), then waiting threads stop.
+    pub(crate) fn close(&self) {
+        let pending: Vec<u64> = self.inflight.lock().drain().collect();
+        for id in pending {
+            let notice = json!({"id": id, "reason": "cancelled"}).to_string();
+            let _ = self.send(0, CANCEL_NOTICE, &notice);
+        }
+        self.closed.cancel();
+    }
+
+    pub(super) fn send(&self, id: u64, name: &str, args_json: &str) -> Result<(), String> {
+        if super::pump::routed(self.notify, self.user_data, id, name, args_json) {
+            return Ok(());
+        }
+        let c_name = CString::new(name).map_err(|error| error.to_string())?;
+        let c_args = CString::new(args_json).map_err(|error| error.to_string())?;
+        catch_unwind(AssertUnwindSafe(|| unsafe {
+            (self.notify)(
+                id,
+                c_name.as_ptr(),
+                c_args.as_ptr(),
+                self.user_data as *mut c_void,
+            )
+        }))
+        .map_err(|_| format!("completion callback for '{name}' panicked"))
+    }
+
+    /// Ask the host for `name(args)` and wait for its completion. Returns the raw result text.
+    /// A request made with [`AWAITED_THROUGH_CANCEL`] set (a mutating or staged host tool, a host
+    /// persistence hook) is not abandoned when the run's token fires: Rust awaits it, and the
+    /// `end_trace` that records a cancelled run is sent after the token fired.
+    pub(crate) fn request_text(&self, name: &str, args: &Value) -> Result<String, String> {
+        self.request_text_until(name, args, None, false)
+    }
+
+    /// [`Self::request_text`] for one request of a longer-lived host that `cancel` also cancels.
+    /// When `cancel` fires the host gets the request's `__ish_cancel` notice; with `awaited` (a fleet
+    /// job) Rust then keeps waiting for the host's completion, so whoever joins the requesting
+    /// thread knows the handler has returned, otherwise (an HTTP request) it abandons the request.
+    /// Closing the host or the handler timeout always abandons it.
+    pub(crate) fn request_text_until(
+        &self,
+        name: &str,
+        args: &Value,
+        cancel: Option<&CancellationToken>,
+        awaited: bool,
+    ) -> Result<String, String> {
+        let follows_token = !AWAITED_THROUGH_CANCEL.with(std::cell::Cell::get);
+        let request_cancelled =
+            || follows_token && cancel.is_some_and(CancellationToken::is_cancelled);
+        let cancelled = || {
+            self.closed.is_cancelled()
+                || (follows_token && self.token.as_ref().is_some_and(|t| t.is_cancelled()))
+                || (!awaited && request_cancelled())
+        };
+        if cancelled() || request_cancelled() {
+            return Err(CANCELLED.into());
+        }
+        let registry = registry();
+        let id = registry.next.fetch_add(1, Ordering::SeqCst);
+        let slot = Arc::new(Slot {
+            chunks: CHUNK_SINK.with(|sink| sink.borrow().clone()),
+            ..Slot::default()
+        });
+        registry.pending.lock().insert(id, slot.clone());
+        self.inflight.lock().insert(id);
+        if let Err(error) = self.send(id, name, &args.to_string()) {
+            registry.pending.lock().remove(&id);
+            self.inflight.lock().remove(&id);
+            return Err(error);
+        }
+        let deadline = self.timeout.map(|timeout| Instant::now() + timeout);
+        let mut cancel_sent = false;
+        loop {
+            {
+                let mut result = slot.result.lock();
+                if result.is_none() {
+                    let step = deadline
+                        .map(|d| d.saturating_duration_since(Instant::now()).min(POLL))
+                        .unwrap_or(POLL);
+                    slot.ready.wait_for(&mut result, step);
+                }
+                if let Some(outcome) = result.take() {
+                    drop(result);
+                    registry.pending.lock().remove(&id);
+                    self.inflight.lock().remove(&id);
+                    if outcome.is_err() && slot.host_failed.load(Ordering::SeqCst) {
+                        // The callback this thread reports next is request `id`.
+                        super::host_failure::mark_pending(id);
+                    }
+                    return outcome;
+                }
+            }
+            if awaited && !cancel_sent && request_cancelled() && !cancelled() {
+                // The host cancels its handler and still completes the request; keep waiting.
+                cancel_sent = true;
+                if self.inflight.lock().contains(&id) {
+                    let notice = json!({"id": id, "reason": "cancelled"}).to_string();
+                    let _ = self.send(0, CANCEL_NOTICE, &notice);
+                }
+            }
+            let reason = if cancelled() {
+                Some("cancelled")
+            } else if deadline.is_some_and(|d| Instant::now() >= d) {
+                Some("timeout")
+            } else {
+                None
+            };
+            if let Some(reason) = reason {
+                // After removal nobody can complete the id; a completion that raced in first wins.
+                registry.pending.lock().remove(&id);
+                let notify_host = self.inflight.lock().remove(&id);
+                if let Some(outcome) = slot.result.lock().take() {
+                    return outcome;
+                }
+                // Once the owning call has returned the host may have released `notify` (koffi
+                // invalidates it when its environment is torn down): a closed host is never called.
+                // `close` already sent the notice of an id it removed.
+                if notify_host && !self.closed.is_cancelled() {
+                    let notice = json!({"id": id, "reason": reason}).to_string();
+                    let _ = self.send(0, CANCEL_NOTICE, &notice);
+                }
+                return Err(if reason == "cancelled" {
+                    CANCELLED.to_string()
+                } else {
+                    format!(
+                        "{HANDLER_TIMEOUT_PREFIX} host callback '{name}' did not complete within {} ms",
+                        self.timeout.map_or(0, |t| t.as_millis())
+                    )
+                });
+            }
+        }
+    }
+}
+
+impl HostCall for CompletionHost {
+    fn call(&self, name: &str, args: &Value) -> Result<Value, String> {
+        let text = self
+            .request_text(name, args)
+            .map_err(|error| super::host_failure::record("handler", Some(name), error))?;
+        super::parse_host_json(&text)
+            .map_err(|error| format!("host handler '{name}' returned invalid JSON: {error}"))
+    }
+
+    fn cancelled(&self) -> bool {
+        self.closed.is_cancelled() || self.token.as_ref().is_some_and(|t| t.is_cancelled())
+    }
+}
+
+/// Reserved name (id 0) sent once when a fleet of `ish_ffi_async_jobs_open_fleet_completion` is
+/// closed and its job threads are joined, so the host can release its handlers and `notify`.
+pub(crate) const FLEET_CLOSED_NOTICE: &str = "__ish_fleet_closed";
+
+/// The subagent handlers of a completion-mode async delegation fleet. A job is one request whose
+/// wait the job's cancellation token abandons (the host receives the `__ish_cancel` notice with
+/// its id); the fleet's own `__ish_cancel` call therefore needs no host round trip.
+pub(crate) struct FleetCompletionHost(pub(crate) CompletionHost);
+
+impl FleetCompletionHost {
+    fn parse(name: &str, text: String) -> Result<Value, String> {
+        super::parse_host_json(&text)
+            .map_err(|error| format!("host handler '{name}' returned invalid JSON: {error}"))
+    }
+}
+
+impl HostCall for FleetCompletionHost {
+    fn call(&self, name: &str, args: &Value) -> Result<Value, String> {
+        if name == CANCEL_NOTICE {
+            return Ok(Value::Null);
+        }
+        let text = self
+            .0
+            .request_text(name, args)
+            .map_err(|error| super::host_failure::record("handler", Some(name), error))?;
+        Self::parse(name, text)
+    }
+
+    fn call_cancelable(
+        &self,
+        name: &str,
+        args: &Value,
+        cancel: &CancellationToken,
+    ) -> Result<Value, String> {
+        let text = self
+            .0
+            .request_text_until(name, args, Some(cancel), false)
+            .map_err(|error| super::host_failure::record("handler", Some(name), error))?;
+        Self::parse(name, text)
+    }
+
+    fn call_cancelable_awaited(
+        &self,
+        name: &str,
+        args: &Value,
+        cancel: &CancellationToken,
+    ) -> Result<Value, String> {
+        let text = self
+            .0
+            .request_text_until(name, args, Some(cancel), true)
+            .map_err(|error| super::host_failure::record("handler", Some(name), error))?;
+        Self::parse(name, text)
+    }
+}
+
+/// Send the reserved notice `name` (id 0, `{}`) through `notify`; a panicking host is ignored.
+pub(super) fn send_notice(notify: IshCompletionCallback, user_data: usize, name: &str) {
+    let host = CompletionHost {
+        notify,
+        user_data,
+        token: None,
+        timeout: None,
+        closed: CancellationToken::new(),
+        inflight: Mutex::default(),
+    };
+    let _ = host.send(0, name, "{}");
+}
+
+/// Tool-shaped trampoline that lets agent entry points drive a [`CompletionHost`]: `user_data`
+/// is a `*const CompletionHost` that outlives the run.
+pub(super) unsafe extern "C" fn tool_trampoline(
+    name: *const c_char,
+    args: *const c_char,
+    result: *mut *const c_char,
+    user_data: *mut c_void,
+) -> i32 {
+    if name.is_null() || args.is_null() || result.is_null() || user_data.is_null() {
+        return 1;
+    }
+    let host = &*(user_data as *const CompletionHost);
+    let name = std::ffi::CStr::from_ptr(name)
+        .to_string_lossy()
+        .into_owned();
+    let args = std::ffi::CStr::from_ptr(args)
+        .to_string_lossy()
+        .into_owned();
+    let args = serde_json::from_str(&args).unwrap_or(Value::String(args));
+    let (status, text) = match host.request_text(&name, &args) {
+        Ok(text) => (0, text),
+        Err(text) => (1, failure_report(text)),
+    };
+    let text = CString::new(text).unwrap_or_else(|_| CString::new("invalid result").unwrap());
+    *result = text.into_raw();
+    status
+}
+
+pub(super) unsafe extern "C" fn tool_trampoline_release(result: *const c_char, _: *mut c_void) {
+    if !result.is_null() {
+        drop(CString::from_raw(result as *mut c_char));
+    }
+}
+
+/// Names of the extra handler kinds the completion-mode agent entry points can route to the host
+/// (`ish_ffi_agent_*_completion_v2`). Each is requested exactly like a tool: `notify(id, name,
+/// request_json)` and a completion carrying the JSON result.
+pub(crate) const POLICY_DECISION_HANDLER: &str = "__ish_policy_decision";
+pub(crate) const LIFECYCLE_HANDLER: &str = "__ish_lifecycle";
+pub(crate) const MODEL_HANDLER: &str = "__ish_model";
+/// Draft model of speculative decoding (`speculative_draft_model: {"host": true}`); the request and
+/// result are those of [`MODEL_HANDLER`].
+pub(crate) const DRAFT_MODEL_HANDLER: &str = "__ish_draft_model";
+
+/// Bit set in the `handlers` mask of the v2 entry points: route policy decisions to the host.
+pub const HANDLER_POLICY_DECISION: u32 = 1;
+/// Route lifecycle events to the host.
+pub const HANDLER_LIFECYCLE: u32 = 2;
+/// Route model calls to the host.
+pub const HANDLER_MODEL: u32 = 4;
+/// Route the stages of `"staged": true` host tools to the host (`__ish_tool_stage`).
+pub const HANDLER_TOOL_STAGES: u32 = 8;
+/// Route the speculative-decoding draft model (`speculative_draft_model: {"host": true}`) to the
+/// host (`__ish_draft_model`).
+pub const HANDLER_DRAFT_MODEL: u32 = 16;
+
+/// One completion-mode agent run: the host plus the event callback the host registered. Policy,
+/// lifecycle and model trampolines receive a pointer to this as their `user_data`.
+pub(super) struct CompletionRun {
+    pub(super) host: CompletionHost,
+    pub(super) on_event: Option<super::IshStreamEventCallback>,
+    pub(super) event_user_data: usize,
+}
+
+pub(super) unsafe extern "C" fn run_event_trampoline(event: *const c_char, user_data: *mut c_void) {
+    if event.is_null() || user_data.is_null() {
+        return;
+    }
+    let run = &*(user_data as *const CompletionRun);
+    if let Some(callback) = run.on_event {
+        callback(event, run.event_user_data as *mut c_void);
+    }
+}
+
+unsafe fn forward(
+    name: &str,
+    request: *const c_char,
+    result: *mut *const c_char,
+    user_data: *mut c_void,
+) -> (i32, Option<String>) {
+    if request.is_null() || result.is_null() || user_data.is_null() {
+        return (1, None);
+    }
+    let run = &*(user_data as *const CompletionRun);
+    let request = std::ffi::CStr::from_ptr(request)
+        .to_string_lossy()
+        .into_owned();
+    let args = serde_json::from_str(&request).unwrap_or(Value::String(request));
+    match run.host.request_text(name, &args) {
+        Ok(text) => (0, Some(text)),
+        Err(text) => (1, Some(failure_report(text))),
+    }
+}
+
+/// The failure text of a request that did not complete: a request cancelled (abandoned because the
+/// run's token fired, or cancelled by the host with `ish_ffi_callback_cancel`) is reported as a
+/// cancellation (code `stream_cancelled`), never as an ordinary callback failure; other texts (the
+/// host's own report, a missed deadline) are unchanged.
+pub(crate) fn failure_report(text: String) -> String {
+    if text == CANCELLED {
+        json!({"type": "Cancelled", "message": CANCELLED, "code": "stream_cancelled"}).to_string()
+    } else {
+        text
+    }
+}
+
+unsafe fn write_result(result: *mut *const c_char, text: String) {
+    let text = CString::new(text).unwrap_or_else(|_| CString::new("invalid result").unwrap());
+    *result = text.into_raw();
+}
+
+pub(super) unsafe extern "C" fn policy_decision_trampoline(
+    request: *const c_char,
+    result: *mut *const c_char,
+    user_data: *mut c_void,
+) -> i32 {
+    match forward(POLICY_DECISION_HANDLER, request, result, user_data) {
+        (0, Some(text)) => {
+            write_result(result, text);
+            0
+        }
+        (_, Some(text)) => {
+            // The host's failure report: the policy fails closed with its message.
+            write_result(result, text);
+            1
+        }
+        _ => 1,
+    }
+}
+
+/// A completion of `null` (or an empty text) means "no change", the classic status `1`; a host
+/// failure fails the run.
+pub(super) unsafe extern "C" fn lifecycle_trampoline(
+    request: *const c_char,
+    result: *mut *const c_char,
+    user_data: *mut c_void,
+) -> i32 {
+    match forward(LIFECYCLE_HANDLER, request, result, user_data) {
+        (0, Some(text)) if text.trim().is_empty() || text.trim() == "null" => 1,
+        (0, Some(text)) => {
+            write_result(result, text);
+            0
+        }
+        (_, Some(text)) => {
+            write_result(result, text);
+            2
+        }
+        _ => 2,
+    }
+}
+
+pub(super) unsafe extern "C" fn model_trampoline(
+    request: *const c_char,
+    result: *mut *const c_char,
+    user_data: *mut c_void,
+) -> i32 {
+    model_forward(MODEL_HANDLER, request, result, user_data)
+}
+
+pub(super) unsafe extern "C" fn draft_model_trampoline(
+    request: *const c_char,
+    result: *mut *const c_char,
+    user_data: *mut c_void,
+) -> i32 {
+    model_forward(DRAFT_MODEL_HANDLER, request, result, user_data)
+}
+
+unsafe fn model_forward(
+    name: &str,
+    request: *const c_char,
+    result: *mut *const c_char,
+    user_data: *mut c_void,
+) -> i32 {
+    match forward(name, request, result, user_data) {
+        (0, Some(text)) => {
+            write_result(result, text);
+            0
+        }
+        (_, Some(text)) => {
+            write_result(result, text);
+            1
+        }
+        _ => 1,
+    }
+}
+
+/// Reserved name of storage-connector requests of `ish_ffi_persistence_open_connector_completion`.
+pub(crate) const STORAGE_HANDLER: &str = "__ish_storage";
+/// Reserved name (id 0) sent once when such a connector is closed and dropped, so the host can
+/// release its handler and `notify`.
+pub(crate) const STORAGE_CLOSED_NOTICE: &str = "__ish_storage_closed";
+
+pub(super) unsafe extern "C" fn storage_trampoline(
+    request: *const c_char,
+    result: *mut *const c_char,
+    user_data: *mut c_void,
+) -> i32 {
+    if request.is_null() || result.is_null() || user_data.is_null() {
+        return 1;
+    }
+    let host = &*(user_data as *const CompletionHost);
+    let request = std::ffi::CStr::from_ptr(request)
+        .to_string_lossy()
+        .into_owned();
+    let args = serde_json::from_str(&request).unwrap_or(Value::String(request));
+    let (status, text) = match host.request_text(STORAGE_HANDLER, &args) {
+        Ok(text) => (0, text),
+        Err(text) => (1, storage_failure_json(failure_report(text))),
+    };
+    write_result(result, text);
+    status
+}
+
+/// A failed storage request carries its error as `{"error": text}`, the classic storage-callback
+/// failure response, so the connector reports the host's message (text that already has that
+/// shape is kept).
+fn storage_failure_json(text: String) -> String {
+    match serde_json::from_str::<Value>(&text) {
+        Ok(value) if value.get("error").is_some_and(Value::is_string) => text,
+        _ => json!({ "error": text }).to_string(),
+    }
+}
+
+/// Drops the leaked [`CompletionHost`] of a storage connector once its last reference is gone.
+pub(super) unsafe extern "C" fn storage_close(user_data: *mut c_void) {
+    if user_data.is_null() {
+        return;
+    }
+    let host = Box::from_raw(user_data as *mut CompletionHost);
+    let _ = host.send(0, STORAGE_CLOSED_NOTICE, "{}");
+}
+
+pub(super) unsafe extern "C" fn json_result_release(result: *const c_char, _: *mut c_void) {
+    if !result.is_null() {
+        drop(CString::from_raw(result as *mut c_char));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::mpsc;
+
+    /// Notices the test notify received, in arrival order: (id, name, args).
+    static NOTICES: Mutex<Vec<(u64, String, String)>> = Mutex::new(Vec::new());
+    static SERIAL: Mutex<()> = Mutex::new(());
+
+    unsafe extern "C" fn record(id: u64, name: *const c_char, args: *const c_char, _: *mut c_void) {
+        let name = std::ffi::CStr::from_ptr(name)
+            .to_string_lossy()
+            .into_owned();
+        let args = std::ffi::CStr::from_ptr(args)
+            .to_string_lossy()
+            .into_owned();
+        NOTICES.lock().push((id, name, args));
+    }
+
+    fn host(timeout: Option<Duration>, token: Option<CancellationToken>) -> CompletionHost {
+        CompletionHost {
+            notify: record,
+            user_data: 0,
+            token,
+            timeout,
+            closed: CancellationToken::new(),
+            inflight: Mutex::default(),
+        }
+    }
+
+    #[test]
+    fn chunks_reach_the_waiting_streaming_request_until_it_completes() {
+        let _serial = SERIAL.lock();
+        NOTICES.lock().clear();
+        let host = Arc::new(host(None, None));
+        let received = Arc::new(Mutex::new(Vec::new()));
+        let sink: ChunkSink = {
+            let received = received.clone();
+            Arc::new(move |text: String| received.lock().push(text))
+        };
+        let waiter = {
+            let host = host.clone();
+            std::thread::spawn(move || {
+                with_chunk_sink(sink, || host.request_text("chunk_stream", &json!({})))
+            })
+        };
+        let id = id_of("chunk_stream");
+        assert_eq!(chunk(id, "Hel".into()), COMPLETION_OK);
+        assert_eq!(chunk(id, "lo".into()), COMPLETION_OK);
+        assert_eq!(finish(id, Ok("\"done\"".into())), COMPLETION_OK);
+        assert_eq!(waiter.join().unwrap().unwrap(), "\"done\"");
+        assert_eq!(*received.lock(), vec!["Hel".to_string(), "lo".to_string()]);
+        assert_eq!(chunk(id, "late".into()), COMPLETION_ALREADY_COMPLETED);
+        assert_eq!(chunk(u64::MAX, "x".into()), COMPLETION_UNKNOWN_ID);
+
+        // A request issued without a sink ignores chunks.
+        let plain = {
+            let host = host.clone();
+            std::thread::spawn(move || host.request_text("chunk_plain", &json!({})))
+        };
+        let id = id_of("chunk_plain");
+        assert_eq!(chunk(id, "ignored".into()), COMPLETION_OK);
+        assert_eq!(finish(id, Ok("null".into())), COMPLETION_OK);
+        assert_eq!(plain.join().unwrap().unwrap(), "null");
+    }
+
+    /// Wait until a notice for `name` arrived and return its id.
+    fn id_of(name: &str) -> u64 {
+        for _ in 0..2500 {
+            if let Some((id, ..)) = NOTICES.lock().iter().find(|n| n.1 == name) {
+                return *id;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        panic!("no notice for {name}");
+    }
+
+    #[test]
+    fn concurrent_callbacks_complete_out_of_order_from_other_threads() {
+        let _serial = SERIAL.lock();
+        NOTICES.lock().clear();
+        let host = Arc::new(host(None, None));
+        let (tx, rx) = mpsc::channel();
+        for name in ["cc_a", "cc_b", "cc_c"] {
+            let host = host.clone();
+            let tx = tx.clone();
+            std::thread::spawn(move || {
+                tx.send((name, host.call(name, &json!({"n": name}))))
+                    .unwrap();
+            });
+        }
+        let ids: Vec<(u64, &str)> = ["cc_a", "cc_b", "cc_c"]
+            .into_iter()
+            .map(|n| (id_of(n), n))
+            .collect();
+        // All three are outstanding at once; complete in reverse order from other threads.
+        let completers: Vec<_> = ids
+            .iter()
+            .rev()
+            .map(|&(id, name)| {
+                std::thread::spawn(move || {
+                    let text = json!({"from": name}).to_string();
+                    assert_eq!(finish(id, Ok(text)), COMPLETION_OK);
+                })
+            })
+            .collect();
+        for completer in completers {
+            completer.join().unwrap();
+        }
+        for _ in 0..3 {
+            let (name, result) = rx.recv().unwrap();
+            assert_eq!(result.unwrap(), json!({"from": name}));
+        }
+    }
+
+    #[test]
+    fn a_handler_can_wait_on_another_handlers_completion() {
+        let _serial = SERIAL.lock();
+        NOTICES.lock().clear();
+        let host = Arc::new(host(Some(Duration::from_secs(10)), None));
+        let outer = {
+            let host = host.clone();
+            std::thread::spawn(move || host.call("wait_outer", &json!({})))
+        };
+        let outer_id = id_of("wait_outer");
+        // The outer handler is itself blocked until the inner one completes.
+        let outer_done = Arc::new(AtomicUsize::new(0));
+        let waiter = {
+            let host = host.clone();
+            let outer_done = outer_done.clone();
+            std::thread::spawn(move || {
+                let inner = host.call("wait_inner", &json!({}));
+                outer_done.store(1, Ordering::SeqCst);
+                finish(outer_id, Ok(inner.unwrap().to_string()))
+            })
+        };
+        let inner_id = id_of("wait_inner");
+        assert_eq!(outer_done.load(Ordering::SeqCst), 0);
+        assert_eq!(finish(inner_id, Ok("\"inner\"".into())), COMPLETION_OK);
+        assert_eq!(waiter.join().unwrap(), COMPLETION_OK);
+        assert_eq!(outer.join().unwrap().unwrap(), json!("inner"));
+    }
+
+    #[test]
+    fn a_failed_storage_request_keeps_the_host_message() {
+        let wrapped: Value =
+            serde_json::from_str(&storage_failure_json("disk full".into())).unwrap();
+        assert_eq!(wrapped, json!({"error": "disk full"}));
+        let shaped = r#"{"error":"already shaped"}"#.to_string();
+        assert_eq!(storage_failure_json(shaped.clone()), shaped);
+    }
+
+    #[test]
+    fn unknown_and_double_completion_are_status_codes() {
+        let _serial = SERIAL.lock();
+        NOTICES.lock().clear();
+        assert_eq!(finish(u64::MAX, Ok("1".into())), COMPLETION_UNKNOWN_ID);
+        assert_eq!(finish(0, Ok("1".into())), COMPLETION_UNKNOWN_ID);
+        let host = Arc::new(host(None, None));
+        let call = {
+            let host = host.clone();
+            std::thread::spawn(move || host.call("dc_once", &json!({})))
+        };
+        let id = id_of("dc_once");
+        assert_eq!(finish(id, Ok("1".into())), COMPLETION_OK);
+        assert_eq!(call.join().unwrap().unwrap(), json!(1));
+        assert_eq!(finish(id, Ok("2".into())), COMPLETION_ALREADY_COMPLETED);
+        assert_eq!(finish(id, Err("late".into())), COMPLETION_ALREADY_COMPLETED);
+    }
+
+    #[test]
+    fn a_failed_handler_and_a_per_request_cancel_report_their_errors() {
+        let _serial = SERIAL.lock();
+        NOTICES.lock().clear();
+        let host = Arc::new(host(None, None));
+        let failing = {
+            let host = host.clone();
+            std::thread::spawn(move || host.call("fl_fail", &json!({})))
+        };
+        assert_eq!(finish(id_of("fl_fail"), Err("boom".into())), COMPLETION_OK);
+        assert_eq!(failing.join().unwrap().unwrap_err(), "boom");
+        let cancelled = {
+            let host = host.clone();
+            std::thread::spawn(move || host.call("fl_cancel", &json!({})))
+        };
+        let id = id_of("fl_cancel");
+        assert_eq!(finish(id, Err(CANCELLED.into())), COMPLETION_OK);
+        assert_eq!(cancelled.join().unwrap().unwrap_err(), CANCELLED);
+    }
+
+    #[test]
+    fn cancelling_the_token_abandons_pending_requests_and_notifies_the_host() {
+        let _serial = SERIAL.lock();
+        NOTICES.lock().clear();
+        let token = CancellationToken::new();
+        let host = Arc::new(host(None, Some(token.clone())));
+        let call = {
+            let host = host.clone();
+            std::thread::spawn(move || host.call("tk_wait", &json!({})))
+        };
+        let id = id_of("tk_wait");
+        token.cancel();
+        assert_eq!(call.join().unwrap().unwrap_err(), CANCELLED);
+        let notice = NOTICES
+            .lock()
+            .iter()
+            .find(|n| n.1 == CANCEL_NOTICE)
+            .cloned()
+            .expect("cancel notice");
+        assert_eq!(notice.0, 0);
+        assert_eq!(
+            serde_json::from_str::<Value>(&notice.2).unwrap(),
+            json!({"id": id, "reason": "cancelled"})
+        );
+        // The abandoned id can no longer be completed, and a cancelled token starts no new call.
+        assert_eq!(finish(id, Ok("1".into())), COMPLETION_ALREADY_COMPLETED);
+        assert_eq!(host.call("tk_never", &json!({})).unwrap_err(), CANCELLED);
+        assert!(!NOTICES.lock().iter().any(|n| n.1 == "tk_never"));
+    }
+
+    #[test]
+    fn a_missed_deadline_is_a_handler_timeout() {
+        let _serial = SERIAL.lock();
+        NOTICES.lock().clear();
+        let host = host(Some(Duration::from_millis(30)), None);
+        let error = host.call("to_slow", &json!({})).unwrap_err();
+        assert!(error.starts_with(HANDLER_TIMEOUT_PREFIX), "{error}");
+        let id = id_of("to_slow");
+        assert_eq!(finish(id, Ok("1".into())), COMPLETION_ALREADY_COMPLETED);
+        let notice = NOTICES
+            .lock()
+            .iter()
+            .find(|n| n.1 == CANCEL_NOTICE)
+            .cloned();
+        assert!(notice.unwrap().2.contains("timeout"));
+    }
+
+    #[test]
+    fn a_host_closed_under_a_pending_request_is_never_called_again() {
+        let _serial = SERIAL.lock();
+        NOTICES.lock().clear();
+        let host = Arc::new(host(None, None));
+        let call = {
+            let host = host.clone();
+            std::thread::spawn(move || host.call("cl_wait", &json!({})))
+        };
+        let id = id_of("cl_wait");
+        // The owning native call returned while a detached thread still waits on its request.
+        host.closed.cancel();
+        assert_eq!(call.join().unwrap().unwrap_err(), CANCELLED);
+        assert_eq!(finish(id, Ok("1".into())), COMPLETION_ALREADY_COMPLETED);
+        assert_eq!(host.call("cl_never", &json!({})).unwrap_err(), CANCELLED);
+        let names: Vec<String> = NOTICES.lock().iter().map(|n| n.1.clone()).collect();
+        assert_eq!(
+            names,
+            ["cl_wait"],
+            "a closed host must not receive __ish_cancel"
+        );
+    }
+
+    #[test]
+    fn closing_a_host_notifies_each_pending_request_once() {
+        let _serial = SERIAL.lock();
+        NOTICES.lock().clear();
+        let host = Arc::new(host(None, None));
+        let call = {
+            let host = host.clone();
+            std::thread::spawn(move || host.call("cn_wait", &json!({})))
+        };
+        let id = id_of("cn_wait");
+        // The native call returns before the waiting thread polled: close sends the notice.
+        host.close();
+        assert_eq!(call.join().unwrap().unwrap_err(), CANCELLED);
+        let notices: Vec<(String, String)> = NOTICES
+            .lock()
+            .iter()
+            .filter(|n| n.1 == CANCEL_NOTICE)
+            .map(|n| (n.1.clone(), n.2.clone()))
+            .collect();
+        assert_eq!(notices.len(), 1, "{notices:?}");
+        assert!(
+            notices[0].1.contains(&format!("\"id\":{id}")),
+            "{notices:?}"
+        );
+    }
+
+    #[test]
+    fn a_request_awaited_through_cancel_outlives_the_runs_token() {
+        let _serial = SERIAL.lock();
+        NOTICES.lock().clear();
+        let token = CancellationToken::new();
+        let host = Arc::new(host(None, Some(token.clone())));
+        let call = {
+            let host = host.clone();
+            std::thread::spawn(move || {
+                AWAITED_THROUGH_CANCEL.with(|flag| flag.set(true));
+                host.call("aw_mutating", &json!({}))
+            })
+        };
+        let id = id_of("aw_mutating");
+        token.cancel();
+        std::thread::sleep(Duration::from_millis(30));
+        assert_eq!(finish(id, Ok("7".into())), 0);
+        assert_eq!(call.join().unwrap().unwrap(), json!(7));
+        assert!(!NOTICES.lock().iter().any(|n| n.1 == CANCEL_NOTICE));
+    }
+}

@@ -8,10 +8,10 @@ def test_decisions_client_leaves_provider_and_model_defaults_to_rust(monkeypatch
 
     def invoke(operation, payload):
         captured["operation"] = operation
-        captured["payload"] = json.loads(payload)
+        captured["payload"] = payload
         return json.dumps({"ok": True, "data": {"choice": "yes"}})
 
-    monkeypatch.setattr("ish.decisions._ish_core.ish_invoke_json_py", invoke)
+    monkeypatch.setattr("ish._kernel.call_json", invoke)
 
     result = DecisionsClient().decide("choose", [{"name": "choice", "choices": ["yes"]}])
 
@@ -25,12 +25,12 @@ def test_decisions_client_forwards_explicit_provider_and_model(monkeypatch):
     captured = {}
 
     def invoke(operation, payload):
-        captured.update(json.loads(payload))
+        captured.update(payload)
         return json.dumps({"ok": True, "data": {}})
 
-    monkeypatch.setattr("ish.decisions._ish_core.ish_invoke_json_py", invoke)
+    monkeypatch.setattr("ish._kernel.call_json", invoke)
 
-    DecisionsClient(provider="anthropic", model="custom-model").decide("choose", [])
+    DecisionsClient.with_defaults(provider="anthropic", model="custom-model").decide("choose", [])
 
     assert captured["provider"] == "anthropic"
     assert captured["model"] == "custom-model"

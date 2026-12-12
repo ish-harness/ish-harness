@@ -1,0 +1,5 @@
+#@ HostModelProvider.__init__
+def __init__(self, generate: Callable[[HostModelRequest], Any], options: Optional[dict[str, Any]] = None):
+    if not callable(generate):
+        raise TypeError("generate must be callable")
+    self._generate, self.options = generate, dict(_ish_core._or(options, {}))

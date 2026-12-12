@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Check that the language-neutral operation inventory matches Rust and docs."""
+"""Check the operation schemas and the README against the Rust dispatcher.
+
+sdks/c/abi/operations.json and sdks/c/include/ish.h are generated from Rust by sdks/generator/targets/c_abi.py and kept
+current by `sdks/generator/generate.py --check`; this script checks what is still authored: the operation schema
+catalog, the README operation reference, facades.json and host-callbacks.json.
+"""
 
 from __future__ import annotations
 
@@ -9,12 +14,14 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "generator" / "targets"))
+import c_abi  # noqa: E402
+
 
 ROOT = Path(__file__).resolve().parents[3]
 RUST_SOURCE = ROOT / "crates/ish-core/src/ffi.rs"
 C_API_SOURCE = ROOT / "crates/ish-core/src/ffi/c_api.rs"
 README = ROOT / "sdks/c/README.md"
-MANIFEST = ROOT / "sdks/c/abi/operations.json"
 SCHEMAS = ROOT / "crates/ish-core/schemas/operation-schemas.json"
 RUST_SCHEMA_KEYWORDS = {
     "$schema",
@@ -36,33 +43,25 @@ RUST_SCHEMA_KEYWORDS = {
     "exclusiveMaximum",
     "pattern",
     "default",
+    # Catalog dialect extensions (ish_data_plane::abi::validate_catalog_*): local definitions and
+    # alternatives. Host-supplied schemas (MCP, evaluation) do not get these.
+    "$defs",
+    "$ref",
+    "oneOf",
+    "anyOf",
+    "minItems",
+    # Annotation: a string holding standard-alphabet base64 bytes (SDK generators derive byte overloads).
+    "contentEncoding",
 }
 
 
 def dispatcher_operations(_source: str = "") -> list[str]:
-    ffi_files = [ROOT / "crates/ish-core/src/ffi.rs"] + sorted(ROOT.glob("crates/ish-core/src/ffi/*.rs"))
-    operations: set[str] = set()
-    for rf in ffi_files:
-        text = rf.read_text(encoding="utf-8")
-        arms = re.findall(
-            r'^\s*((?:"[a-z0-9_]+\.[a-z0-9_.]+"'
-            r'(?:\s*\|\s*"[a-z0-9_]+\.[a-z0-9_.]+")*))\s*=>',
-            text,
-            re.MULTILINE,
-        )
-        for arm in arms:
-            operations.update(re.findall(r'"([a-z0-9_]+\.[a-z0-9_.]+)"', arm))
-    return sorted(operations)
+    """The operation names the Rust dispatcher matches (the generator's reading, sdks/generator/targets/c_abi.py)."""
+    return c_abi.dispatcher_operations()
 
 
-def abi_version(source: str) -> tuple[int, int, int]:
-    match = re.search(
-        r'pub extern "C" fn ish_ffi_abi_version\(\) -> u32\s*\{\s*(0x[0-9a-fA-F_]+)\s*\}',
-        source,
-    )
-    if not match:
-        raise ValueError("Could not read ish_ffi_abi_version() from Rust source")
-    encoded = int(match.group(1).replace("_", ""), 16)
+def abi_version(_source: str = "") -> tuple[int, int, int]:
+    encoded = c_abi.parse_rust()["abi_version"]
     return encoded >> 16, encoded & 0xFFFF, encoded
 
 
@@ -82,31 +81,37 @@ def documented_operation_count(readme: str) -> int | None:
     return int(match.group(1)) if match else None
 
 
-def expected_manifest(source: str) -> dict[str, object]:
-    major, minor, encoded = abi_version(source)
-    operations = dispatcher_operations(source)
-    return {
-        "abi_version": {"major": major, "minor": minor, "encoded": encoded},
-        "operation_count": len(operations),
-        "operations": operations,
-    }
+def expected_manifest(_source: str = "") -> dict[str, object]:
+    """operations.json as the generator renders it from Rust (`generate.py --check` keeps the committed file equal)."""
+    return c_abi.manifest(c_abi.parse_rust())
 
 
-def check_schema_keywords(schema: object, path: str) -> None:
+def check_schema_keywords(schema: object, path: str, defs: dict | None = None) -> None:
+    """Every keyword must be one the Rust validator supports; `$ref` must name a local `$defs` entry."""
     if isinstance(schema, bool):
         return
     if not isinstance(schema, dict):
         raise ValueError(f"{path} must be an object or boolean schema")
+    if defs is None:
+        defs = schema.get("$defs", {})
     unknown = sorted(set(schema) - RUST_SCHEMA_KEYWORDS)
     if unknown:
         raise ValueError(f"{path} uses keywords unsupported by Rust validator: {unknown}")
+    reference = schema.get("$ref")
+    if reference is not None and reference.removeprefix("#/$defs/") not in defs:
+        raise ValueError(f"{path} $ref {reference!r} names no local $defs entry")
     for name, property_schema in schema.get("properties", {}).items():
-        check_schema_keywords(property_schema, f"{path}.properties.{name}")
+        check_schema_keywords(property_schema, f"{path}.properties.{name}", defs)
     if "items" in schema:
-        check_schema_keywords(schema["items"], f"{path}.items")
+        check_schema_keywords(schema["items"], f"{path}.items", defs)
     additional = schema.get("additionalProperties")
     if isinstance(additional, (dict, bool)):
-        check_schema_keywords(additional, f"{path}.additionalProperties")
+        check_schema_keywords(additional, f"{path}.additionalProperties", defs)
+    for name, definition in schema.get("$defs", {}).items():
+        check_schema_keywords(definition, f"{path}.$defs.{name}", defs)
+    for keyword in ("oneOf", "anyOf"):
+        for index, branch in enumerate(schema.get(keyword, [])):
+            check_schema_keywords(branch, f"{path}.{keyword}[{index}]", defs)
 
 
 def check_payload_schemas(source: str, manifest: dict[str, object]) -> None:
@@ -114,6 +119,19 @@ def check_payload_schemas(source: str, manifest: dict[str, object]) -> None:
         catalog = json.loads(SCHEMAS.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
         raise ValueError(f"Could not read operation schemas: {error}") from error
+
+    def integral_floats(node: object, path: str) -> list[str]:
+        # JavaScript prints 2.0 as 2, so the catalog digest would differ between SDKs.
+        if isinstance(node, float) and node.is_integer():
+            return [path]
+        if isinstance(node, dict):
+            return [hit for key, value in node.items() for hit in integral_floats(value, f"{path}/{key}")]
+        if isinstance(node, list):
+            return [hit for index, value in enumerate(node) for hit in integral_floats(value, f"{path}[{index}]")]
+        return []
+
+    if floats := integral_floats(catalog, ""):
+        raise ValueError(f"Operation schemas must write whole numbers as integers (2, not 2.0): {floats[:5]}")
 
     version = manifest["abi_version"]
     expected_version = f"{version['major']}.{version['minor']}"
@@ -127,8 +145,21 @@ def check_payload_schemas(source: str, manifest: dict[str, object]) -> None:
         raise ValueError("Operation schema catalog must contain an operations object")
     if catalog.get("covered_operation_count") != len(schemas):
         raise ValueError("Operation schema coverage count does not match its operations map")
-    if catalog.get("coverage") != "partial":
-        raise ValueError("Operation schema coverage must be explicitly marked partial")
+    uncovered = sorted(set(manifest["operations"]) - set(schemas))
+    if uncovered:
+        raise ValueError(
+            f"{len(uncovered)} ABI operations have no published request/response schema in "
+            f"{SCHEMAS}; every operation needs one before it can land: {uncovered}"
+        )
+    readme_text = README.read_text(encoding="utf-8")
+    stated = re.search(r"covers all (\d+)\s+operations", readme_text)
+    if not stated or int(stated.group(1)) != len(schemas):
+        raise ValueError(
+            f"{README.relative_to(ROOT)} must state that the schema catalog covers all "
+            f"{len(schemas)} operations"
+        )
+    if catalog.get("coverage") != "complete":
+        raise ValueError("Operation schema coverage must be marked complete")
     if not isinstance(catalog.get("enforcement"), str):
         raise ValueError("Operation schema catalog must state its runtime enforcement status")
     if catalog.get("schema_dialect") != "https://json-schema.org/draft/2020-12/schema":
@@ -142,12 +173,19 @@ def check_payload_schemas(source: str, manifest: dict[str, object]) -> None:
             raise ValueError(f"Schema entry for {operation} must be an object")
         for direction in ("request_schema", "response_schema"):
             schema = entry.get(direction)
-            if (
-                not isinstance(schema, dict)
-                or schema.get("$schema") != catalog["schema_dialect"]
-                or schema.get("type") != "object"
-            ):
+            if not isinstance(schema, dict) or schema.get("$schema") != catalog["schema_dialect"]:
                 raise ValueError(f"{operation}.{direction} must be a JSON Schema object")
+            root_type = schema.get("type")
+            root_types = [root_type] if isinstance(root_type, str) else root_type
+            if direction == "request_schema":
+                # Requests are JSON objects; a few callers may also send null for "no options".
+                if not root_types or "object" not in root_types:
+                    raise ValueError(f"{operation}.{direction} must accept a JSON object")
+            elif root_type is not None and not (
+                isinstance(root_types, list) and all(isinstance(t, str) for t in root_types)
+            ):
+                # Some responses are arrays or any JSON value; an omitted root type means "any".
+                raise ValueError(f"{operation}.{direction} has an invalid root type")
             check_schema_keywords(schema, f"{operation}.{direction}")
             properties = schema.get("properties", {})
             if not isinstance(properties, dict):
@@ -163,9 +201,14 @@ def check_payload_schemas(source: str, manifest: dict[str, object]) -> None:
         branches = list(re.finditer(r'^\s*"([a-z0-9_]+\.[a-z0-9_.]+)"\s*=>', text, re.MULTILINE))
         for index, branch in enumerate(branches):
             end = branches[index + 1].start() if index + 1 < len(branches) else len(text)
-            bodies[branch.group(1)] = text[branch.end():end]
+            body = text[branch.end():end]
+            # The last arm of a match also spans whatever follows the match; stop at its wildcard arm.
+            wildcard = re.search(r"^\s*_\s*=>", body, re.MULTILINE)
+            bodies[branch.group(1)] = body[: wildcard.start()] if wildcard else body
 
     def read_fields(code: str, variable: str) -> set[str]:
+        # Test-only hooks (for example model.decide's mock_response) are not part of the ABI.
+        code = re.sub(r"#\[cfg\(test\)\]\s*\n[^\n]*", "", code)
         return set(re.findall(r"\b" + re.escape(variable) + r'\s*\.get\("([^"]+)"\)', code))
 
     for operation, entry in schemas.items():
@@ -218,9 +261,15 @@ def check_payload_schemas(source: str, manifest: dict[str, object]) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--write", action="store_true", help="write the generated operation manifest"
+        "--write",
+        action="store_true",
+        help="regenerate operations.json and ish.h (same as sdks/generator/generate.py --target c)",
     )
     args = parser.parse_args()
+    if args.write:
+        import subprocess
+
+        return subprocess.call([sys.executable, str(ROOT / "sdks/generator/generate.py"), "--target", "c"])
 
     try:
         source = RUST_SOURCE.read_text(encoding="utf-8")
@@ -252,21 +301,28 @@ def main() -> int:
         )
         return 1
 
-    rendered = json.dumps(expected, indent=2, ensure_ascii=False) + "\n"
-    if args.write:
-        MANIFEST.parent.mkdir(parents=True, exist_ok=True)
-        MANIFEST.write_text(rendered, encoding="utf-8")
-        print(f"Wrote {MANIFEST.relative_to(ROOT)} ({expected['operation_count']} operations)")
-        return 0
+    import check_facades
 
-    try:
-        existing = MANIFEST.read_text(encoding="utf-8")
-    except OSError:
-        existing = ""
-    if existing != rendered:
+    facade_errors = check_facades.check_facades(*check_facades.load())
+    if facade_errors:
+        print("sdks/c/abi/facades.json is stale or invalid:", *facade_errors, sep="\n  ", file=sys.stderr)
+        return 1
+
+    import check_host_callbacks
+
+    callback_errors = check_host_callbacks.check(*check_host_callbacks.load())
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import sync_data_plane_schemas
+
+    drift = sync_data_plane_schemas.check()
+    if drift:
+        print(*drift, sep="\n", file=sys.stderr)
+        return 1
+    if callback_errors:
         print(
-            f"{MANIFEST.relative_to(ROOT)} is stale; run "
-            "python sdks/c/scripts/check_abi_manifest.py --write",
+            "crates/ish-core/schemas/host-callbacks.json is stale or invalid:",
+            *callback_errors,
+            sep="\n  ",
             file=sys.stderr,
         )
         return 1

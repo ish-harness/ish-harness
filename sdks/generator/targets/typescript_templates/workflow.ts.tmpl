@@ -1,0 +1,33 @@
+// Workflow step-handler callback bridges: Rust's graph runner and durable host step call back into host functions by
+// handler name. Scheduling, replay, approval, retries, cancellation and persistence are Rust's.
+import type { JsonObject, JsonValue } from "../index.js";
+import { jsonAnswer, parseJson } from "./storage.js";
+
+/** Graph node callback: the registered handler for the node, else the run's fallback handler. Each answers with a value or
+ * a promise (an asynchronous run awaits it; a blocking run ends with async_handler_in_sync_call). */
+export function graphStepCallback(
+  handlers: Map<string, (input: JsonObject) => unknown | Promise<unknown>>,
+  handler?: (stepName: string, input: JsonObject) => unknown | Promise<unknown>,
+): (requestJson: string) => string | Promise<string> {
+  return (requestJson) => {
+    const request = parseJson(requestJson) as { name: string; arguments: JsonObject };
+    const registered = handlers.get(request.name);
+    return jsonAnswer(registered === undefined ? handler!(request.name, request.arguments) : registered(request.arguments));
+  };
+}
+
+/** Durable host step callback: the step function with the step's input and the run's signal (aborted when the run is
+ * cancelled or Rust abandons the request). A reserved callback name the host serves (facades.json `reserved`) goes to
+ * its own function instead. */
+export function hostStepCallback(
+  execute: (input: JsonValue, signal?: AbortSignal) => JsonValue | Promise<JsonValue>,
+  signal?: AbortSignal,
+  reserved?: Map<string, (input: JsonValue, signal?: AbortSignal) => JsonValue | Promise<JsonValue>>,
+): (invocationJson: string, request?: AbortSignal) => string | Promise<string> {
+  return (invocationJson, request) => {
+    const invocation = parseJson(invocationJson) as { name: string; arguments: JsonValue };
+    const stepSignal = signal && request ? AbortSignal.any([signal, request]) : (signal ?? request);
+    const run = reserved?.get(invocation.name) ?? execute;
+    return jsonAnswer(run(invocation.arguments, stepSignal));
+  };
+}

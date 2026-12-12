@@ -3,19 +3,18 @@ import json
 import pytest
 from ish import (
     Agent,
-    Context,
+    ContextStore,
     Subagent,
     SubagentDefinition,
     tool,
     ModelResponse,
-    SQLiteLogger,
+    PersistenceStore,
     ToolCall,
 )
 from ish.primitives.types import (
     CircularDelegationError,
     RecursionDepthExceededError,
-    current_agent_chain,
-    current_agent_depth,
+    current_delegation,
 )
 
 
@@ -99,7 +98,7 @@ async def test_portable_subagent_definition_runs_through_shared_rust_dispatch():
         ],
     )
     assert "task" not in agent.primitives
-    result = await agent.run("Review the invoice")
+    result = await agent.run_async("Review the invoice")
     assert result.content == "Parent received the review."
 
 
@@ -125,16 +124,22 @@ def test_portable_and_host_subagents_are_planned_together_by_rust():
     )
 
     assert [item["name"] for item in parent._native_subagents] == ["portable_child"]
-    assert "task" in parent.primitives
+    # Rust builds the `task` tool from host_subagents; the SDK registers no tool of its own for it.
+    assert [item["name"] for item in parent._host_subagents] == ["host_child"]
+    assert "task" not in parent.primitives
     prompt = parent._assemble_instructions()
     assert "portable_child" in prompt
     assert "host_child" in prompt
 
 
 @pytest.mark.asyncio
-async def test_child_return_direct_is_not_inherited_by_python_task_tool():
+async def test_an_agent_declared_as_a_subagent_does_not_return_directly():
+    """return_direct is a subagent declaration's option (Subagent(agent_instance=..., return_direct=True)), never an
+    Agent's: an Agent passed in `subagents` answers its parent, which writes the final answer."""
     child_model = MockModel([ModelResponse(content="Child answer.", tool_calls=[])])
-    child = Agent(name="legacy_child", model=child_model, return_direct=True)
+    child = Agent(name="legacy_child", model=child_model)
+    with pytest.raises(TypeError):
+        Agent(name="legacy_child", model=child_model, return_direct=True)
     parent_model = MockModel(
         [
             ModelResponse(
@@ -154,7 +159,7 @@ async def test_child_return_direct_is_not_inherited_by_python_task_tool():
     )
     parent = Agent(name="legacy_parent", model=parent_model, subagents=[child])
 
-    result = await parent.run("Delegate and return the child answer.")
+    result = await parent.run_async("Delegate and return the child answer.")
 
     assert result.content == "Parent final answer."
     assert child_model.index == 1
@@ -164,7 +169,7 @@ async def test_child_return_direct_is_not_inherited_by_python_task_tool():
 
 @pytest.mark.asyncio
 async def test_host_subagent_does_not_inherit_parent_context_or_store_report():
-    context = Context()
+    context = ContextStore()
     context.set("existing", "caller-owned")
     callback_prompts = []
 
@@ -193,10 +198,10 @@ async def test_host_subagent_does_not_inherit_parent_context_or_store_report():
         pass_by_reference=True,
         subagents=[Subagent(review, name="reviewer", description="Review source")],
     )
-    await parent.run("Delegate")
+    await parent.run_async("Delegate")
 
     assert callback_prompts
-    assert context.get("existing") == "caller-owned"
+    assert context.get("existing")["value"] == "caller-owned"
     assert context.get("reviewer_report") is None
 
 
@@ -209,7 +214,7 @@ async def multiply(a: int, b: int) -> int:
 @pytest.mark.asyncio
 async def test_subagent_delegation(tmp_path):
     db_file = str(tmp_path / "subagent_traces.db")
-    logger = SQLiteLogger(db_path=db_file)
+    logger = PersistenceStore(path=db_file)
 
     # Subagent model setup: performs calculation
     subagent_model = MockModel(
@@ -251,11 +256,11 @@ async def test_subagent_delegation(tmp_path):
         persistence=logger,
     )
 
-    result = await parent_bot.run("Compute 6 times 7 using specialist.")
+    result = await parent_bot.run_async("Compute 6 times 7 using specialist.")
     assert "42" in result.content
 
     # Inspect traces
-    traces = await logger.list_traces()
+    traces = logger.list_traces()
     # There should be 2 traces: parent run and subagent run
     assert len(traces) == 2
     agent_names = {t["agent_name"] for t in traces}
@@ -283,34 +288,27 @@ async def test_subagent_task_schema_and_prompt_assembly():
         subagents=[sub_agent],
     )
 
-    # 1. Task tool exists with rich description listing subagents
-    assert "task" in lead_agent.primitives
-    task_prim = lead_agent.primitives["task"]
-    schema = task_prim.to_openai_tool()
-    assert "data_analyzer" in schema["function"]["description"]
-    assert "subagent_name" in schema["function"]["parameters"]["properties"]
-    assert "context" in schema["function"]["parameters"]["properties"]
-    assert "extra" not in schema["function"]["parameters"]["properties"]
-    assert schema["function"]["parameters"]["required"] == ["subagent_name", "prompt"]
-    assert task_prim.parameters_schema["additionalProperties"] is False
+    # 1. Rust builds the task tool from host_subagents (the SDK registers none)
+    assert "task" not in lead_agent.primitives
+    assert [item["name"] for item in lead_agent._host_subagents] == ["data_analyzer"]
 
     # 2. System prompt assembly includes subagent directory
     instructions = lead_agent._assemble_instructions()
     assert "### Available Subagents" in instructions
     assert "data_analyzer" in instructions
 
-    # 3. Execution works via standard schema
-    res = await task_prim(
-        subagent_name="data_analyzer", prompt="Summarize", context="raw content 123"
-    )
-    assert "Analyzed successfully" in res
-
-    # 4. Execution works via alternate schema keys (subagent_type, description)
-    sub_model.queue_response(
-        ModelResponse(content="Alternate key success.", tool_calls=[])
-    )
-    res2 = await task_prim(subagent_type="data_analyzer", description="Check numbers")
-    assert "Alternate key success" in res2
+    # 3. The model's task call (standard keys, then alternate keys) runs the host subagent through Rust
+    sub_model.queue_response(ModelResponse(content="Alternate key success.", tool_calls=[]))
+    lead_agent.model.queue_response(ModelResponse(content=None, tool_calls=[ToolCall(name="task", arguments={
+        "subagent_name": "data_analyzer", "prompt": "Summarize", "context": "raw content 123"})]))
+    lead_agent.model.queue_response(ModelResponse(content=None, tool_calls=[ToolCall(name="task", arguments={
+        "subagent_type": "data_analyzer", "description": "Check numbers"})]))
+    lead_agent.model.queue_response(ModelResponse(content="done", tool_calls=[]))
+    result = await lead_agent.run_async("analyze")
+    assert result.content == "done"
+    tool_results = [m.content for m in lead_agent.model.call_history[-1] if getattr(m, "role", None) == "tool"]
+    assert "Analyzed successfully" in tool_results[0]
+    assert "Alternate key success" in tool_results[1]
 
 
 
@@ -336,11 +334,11 @@ async def test_agent_run_and_stream_forward_explicit_worker_id():
         captured["stream"] = kwargs
         yield StreamEvent(event_type="done", data={})
 
-    agent.runner.run = run_stub
-    agent.runner.stream = stream_stub
+    agent.runner.run_async = run_stub
+    agent.runner.stream_async = stream_stub
 
-    await agent.run("ordinary prompt", worker_id=41)
-    events = [event async for event in agent.stream("ordinary prompt", worker_id=42)]
+    await agent.run_async("ordinary prompt", worker_id=41)
+    events = [event async for event in agent.stream_async("ordinary prompt", worker_id=42)]
 
     assert captured["run"]["worker_id"] == 41
     assert captured["stream"]["worker_id"] == 42
@@ -350,24 +348,70 @@ async def test_agent_run_and_stream_forward_explicit_worker_id():
 
 
 @pytest.mark.asyncio
-async def test_recursion_and_cycle_guard_decisions_are_rust_backed():
+async def test_recursion_and_cycle_decisions_on_a_forwarded_delegation_are_rust_owned():
+    """A run started with (or under) a delegation state is checked by Rust's agent.run, not by the SDK."""
     cyclical = Agent(name="parent", model=MockModel([]), max_depth=5)
     depth_limited = Agent(name="child", model=MockModel([]), max_depth=1)
+    delegation = {"depth": 1, "chain": ["parent", "worker"]}
 
-    chain_token = current_agent_chain.set(("parent", "worker"))
-    depth_token = current_agent_depth.set(1)
+    with pytest.raises(CircularDelegationError):
+        await cyclical.run_async("go", delegation=delegation)
+    assert cyclical.model.call_history == []
+
+    token = current_delegation.set(delegation)
     try:
-        with pytest.raises(CircularDelegationError) as cycle:
-            async with cyclical._depth_guard():
-                pytest.fail("cycle guard should reject before entering the subagent")
-        assert cycle.value.chain == ("parent", "worker")
-
-        with pytest.raises(RecursionDepthExceededError) as depth:
-            async with depth_limited._depth_guard():
-                pytest.fail("depth guard should reject before entering the subagent")
-        assert depth.value.depth == 2
-        assert depth.value.max_depth == 1
-        assert depth.value.chain == ("parent", "worker", "child")
+        with pytest.raises(RecursionDepthExceededError):
+            await depth_limited.run_async("go")
     finally:
-        current_agent_depth.reset(depth_token)
-        current_agent_chain.reset(chain_token)
+        current_delegation.reset(token)
+    assert depth_limited.model.call_history == []
+
+
+def _delegating_model(subagent_name, final):
+    return MockModel([
+        ModelResponse(content=None, tool_calls=[ToolCall(name="task", arguments={"subagent_name": subagent_name, "prompt": "go"})]),
+        ModelResponse(content=final, tool_calls=[]),
+    ])
+
+
+def _tool_results(model):
+    return [message.content for call in model.call_history for message in call if getattr(message, "role", None) == "tool"]
+
+
+@pytest.mark.asyncio
+async def test_a_delegation_cycle_is_refused_before_the_repeated_agent_runs():
+    inner_alpha = Agent(name="alpha", model=_delegating_model("beta", "inner alpha"))
+    beta = Agent(name="beta", model=_delegating_model("alpha", "beta done"), subagents=[inner_alpha])
+    alpha = Agent(name="alpha", model=_delegating_model("beta", "alpha done"), subagents=[beta])
+
+    # A delegation refusal (code subagent_cycle) is a fatal host tool failure: Rust ends every enclosing run with it.
+    with pytest.raises(
+        CircularDelegationError,
+        match=r"^Circular subagent delegation detected: alpha -> beta$",
+    ) as raised:
+        await alpha.run_async("delegate in a circle")
+
+    assert raised.value.code == "subagent_cycle"
+    assert raised.value.chain == ["alpha", "beta"]
+    assert inner_alpha.model.call_history == []
+    assert _tool_results(beta.model) == []
+
+
+@pytest.mark.asyncio
+async def test_a_delegation_past_max_depth_is_refused_before_the_child_runs():
+    leaf = Agent(name="leaf", model=MockModel([ModelResponse(content="leaf done", tool_calls=[])]), max_depth=1)
+    middle = Agent(name="middle", model=_delegating_model("leaf", "middle done"), subagents=[leaf])
+    root = Agent(name="root", model=_delegating_model("middle", "root done"), subagents=[middle])
+
+    # A delegation refusal (code subagent_depth_exceeded) is a fatal host tool failure: Rust ends every enclosing run.
+    with pytest.raises(
+        RecursionDepthExceededError,
+        match=r"^Subagent recursion depth 3 exceeded max_depth=1\. Delegation chain: root -> middle -> leaf$",
+    ) as raised:
+        await root.run_async("delegate twice")
+
+    assert raised.value.code == "subagent_depth_exceeded"
+    assert raised.value.depth == 3
+    assert raised.value.max_depth == 1
+    assert leaf.model.call_history == []
+    assert _tool_results(middle.model) == []

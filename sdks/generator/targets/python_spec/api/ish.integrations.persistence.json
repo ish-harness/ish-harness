@@ -1,0 +1,197 @@
+{
+ "module": "ish.integrations.persistence",
+ "path": "integrations/persistence.py",
+ "items": [
+  {
+   "stmt": [
+    "from ish._ops_gen import Op"
+   ]
+  },
+  {
+   "stmt": [
+    "from ish.abi import _c"
+   ]
+  },
+  {
+   "stmt": [
+    "import asyncio, inspect, json"
+   ]
+  },
+  {
+   "stmt": [
+    "from pathlib import Path"
+   ]
+  },
+  {
+   "stmt": [
+    "from typing import Any, Optional, Protocol, Union"
+   ]
+  },
+  {
+   "stmt": [
+    "from ish import _ish_core"
+   ]
+  },
+  {
+   "stmt": [
+    "from types import SimpleNamespace"
+   ]
+  },
+  {
+   "stmt": [
+    "from ish.facades import ApprovalResumeSession, PersistenceStore, RunnerCheckpointStore, TransactionalSideEffect"
+   ]
+  },
+  {
+   "class": "StorageConnector",
+   "bases": "(Protocol)",
+   "items": [
+    {
+     "stmt": [
+      "\"\"\"Host-owned flat JSON record store used by Rust persistence logic.",
+      "",
+      "Besides the methods below, a connector implements one of:",
+      "",
+      "- ``query(collection, filters, order_by, descending, limit) -> list[dict]``: the host",
+      "  filters, orders and limits (pushdown); used whenever it is defined.",
+      "- ``scan(collection) -> list[dict]``: every record of the collection; Rust applies",
+      "  filters, ordering and limits.",
+      "",
+      "Either may be a coroutine function, like the other methods.",
+      "\"\"\""
+     ]
+    },
+    {
+     "def": "get",
+     "sig": "(self, collection: str, key: str) -> Optional[dict[str, Any]]",
+     "body": [
+      "..."
+     ]
+    },
+    {
+     "def": "put",
+     "sig": "(self, collection: str, key: str, record: dict[str, Any]) -> Any",
+     "body": [
+      "..."
+     ]
+    },
+    {
+     "def": "put_if",
+     "sig": "(self, collection: str, key: str, record: dict[str, Any], expected_revision: Optional[int]) -> bool",
+     "body": [
+      "..."
+     ]
+    },
+    {
+     "def": "delete",
+     "sig": "(self, collection: str, key: str) -> bool",
+     "body": [
+      "..."
+     ]
+    }
+   ]
+  },
+  {
+   "class": "WorkflowPersistenceAdapter",
+   "bases": "(Protocol)",
+   "items": [
+    {
+     "def": "initialize",
+     "async": true,
+     "sig": "(self) -> None",
+     "body": [
+      "..."
+     ]
+    },
+    {
+     "def": "get_step_result",
+     "async": true,
+     "sig": "(self, workflow_id: str, step_name: str, step_key: Optional[str]=None) -> Optional[dict[str, Any]]",
+     "body": [
+      "..."
+     ]
+    },
+    {
+     "def": "claim_workflow_step",
+     "async": true,
+     "sig": "(self, *, snapshot_id: str, workflow_id: str, step_name: str, step_key: str, input_payload: Any) -> bool",
+     "body": [
+      "..."
+     ]
+    },
+    {
+     "def": "save_step_result",
+     "async": true,
+     "sig": "(self, *, snapshot_id: str, workflow_id: str, step_name: str, step_key: Optional[str]=None, status: Optional[str]=None, input_payload: Any=None, output_payload: Any=None, error: Optional[str]=None, duration_ms: float=0.0) -> None",
+     "body": [
+      "..."
+     ]
+    }
+   ]
+  },
+  {
+   "class": "EnvironmentDriftError",
+   "bases": "(Exception)",
+   "items": [
+    {
+     "def": "__init__",
+     "sig": "(self, message: str, drifted_files: Optional[dict[str, Any]]=None)",
+     "body": [
+      "super().__init__(message)",
+      "self.drifted_files = _ish_core._or(drifted_files, {})"
+     ]
+    }
+   ]
+  },
+  {
+   "def": "capture_environment_fingerprint",
+   "sig": "(base_dir=None, max_files=None)",
+   "body": [
+    "\"\"\"Capture a Rust-backed file fingerprint with an optional file-count limit.\"\"\"",
+    "request = _ish_core._drop({\"base_dir\": _ish_core._opt(lambda path: str(Path(path)), base_dir), \"max_files\": max_files})",
+    "raw = _ish_core.ish_invoke_json_py(Op.EnvFingerprint, json.dumps(request))",
+    "return _ish_core._unwrap(Op.EnvFingerprint, raw)"
+   ]
+  },
+  {
+   "def": "verify_environment_integrity",
+   "sig": "(fingerprint, base_dir=None)",
+   "body": [
+    "return _ish_core.verify_env_integrity_py(fingerprint.get(\"file_hashes\", {}), str(Path(_ish_core._or(base_dir, Path.cwd()))))"
+   ]
+  },
+  {
+   "def": "open_storage_connector",
+   "sig": "(connector: StorageConnector, *, mode=None, capacity=None, overflow_policy=None) -> PersistenceStore",
+   "body": [
+    "\"\"\"Open a Rust persistence handle whose records are held by a host StorageConnector (query pushdown when the",
+    "connector implements query, else scan mode); the returned PersistenceStore owns the handle.\"\"\"",
+    "native = _ish_core.NativeSqliteWalLogger.from_connector(connector, mode, capacity, overflow_policy)",
+    "store = PersistenceStore.from_handle(native.handle)",
+    "# the store owns the handle now; the connector's loop binding stays reachable from the store",
+    "native._handle, store._bind_asyncio_loop = None, native._bind_asyncio_loop",
+    "return store"
+   ]
+  },
+  {
+   "def": "open_workflow_adapter",
+   "sig": "(adapter: WorkflowPersistenceAdapter) -> PersistenceStore",
+   "body": [
+    "\"\"\"Open a Rust persistence handle whose workflow step storage is served by the host adapter; replay, claims and",
+    "completion decisions stay in Rust. The returned PersistenceStore owns the handle.\"\"\"",
+    "native = _ish_core.NativeWorkflowPersistenceAdapter(lambda method, payload: _ish_core._await_on(None, getattr(adapter, method)(**payload)))",
+    "store = PersistenceStore.from_handle(native.handle)",
+    "native._handle = None",
+    "return store"
+   ]
+  },
+  {
+   "glue": "resolve_persistence"
+  },
+  {
+   "stmt": [
+    "PersistenceProvider = Any"
+   ]
+  }
+ ]
+}

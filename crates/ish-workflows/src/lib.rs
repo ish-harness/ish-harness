@@ -7,14 +7,15 @@ pub mod saga;
 pub mod sequence;
 pub mod step_store;
 pub use sequence::{
-    run_sequence, run_sequence_cancelable, WorkflowSequenceHandler, WorkflowSequenceOutcome,
+    merge_state_overrides, run_sequence, run_sequence_cancelable, sequence_step_approval,
+    sequence_steps_from_json, WorkflowSequenceHandler, WorkflowSequenceOutcome,
     WorkflowSequenceStep,
 };
 pub use step_store::DurableStepStore;
 
 pub use graph::{
     Condition, ConditionOp, ConditionalBranch, GraphRunOutcome as WorkflowRunOutcome,
-    GraphStepHandler as StepHandler, StateReducer,
+    GraphStepHandler as StepHandler, StateReducer, GRAPH_CANCELLED_ERROR,
 };
 use graph::{ConditionalEdges, GraphNode, GraphNodeKind, WorkflowGraph, DEFAULT_GRAPH_MAX_STEPS};
 
@@ -727,7 +728,10 @@ pub fn finish_durable_step_with_store(
                         status: "failed".into(),
                         input_json: Some(input_json),
                         output_json: None,
-                        error: Some(error.clone()),
+                        // The stored step keeps the text without a callback failure marker; the
+                        // returned error keeps it, so the workflow's error names the failed step
+                        // callback (ish_data_plane::callback_failure).
+                        error: Some(ish_data_plane::callback_failure::strip(&error).into_owned()),
                         duration_ms,
                     },
                     "uncertain",
@@ -1047,9 +1051,33 @@ impl Workflow {
         spec_json: &str,
         handlers: &dyn StepHandler,
     ) -> Result<WorkflowRunOutcome, String> {
+        Self::run_spec_json_cancelable(
+            logger,
+            workflow_id,
+            initial_state,
+            spec_json,
+            handlers,
+            None,
+        )
+        .await
+    }
+
+    /// Cancellation-aware form of [`Workflow::run_spec_json`]: a cancelled token stops the run
+    /// before its next step with [`GRAPH_CANCELLED_ERROR`].
+    pub async fn run_spec_json_cancelable(
+        logger: &SqliteWalLogger,
+        workflow_id: &str,
+        initial_state: Value,
+        spec_json: &str,
+        handlers: &dyn StepHandler,
+        cancellation: Option<tokio_util::sync::CancellationToken>,
+    ) -> Result<WorkflowRunOutcome, String> {
         let workflow = Self::from_spec_json(spec_json)?;
         workflow
-            .run_declarative(logger, workflow_id, initial_state, handlers)
+            .declarative
+            .as_ref()
+            .ok_or("workflow is not configured for declarative execution")?
+            .run_cancelable(logger, workflow_id, initial_state, handlers, cancellation)
             .await
     }
 

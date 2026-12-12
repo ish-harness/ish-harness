@@ -1,0 +1,59 @@
+{
+ "module": "ish.crypto",
+ "path": "crypto.py",
+ "items": [
+  {
+   "stmt": [
+    "\"\"\"Typed wrappers for the shared Rust cryptographic utilities.\"\"\""
+   ]
+  },
+  {
+   "stmt": [
+    "from __future__ import annotations"
+   ]
+  },
+  {
+   "stmt": [
+    "from ish._ops_gen import Op"
+   ]
+  },
+  {
+   "stmt": [
+    "import json"
+   ]
+  },
+  {
+   "stmt": [
+    "from typing import Any"
+   ]
+  },
+  {
+   "stmt": [
+    "from . import _ish_core"
+   ]
+  },
+  {
+   "def": "_invoke",
+   "sig": "(operation: str, payload: dict[str, Any]) -> dict[str, Any]",
+   "body": [
+    "return _ish_core._unwrap(operation, _ish_core.ish_invoke_json_py(operation, _ish_core._dumps(payload)))"
+   ]
+  },
+  {
+   "def": "sha256",
+   "sig": "(text: str) -> str",
+   "body": [
+    "\"\"\"Return the hexadecimal SHA-256 digest calculated by Rust.\"\"\"",
+    "return str(_invoke(Op.CryptoSha256, {\"text\": text})[\"sha256\"])"
+   ]
+  },
+  {
+   "def": "crypto_info",
+   "sig": "() -> dict[str, Any]",
+   "body": [
+    "\"\"\"Return the active Rust crypto backend and detected CPU features.\"\"\"",
+    "return _invoke(Op.CryptoInfo, {})"
+   ]
+  }
+ ]
+}

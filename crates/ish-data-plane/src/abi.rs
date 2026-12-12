@@ -106,16 +106,70 @@ const SUPPORTED_KEYWORDS: &[&str] = &[
 /// Returns all discovered validation errors, in deterministic traversal order.
 pub fn validate_json(instance: &Value, schema: &Value) -> Vec<String> {
     let mut errors = Vec::new();
-    validate_at(instance, schema, "$", &mut errors);
+    validate_at(instance, schema, &Ctx::basic(schema), "$", &mut errors);
     errors
 }
+
+/// Like [`validate_json`] for schemas published in the ABI catalog, which may also use
+/// `$defs`, local `$ref`, `oneOf`, `anyOf`, `minItems` and the `contentEncoding: "base64"` annotation
+/// (a string carrying standard-alphabet base64 bytes; SDK generators derive byte overloads from it, validation
+/// ignores it). Host-supplied schemas (MCP tools,
+/// evaluations) keep using [`validate_json`], where those keywords stay unsupported and fail closed.
+pub fn validate_catalog_json(instance: &Value, schema: &Value) -> Vec<String> {
+    let mut errors = Vec::new();
+    validate_at(instance, schema, &Ctx::catalog(schema), "$", &mut errors);
+    errors
+}
+
+/// Schema-validity check for the extended catalog dialect (see [`validate_catalog_json`]).
+pub fn validate_catalog_schema(schema: &Value) -> Vec<String> {
+    let mut errors = Vec::new();
+    validate_schema_at(schema, &Ctx::catalog(schema), "$", &mut errors);
+    errors
+}
+
+/// Root document (for `$ref` lookup) and dialect of one validation run.
+struct Ctx<'a> {
+    root: &'a Value,
+    extended: bool,
+}
+
+impl<'a> Ctx<'a> {
+    fn basic(root: &'a Value) -> Self {
+        Self {
+            root,
+            extended: false,
+        }
+    }
+
+    fn catalog(root: &'a Value) -> Self {
+        Self {
+            root,
+            extended: true,
+        }
+    }
+
+    fn resolve(&self, reference: &str) -> Option<&'a Value> {
+        let name = reference.strip_prefix("#/$defs/")?;
+        self.root.get("$defs")?.get(name)
+    }
+}
+
+const EXTENDED_KEYWORDS: &[&str] = &[
+    "$defs",
+    "$ref",
+    "oneOf",
+    "anyOf",
+    "minItems",
+    "contentEncoding",
+];
 
 /// Validate schema structure and supported keywords without checking an
 /// instance. This lets callers reject unsupported contracts before invoking
 /// host callbacks that may have side effects.
 pub fn validate_schema(schema: &Value) -> Vec<String> {
     let mut errors = Vec::new();
-    validate_schema_at(schema, "$", &mut errors);
+    validate_schema_at(schema, &Ctx::basic(schema), "$", &mut errors);
     errors
 }
 
@@ -155,7 +209,7 @@ pub fn validate_operation_catalog(catalog: &Value) -> Vec<String> {
             match entry.get(contract) {
                 Some(schema) => {
                     errors.extend(
-                        validate_schema(schema)
+                        validate_catalog_schema(schema)
                             .into_iter()
                             .map(|error| format!("{path}.{contract} {error}")),
                     );
@@ -167,7 +221,7 @@ pub fn validate_operation_catalog(catalog: &Value) -> Vec<String> {
     errors
 }
 
-fn validate_schema_at(schema: &Value, path: &str, errors: &mut Vec<String>) {
+fn validate_schema_at(schema: &Value, ctx: &Ctx, path: &str, errors: &mut Vec<String>) {
     match schema {
         Value::Bool(_) => return,
         Value::Object(_) => {}
@@ -178,12 +232,61 @@ fn validate_schema_at(schema: &Value, path: &str, errors: &mut Vec<String>) {
     }
 
     let object = schema.as_object().expect("schema object checked above");
-    if let Some(keyword) = object
-        .keys()
-        .find(|keyword| !SUPPORTED_KEYWORDS.contains(&keyword.as_str()))
-    {
+    if let Some(keyword) = object.keys().find(|keyword| {
+        !SUPPORTED_KEYWORDS.contains(&keyword.as_str())
+            && !(ctx.extended && EXTENDED_KEYWORDS.contains(&keyword.as_str()))
+    }) {
         errors.push(format!("{path}: unsupported schema keyword '{keyword}'"));
         return;
+    }
+
+    if let Some(reference) = object.get("$ref") {
+        match reference.as_str() {
+            Some(reference) if ctx.resolve(reference).is_some() => {}
+            _ => errors.push(format!(
+                "{path}: '$ref' must name an existing '#/$defs/<name>' definition"
+            )),
+        }
+    }
+    if let Some(defs) = object.get("$defs") {
+        match defs.as_object() {
+            Some(defs) => {
+                for (name, definition) in defs {
+                    validate_schema_at(definition, ctx, &format!("{path}.$defs.{name}"), errors);
+                }
+            }
+            None => errors.push(format!("{path}: '$defs' must be an object")),
+        }
+    }
+    for keyword in ["oneOf", "anyOf"] {
+        if let Some(branches) = object.get(keyword) {
+            match branches.as_array().filter(|branches| !branches.is_empty()) {
+                Some(branches) => {
+                    for (index, branch) in branches.iter().enumerate() {
+                        validate_schema_at(
+                            branch,
+                            ctx,
+                            &format!("{path}.{keyword}[{index}]"),
+                            errors,
+                        );
+                    }
+                }
+                None => errors.push(format!("{path}: '{keyword}' must be a non-empty array")),
+            }
+        }
+    }
+    if object
+        .get("minItems")
+        .is_some_and(|value| value.as_u64().is_none())
+    {
+        errors.push(format!("{path}: 'minItems' must be a non-negative integer"));
+    }
+
+    if object
+        .get("contentEncoding")
+        .is_some_and(|value| value.as_str() != Some("base64"))
+    {
+        errors.push(format!("{path}: 'contentEncoding' must be \"base64\""));
     }
 
     for keyword in ["$schema", "title", "description"] {
@@ -233,6 +336,7 @@ fn validate_schema_at(schema: &Value, path: &str, errors: &mut Vec<String>) {
             for (name, property_schema) in properties {
                 validate_schema_at(
                     property_schema,
+                    ctx,
                     &format!("{path}.properties.{name}"),
                     errors,
                 );
@@ -243,13 +347,13 @@ fn validate_schema_at(schema: &Value, path: &str, errors: &mut Vec<String>) {
     }
 
     if let Some(value) = object.get("items") {
-        validate_schema_at(value, &format!("{path}.items"), errors);
+        validate_schema_at(value, ctx, &format!("{path}.items"), errors);
     }
 
     if let Some(value) = object.get("additionalProperties") {
         match value {
             Value::Bool(_) => {}
-            _ => validate_schema_at(value, &format!("{path}.additionalProperties"), errors),
+            _ => validate_schema_at(value, ctx, &format!("{path}.additionalProperties"), errors),
         }
     }
 
@@ -292,7 +396,7 @@ fn validate_schema_at(schema: &Value, path: &str, errors: &mut Vec<String>) {
     }
 }
 
-fn validate_at(instance: &Value, schema: &Value, path: &str, errors: &mut Vec<String>) {
+fn validate_at(instance: &Value, schema: &Value, ctx: &Ctx, path: &str, errors: &mut Vec<String>) {
     match schema {
         Value::Bool(true) => return,
         Value::Bool(false) => {
@@ -307,12 +411,41 @@ fn validate_at(instance: &Value, schema: &Value, path: &str, errors: &mut Vec<St
     }
 
     if let Some(object) = schema.as_object() {
-        if let Some(keyword) = object
-            .keys()
-            .find(|keyword| !SUPPORTED_KEYWORDS.contains(&keyword.as_str()))
-        {
+        if let Some(keyword) = object.keys().find(|keyword| {
+            !SUPPORTED_KEYWORDS.contains(&keyword.as_str())
+                && !(ctx.extended && EXTENDED_KEYWORDS.contains(&keyword.as_str()))
+        }) {
             errors.push(format!("{path}: unsupported schema keyword '{keyword}'"));
             return;
+        }
+    }
+
+    if let Some(reference) = schema.get("$ref").and_then(Value::as_str) {
+        match ctx.resolve(reference) {
+            Some(target) => validate_at(instance, target, ctx, path, errors),
+            None => errors.push(format!("{path}: unresolved reference '{reference}'")),
+        }
+    }
+    for (keyword, exactly_one) in [("oneOf", true), ("anyOf", false)] {
+        if let Some(branches) = schema.get(keyword).and_then(Value::as_array) {
+            let matching = branches
+                .iter()
+                .filter(|branch| {
+                    let mut branch_errors = Vec::new();
+                    validate_at(instance, branch, ctx, path, &mut branch_errors);
+                    branch_errors.is_empty()
+                })
+                .count();
+            if matching == 0 || (exactly_one && matching > 1) {
+                errors.push(format!(
+                    "{path}: value matches {matching} {keyword} branches, expected {}",
+                    if exactly_one {
+                        "exactly one"
+                    } else {
+                        "at least one"
+                    }
+                ));
+            }
         }
     }
 
@@ -363,7 +496,13 @@ fn validate_at(instance: &Value, schema: &Value, path: &str, errors: &mut Vec<St
         if let Some(object) = instance.as_object() {
             for (key, property_schema) in properties {
                 if let Some(value) = object.get(key) {
-                    validate_at(value, property_schema, &format!("{path}.{key}"), errors);
+                    validate_at(
+                        value,
+                        property_schema,
+                        ctx,
+                        &format!("{path}.{key}"),
+                        errors,
+                    );
                 }
             }
         }
@@ -382,7 +521,7 @@ fn validate_at(instance: &Value, schema: &Value, path: &str, errors: &mut Vec<St
                     }
                     Value::Bool(true) => {}
                     extra_schema => {
-                        validate_at(value, extra_schema, &format!("{path}.{key}"), errors)
+                        validate_at(value, extra_schema, ctx, &format!("{path}.{key}"), errors)
                     }
                 }
             }
@@ -392,8 +531,23 @@ fn validate_at(instance: &Value, schema: &Value, path: &str, errors: &mut Vec<St
     if let Some(items_schema) = schema.get("items") {
         if let Some(items) = instance.as_array() {
             for (index, value) in items.iter().enumerate() {
-                validate_at(value, items_schema, &format!("{path}[{index}]"), errors);
+                validate_at(
+                    value,
+                    items_schema,
+                    ctx,
+                    &format!("{path}[{index}]"),
+                    errors,
+                );
             }
+        }
+    }
+
+    if let (Some(minimum), Some(items)) = (
+        schema.get("minItems").and_then(Value::as_u64),
+        instance.as_array(),
+    ) {
+        if items.len() < minimum as usize {
+            errors.push(format!("{path}: array has fewer than {minimum} items"));
         }
     }
 
@@ -521,9 +675,17 @@ fn value_type_name(value: &Value) -> &'static str {
     }
 }
 
+/// The encoded C ABI version (major << 16 | minor) of this workspace. ish-core's
+/// `ish_ffi_abi_version` returns the same value (a test there keeps them equal); the standalone
+/// `ish-server` binary, which does not link ish-core, reports it.
+pub const C_ABI_VERSION: u32 = 0x0001_0076;
+
 #[cfg(test)]
 mod catalog_tests {
-    use super::{validate_json, validate_operation_catalog, validate_schema, RegexCache};
+    use super::{
+        validate_catalog_json, validate_catalog_schema, validate_json, validate_operation_catalog,
+        validate_schema, RegexCache,
+    };
     use regex::Regex;
     use serde_json::Value;
     use std::sync::Arc;
@@ -563,23 +725,38 @@ mod catalog_tests {
     }
 
     #[test]
+    fn content_encoding_is_a_catalog_only_base64_annotation() {
+        let schema = serde_json::json!({"type": "string", "contentEncoding": "base64"});
+        assert!(validate_catalog_schema(&schema).is_empty());
+        assert!(validate_catalog_json(&serde_json::json!("AAEC"), &schema).is_empty());
+        // Host-supplied schemas keep failing closed on the annotation.
+        assert!(validate_schema(&schema)
+            .iter()
+            .any(|error| error.contains("unsupported schema keyword 'contentEncoding'")));
+        let bad = serde_json::json!({"type": "string", "contentEncoding": "base32"});
+        assert!(validate_catalog_schema(&bad)
+            .iter()
+            .any(|error| error.contains("'contentEncoding' must be \"base64\"")));
+    }
+
+    #[test]
     fn agent_run_schema_enforces_tool_flags_and_approval_argument_objects() {
         let schema = catalog()["operations"]["agent.run"]["request_schema"].clone();
         let invalid_flag = serde_json::json!({
             "tools": [{"name":"lookup", "operation":"memory.search", "read_only":"true"}]
         });
-        assert!(!validate_json(&invalid_flag, &schema).is_empty());
+        assert!(!validate_catalog_json(&invalid_flag, &schema).is_empty());
 
         let invalid_approval = serde_json::json!({
             "approved_actions": [{"name":"write_file", "arguments": []}]
         });
-        assert!(!validate_json(&invalid_approval, &schema).is_empty());
+        assert!(!validate_catalog_json(&invalid_approval, &schema).is_empty());
 
         let valid = serde_json::json!({
             "tools": [{"name":"lookup", "operation":"memory.search", "read_only":true, "mutates":false, "parallel_safe":true}],
             "approved_actions": [{"name":"write_file", "arguments":{"path":"x"}}]
         });
-        assert!(validate_json(&valid, &schema).is_empty());
+        assert!(validate_catalog_json(&valid, &schema).is_empty());
     }
 
     #[test]

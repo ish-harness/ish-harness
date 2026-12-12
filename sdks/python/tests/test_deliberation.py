@@ -1,5 +1,6 @@
 import pytest
 from ish import Agent, tool, ToolCall, ModelResponse, ChatMessage
+from ish.errors import IshError
 
 
 class ScriptedModel:
@@ -101,11 +102,11 @@ def test_tool_mutation_flags_are_independent_and_parallel_safe_is_overridable():
 
 
 def test_tool_execution_flags_reject_non_boolean_values_at_rust_boundary():
-    with pytest.raises(TypeError, match="read_only must be a boolean or None"):
+    with pytest.raises(IshError, match="read_only must be a boolean or None"):
         tool(lambda: "x", read_only="false")
-    with pytest.raises(TypeError, match="mutates must be a boolean or None"):
+    with pytest.raises(IshError, match="mutates must be a boolean or None"):
         tool(lambda: "x", mutates=1)
-    with pytest.raises(TypeError, match="parallel_safe must be a boolean or None"):
+    with pytest.raises(IshError, match="parallel_safe must be a boolean or None"):
         tool(lambda: "x", parallel_safe=[])
 
 
@@ -139,7 +140,7 @@ async def test_pure_react_immediate_termination():
         tools=[write_data],
     )
 
-    result = await agent.run("Perform write")
+    result = await agent.run_async("Perform write")
 
     assert result.content == "Single pass complete."
     assert writes == ["v1"]
@@ -172,19 +173,33 @@ async def test_reasoning_tokens_telemetry():
         model=model,
     )
 
-    result = await agent.run("Solve complex logic puzzle")
+    result = await agent.run_async("Solve complex logic puzzle")
     assert result.content == "Thinking completed."
     assert result.reasoning_tokens == 35
     assert result.completion_tokens == 40
     assert result.prompt_tokens == 25
 
 
-def test_agent_reasoning_effort_propagation():
-    """Verify that reasoning_effort passed to Agent propagates to underlying OpenAICompatibleModel."""
+@pytest.mark.asyncio
+async def test_agent_reasoning_effort_is_a_run_field_rust_applies_over_the_model():
+    """reasoning_effort is the agent.run field: the model configuration stays as given, and Rust's value for the run
+    (what a host model sees in its options) is the agent's, over the model's own."""
+    from ish import HostModelProvider
+
     agent_default = Agent(name="default_agent", model="gpt-5")
     assert agent_default.reasoning_effort is None
-    assert agent_default.model.reasoning_effort is None
+    assert agent_default.model == {"model": "gpt-5"}
+    assert Agent(name="high_agent", model="gpt-5", reasoning_effort="high").model == {"model": "gpt-5"}
 
-    agent_high = Agent(name="high_agent", model="gpt-5", reasoning_effort="high")
-    assert agent_high.reasoning_effort == "high"
-    assert agent_high.model.reasoning_effort == "high"
+    seen = []
+
+    async def generate(request):
+        seen.append(dict(request.options))
+        return ModelResponse(content="ok")
+
+    model = HostModelProvider(generate, options={"reasoning_effort": "low"})
+    await Agent(name="effort", model=model, reasoning_effort="high").run_async("go")
+    await Agent(name="own", model=model).run_async("go")
+    assert [options.get("reasoning_effort") for options in seen] == ["high", "low"]
+    with pytest.raises(IshError, match="reasoning_effort must be a string or None"):
+        await Agent(name="bad", model=model, reasoning_effort=3).run_async("go")

@@ -243,10 +243,64 @@ fn now_seconds() -> f64 {
 
 #[cfg(test)]
 mod reapproval_tests {
-    use super::persist_reapproval;
+    use super::{persist_approval_pause, persist_reapproval};
     use crate::persistence::SqliteWalLogger;
     use crate::types::{ChatMessage, ToolCall};
     use serde_json::{json, Value};
+
+    #[test]
+    fn reapproval_keeps_the_pause_the_resumed_run_already_persisted() {
+        let logger = SqliteWalLogger::in_memory().unwrap();
+        let previous_id = "snap_previous";
+        let claim_token = "resume-token";
+        logger
+            .save_snapshot(
+                previous_id,
+                &json!({"snapshot_id": previous_id}).to_string(),
+                1.0,
+            )
+            .unwrap();
+        assert!(logger
+            .claim_approval_resume(previous_id, 1, claim_token, 1.0)
+            .unwrap());
+        let action = ToolCall {
+            id: "call-next".into(),
+            name: "write_file".into(),
+            arguments: json!({"path": "note.txt"}),
+        };
+        // The resumed run reached a new gate and persisted it under its id.
+        persist_approval_pause(
+            &logger,
+            "snap_gate",
+            "tr_resume",
+            vec![ChatMessage::user("continue")],
+            action.clone(),
+            json!({}),
+            json!({}),
+        )
+        .unwrap();
+        let next_id = persist_reapproval(
+            &logger,
+            previous_id,
+            claim_token,
+            Some("snap_gate"),
+            "tr_resume",
+            &mut vec![ChatMessage::user("continue")],
+            action,
+            json!({}),
+            json!({}),
+        )
+        .unwrap();
+        assert_eq!(next_id, "snap_gate");
+        assert_eq!(
+            logger
+                .get_approval_resume_claim(previous_id)
+                .unwrap()
+                .unwrap()
+                .0,
+            "completed"
+        );
+    }
 
     #[test]
     fn reapproval_snapshot_and_previous_claim_complete_atomically() {
@@ -347,48 +401,33 @@ pub fn persist_reapproval(
     if previous_snapshot_id.trim().is_empty() || claim_token.trim().is_empty() {
         return Err("previous snapshot id and claim token are required".into());
     }
-    if !history.iter().any(|message| {
-        message.role == "assistant"
-            && message
-                .tool_calls
-                .as_ref()
-                .is_some_and(|calls| calls.iter().any(|call| call.id == action.id))
-    }) {
-        history.push(ChatMessage {
-            role: "assistant".into(),
-            content: Some(String::new()),
-            name: None,
-            tool_calls: Some(vec![action.clone()]),
-            tool_call_id: None,
-        });
+    // The run that reached this pause already persisted it under the requested id
+    // (see `persist_approval_pause`): keep that record and complete the claim.
+    if let Some(requested) = requested_snapshot_id.filter(|id| !id.trim().is_empty()) {
+        if is_pending_pause_for(logger, requested, &action.id)? {
+            let finished = logger
+                .finish_approval_resume(
+                    previous_snapshot_id,
+                    claim_token,
+                    "completed",
+                    now_seconds(),
+                )
+                .map_err(|error| format!("Could not complete approval resume claim: {error}"))?;
+            if !finished {
+                return Err("Approval resume claim is no longer owned by this invocation".into());
+            }
+            return Ok(requested.to_owned());
+        }
     }
-
-    let snapshot_id = requested_snapshot_id
-        .filter(|id| !id.trim().is_empty())
-        .map(str::to_owned)
-        .unwrap_or_else(|| format!("snap_{}", uuid::Uuid::new_v4().simple()));
-    let base_dir = std::env::current_dir()
-        .map(|path| path.to_string_lossy().into_owned())
-        .unwrap_or_else(|_| ".".into());
-    let file_hashes = ish_context::capture_environment_fingerprint(&base_dir, 100);
+    let (snapshot_id, snapshot) = build_approval_snapshot(
+        requested_snapshot_id,
+        trace_id,
+        history,
+        action,
+        &source_data,
+        &inherited_source_data,
+    )?;
     let now = now_seconds();
-    let snapshot = json!({
-        "snapshot_id": snapshot_id,
-        "trace_id": trace_id,
-        "status": "pending_approval",
-        "step_index": 0,
-        "history_json": serde_json::to_string(history)
-            .map_err(|error| format!("Could not encode approval history: {error}"))?,
-        "pending_actions_json": serde_json::to_string(&[action])
-            .map_err(|error| format!("Could not encode pending action: {error}"))?,
-        "environment_json": serde_json::to_string(&json!({
-            "file_hashes": file_hashes,
-            "timestamp": now,
-        }))
-        .map_err(|error| format!("Could not encode environment fingerprint: {error}"))?,
-        "source_data_json": source_data.to_string(),
-        "inherited_source_data_json": inherited_source_data.to_string(),
-    });
     let payload = serde_json::to_string(&snapshot)
         .map_err(|error| format!("Could not encode reapproval snapshot: {error}"))?;
     let saved = logger
@@ -694,4 +733,110 @@ mod tests {
             .unwrap()
             .is_none());
     }
+}
+
+/// Build the portable pending-approval snapshot: the conversation (with the
+/// assistant message that asked for `action`), the pending action, an
+/// environment fingerprint of the working directory, and the source data.
+fn build_approval_snapshot(
+    requested_snapshot_id: Option<&str>,
+    trace_id: &str,
+    history: &mut Vec<ChatMessage>,
+    action: ToolCall,
+    source_data: &Value,
+    inherited_source_data: &Value,
+) -> Result<(String, Value), String> {
+    if !history.iter().any(|message| {
+        message.role == "assistant"
+            && message
+                .tool_calls
+                .as_ref()
+                .is_some_and(|calls| calls.iter().any(|call| call.id == action.id))
+    }) {
+        history.push(ChatMessage {
+            role: "assistant".into(),
+            content: Some(String::new()),
+            name: None,
+            tool_calls: Some(vec![action.clone()]),
+            tool_call_id: None,
+        });
+    }
+    let snapshot_id = requested_snapshot_id
+        .filter(|id| !id.trim().is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("snap_{}", uuid::Uuid::new_v4().simple()));
+    let base_dir = std::env::current_dir()
+        .map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| ".".into());
+    let file_hashes = ish_context::capture_environment_fingerprint(&base_dir, 100);
+    let snapshot = json!({
+        "snapshot_id": snapshot_id,
+        "trace_id": trace_id,
+        "status": "pending_approval",
+        "step_index": 0,
+        "history_json": serde_json::to_string(history)
+            .map_err(|error| format!("Could not encode approval history: {error}"))?,
+        "pending_actions_json": serde_json::to_string(&[action])
+            .map_err(|error| format!("Could not encode pending action: {error}"))?,
+        "environment_json": serde_json::to_string(&json!({
+            "file_hashes": file_hashes,
+            "timestamp": now_seconds(),
+        }))
+        .map_err(|error| format!("Could not encode environment fingerprint: {error}"))?,
+        "source_data_json": source_data.to_string(),
+        "inherited_source_data_json": inherited_source_data.to_string(),
+    });
+    Ok((snapshot_id, snapshot))
+}
+
+/// Persist the first approval pause of a run under `snapshot_id`, so a host can
+/// load it with `get_snapshot` and resume it. (Follow-on pauses reached while
+/// resuming use [`persist_reapproval`], which also completes the resume claim.)
+pub fn persist_approval_pause(
+    logger: &SqliteWalLogger,
+    snapshot_id: &str,
+    trace_id: &str,
+    mut history: Vec<ChatMessage>,
+    action: ToolCall,
+    source_data: Value,
+    inherited_source_data: Value,
+) -> Result<(), String> {
+    let (snapshot_id, snapshot) = build_approval_snapshot(
+        Some(snapshot_id),
+        trace_id,
+        &mut history,
+        action,
+        &source_data,
+        &inherited_source_data,
+    )?;
+    let payload = serde_json::to_string(&snapshot)
+        .map_err(|error| format!("Could not encode approval snapshot: {error}"))?;
+    logger
+        .save_snapshot(&snapshot_id, &payload, now_seconds())
+        .map_err(|error| format!("Could not persist approval snapshot: {error}"))
+}
+
+/// Whether `snapshot_id` already holds a pending approval pause for the action `action_id`.
+fn is_pending_pause_for(
+    logger: &SqliteWalLogger,
+    snapshot_id: &str,
+    action_id: &str,
+) -> Result<bool, String> {
+    let Some(payload) = logger
+        .get_snapshot(snapshot_id)
+        .map_err(|error| format!("Could not load approval snapshot: {error}"))?
+    else {
+        return Ok(false);
+    };
+    let snapshot: Value = serde_json::from_str(&payload)
+        .map_err(|error| format!("Invalid approval snapshot JSON: {error}"))?;
+    if snapshot.get("status").and_then(Value::as_str) != Some("pending_approval") {
+        return Ok(false);
+    }
+    let pending: Vec<ToolCall> = snapshot
+        .get("pending_actions_json")
+        .and_then(Value::as_str)
+        .and_then(|text| serde_json::from_str(text).ok())
+        .unwrap_or_default();
+    Ok(pending.iter().any(|call| call.id == action_id))
 }

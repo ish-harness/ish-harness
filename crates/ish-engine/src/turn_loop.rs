@@ -1420,7 +1420,7 @@ impl CoreRunner {
                 let mut tool_lifecycle = self.config.lifecycle_observer.as_ref().map(|_| {
                     let mut context = crate::interceptors::LifecycleContext::new(
                         trace_id.clone(),
-                        crate::interceptors::LifecycleEntity::Tool,
+                        target_tool_instance.lifecycle_entity(),
                         canonical_target_tool.clone(),
                         Some(args.clone()),
                     );
@@ -1547,15 +1547,17 @@ impl CoreRunner {
                 if self.config.enable_circuit_breaker {
                     let sig = serde_json::to_string(&args).unwrap_or_default();
                     call_sig_history.push((canonical_target_tool.clone(), sig));
+                    let threshold = self.config.circuit_breaker_threshold.max(1);
                     let n = call_sig_history.len();
-                    if n >= 3
-                        && call_sig_history[n - 1] == call_sig_history[n - 2]
-                        && call_sig_history[n - 2] == call_sig_history[n - 3]
+                    if n >= threshold
+                        && call_sig_history[n - threshold..]
+                            .iter()
+                            .all(|call| *call == call_sig_history[n - 1])
                     {
                         history.push(ChatMessage::tool(
                             format!(
-                                "[Circuit Breaker] Trip: repeated tool call to '{}' 3 times.",
-                                canonical_target_tool
+                                "[Circuit Breaker] Trip: repeated tool call to '{}' {} times.",
+                                canonical_target_tool, threshold
                             ),
                             tc.id.clone(),
                             Some(canonical_target_tool.clone()),
@@ -1626,16 +1628,50 @@ impl CoreRunner {
                 if target_tool_instance.requires_approval()?
                     && !target_tool_instance.approval_granted_for(&args)
                 {
+                    let snapshot_id = format!("snap_{}", uuid::Uuid::new_v4().simple());
+                    // Persist the pause so a host can load it by id and resume it.
+                    if let Some(logger) = self.config.wal_logger.clone() {
+                        let snapshot_id = snapshot_id.clone();
+                        let trace_id = trace_id.clone();
+                        let history = history.clone();
+                        let action = ToolCall {
+                            id: tc.id.clone(),
+                            name: canonical_target_tool.to_string(),
+                            arguments: args.clone(),
+                        };
+                        let source_data = serde_json::to_value(&source_data)
+                            .unwrap_or_else(|_| serde_json::json!({}));
+                        let inherited = serde_json::to_value(&inherited_source_data)
+                            .unwrap_or_else(|_| serde_json::json!({}));
+                        run_sqlite_blocking("persist approval snapshot", move || {
+                            crate::approval_resume::persist_approval_pause(
+                                &logger,
+                                &snapshot_id,
+                                &trace_id,
+                                history,
+                                action,
+                                source_data,
+                                inherited,
+                            )
+                        })
+                        .await
+                        .map_err(CoreRunnerError::Other)?;
+                    }
                     let error = CoreRunnerError::ApprovalRequired(ApprovalRequiredDetails {
                         reason: format!(
                             "Action '{}' requires manual approval",
                             canonical_target_tool
                         ),
-                        snapshot_id: format!("snap_{}", uuid::Uuid::new_v4().simple()),
+                        snapshot_id,
                         action: serde_json::json!({
                             "name": canonical_target_tool,
                             "arguments": args,
                             "id": tc.id
+                        }),
+                        paused_state: serde_json::json!({
+                            "history": history,
+                            "source_data": source_data,
+                            "inherited_source_data": inherited_source_data,
                         }),
                     });
                     return Err(error);
@@ -1765,7 +1801,7 @@ impl CoreRunner {
                                 ));
                             }
                         };
-                        match child_res {
+                        match child_res.map_err(ToolCallError::strip_recoverable) {
                             Ok(obs) => {
                                 successful_calls += 1;
                                 child_results.push(serde_json::json!({
@@ -1832,7 +1868,7 @@ impl CoreRunner {
                             }
                         }
                     };
-                    match tool_res {
+                    match tool_res.map_err(ToolCallError::strip_recoverable) {
                         Ok(obs) => obs,
                         Err(ToolCallError::Fatal(err)) => {
                             if let (Some(observer), Some(context)) = (

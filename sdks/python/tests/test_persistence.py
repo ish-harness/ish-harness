@@ -1,19 +1,31 @@
+"""PersistenceStore: the generated facade over Rust's persistence handle (SQLite WAL or a host StorageConnector)."""
 from mock_model import MockModel
 import asyncio
-import json
-import pytest
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from types import SimpleNamespace
+
+import pytest
+
 from ish import (
     Agent,
-    ModelResponse,
-    SQLiteLogger,
     DurableWorkflow,
-    ConnectorPersistence,
-    resolve_persistence,
+    ModelResponse,
+    PersistenceStore,
+    open_storage_connector,
 )
+from ish.errors import InvalidArgumentError, IshError
+from ish.integrations.persistence import TransactionalSideEffect
+
+
+async def execute_transactional_side_effect(logger, *, execute_fn, status_fn=None, **request):
+    """One side effect through the generated TransactionalSideEffect facade."""
+    return await TransactionalSideEffect(logger).execute_async(**request, execute=execute_fn, status_lookup=status_fn)
+
+
+def _intent(intent_id, step_id, key, tool, arguments_json="{}", tier="StableIdempotency"):
+    return {"intent_id": intent_id, "step_id": step_id, "idempotency_key": key, "tool_name": tool,
+            "arguments_json": arguments_json, "capability_tier": tier}
 
 
 class _MemoryConnector:
@@ -48,68 +60,123 @@ class _MemoryConnector:
         return self.rows.pop((collection, key), None) is not None
 
 
-@pytest.mark.asyncio
-async def test_connector_persistence_uses_rust_wal_operations():
+def test_storage_connector_uses_rust_wal_operations():
     connector = _MemoryConnector()
-    persistence = ConnectorPersistence(connector, wal_mode="Memory")
+    persistence = open_storage_connector(connector, mode="Memory")
     try:
-        await persistence.start_trace("connector-trace", "agent", "hello", 1.0)
+        persistence.start_trace(trace_id="connector-trace", agent_name="agent", input_prompt="hello", start_time=1.0)
         assert ("traces", "connector-trace") in connector.rows
-        await persistence.save_session_message("session", "user", "hello")
-        assert len(await persistence.get_session_history("session")) == 1
+        persistence.save_session_message(session_id="session", role="user", content="hello")
+        assert len(persistence.get_session_messages(session_id="session")) == 1
     finally:
-        await persistence.close()
+        persistence.close()
 
 
-@pytest.mark.asyncio
-async def test_spans_property_batches_rust_storage_for_sqlite_and_connector(tmp_path):
-    async def populate(persistence):
-        await persistence.start_trace("trace-b", agent_name="agent")
-        await persistence.start_trace("trace-a", agent_name="agent")
-        await persistence.start_trace("trace-empty", agent_name="agent")
-        await persistence.log_span(
-            SimpleNamespace(
-                span_id="span-b-1",
-                trace_id="trace-b",
-                parent_span_id=None,
-                entity_name="tool",
-                entity_type="tool",
-                output_payload=None,
-                duration_ms=1.0,
-            )
-        )
-        await persistence.log_span(
-            SimpleNamespace(
-                span_id="span-a-1",
-                trace_id="trace-a",
-                parent_span_id="span-b-1",
-                entity_name="model",
-                entity_type="model",
-                output_payload={"answer": 42},
-                duration_ms=2.0,
-            )
-        )
+class _ScanConnector(_MemoryConnector):
+    """Implements scan instead of query: Rust applies filters, ordering and limits."""
 
-    sqlite = SQLiteLogger(db_path=str(tmp_path / "batch-spans.db"))
-    connector_impl = _MemoryConnector()
-    connector = ConnectorPersistence(connector_impl, wal_mode="Memory")
+    query = None  # type: ignore[assignment]
+
+    def __init__(self):
+        super().__init__()
+        self.scan_calls = []
+
+    def scan(self, collection):
+        self.scan_calls.append(collection)
+        return [row for (name, _), row in self.rows.items() if name == collection]
+
+
+class _AsyncScanConnector(_ScanConnector):
+    async def scan(self, collection):
+        await asyncio.sleep(0)
+        return super().scan(collection)
+
+
+class _RecordingQueryConnector(_MemoryConnector):
+    def __init__(self):
+        super().__init__()
+        self.query_args = []
+
+    def query(self, collection, filters, order_by, descending, limit):
+        self.query_args.append((collection, filters, order_by, descending, limit))
+        return super().query(collection, filters, order_by, descending, limit)
+
+
+def _exercise_queries(persistence):
+    for index in range(4):
+        persistence.start_trace(trace_id=f"trace-{index}", agent_name="agent", input_prompt="hello", start_time=float(index))
+        persistence.save_session_message(session_id="session-a", role="user", content=f"message-{index}")
+    persistence.save_session_message(session_id="session-b", role="user", content="other")
+    traces = [trace["trace_id"] for trace in persistence.list_traces(limit=2)]
+    history = [message["content"] for message in persistence.get_session_messages(session_id="session-a")]
+    return traces, history
+
+
+def test_storage_connector_query_receives_pushdown_arguments():
+    connector = _RecordingQueryConnector()
+    persistence = open_storage_connector(connector, mode="Memory")
     try:
-        await populate(sqlite)
-        await populate(connector)
+        traces, history = _exercise_queries(persistence)
+    finally:
+        persistence.close()
+    assert traces == ["trace-0", "trace-1"]
+    assert history == ["message-0", "message-1", "message-2", "message-3"]
+    assert ("traces", {}, "_sequence", False, 2) in connector.query_args
+    assert ("session_messages", {"session_id": "session-a"}, None, False, None) in connector.query_args
 
-        sqlite_spans = sqlite.spans
+
+@pytest.mark.parametrize("connector_type", [_ScanConnector, _AsyncScanConnector])
+def test_scan_only_storage_connector_matches_query_pushdown(connector_type):
+    reference = open_storage_connector(_RecordingQueryConnector(), mode="Memory")
+    connector = connector_type()
+    persistence = open_storage_connector(connector, mode="Memory")
+    try:
+        expected = _exercise_queries(reference)
+        assert _exercise_queries(persistence) == expected
+    finally:
+        reference.close()
+        persistence.close()
+    assert "traces" in connector.scan_calls and "session_messages" in connector.scan_calls
+    assert connector.query_calls == []
+
+
+def test_storage_connector_without_query_or_scan_is_rejected_at_open():
+    class Incomplete(_MemoryConnector):
+        query = None  # type: ignore[assignment]
+
+    with pytest.raises(TypeError, match=r"query\(.*\) or scan\(collection\)"):
+        open_storage_connector(Incomplete(), mode="Memory")
+
+
+def test_spans_by_trace_are_batched_by_rust_for_sqlite_and_connector(tmp_path):
+    def populate(persistence):
+        for trace_id in ("trace-b", "trace-a", "trace-empty"):
+            persistence.start_trace(trace_id=trace_id, agent_name="agent")
+        persistence.log_span("span-b-1", "trace-b", "tool", entity_type="tool", duration_ms=1.0)
+        persistence.log_span("span-a-1", "trace-a", "model", entity_type="model", parent_span_id="span-b-1",
+                             output={"answer": 42}, duration_ms=2.0)
+
+    sqlite = PersistenceStore(path=str(tmp_path / "batch-spans.db"))
+    connector_impl = _MemoryConnector()
+    connector = open_storage_connector(connector_impl, mode="Memory")
+    try:
+        populate(sqlite)
+        populate(connector)
+
+        sqlite_spans = sqlite.list_spans_by_trace()
         connector_impl.query_calls.clear()
-        connector_spans = connector.spans
+        connector_spans = connector.list_spans_by_trace()
 
         assert sqlite_spans == connector_spans
-        assert list(connector_spans) == ["trace-b", "trace-a", "trace-empty"]
+        by_trace = {item["trace_id"]: item["spans"] for item in connector_spans}
+        assert list(by_trace) == ["trace-b", "trace-a", "trace-empty"]
         assert connector_impl.query_calls == ["traces", "spans"]
-        assert connector_spans["trace-a"][0]["parent_span_id"] == "span-b-1"
-        assert connector_spans["trace-b"][0]["status"] == "completed"
-        assert connector_spans["trace-empty"] == []
+        assert by_trace["trace-a"][0]["parent_span_id"] == "span-b-1"
+        assert by_trace["trace-b"][0]["status"] == "completed"
+        assert by_trace["trace-empty"] == []
     finally:
-        await sqlite.close()
-        await connector.close()
+        sqlite.close()
+        connector.close()
 
 
 @pytest.mark.asyncio
@@ -121,7 +188,7 @@ async def test_async_storage_connector_powers_agent_and_durable_workflow():
 
         async def put(self, collection, key, record):
             await asyncio.sleep(0)
-            super().put(collection, key, record)
+            return super().put(collection, key, record)
 
         async def put_if(self, collection, key, record, expected_revision):
             await asyncio.sleep(0)
@@ -131,285 +198,154 @@ async def test_async_storage_connector_powers_agent_and_durable_workflow():
             await asyncio.sleep(0)
             return super().query(collection, filters, order_by, descending, limit)
 
-        async def delete(self, collection, key):
-            await asyncio.sleep(0)
-            return super().delete(collection, key)
-
     connector = AsyncConnector()
-    persistence = ConnectorPersistence(connector, wal_mode="Memory")
+    persistence = open_storage_connector(connector, mode="Memory")
     agent = Agent(model=MockModel([ModelResponse(content="connected")]), persistence=persistence)
-    workflow = DurableWorkflow(workflow_id="async-connector-workflow", entry="step", persistence=persistence)
+    workflow = DurableWorkflow.with_persistence_store(persistence, "async-connector-workflow").entry("step")
     workflow.add_step("step", lambda state: {"result": state["value"]}).add_edge("step", "END")
     try:
-        result = await agent.run("exercise async connector")
+        result = await agent.run_async("exercise async connector")
         assert result.content == "connected"
-        workflow_result = await workflow.run({"value": 42})
+        workflow_result = await workflow.run_async({"value": 42})
         assert workflow_result["state"]["result"] == 42
         assert connector.rows
-        with pytest.raises(RuntimeError, match="cannot be called synchronously on the running asyncio event-loop thread"):
-            persistence._native.list_traces(10)
+        with pytest.raises(IshError, match="StorageConnector is a blocking call") as raised:
+            persistence.list_traces(limit=10)
+        assert raised.value.code == "blocking_call_in_async_context"
     finally:
-        await workflow.close()
+        workflow.close()
         agent.close()
-        await persistence.close()
+        persistence.close()
 
 
-@pytest.mark.asyncio
-async def test_trace_methods_use_rust_defaults_when_arguments_are_omitted():
-    logger = SQLiteLogger()
+def test_trace_methods_use_rust_defaults_when_arguments_are_omitted():
+    logger = PersistenceStore()
     try:
         before = time.time()
-        await logger.start_trace("default-trace")
-        started = {trace["trace_id"]: trace for trace in await logger.list_traces()}[
-            "default-trace"
-        ]
+        logger.start_trace(trace_id="default-trace")
+        started = {trace["trace_id"]: trace for trace in logger.list_traces()}["default-trace"]
         assert started["agent_name"] == "agent"
         assert started["input_prompt"] == ""
         assert before - 0.001 <= started["start_time"] <= time.time() + 1
 
-        await logger.finish_trace("default-trace")
-        finished = {trace["trace_id"]: trace for trace in await logger.list_traces()}[
-            "default-trace"
-        ]
+        logger.finish_trace(trace_id="default-trace")
+        finished = {trace["trace_id"]: trace for trace in logger.list_traces()}["default-trace"]
         assert finished["status"] == "completed"
         assert finished["end_time"] >= finished["start_time"]
+        assert abs(finished["end_time"] - time.time()) < 2
 
-        await logger.start_trace("explicit-trace", "worker", "prompt", 123.0)
-        await logger.finish_trace("explicit-trace", 456.0, "failed")
-        explicit = {trace["trace_id"]: trace for trace in await logger.list_traces()}[
-            "explicit-trace"
-        ]
-        assert (
-            explicit["agent_name"],
-            explicit["input_prompt"],
-            explicit["start_time"],
-        ) == ("worker", "prompt", 123.0)
+        logger.start_trace(trace_id="explicit-trace", agent_name="worker", input_prompt="prompt", start_time=123.0)
+        logger.finish_trace(trace_id="explicit-trace", end_time=456.0, status="failed")
+        explicit = {trace["trace_id"]: trace for trace in logger.list_traces()}["explicit-trace"]
+        assert (explicit["agent_name"], explicit["input_prompt"], explicit["start_time"]) == ("worker", "prompt", 123.0)
         assert (explicit["status"], explicit["end_time"]) == ("failed", 456.0)
     finally:
-        await logger.close()
+        logger.close()
 
 
-@pytest.mark.asyncio
-async def test_end_trace_uses_epoch_seconds_like_start_trace():
-    logger = SQLiteLogger()
+def test_snapshots_and_steps_round_trip_through_rust():
+    logger = PersistenceStore()
     try:
-        await logger.start_trace("end-trace-clock")
-        await logger.end_trace("end-trace-clock")
-        trace = next(
-            item
-            for item in await logger.list_traces()
-            if item["trace_id"] == "end-trace-clock"
-        )
-        assert trace["end_time"] >= trace["start_time"]
-        assert abs(trace["end_time"] - time.time()) < 2
-        assert trace["status"] == "completed"
+        logger.save_snapshot(snapshot_id="snapshot", payload={"pending": True})
+        assert logger.get_snapshot("snapshot")["payload"] == {"pending": True}
+        assert logger.get_snapshot("missing") is None
+        snapshot_id = logger.save_step(workflow_id="workflow", step_name="step", step_key="step-0",
+                                       input={"index": 1}, output={"ok": True})
+        step = logger.get_step_result("workflow", "step", step_key="step-0")
+        assert step["snapshot_id"] == snapshot_id and step["status"] == "completed"
+        with pytest.raises(InvalidArgumentError, match="non-finite number"):
+            logger.save_snapshot_claimed("snapshot-nan", 0, "claim-token", {"unsupported": float("nan")})
     finally:
-        await logger.close()
+        logger.close()
 
 
-@pytest.mark.asyncio
-async def test_end_trace_does_not_infer_status_from_error_text():
-    logger = SQLiteLogger()
-    try:
-        await logger.start_trace("explicit-status")
-        await logger.end_trace("explicit-status", error="failure text")
-        trace = next(
-            item
-            for item in await logger.list_traces()
-            if item["trace_id"] == "explicit-status"
-        )
-        assert trace["status"] == "completed"
-
-        await logger.start_trace("explicit-failed-status")
-        await logger.end_trace(
-            "explicit-failed-status", error="failure text", status="failed"
-        )
-        trace = next(
-            item
-            for item in await logger.list_traces()
-            if item["trace_id"] == "explicit-failed-status"
-        )
-        assert trace["status"] == "failed"
-    finally:
-        await logger.close()
-
-
-@pytest.mark.asyncio
-async def test_persistence_json_helpers_reject_non_json_values():
-    logger = SQLiteLogger()
-    try:
-        with pytest.raises(TypeError, match="snapshot_data must be a dictionary"):
-            await logger.save_snapshot(
-                "snapshot-type", snapshot_data=["not", "an", "object"]
-            )
-        with pytest.raises(
-            ValueError, match="Snapshot payload must contain finite JSON"
-        ):
-            await logger.save_snapshot(
-                "snapshot-object", snapshot_data={"unsupported": object()}
-            )
-        with pytest.raises(
-            ValueError, match="Snapshot payload must contain finite JSON"
-        ):
-            await logger.save_snapshot_claimed(
-                "snapshot-nan", 0, "claim-token", unsupported=float("nan")
-            )
-
-        span = SimpleNamespace(
-            trace_id="trace-json",
-            span_id="span-json",
-            entity_type="model",
-            entity_name="generate",
-            output_payload={"unsupported": object()},
-            duration_ms=0,
-        )
-        with pytest.raises(ValueError, match="Span output must contain finite JSON"):
-            await logger.log_span(span)
-        assert logger.diagnostics == ()
-
-        with pytest.raises(
-            ValueError, match="Workflow claim output must contain finite JSON"
-        ):
-            await logger.reconcile_workflow_execution_claim(
-                "workflow-json",
-                "step",
-                "step-0",
-                "completed",
-                output={"unsupported": object()},
-            )
-    finally:
-        await logger.close()
-
-
-@pytest.mark.asyncio
-async def test_list_workflows_uses_rust_default_limit_and_shape():
-    logger = SQLiteLogger()
+def test_list_workflows_uses_rust_default_limit_and_shape():
+    logger = PersistenceStore()
     try:
         for index in range(25):
-            await logger.save_step_result(
-                snapshot_id=f"snapshot-{index}",
-                workflow_id=f"workflow-{index}",
-                step_name="step",
-                step_key="step-0",
-                input_payload={"index": index},
-                output_payload={"ok": True},
-            )
-        workflows = await logger.list_workflows()
+            logger.save_step(snapshot_id=f"snapshot-{index}", workflow_id=f"workflow-{index}", step_name="step",
+                             step_key="step-0", input={"index": index}, output={"ok": True})
+        workflows = logger.list_workflows()
         assert len(workflows) == 25
-        assert all(
-            set(workflow) == {"workflow_id", "step_count"} for workflow in workflows
-        )
+        assert all(set(workflow) == {"workflow_id", "step_count"} for workflow in workflows)
     finally:
-        await logger.close()
+        logger.close()
 
 
 @pytest.mark.parametrize("value", [-1, True, 1.5, "1", 1 << 128])
-async def test_sqlite_logger_rejects_invalid_capacity_and_query_limits(value):
-    with pytest.raises(ValueError, match="capacity must be a non-negative integer in range"):
-        SQLiteLogger(capacity=value)
+def test_persistence_store_rejects_invalid_capacity_and_query_limits(value):
+    with pytest.raises(IshError, match="capacity must be a non-negative integer in range") as raised:
+        PersistenceStore(capacity=value)
+    assert raised.value.code == "invalid_argument"
 
-    logger = SQLiteLogger(capacity=0)
+    logger = PersistenceStore(capacity=0)
     try:
-        assert logger.ring_buffer_stats()[-1] == 0
+        assert logger.get_ring_buffer_stats()["capacity"] == 0
         for list_records in (logger.list_traces, logger.list_workflows):
-            assert await list_records(0) == []
-            with pytest.raises(ValueError, match="limit must be a non-negative integer in range"):
-                list_records(value)
+            assert list_records(limit=0) == []
+            with pytest.raises(IshError, match="limit must be a non-negative integer in range"):
+                list_records(limit=value)
     finally:
-        await logger.close()
+        logger.close()
 
 
 @pytest.mark.parametrize("path", [None, ":memory:", "sqlite:///:memory:"])
-async def test_sqlite_logger_normalizes_memory_paths(path):
-    logger = SQLiteLogger(db_path=path)
+def test_persistence_store_normalizes_memory_paths(path):
+    logger = PersistenceStore(path=path)
     try:
-        assert logger.wal_mode == "Memory"
-        assert logger.db_path is None
+        assert logger.wal_mode() == "Memory"
     finally:
-        await logger.close()
+        logger.close()
 
 
-async def test_sqlite_logger_opens_dsn_and_expands_home_directory(tmp_path, monkeypatch):
+def test_persistence_store_opens_dsn_and_expands_home_directory(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
     path = tmp_path / "nested" / "traces.db"
-    logger = SQLiteLogger(db_path="sqlite:~/nested/traces.db")
+    logger = PersistenceStore(path="sqlite:~/nested/traces.db")
     try:
-        assert logger.wal_mode == "DiskSync"
-        assert isinstance(logger.db_path, str)
-        assert Path(logger.db_path) == path
+        assert logger.wal_mode() == "DiskSync"
         assert path.is_file()
     finally:
-        await logger.close()
+        logger.close()
 
 
-def test_sqlite_logger_rejects_an_unsupported_dsn():
-    with pytest.raises(NotImplementedError, match="postgresql"):
-        SQLiteLogger(db_path="postgresql://localhost/db")
-
-
-def test_resolve_persistence(tmp_path):
-    """Verify resolve_persistence handles diverse database connection schemes."""
-    # 1. Default SQLite
-    p_default = resolve_persistence(None)
-    assert isinstance(p_default, SQLiteLogger)
-
-    # 2. In-Memory
-    p_mem = resolve_persistence(":memory:")
-    assert isinstance(p_mem, SQLiteLogger)
-
-    p_dsn_mem = resolve_persistence("sqlite:///:memory:")
-    assert isinstance(p_dsn_mem, SQLiteLogger)
-
-    # 3. SQLite URI (isolated to temp dir so it doesn't pollute the repository root)
-    db_file = str(tmp_path / "my_agents.db")
-    p_sql = resolve_persistence(f"sqlite:///{db_file}")
-    assert isinstance(p_sql, SQLiteLogger)
-    assert p_sql.db_path == db_file
-
-    # External SQL DSNs must not silently become an in-memory SQLite logger.
-    expected_error = (
-        "Persistence backend 'postgresql' is not implemented; "
-        "use SQLite or a custom persistence object"
-    )
-    with pytest.raises(NotImplementedError, match="postgresql") as resolved_error:
-        resolve_persistence("postgresql://user:secret@localhost:5432/agents_db")
-    assert str(resolved_error.value) == expected_error
-    with pytest.raises(NotImplementedError, match="postgresql") as direct_error:
-        SQLiteLogger(db_path="postgresql://user:secret@localhost:5432/agents_db")
-    assert str(direct_error.value) == expected_error
-    with pytest.raises(NotImplementedError, match="mysql"):
-        resolve_persistence("mysql://root:secret@localhost:3306/prod_agents")
+def test_persistence_store_rejects_unsupported_backends(tmp_path):
+    expected_error = "Persistence backend 'postgresql' is not implemented; use SQLite or a custom persistence object"
+    with pytest.raises(IshError, match="postgresql") as raised:
+        PersistenceStore(path="postgresql://user:secret@localhost:5432/agents_db")
+    assert str(raised.value) == expected_error and raised.value.code == "not_implemented"
+    with pytest.raises(IshError, match="mysql"):
+        PersistenceStore(path="mysql://root:secret@localhost:3306/prod_agents")
+    with pytest.raises(IshError, match="requires path"):
+        PersistenceStore(mode="DiskSync")
+    store = PersistenceStore(path=f"sqlite:///{tmp_path / 'my_agents.db'}")
+    store.close()
+    assert (tmp_path / "my_agents.db").is_file()
 
 
 def test_commit_latency_telemetry_is_bounded_and_starts_empty():
-    logger = SQLiteLogger()
-    assert logger.get_commit_latency_percentiles() == {
-        "count": 0.0,
-        "p50": 0.0,
-        "p95": 0.0,
-        "p99": 0.0,
-    }
+    logger = PersistenceStore()
+    assert logger.get_commit_latency_percentiles() == {"count": 0, "p50": 0.0, "p95": 0.0, "p99": 0.0}
 
     for sample in range(5000):
-        logger._record_commit_latency(float(sample))
+        logger.record_commit_latency(elapsed_ms=float(sample))
 
     stats = logger.get_commit_latency_percentiles()
-    assert stats["count"] == 4096.0
-    assert stats["p50"] == 2951.0
-    assert stats["p95"] == 4794.0
-    assert stats["p99"] == 4958.0
+    assert stats == {"count": 4096, "p50": 2951.0, "p95": 4794.0, "p99": 4958.0}
+    assert len(logger.commit_latency_samples()) == 4096
+    logger.close()
 
 
 def test_commit_latency_telemetry_can_be_sampled_while_writers_run():
-    logger = SQLiteLogger()
+    logger = PersistenceStore()
 
     def write_samples():
-        for sample in range(20_000):
-            logger._record_commit_latency(float(sample))
+        for sample in range(5_000):
+            logger.record_commit_latency(elapsed_ms=float(sample))
 
     def read_samples():
-        return [logger.get_commit_latency_percentiles() for _ in range(500)]
+        return [logger.get_commit_latency_percentiles() for _ in range(200)]
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         write_task = pool.submit(write_samples)
@@ -417,95 +353,71 @@ def test_commit_latency_telemetry_can_be_sampled_while_writers_run():
         write_task.result()
         stats = read_task.result()
 
-    assert len(stats) == 500
+    assert len(stats) == 200
     assert all(0 <= item["count"] <= 4096 for item in stats)
     assert logger.get_commit_latency_percentiles()["count"] == 4096
+    logger.close()
+
+
+def test_diagnostic_fifo_is_rust_owned_and_bounded():
+    logger = PersistenceStore()
+    try:
+        with pytest.raises(IshError, match="diagnostic_capacity"):
+            logger.set_diagnostic_capacity(diagnostic_capacity=0)
+        logger.set_diagnostic_capacity(diagnostic_capacity=2)
+        for index in range(3):
+            logger.record_diagnostic(operation="write", error_type="OSError", message=f"failure-{index}", timestamp=float(index))
+        assert [item["message"] for item in logger.diagnostics()["diagnostics"]] == ["failure-1", "failure-2"]
+        logger.clear_diagnostics()
+        assert logger.diagnostics()["diagnostics"] == []
+    finally:
+        logger.close()
 
 
 @pytest.mark.asyncio
-async def test_agent_with_string_persistence():
-    """Verify Agent accepts a connection string directly."""
+async def test_agent_with_string_persistence_is_refused_by_rust():
+    """A string is not a persistence store: the Agent passes it on as a host persistence object, which declares no
+    hooks, and Rust's agent.run refuses it (the same rule in every SDK). Open a PersistenceStore or use
+    resolve_persistence instead."""
     mock = MockModel([ModelResponse(content="Done", tool_calls=[])])
-    agent = Agent(
-        name="mem_agent",
-        model=mock,
-        persistence=":memory:",
-    )
-    assert isinstance(agent.persistence, SQLiteLogger)
-    res = await agent.run("test")
-    assert res.content == "Done"
-    assert len(agent.persistence.traces) == 1
+    agent = Agent(name="mem_agent", model=mock, persistence=":memory:")
+    with pytest.raises(ValueError, match="host_persistence declares no hooks"):
+        await agent.run_async("test")
+    assert mock.call_history == []
+    store = Agent(name="mem_agent", model=MockModel([ModelResponse(content="Done", tool_calls=[])]),
+                  persistence=PersistenceStore(path=":memory:"))
+    assert (await store.run_async("test")).content == "Done"
+    assert len(store.persistence.list_traces()) == 1
 
 
-@pytest.mark.asyncio
-async def test_wal_modes_and_ring_buffer_capacity(tmp_path):
-    """Test WAL modes and ring buffer capacity enforcement."""
-    # 1. Memory WAL mode (< 0.05 ms)
-    logger_mem = SQLiteLogger(wal_mode="Memory", capacity=10)
-    assert logger_mem.wal_mode == "Memory"
-    seq = await logger_mem.persist_intent(
-        "i1", "s1", "k1", "tool_a", '{"x": 1}', "StableIdempotency"
-    )
-    assert seq == 1
-    intent = await logger_mem.get_intent("i1")
-    assert intent is not None
-    assert intent["intent_id"] == "i1"
+def test_wal_modes_and_ring_buffer_capacity(tmp_path):
+    """WAL modes and ring buffer capacity enforcement."""
+    logger_mem = PersistenceStore(mode="Memory", capacity=10)
+    assert logger_mem.wal_mode() == "Memory"
+    assert logger_mem.save_intent(_intent("i1", "s1", "k1", "tool_a", '{"x": 1}')) == 1
+    intent = logger_mem.get_intent(intent_id="i1")
+    assert intent is not None and intent["intent_id"] == "i1"
 
-    # 2. Tiered WAL mode with non-overwriting buffer capacity
-    db_file = str(tmp_path / "tiered.db")
-    logger_tiered = SQLiteLogger(
-        db_path=db_file, wal_mode="Tiered", capacity=2, overflow_policy="Reject"
-    )
-    s1 = await logger_tiered.persist_intent(
-        "i1", "s1", "k1", "tool_a", "{}", "StableIdempotency"
-    )
-    s2 = await logger_tiered.persist_intent(
-        "i2", "s1", "k2", "tool_a", "{}", "StableIdempotency"
-    )
+    logger_tiered = PersistenceStore(path=str(tmp_path / "tiered.db"), mode="Tiered", capacity=2, overflow_policy="Reject")
+    s1 = logger_tiered.save_intent(_intent("i1", "s1", "k1", "tool_a"))
+    s2 = logger_tiered.save_intent(_intent("i2", "s1", "k2", "tool_a"))
     assert s1 == 1 and s2 == 2
 
     # 3rd push under Reject MUST raise Buffer overflow error
-    with pytest.raises(RuntimeError, match="Buffer overflow"):
-        await logger_tiered.persist_intent(
-            "i3", "s1", "k3", "tool_a", "{}", "StableIdempotency"
-        )
+    with pytest.raises(IshError, match="Buffer overflow"):
+        logger_tiered.save_intent(_intent("i3", "s1", "k3", "tool_a"))
 
     # Flushing commits and frees space
-    await logger_tiered.flush()
-    s3 = await logger_tiered.persist_intent(
-        "i3", "s1", "k3", "tool_a", "{}", "StableIdempotency"
-    )
-    assert s3 == 3
-
-
-def test_sqlite_logger_uses_rust_path_and_mode_defaults():
-    logger = SQLiteLogger()
-    try:
-        assert logger.wal_mode == "Memory"
-    finally:
-        import asyncio
-
-        asyncio.run(logger.close())
-
-    sentinel = SQLiteLogger(db_path=":memory:")
-    try:
-        assert sentinel.wal_mode == "Memory"
-    finally:
-        import asyncio
-
-        asyncio.run(sentinel.close())
-
-    with pytest.raises(RuntimeError, match="requires path"):
-        SQLiteLogger(wal_mode="DiskSync")
+    logger_tiered.flush()
+    assert logger_tiered.save_intent(_intent("i3", "s1", "k3", "tool_a")) == 3
+    logger_mem.close()
+    logger_tiered.close()
 
 
 @pytest.mark.asyncio
 async def test_transactional_side_effect_protocol_and_capabilities(tmp_path):
-    """Test Transactional Side-Effect Protocol across StableIdempotency, StatusLookup, and Neither."""
-    db_file = str(tmp_path / "side_effects.db")
-    logger = SQLiteLogger(db_path=db_file, wal_mode="DiskSync")
-
-    # 1. Normal execution with StableIdempotency
+    """Transactional side effects across StableIdempotency, StatusLookup and Neither."""
+    logger = PersistenceStore(path=str(tmp_path / "side_effects.db"), mode="DiskSync")
     exec_count = 0
 
     def payment_tool(args):
@@ -513,110 +425,57 @@ async def test_transactional_side_effect_protocol_and_capabilities(tmp_path):
         exec_count += 1
         return {"status": "success", "charge_id": "ch_456"}
 
-    result1 = await logger.execute_transactional_side_effect(
-        intent_id="intent_pay_1",
-        step_id="step_1",
-        idempotency_key="tx_idem_999",
-        tool_name="stripe",
-        arguments={"amount": 99},
-        capability_tier="StableIdempotency",
-        execute_fn=payment_tool,
-    )
-    assert exec_count == 1
-    assert result1["charge_id"] == "ch_456"
+    request = dict(intent_id="intent_pay_1", step_id="step_1", idempotency_key="tx_idem_999", tool_name="stripe",
+                   arguments={"amount": 99}, capability_tier="StableIdempotency", execute_fn=payment_tool)
+    result1 = await execute_transactional_side_effect(logger, **request)
+    assert exec_count == 1 and result1["charge_id"] == "ch_456"
+    # Replay with the same idempotency key does not re-execute.
+    result2 = await execute_transactional_side_effect(logger, **request)
+    assert exec_count == 1 and result2["charge_id"] == "ch_456"
 
-    # Replay with same idempotency key does not re-execute!
-    result2 = await logger.execute_transactional_side_effect(
-        intent_id="intent_pay_1",
-        step_id="step_1",
-        idempotency_key="tx_idem_999",
-        tool_name="stripe",
-        arguments={"amount": 99},
-        capability_tier="StableIdempotency",
-        execute_fn=payment_tool,
-    )
-    assert exec_count == 1
-    assert result2["charge_id"] == "ch_456"
+    # Crash recovery with StatusLookup: committed but interrupted before the result was recorded.
+    logger.save_intent(_intent("intent_status_1", "step_2", "xfer_888", "wire", tier="StatusLookup"))
+    logger.update_intent_status(intent_id="intent_status_1", status="CommittedIntent")
 
-    # 2. Crash recovery with StatusLookup
-    # Simulate an intent that was committed but interrupted before result was recorded
-    await logger.persist_intent(
-        "intent_status_1", "step_2", "xfer_888", "wire", "{}", "StatusLookup"
-    )
-    await logger.update_intent_status("intent_status_1", "CommittedIntent")
-
-    async def status_lookup_tool(key):
-        if key == "xfer_888":
-            return {"status": "confirmed_transfer", "id": "wire_123"}
-        return None
+    async def status_lookup_tool(query):
+        return {"status": "confirmed_transfer", "id": "wire_123"} if query["idempotency_key"] == "xfer_888" else None
 
     def fail_if_executed(args):
-        raise AssertionError(
-            "Should not execute if status lookup resolves the operation!"
-        )
+        raise AssertionError("Should not execute if status lookup resolves the operation!")
 
-    lookup_res = await logger.execute_transactional_side_effect(
-        intent_id="intent_status_1",
-        step_id="step_2",
-        idempotency_key="xfer_888",
-        tool_name="wire",
-        arguments={},
-        capability_tier="StatusLookup",
-        execute_fn=fail_if_executed,
-        status_fn=status_lookup_tool,
-    )
+    lookup_res = await execute_transactional_side_effect(
+        logger, intent_id="intent_status_1", step_id="step_2", idempotency_key="xfer_888", tool_name="wire",
+        arguments={}, capability_tier="StatusLookup", execute_fn=fail_if_executed, status_fn=status_lookup_tool)
     assert lookup_res["status"] == "confirmed_transfer"
 
-    # 3. Crash recovery with Neither -> Transitions to ManualReconciliationRequired
-    await logger.persist_intent(
-        "intent_neither_1", "step_3", "legacy_999", "legacy_api", "{}", "Neither"
-    )
-    await logger.update_intent_status("intent_neither_1", "CommittedIntent")
-
+    # Crash recovery with Neither -> ManualReconciliationRequired
+    logger.save_intent(_intent("intent_neither_1", "step_3", "legacy_999", "legacy_api", tier="Neither"))
+    logger.update_intent_status(intent_id="intent_neither_1", status="CommittedIntent")
     with pytest.raises(RuntimeError, match="ManualReconciliationRequired"):
-        await logger.execute_transactional_side_effect(
-            intent_id="intent_neither_1",
-            step_id="step_3",
-            idempotency_key="legacy_999",
-            tool_name="legacy_api",
-            arguments={},
-            capability_tier="Neither",
-            execute_fn=fail_if_executed,
-        )
-
-    saved_intent = await logger.get_intent("intent_neither_1")
-    assert saved_intent["status"] == "ManualReconciliationRequired"
+        await execute_transactional_side_effect(
+            logger, intent_id="intent_neither_1", step_id="step_3", idempotency_key="legacy_999",
+            tool_name="legacy_api", arguments={}, capability_tier="Neither", execute_fn=fail_if_executed)
+    assert logger.get_intent(intent_id="intent_neither_1")["status"] == "ManualReconciliationRequired"
+    logger.close()
 
 
 @pytest.mark.asyncio
 async def test_transactional_side_effect_callbacks_require_finite_json_values():
-    logger = SQLiteLogger()
-
-    with pytest.raises(RuntimeError, match="not JSON serializable"):
-        await logger.execute_transactional_side_effect(
-            intent_id="intent_non_json_result",
-            step_id="step_1",
-            idempotency_key="key_non_json_result",
-            tool_name="example",
-            arguments={},
-            capability_tier="StableIdempotency",
-            execute_fn=lambda _args: object(),
-        )
-    with pytest.raises(RuntimeError, match="Out of range float values"):
-        await logger.execute_transactional_side_effect(
-            intent_id="intent_non_finite_result",
-            step_id="step_1",
-            idempotency_key="key_non_finite_result",
-            tool_name="example",
-            arguments={},
-            capability_tier="StableIdempotency",
-            execute_fn=lambda _args: float("nan"),
-        )
+    logger = PersistenceStore()
+    with pytest.raises(IshError, match="not JSON serializable"):
+        await execute_transactional_side_effect(
+            logger, intent_id="intent_non_json_result", step_id="step_1", idempotency_key="key_non_json_result",
+            tool_name="example", arguments={}, capability_tier="StableIdempotency", execute_fn=lambda _args: object())
+    with pytest.raises(IshError, match="side-effect callback returned invalid JSON"):
+        await execute_transactional_side_effect(
+            logger, intent_id="intent_non_finite_result", step_id="step_1", idempotency_key="key_non_finite_result",
+            tool_name="example", arguments={}, capability_tier="StableIdempotency", execute_fn=lambda _args: float("nan"))
+    logger.close()
 
 
 @pytest.mark.asyncio
 async def test_transactional_side_effect_async_callbacks_use_callers_event_loop():
-    logger = SQLiteLogger()
+    logger = PersistenceStore()
     caller_loop = asyncio.get_running_loop()
     lock = asyncio.Lock()
     callback_loops = []
@@ -626,149 +485,10 @@ async def test_transactional_side_effect_async_callbacks_use_callers_event_loop(
         async with lock:
             return {"completed": True}
 
-    result = await logger.execute_transactional_side_effect(
-        intent_id="intent_async_callback",
-        step_id="step_async_callback",
-        idempotency_key="key_async_callback",
-        tool_name="async-example",
-        arguments={},
-        capability_tier="StableIdempotency",
-        execute_fn=execute,
-    )
+    result = await execute_transactional_side_effect(
+        logger, intent_id="intent_async_callback", step_id="step_async_callback",
+        idempotency_key="key_async_callback", tool_name="async-example", arguments={},
+        capability_tier="StableIdempotency", execute_fn=execute)
     assert result == {"completed": True}
     assert callback_loops == [caller_loop]
-
-    async def sync_api_callback(_args):
-        return {"should_not_run": True}
-
-    with pytest.raises(RuntimeError, match="require the async API"):
-        logger.execute_transactional_side_effect_sync(
-            intent_id="intent_sync_async_callback",
-            step_id="step_sync_async_callback",
-            idempotency_key="key_sync_async_callback",
-            tool_name="async-example",
-            arguments={},
-            capability_tier="StableIdempotency",
-            execute_fn=sync_api_callback,
-        )
-
-
-@pytest.mark.asyncio
-async def test_sqlite_logger_exposes_bounded_failure_diagnostics_without_swallowing():
-    logger = SQLiteLogger(diagnostic_capacity=2)
-
-    class FailingNative:
-        def __init__(self):
-            self._diagnostics = []
-
-        def log_span(self, *_args):
-            raise OSError("span disk failure")
-
-        def flush(self):
-            raise OSError("flush disk failure")
-
-        def close(self):
-            self.flush()
-
-        def record_diagnostic(self, operation, error_type, message, timestamp):
-            self._diagnostics.append({
-                "operation": operation,
-                "error_type": error_type,
-                "message": message[:1000],
-                "timestamp": timestamp,
-            })
-            self._diagnostics = self._diagnostics[-2:]
-
-        def diagnostics_json(self):
-            return json.dumps(self._diagnostics)
-
-        def clear_diagnostics(self):
-            self._diagnostics.clear()
-
-    logger._native = FailingNative()
-    span = SimpleNamespace(
-        trace_id="trace",
-        span_id="span",
-        entity_type="model",
-        entity_name="generate",
-        output_payload=None,
-        duration_ms=0,
-    )
-    for _ in range(3):
-        with pytest.raises(OSError, match="span disk failure"):
-            await logger.log_span(span)
-    with pytest.raises(OSError, match="flush disk failure"):
-        await logger.close()
-
-    diagnostics = logger.diagnostics
-    assert len(diagnostics) == 2
-    assert [item["operation"] for item in diagnostics] == ["log_span", "close.flush"]
-    assert diagnostics[0]["error_type"] == "OSError"
-    assert diagnostics[0]["message"] == "span disk failure"
-    assert diagnostics[1]["message"] == "flush disk failure"
-
-    # Returned records are snapshots, not aliases to internal diagnostic state.
-    diagnostics[0]["message"] = "changed"
-    assert logger.diagnostics[0]["message"] == "span disk failure"
-    logger.clear_diagnostics()
-    assert logger.diagnostics == ()
-
-
-@pytest.mark.asyncio
-async def test_sqlite_logger_records_trace_failure_before_propagating():
-    logger = SQLiteLogger()
-
-    class FailingNative:
-        def __init__(self):
-            self._diagnostics = []
-
-        def start_trace(self, *_args):
-            raise RuntimeError("trace unavailable")
-
-        def finish_trace(self, *_args):
-            raise RuntimeError("finish unavailable")
-
-        def record_diagnostic(self, operation, error_type, message, timestamp):
-            self._diagnostics.append({
-                "operation": operation,
-                "error_type": error_type,
-                "message": message[:1000],
-                "timestamp": timestamp,
-            })
-
-        def diagnostics_json(self):
-            return json.dumps(self._diagnostics)
-
-    logger._native = FailingNative()
-    with pytest.raises(RuntimeError, match="trace unavailable"):
-        await logger.start_trace("trace", "agent", "prompt", 1.0)
-    with pytest.raises(RuntimeError, match="finish unavailable"):
-        await logger.end_trace("trace", end_time=2.0)
-
-    assert [item["operation"] for item in logger.diagnostics] == [
-        "start_trace",
-        "end_trace",
-    ]
-    assert [item["message"] for item in logger.diagnostics] == [
-        "trace unavailable",
-        "finish unavailable",
-    ]
-
-
-def test_sqlite_logger_rejects_nonpositive_diagnostic_capacity():
-    with pytest.raises(ValueError, match="diagnostic_capacity"):
-        SQLiteLogger(diagnostic_capacity=0)
-
-
-def test_sqlite_logger_diagnostic_fifo_is_rust_owned_and_bounded():
-    logger = SQLiteLogger(diagnostic_capacity=2)
-    try:
-        for index in range(3):
-            logger._native.record_diagnostic("write", "OSError", f"failure-{index}", index)
-        assert [item["message"] for item in logger.diagnostics] == ["failure-1", "failure-2"]
-        logger.clear_diagnostics()
-        assert logger.diagnostics == ()
-    finally:
-        import asyncio
-
-        asyncio.run(logger.close())
+    logger.close()

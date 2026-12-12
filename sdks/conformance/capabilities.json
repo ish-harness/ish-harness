@@ -11,26 +11,35 @@
   "behavioral_authority": "Rust runtime and C ABI; SDKs are adapters",
   "scope_rule": "Portable contract rows must pass the same differential fixture in all six SDKs (Rust, Python, TypeScript, C#, Java, and Go). Host extensions and transport boundaries are documented separately and are not silently treated as portable parity.",
   "abi_inventory": {
-    "abi_version": "1.100",
-    "operation_count": 372,
+    "abi_version": "1.118",
+    "operation_count": 461,
     "operation_manifest": [
       "a2a.clear",
       "a2a.create",
       "a2a.endpoint.register",
       "a2a.endpoint.unregister",
       "a2a.history",
+      "a2a.limits",
       "a2a.message.append",
       "a2a.message.create",
       "a2a.message.route",
+      "a2a.message.send",
+      "a2a.stats",
       "abi.schema",
       "abi.validate",
       "acp.complete_turn",
       "acp.create",
       "acp.handle_rpc",
+      "acp.serve_rpc",
       "acp.session_status",
+      "agent.host_runner.prepare",
+      "agent.options.validate",
       "agent.request.plan",
       "agent.resume.plan",
       "agent.run",
+      "agent.stream.close",
+      "agent.stream.next",
+      "agent.stream.open",
       "agents_md.append",
       "agents_md.append_pitfall",
       "agents_md.create",
@@ -41,14 +50,31 @@
       "agui.stream.create",
       "agui.stream.emit",
       "agui.stream.receive",
+      "approval.actions.index",
+      "approval.actions.validate",
       "approval.resume.begin",
       "approval.resume.finish",
       "approval.resume.history",
       "approval.resume.inspect",
       "approval.resume.persist_reapproval",
       "approval.resume.save_progress",
+      "approval.resume.session.begin",
+      "approval.resume.session.finish",
+      "approval.resume.session.inspect",
+      "approval.resume.session.save_progress",
+      "approval.resume.session.settle",
+      "approval.resume.session.state",
       "approval.resume.settle",
       "approval.snapshot.prepare",
+      "async_fleet.cancel",
+      "async_fleet.close",
+      "async_fleet.drain",
+      "async_fleet.get",
+      "async_fleet.launch",
+      "async_fleet.list",
+      "async_fleet.register_subagent",
+      "async_fleet.tool_action",
+      "async_fleet.tool_definitions",
       "async_job.format",
       "async_job.tool_definitions",
       "async_jobs.callback_result",
@@ -110,6 +136,9 @@
       "context.set",
       "context.storage.create",
       "context.tool_action",
+      "control_plane.start",
+      "control_plane.status",
+      "control_plane.stop",
       "crypto.info",
       "crypto.sha256",
       "cycle_detector.before_tool",
@@ -119,12 +148,15 @@
       "cycle_detector.record_event",
       "data.blob.cache_stats",
       "data.blob.clear",
+      "data.blob.clear_cache",
       "data.blob.contains",
       "data.blob.create",
       "data.blob.delete",
       "data.blob.get",
+      "data.blob.len",
       "data.blob.metadata",
       "data.blob.path",
+      "data.blob.purge",
       "data.blob.store",
       "data.object.clear",
       "data.object.contains",
@@ -136,9 +168,14 @@
       "data.object.store",
       "data_policy.check",
       "data_policy.create",
+      "data_policy.describe",
+      "data_policy.engine.check",
+      "data_policy.engine.sanitize",
+      "data_policy.engine.unmask",
       "data_policy.normalize_callback_result",
       "data_policy.payload_length",
       "data_policy.sanitize",
+      "data_policy.sanitize_nested",
       "document_index.compare",
       "document_index.create",
       "document_index.inspect",
@@ -202,8 +239,13 @@
       "events.tool_action",
       "events.unsubscribe",
       "guardrail.check",
+      "guardrail.check_all",
       "guardrail.create",
       "handle.close",
+      "host.blocking_call_in_async_context",
+      "http_server.address",
+      "http_server.start",
+      "http_server.stop",
       "id.generate",
       "mcp.client.catalog",
       "mcp.client.catalog_continue",
@@ -218,9 +260,20 @@
       "mcp.server.complete_tool",
       "mcp.server.dispatch",
       "mcp.server.error",
+      "mcp.server.handle",
+      "mcp.server.serve_stdio",
+      "mcp.transport.agent_tools",
       "mcp.transport.call",
+      "mcp.transport.call_tool",
       "mcp.transport.close",
+      "mcp.transport.get_prompt",
+      "mcp.transport.list_prompts",
+      "mcp.transport.list_resources",
+      "mcp.transport.list_tools",
       "mcp.transport.notify",
+      "mcp.transport.read_resource",
+      "mcp.transport.request",
+      "mcp.transport.start",
       "mcp.transport.start_http",
       "mcp.transport.start_stdio",
       "memory.agent_tools",
@@ -232,38 +285,50 @@
       "memory.search",
       "memory.store",
       "metrics.create",
+      "metrics.observer",
       "metrics.on_lifecycle",
       "metrics.record_call",
       "metrics.record_error",
       "metrics.snapshot",
       "model.cacheable_text",
       "model.cascade.normalize",
+      "model.config",
       "model.decide",
+      "model.generate",
       "model.provider.normalize",
+      "model.provider.resolve",
       "model.supports_temperature",
       "otel.build_span",
       "otel.export_payload",
       "otel.exporter.create",
+      "otel.exporter.describe",
+      "otel.exporter.observer",
       "otel.exporter.on_lifecycle",
       "otel.exporter.spans",
+      "otel.hex",
       "otel.lifecycle_span",
       "otel.project",
       "otel.resolve_exporter",
+      "output.extract_structured_json",
       "permissions.check",
       "permissions.check_file_tool",
       "permissions.check_tool_call",
       "permissions.create",
+      "permissions.describe",
       "permissions.explain_file_tool",
       "permissions.remove",
       "persistence.await_durable_ack",
       "persistence.create",
       "persistence.flush",
+      "persistence.info",
       "persistence.intent.claim_irreversible",
       "persistence.intent.get",
       "persistence.intent.get_by_key",
       "persistence.intent.save",
       "persistence.intent.update",
+      "persistence.latency_samples",
       "persistence.plan_run_spans",
+      "persistence.resolve",
       "persistence.ring_buffer_stats",
       "persistence.session.get_messages",
       "persistence.session.save_message",
@@ -278,8 +343,10 @@
       "persistence.snapshot.save",
       "persistence.snapshot.save_claimed",
       "persistence.span.list",
+      "persistence.span.list_all",
       "persistence.span.log",
       "persistence.step.get",
+      "persistence.step.result",
       "persistence.step.save",
       "persistence.telemetry",
       "persistence.trace.finish",
@@ -287,14 +354,20 @@
       "persistence.trace.start",
       "persistence.workflow.list",
       "persistence.workflow.steps",
+      "plan.agent_tools",
       "plan.create",
       "plan.markdown",
       "plan.steps",
       "plan.update",
       "prompt.assemble",
       "remote_agent.run",
+      "runner.checkpoint.fingerprint",
       "runner.checkpoint.get",
       "runner.checkpoint.reconcile",
+      "runner.checkpoint.validate_controls",
+      "runner.options.validate",
+      "runner.transcript.after_persisted_prefix",
+      "runner.transcript.new_run_messages",
       "sandbox.assess",
       "sandbox.create",
       "sandbox.delete",
@@ -308,9 +381,11 @@
       "sandbox.process.format",
       "sandbox.process.options",
       "sandbox.read_file",
+      "sandbox.resolve",
       "sandbox.tools",
       "sandbox.wasm.execute",
       "sandbox.write_file",
+      "schema.minify",
       "schema.provider.normalize",
       "scratchpad.create",
       "scratchpad.export",
@@ -319,6 +394,7 @@
       "scratchpad.normalize_entries",
       "scratchpad.set",
       "security.check_domain",
+      "security.find_forged_secret",
       "security.masker.create",
       "security.masker.has",
       "security.masker.info",
@@ -329,8 +405,10 @@
       "security.masker.revoke",
       "security.masker.unmask",
       "security.masker.unmask_nested",
+      "security.masker.unmask_nested_host",
       "security.masker.valid",
       "security.sanitize",
+      "server.configure_webhooks",
       "server.json_body",
       "server.notify_webhook",
       "server.response_plan",
@@ -348,6 +426,7 @@
       "skills.add_search_path",
       "skills.agent_tools",
       "skills.attach_prompt",
+      "skills.bind_tool",
       "skills.create",
       "skills.deactivate",
       "skills.get",
@@ -360,6 +439,7 @@
       "skills.remove",
       "skills.search",
       "sqlite.dsn.parse",
+      "sqlite.path_is_memory",
       "statistics.percentiles",
       "subagent.guard.check",
       "subagent.task.format_report",
@@ -369,9 +449,16 @@
       "subagent.task.virtualization_plan",
       "subagent.task.virtualized_reference",
       "tool.accepts_secret_path",
+      "tool.execution_metadata.normalize",
+      "tool.names.validate",
+      "tool.openai_tool",
+      "tool.operation.request",
+      "tool.operation.result",
+      "tool.schema_from_signature",
       "trace.context.child",
       "trace.context.format",
       "trace.context.parse",
+      "trace.context.parse_headers",
       "web.fetch_page",
       "web.tools",
       "workflow.approve",
@@ -384,10 +471,12 @@
       "workflow.reject",
       "workflow.retry_policy",
       "workflow.run_step",
+      "workflow.step_cache_key",
       "workflow.step_decision",
+      "workflow.step_input_matches",
       "workflow.step_key"
     ],
-    "schema_count": 219
+    "schema_count": 461
   },
   "feature_inventory": [
     {
@@ -406,8 +495,8 @@
         "crates/ish-data-plane/src/protocols/async_jobs.rs",
         "sdks/python/src/ish/primitives/async_delegation.py",
         "sdks/typescript/src/index.ts",
-        "sdks/go/async_delegation_fleet.go",
-        "sdks/csharp/AsyncDelegationFleet.cs",
+        "sdks/go/ish/client_gen.go",
+        "sdks/csharp/ish/Client.g.cs",
         "sdks/java/src/main/java/io/github/ishharness/AsyncDelegationFleet.java"
       ]
     },
@@ -620,8 +709,8 @@
       "scope": "host-specific",
       "source_files": [
         "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
-        "sdks/java/src/test/java/io/github/ishharness/ConformanceRunner.java",
-        "sdks/go/client.go"
+        "sdks/java/conformance/src/io/github/ishharness/conformance/ConformanceRunner.java",
+        "sdks/go/ish/client_gen.go"
       ]
     },
     {
@@ -649,13 +738,13 @@
         "sdks/python/src/ish/primitives/agent.py",
         "sdks/python/src/ish/primitives/runner.py",
         "sdks/typescript/src/index.ts",
-        "sdks/csharp/IshClient.cs",
+        "sdks/csharp/ish/Client.g.cs",
         "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
         "sdks/conformance/runners/python.py",
         "sdks/conformance/runners/typescript.mjs",
-        "sdks/conformance/csharp/Program.cs",
-        "sdks/java/src/test/java/io/github/ishharness/ConformanceRunner.java",
-        "sdks/go/client.go",
+        "sdks/csharp/conformance/Program.cs",
+        "sdks/java/conformance/src/io/github/ishharness/conformance/ConformanceRunner.java",
+        "sdks/go/ish/client_gen.go",
         "sdks/go/cmd/conformance/main.go"
       ],
       "contract_ids": []
@@ -673,9 +762,9 @@
       "source_files": [
         "sdks/python/src/ish/primitives/base.py",
         "sdks/typescript/src/index.ts",
-        "sdks/csharp/IshClient.cs",
+        "sdks/csharp/ish/Client.g.cs",
         "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
-        "sdks/go/client.go"
+        "sdks/go/ish/client_gen.go"
       ]
     },
     {
@@ -691,12 +780,8 @@
       "contract_ids": [],
       "scope": "host-specific",
       "source_files": [
-        "sdks/csharp/AsyncJobStore.cs",
-        "sdks/csharp/IshClient.cs",
-        "sdks/go/client.go",
-        "sdks/go/security_protocols.go",
-        "sdks/java/src/main/java/io/github/ishharness/AsyncJobStore.java",
-        "sdks/java/src/main/java/io/github/ishharness/DataTables.java",
+        "sdks/csharp/ish/Client.g.cs",
+        "sdks/go/ish/client_gen.go",
         "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
         "sdks/python/src/ish/primitives/async_delegation.py",
         "sdks/python/src/ish/primitives/types.py",
@@ -715,9 +800,9 @@
       "source_files": [
         "sdks/python/src/ish/evaluation.py",
         "sdks/typescript/src/index.ts",
-        "sdks/csharp/EvaluationClient.cs",
+        "sdks/csharp/ish/Client.g.cs",
         "sdks/java/src/main/java/io/github/ishharness/EvaluationClient.java",
-        "sdks/go/security_protocols.go"
+        "sdks/go/ish/client_gen.go"
       ]
     },
     {
@@ -732,9 +817,9 @@
       "source_files": [
         "sdks/python/src/ish/events/__init__.py",
         "sdks/typescript/src/index.ts",
-        "sdks/csharp/EventBus.cs",
-        "sdks/java/src/main/java/io/github/ishharness/EventBus.java",
-        "sdks/go/security_protocols.go"
+        "sdks/csharp/ish/Client.g.cs",
+        "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+        "sdks/go/ish/client_gen.go"
       ]
     },
     {
@@ -749,12 +834,12 @@
       "source_files": [
         "crates/ish-caps/src/os_sandbox.rs",
         "crates/ish-core/src/ffi/sandbox_fs.rs",
-        "crates/ish-py/src/sandbox_bindings.rs",
+        "sdks/python/src/ish/_ish_core.py",
         "sdks/python/src/ish/integrations/sandbox.py",
         "sdks/typescript/src/index.ts",
-        "sdks/csharp/Sandbox.cs",
+        "sdks/csharp/ish/Client.g.cs",
         "sdks/java/src/main/java/io/github/ishharness/Sandbox.java",
-        "sdks/go/security_protocols.go"
+        "sdks/go/ish/client_gen.go"
       ]
     },
     {
@@ -773,10 +858,9 @@
         "sdks/python/src/ish/primitives/agent.py",
         "sdks/python/src/ish/primitives/interceptors.py",
         "sdks/typescript/src/index.ts",
-        "sdks/csharp/IshClient.cs",
+        "sdks/csharp/ish/Client.g.cs",
         "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
-        "sdks/go/client.go",
-        "sdks/go/ffi.go"
+        "sdks/go/ish/client_gen.go"
       ]
     },
     {
@@ -784,16 +868,17 @@
       "source": "Host-language metrics API and lifecycle adapter wrap the Rust-owned metrics accumulator; each SDK exposes its host-idiomatic public surface.",
       "differential_status": "covered",
       "cases": [
-        "otel_exporter_preset_resolution"
+        "otel_exporter_preset_resolution",
+        "metrics_interceptor_facade"
       ],
       "contract_ids": [],
       "scope": "host-specific",
       "source_files": [
         "sdks/python/src/ish/primitives/interceptors.py",
+        "sdks/python/src/ish/facades.py",
         "sdks/typescript/src/index.ts",
-        "sdks/csharp/NativeUtilities.cs",
-        "sdks/java/src/main/java/io/github/ishharness/MetricsInterceptor.java",
-        "sdks/go/security_protocols.go"
+        "sdks/csharp/ish/Client.g.cs",
+        "sdks/go/ish/client_gen.go"
       ]
     },
     {
@@ -810,13 +895,13 @@
       "source_files": [
         "sdks/python/src/ish/integrations/models.py",
         "sdks/typescript/src/index.ts",
-        "sdks/csharp/IshClient.cs",
+        "sdks/csharp/ish/Client.g.cs",
         "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
         "sdks/conformance/runners/python.py",
         "sdks/conformance/runners/typescript.mjs",
-        "sdks/conformance/csharp/Program.cs",
-        "sdks/java/src/test/java/io/github/ishharness/ConformanceRunner.java",
-        "sdks/go/client.go",
+        "sdks/csharp/conformance/Program.cs",
+        "sdks/java/conformance/src/io/github/ishharness/conformance/ConformanceRunner.java",
+        "sdks/go/ish/client_gen.go",
         "sdks/go/cmd/conformance/main.go"
       ],
       "contract_ids": []
@@ -826,16 +911,18 @@
       "source": "Host-language lifecycle callback adapters submit lifecycle events to the Rust-owned OTel exporter handle; Rust owns span construction, memory buffering, and OTLP HTTP delivery.",
       "differential_status": "covered",
       "cases": [
-        "otel_exporter_preset_resolution"
+        "otel_exporter_preset_resolution",
+        "otel_interceptor_facade"
       ],
       "contract_ids": [],
       "scope": "host-specific",
       "source_files": [
         "sdks/python/src/ish/primitives/interceptors.py",
+        "sdks/python/src/ish/facades.py",
         "sdks/typescript/src/index.ts",
-        "sdks/csharp/OTelInterceptor.cs",
-        "sdks/java/src/main/java/io/github/ishharness/OTelInterceptor.java",
-        "sdks/go/security_protocols.go",
+        "sdks/csharp/ish/Client.g.cs",
+        "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+        "sdks/go/ish/client_gen.go",
         "crates/ish-core/src/ffi.rs",
         "crates/ish-core/src/ffi/handles.rs"
       ]
@@ -853,9 +940,9 @@
       "source_files": [
         "sdks/python/src/ish/integrations/persistence.py",
         "sdks/typescript/src/index.ts",
-        "sdks/csharp/PersistenceStore.cs",
+        "sdks/csharp/ish/Client.g.cs",
         "sdks/java/src/main/java/io/github/ishharness/PersistenceStore.java",
-        "sdks/go/persistence_workflow.go"
+        "sdks/go/ish/client_gen.go"
       ]
     },
     {
@@ -870,9 +957,9 @@
       "source_files": [
         "sdks/python/src/ish/integrations/persistence.py",
         "sdks/typescript/src/index.ts",
-        "sdks/csharp/PersistenceStore.cs",
+        "sdks/csharp/ish/Client.g.cs",
         "sdks/java/src/main/java/io/github/ishharness/PersistenceStore.java",
-        "sdks/go/persistence_workflow.go"
+        "sdks/go/ish/client_gen.go"
       ],
       "contract_ids": []
     },
@@ -887,13 +974,12 @@
       "scope": "host-specific",
       "source_files": [
         "sdks/python/src/ish/integrations/protocols/mcp.py",
-        "sdks/python/src/ish/integrations/protocols/mcp_server.py",
+        "sdks/python/src/ish/integrations/protocols/hosts.py",
         "sdks/typescript/src/index.ts",
-        "sdks/csharp/AgentProtocols.cs",
-        "sdks/csharp/McpServer.cs",
-        "sdks/java/src/main/java/io/github/ishharness/AgentProtocols.java",
+        "sdks/csharp/ish/Client.g.cs",
+        "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
         "sdks/java/src/main/java/io/github/ishharness/McpServer.java",
-        "sdks/go/security_protocols.go"
+        "sdks/go/ish/client_gen.go"
       ]
     },
     {
@@ -910,9 +996,9 @@
       "source_files": [
         "sdks/python/src/ish/integrations/persistence.py",
         "sdks/typescript/src/index.ts",
-        "sdks/csharp/RunnerCheckpointStore.cs",
-        "sdks/java/src/main/java/io/github/ishharness/RunnerCheckpointStore.java",
-        "sdks/go/persistence_workflow.go"
+        "sdks/csharp/ish/Client.g.cs",
+        "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+        "sdks/go/ish/client_gen.go"
       ]
     },
     {
@@ -939,8 +1025,8 @@
         "crates/ish-engine/src/agent.rs",
         "sdks/conformance/runners/python.py",
         "sdks/conformance/runners/typescript.mjs",
-        "sdks/conformance/csharp/Program.cs",
-        "sdks/java/src/test/java/io/github/ishharness/ConformanceRunner.java",
+        "sdks/csharp/conformance/Program.cs",
+        "sdks/java/conformance/src/io/github/ishharness/conformance/ConformanceRunner.java",
         "sdks/go/cmd/conformance/sections.go"
       ],
       "contract_ids": []
@@ -961,9 +1047,9 @@
       "source_files": [
         "sdks/python/src/ish/primitives/permissions.py",
         "sdks/typescript/src/index.ts",
-        "sdks/csharp/Security.cs",
-        "sdks/java/src/main/java/io/github/ishharness/SecurityClient.java",
-        "sdks/go/security_protocols.go"
+        "sdks/csharp/ish/Client.g.cs",
+        "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+        "sdks/go/ish/client_gen.go"
       ]
     },
     {
@@ -981,9 +1067,9 @@
       "source_files": [
         "sdks/python/src/ish/context/__init__.py",
         "sdks/typescript/src/index.ts",
-        "sdks/csharp/ContextStore.cs",
+        "sdks/csharp/ish/Client.g.cs",
         "sdks/java/src/main/java/io/github/ishharness/ContextStore.java",
-        "sdks/go/context_data.go"
+        "sdks/go/ish/client_gen.go"
       ]
     },
     {
@@ -991,16 +1077,20 @@
       "source": "Host-language callback adapters route model-selected child tasks through the Rust-generated task schema and Rust argument normalization; host callback execution remains in each SDK process.",
       "differential_status": "covered",
       "cases": [
-        "host_subagent_callback_dispatch"
+        "host_subagent_callback_dispatch",
+        "host_subagent_normalized_arguments_and_aliases",
+        "host_subagent_unknown_name_rust_owned_error",
+        "host_subagent_nested_depth_guard",
+        "host_tool_unregistered_name_rust_owned_error"
       ],
       "contract_ids": [],
       "scope": "host-specific",
       "source_files": [
         "sdks/python/src/ish/primitives/agent.py",
         "sdks/typescript/src/index.ts",
-        "sdks/csharp/IshClient.cs",
+        "sdks/csharp/ish/Client.g.cs",
         "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
-        "sdks/go/client.go"
+        "sdks/go/ish/client_gen.go"
       ]
     },
     {
@@ -1018,9 +1108,9 @@
       "source_files": [
         "sdks/python/src/ish/primitives/workflows.py",
         "sdks/typescript/src/index.ts",
-        "sdks/csharp/DurableWorkflow.cs",
-        "sdks/java/src/main/java/io/github/ishharness/DurableWorkflow.java",
-        "sdks/go/persistence_workflow.go"
+        "sdks/csharp/ish/Client.g.cs",
+        "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+        "sdks/go/ish/client_gen.go"
       ]
     },
     {
@@ -1032,15 +1122,15 @@
       ],
       "scope": "portable",
       "cases": [
-        "http_server_policy"
+        "http_server_policy",
+        "http_server_rust_owned_host_decisions"
       ],
       "source_files": [
         "crates/ish-core/src/ffi.rs",
         "crates/ish-core/src/http_server.rs",
         "crates/ish-data-plane/src/protocols.rs",
-        "sdks/csharp/HttpServerPolicy.cs",
-        "sdks/csharp/aspnet/AgentHttpServer.cs",
-        "sdks/go/security_protocols.go",
+        "sdks/csharp/ish/Client.g.cs",
+        "sdks/go/ish/client_gen.go",
         "sdks/java/src/main/java/io/github/ishharness/AgentHttpServer.java",
         "sdks/java/src/main/java/io/github/ishharness/HttpServerPolicy.java",
         "sdks/python/src/ish/integrations/server.py",
@@ -1067,9 +1157,9 @@
         "sdks/python/src/ish/integrations/server.py",
         "sdks/python/src/ish/primitives/types.py",
         "sdks/typescript/src/index.ts",
-        "sdks/csharp/aspnet/AgentHttpServer.cs",
+        "sdks/csharp/ish/Client.g.cs",
         "sdks/java/src/main/java/io/github/ishharness/AgentHttpServer.java",
-        "sdks/go/security_protocols.go"
+        "sdks/go/ish/client_gen.go"
       ]
     },
     {
@@ -1082,13 +1172,16 @@
       ],
       "scope": "portable",
       "cases": [
-        "portable_rust_helper_apis"
+        "portable_rust_helper_apis",
+        "mcp_client_facade",
+        "mcp_tool_set_facade"
       ],
       "source_files": [
         "crates/ish-caps/src/mcp/mod.rs",
         "crates/ish-data-plane/src/protocols.rs",
         "crates/ish-core/src/ffi/mcp.rs",
-        "crates/ish-core/src/ffi/agui.rs"
+        "crates/ish-core/src/ffi/agui.rs",
+        "sdks/c/abi/facades.json"
       ]
     },
     {
@@ -1147,7 +1240,8 @@
         "crates/ish-models/src/gateway.rs"
       ],
       "cases": [
-        "portable_rust_helper_apis"
+        "portable_rust_helper_apis",
+        "model_providers_facade"
       ]
     },
     {
@@ -1168,10 +1262,11 @@
     },
     {
       "id": "observability.metrics-accumulator",
-      "source": "CoreMetricsAccumulator in the shared Rust workspace, including its PyO3 NativeMetrics wrapper.",
+      "source": "CoreMetricsAccumulator in the shared Rust workspace, reached through the metrics.* C ABI operations by the generated MetricsInterceptor facade in every SDK.",
       "differential_status": "covered",
       "cases": [
-        "otel_exporter_preset_resolution"
+        "otel_exporter_preset_resolution",
+        "metrics_interceptor_facade"
       ],
       "contract_ids": [
         "observability.metrics-lifecycle-routing"
@@ -1179,7 +1274,7 @@
       "scope": "portable",
       "source_files": [
         "crates/ish-data-plane/src/interceptors.rs",
-        "crates/ish-py/src/interceptor_bindings.rs"
+        "crates/ish-core/src/ffi.rs"
       ]
     },
     {
@@ -1211,9 +1306,9 @@
         "crates/ish-core/src/ffi/handles.rs",
         "sdks/python/src/ish/primitives/interceptors.py",
         "sdks/typescript/src/index.ts",
-        "sdks/csharp/OTelInterceptor.cs",
-        "sdks/java/src/main/java/io/github/ishharness/OTelInterceptor.java",
-        "sdks/go/security_protocols.go"
+        "sdks/csharp/ish/Client.g.cs",
+        "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+        "sdks/go/ish/client_gen.go"
       ],
       "cases": []
     },
@@ -1316,8 +1411,8 @@
         "crates/ish-core/schemas/operation-schemas.json",
         "sdks/conformance/runners/python.py",
         "sdks/conformance/runners/typescript.mjs",
-        "sdks/conformance/csharp/Program.cs",
-        "sdks/java/src/test/java/io/github/ishharness/ConformanceRunner.java",
+        "sdks/csharp/conformance/Program.cs",
+        "sdks/java/conformance/src/io/github/ishharness/conformance/ConformanceRunner.java",
         "sdks/go/cmd/conformance/sections.go",
         "sdks/conformance/rust/src/main.rs"
       ]
@@ -1544,9 +1639,113 @@
       "source_files": [
         "sdks/python/src/ish/integrations/server.py",
         "sdks/typescript/src/index.ts",
-        "sdks/go/agent_http_server.go",
-        "sdks/csharp/aspnet/AgentHttpServer.cs",
+        "sdks/go/ish/client_gen.go",
+        "sdks/csharp/ish/Client.g.cs",
         "sdks/java/src/main/java/io/github/ishharness/AgentHttpServer.java"
+      ]
+    },
+    {
+      "id": "control-plane-server",
+      "source": "Rust implementation: crates/ish-server/src/lib.rs (control plane), crates/ish-core/src/ffi/control_plane.rs (ABI operations behind the server feature)",
+      "differential_status": "covered",
+      "contract_ids": [
+        "control-plane.lifecycle"
+      ],
+      "scope": "portable",
+      "source_files": [
+        "crates/ish-server/src/lib.rs",
+        "crates/ish-core/src/ffi/control_plane.rs"
+      ],
+      "cases": [
+        "control_plane_lifecycle"
+      ]
+    },
+    {
+      "id": "uniform-generated-facades",
+      "source": "Generated facades (sdks/c/abi/facades.json) over Rust operations; no SDK-only facade logic",
+      "differential_status": "covered",
+      "contract_ids": [
+        "facades.uniform-surface"
+      ],
+      "scope": "portable",
+      "cases": [
+        "facade_guardrail_checker_and_cycle_detector",
+        "facade_object_and_blob_tables",
+        "facade_scratchpad_merge_default_node",
+        "facade_secret_masker_and_security_client",
+        "facade_event_bus_grammar_and_wait_poll",
+        "facade_durable_mailbox_stats_and_quota",
+        "facade_agui_event_and_stream",
+        "facade_bm25_index_and_plan",
+        "facade_compactor_prompt_and_subagent_support",
+        "facade_async_job_store_claim_and_reconcile",
+        "facade_web_tools_and_code_evaluator",
+        "facade_transactional_side_effect_status_lookup",
+        "facade_workflow_graph_builder",
+        "facade_delegation_scope"
+      ],
+      "source_files": [
+        "sdks/c/abi/facades.json",
+        "crates/ish-core/src/ffi/events.rs",
+        "crates/ish-core/src/ffi/permissions.rs",
+        "crates/ish-core/src/ffi/async_jobs.rs",
+        "crates/ish-core/src/ffi/c_api.rs"
+      ]
+    },
+    {
+      "id": "rust-owned-errors-callbacks-streams-cancellation",
+      "source": "u-errors: Rust decides error text and codes, host callback failure classification, stream semantics and the cancel code for all five SDKs.",
+      "differential_status": "covered",
+      "contract_ids": [
+        "errors.rust-owned-failures-streams-cancellation"
+      ],
+      "scope": "portable",
+      "cases": [
+        "host_tool_approval_pauses_the_run_in_every_sdk",
+        "stream_pull_is_one_rust_pull_stream",
+        "cancel_reaches_rust_and_the_host_callback_with_one_code",
+        "workflow_pending_approval_raise_is_rust_owned",
+        "event_bus_wait_is_cancellable",
+        "json_numbers_are_exact_and_nan_is_rejected_by_rust",
+        "tool_errors_report_shows_the_host_failure_to_the_model",
+        "tool_errors_raise_ends_the_run_with_the_host_error"
+      ],
+      "source_files": [
+        "crates/ish-data-plane/src/host_error.rs",
+        "crates/ish-core/src/ffi/stream.rs",
+        "crates/ish-core/schemas/error-codes.json",
+        "sdks/python/src/ish/errors.py",
+        "sdks/typescript/src/index.ts",
+        "sdks/go/ish/errors_gen.go",
+        "sdks/csharp/ish/Errors.g.cs",
+        "sdks/java/src/main/java/io/github/ishharness/IshException.java"
+      ]
+    },
+    {
+      "id": "leftover-agent-surface",
+      "source": "leftovers: agent options and methods that were Python-only or shaped differently per SDK (reasoning_effort, workflows, resume claim/reconcile, stream with policy, SSE, per-run history), Rust-backed and exposed alike by all five SDKs.",
+      "differential_status": "covered",
+      "contract_ids": [
+        "agent.leftover-surface"
+      ],
+      "scope": "portable",
+      "cases": [
+        "agent_reasoning_effort_overrides_the_model",
+        "agent_reasoning_effort_overrides_every_cascade_member",
+        "agent_workflows_are_workflow_tools",
+        "agent_resume_claim_and_reconcile",
+        "agent_stream_with_policy_sanitizes",
+        "agent_sse_frames_sync_and_async",
+        "agent_sse_every_stream_form",
+        "rust_codes_helper_mcp_catalog_and_resume_errors",
+        "agent_run_history_reaches_the_model"
+      ],
+      "source_files": [
+        "crates/ish-core/src/ffi.rs",
+        "crates/ish-core/src/ffi/agent_request.rs",
+        "crates/ish-core/src/ffi/persistence.rs",
+        "crates/ish-core/src/ffi/stream.rs",
+        "crates/ish-core/src/http_server.rs"
       ]
     }
   ],
@@ -1993,6 +2192,8 @@
       "cases": [
         "before_tool_argument_mutation",
         "tool_array_fanout_unfolds_each_item",
+        "tool_errors_report_shows_the_host_failure_to_the_model",
+        "tool_errors_raise_ends_the_run_with_the_host_error",
         "tool_array_fanout_limit_rejects_before_execution",
         "tool_array_zip_and_cartesian_product",
         "tool_array_invalid_strategy_rejected_by_runtime",
@@ -2003,20 +2204,23 @@
         "tool_metadata_read_only_true_mutates_true",
         "tool_metadata_read_only_false_mutates_false",
         "tool_metadata_parallel_safe_false_override",
-        "agent_approved_action_grants_matching_tool_call"
+        "agent_approved_action_grants_matching_tool_call",
+        "tool_definitions_openai_tool"
       ],
       "observable": [
         "tool schema/request",
         "exactly-once effect",
         "tool result in history",
         "array fan-out expands one model call into two scalar tool executions and retains both results",
+        "tool_errors: a failed host tool is shown to the model by default (\"report\"); \"raise\" ends the run with the host's own error",
         "explicit max_unfolded_calls override rejects before invoking any child callback",
         "duplicate tool registration rejected before a model request or callback dispatch",
         "omitted read_only/mutates/parallel_safe defaults use Rust batching behavior",
         "explicit read_only=true/mutates=true remain independent and batch when parallel_safe=true",
         "explicit read_only=false/mutates=false remain independent and do not batch",
         "parallel_safe=false disables batching when read_only=true",
-        "approved_actions authorize the exact matching host-tool arguments and the callback executes exactly once"
+        "approved_actions authorize the exact matching host-tool arguments and the callback executes exactly once",
+        "a tool definition becomes an OpenAI function tool in Rust (tool.openai_tool), parameters in provider form"
       ],
       "operations": []
     },
@@ -2184,13 +2388,15 @@
       "source": "Rust bounded mailbox quota parser and SDK constructors",
       "cases": [
         "mailbox_a2a_numeric_limit_validation",
-        "protocol_event_wire_state_boundaries"
+        "protocol_event_wire_state_boundaries",
+        "bounded_mailbox_stats_fields"
       ],
       "observable": [
         "omitted quota defaults construct successfully",
         "zero quota overrides construct successfully",
         "negative quota overrides return the same Rust error per field",
-        "fractional JSON ABI quota values return the same Rust error per field"
+        "fractional JSON ABI quota values return the same Rust error per field",
+        "BoundedMailbox len, is_empty, current_bytes, quota and overflow_policy come from events.mailbox.stats"
       ],
       "operations": []
     },
@@ -2335,7 +2541,8 @@
       "id": "persistence.data-roundtrip",
       "source": "Rust SQLite WAL snapshot and session-message write/read operations",
       "cases": [
-        "persistence_irreversible_claim_and_completed_replay"
+        "persistence_irreversible_claim_and_completed_replay",
+        "persistence_snapshot_payload_validation"
       ],
       "observable": [
         "All SDKs write and read the same JSON snapshot payload through Rust-backed persistence.",
@@ -2343,7 +2550,8 @@
         "All SDKs write and read the same workflow step identity, input, output, and status.",
         "Claimed snapshot writes return the same saved flag and revision, including stale-revision conflicts.",
         "Payload and message fields survive the language binding and runtime boundary without loss or shape changes.",
-        "The declarative durable workflow conformance fixture executes and replays on StorageConnector-backed PersistenceStore handles in all SDKs."
+        "The declarative durable workflow conformance fixture executes and replays on StorageConnector-backed PersistenceStore handles in all SDKs.",
+        "Rust refuses a snapshot payload that is not a JSON object (invalid_type)"
       ],
       "sdk_languages": [
         "rust",
@@ -2426,7 +2634,8 @@
         "subagent.task.schema",
         "subagent.task.virtualization_plan",
         "subagent.task.virtualized_reference",
-        "scratchpad.normalize_entries"
+        "scratchpad.normalize_entries",
+        "server.configure_webhooks"
       ]
     },
     {
@@ -2522,7 +2731,9 @@
         "secret_masker_handle_masks_tool_output",
         "sovereign_mode_masks_secret_is_shared",
         "portable_rust_helper_apis",
-        "sandbox_web_tool_catalog_and_local_url_rejection"
+        "sandbox_web_tool_catalog_and_local_url_rejection",
+        "data_policy_engine_methods",
+        "policy_rules_json_round_trip"
       ],
       "observable": [
         "permission defaults and explicit path/operation rule decision",
@@ -2535,7 +2746,9 @@
         "built-in file-tool permission checks",
         "explainable result for recognized file tools",
         "null result for unrecognized host-defined tools",
-        "host and URL parsing, wildcard subdomain allow, unmatched domain deny, and configurable default allow"
+        "host and URL parsing, wildcard subdomain allow, unmatched domain deny, and configurable default allow",
+        "DataPlanePolicy check, sanitize and unmask run through ish_ffi_call_with_handlers with an optional host policy engine; without one Rust applies the policy",
+        "PermissionRule and RegisterAccessRule sets are described as JSON that the constructors accept unchanged"
       ],
       "operations": []
     },
@@ -2574,7 +2787,8 @@
         "skill_agent_progressive_activation",
         "skill_agent_search_read_activate_roundtrip",
         "skill_catalog_limit_defaults_zero_and_negative",
-        "portable_rust_helper_apis"
+        "portable_rust_helper_apis",
+        "skill_catalog_bind_tool"
       ],
       "observable": [
         "catalog prompt",
@@ -2583,7 +2797,8 @@
         "active-set LRU capacity eviction",
         "model-selected activation through the Rust skill-tool catalog and equal tool schemas/results",
         "default and zero search limits plus negative-limit rejection",
-        "default and zero catalog prompt item limits, explicit override, and negative-limit rejection"
+        "default and zero catalog prompt item limits, explicit override, and negative-limit rejection",
+        "SkillCatalog.bind_tool marks a tool definition as requiring a skill of the catalog (Rust validates the catalog handle and name)"
       ],
       "operations": []
     },
@@ -2635,7 +2850,10 @@
         "approval_resume_rust_history_and_settlement",
         "workflow_approval_rejects_before_callback",
         "workflow_callback_adapter_replay",
-        "workflow_callback_step_rust_lifecycle"
+        "workflow_callback_step_rust_lifecycle",
+        "approval_resume_session_held_in_rust",
+        "durable_workflow_facade_methods",
+        "approval_resume_session_inspect_settle"
       ],
       "observable": [
         "approval pause before callback side effect",
@@ -2645,7 +2863,8 @@
         "completed-step replay without re-execution",
         "approval rejection feedback and durable status",
         "rejected callback never executes",
-        "Rust-owned callback retry/backoff, approval pause, cancellation-aware failure finalization, and replay without duplicate callback execution."
+        "Rust-owned callback retry/backoff, approval pause, cancellation-aware failure finalization, and replay without duplicate callback execution.",
+        "ApprovalResumeSession inspect, history and settle run in Rust on the session's claim; a second settle is refused"
       ],
       "operations": [
         "approval.resume.history",
@@ -2656,16 +2875,130 @@
       "id": "persistence.diagnostics-and-latency",
       "source": "Rust WAL logger bounded diagnostics and commit durations; persistence.telemetry ABI operation",
       "cases": [
-        "persistence_numeric_limit_defaults_zero_and_invalid_values"
+        "persistence_numeric_limit_defaults_zero_and_invalid_values",
+        "persistence_store_diagnostics",
+        "persistence_failed_write_diagnostics",
+        "persistence_store_db_path"
       ],
       "observable": [
         "Rust owns diagnostic FIFO configuration, truncation and clearing",
         "Rust owns bounded commit samples and percentile calculation",
-        "Each SDK exposes typed diagnostic and latency methods with the same results"
+        "Each SDK exposes typed diagnostic and latency methods with the same results",
+        "Rust records a failed store write (operation, error code, message) as a diagnostic; a successful write records nothing",
+        "the store's resolved db_path is a constructor-response field of every SDK's PersistenceStore (null in memory)"
       ],
       "operations": [
         "persistence.telemetry"
       ]
+    },
+    {
+      "id": "control-plane.lifecycle",
+      "source": "Rust control_plane.* operations running the ish-server control plane in-process",
+      "cases": [
+        "control_plane_lifecycle"
+      ],
+      "observable": [
+        "control_plane.start binds port 0 to a free port and reports the bound host, address and url",
+        "control_plane.status reports a running server until it is stopped",
+        "control_plane.stop drains open connections and releases the handle; a second stop or an unknown handle returns stopped=false",
+        "status of a stopped handle and an out-of-range port fail with Rust's invalid_argument error text"
+      ],
+      "operations": [
+        "control_plane.start",
+        "control_plane.status",
+        "control_plane.stop"
+      ]
+    },
+    {
+      "id": "facades.uniform-surface",
+      "source": "sdks/c/abi/facades.json: one generated facade set, the same class and method names in every SDK",
+      "cases": [
+        "facade_guardrail_checker_and_cycle_detector",
+        "facade_object_and_blob_tables",
+        "facade_scratchpad_merge_default_node",
+        "facade_secret_masker_and_security_client",
+        "facade_event_bus_grammar_and_wait_poll",
+        "facade_durable_mailbox_stats_and_quota",
+        "facade_agui_event_and_stream",
+        "facade_bm25_index_and_plan",
+        "facade_compactor_prompt_and_subagent_support",
+        "facade_async_job_store_claim_and_reconcile",
+        "facade_web_tools_and_code_evaluator",
+        "facade_transactional_side_effect_status_lookup",
+        "facade_workflow_graph_builder",
+        "facade_delegation_scope"
+      ],
+      "observable": [
+        "GuardrailChecker check/check_all and CycleDetector record/record_event/history come from Rust",
+        "ObjectTable and BlobTable store, read, count and clear through Rust handles",
+        "Scratchpad.merge defaults an entry's node id to the scratchpad's own",
+        "SecretMasker refusals carry code security_policy_violation; SecurityClient sanitize and check_domain answer from Rust",
+        "EventBus takes grammar and diagnostic_capacity, reports topic_grammar, and poll waits up to wait_ms",
+        "DurableMailbox stats report len, is_empty and quota",
+        "AGUIEvent validate/to_sse and AGUIStream emit/receive/close_stream are Rust operations",
+        "BM25Index and Plan search, tokenize, render and expose agent tools from Rust",
+        "ContextCompactor, PromptAssembler and SubagentSupport return Rust's compaction, prompt and recursion decisions",
+        "AsyncJobStore claim/release_claim and reconcile of an interrupted job return the job",
+        "WebTools and CodeEvaluator expose their Rust agent tools; eval_code evaluates in Rust",
+        "TransactionalSideEffect runs execute and the reserved status lookup through Rust; without a lookup Rust requires manual reconciliation",
+        "WorkflowGraphBuilder assembles the graph definition Rust validates",
+        "with_delegation / delegation_from_context scope the ambient delegation"
+      ],
+      "operations": []
+    },
+    {
+      "id": "errors.rust-owned-failures-streams-cancellation",
+      "source": "Rust error envelopes (crates/ish-core/schemas/error-codes.json), the host failure classifier (crates/ish-data-plane/src/host_error.rs), the agent pull stream (crates/ish-core/src/ffi/stream.rs) and cancellation tokens",
+      "cases": [
+        "host_tool_approval_pauses_the_run_in_every_sdk",
+        "stream_pull_is_one_rust_pull_stream",
+        "cancel_reaches_rust_and_the_host_callback_with_one_code",
+        "workflow_pending_approval_raise_is_rust_owned",
+        "event_bus_wait_is_cancellable",
+        "json_numbers_are_exact_and_nan_is_rejected_by_rust",
+        "tool_errors_report_shows_the_host_failure_to_the_model",
+        "tool_errors_raise_ends_the_run_with_the_host_error"
+      ],
+      "observable": [
+        "every SDK error is the catalogue type of the envelope's code with Rust's message, code and details; a host error that caused the failure is its cause",
+        "a failed host tool is shown to the model as \"Error executing tool '<name>': <message>\" in every SDK; an ApprovalRequired error raised by a host tool ends the run with approval_required",
+        "agent streams are one Rust pull stream: nothing runs before the first pull, events are Rust's JSON verbatim, an early stop cancels and waits",
+        "a cancelled call fails with stream_cancelled in every SDK, also for a pre-cancelled token, and the cancel reaches the running host callback",
+        "raise_on_pending_approval makes Rust fail a pending workflow run with approval_required",
+        "events.poll waits are cancellable through a token; integers beyond 2^53 survive exactly and NaN/Infinity are rejected by Rust"
+      ],
+      "operations": [
+        "agent.stream.open",
+        "agent.stream.next",
+        "agent.stream.close",
+        "events.poll"
+      ]
+    },
+    {
+      "id": "agent.leftover-surface",
+      "source": "agent.run reasoning_effort and workflows (crates/ish-core/src/ffi.rs, crates/ish-core/src/ffi/agent_request.rs), persistence.snapshot.get_resume_claim/reconcile_resume, the agent pull stream with a host policy, server.stream_record SSE frames and the agent.run history field",
+      "cases": [
+        "agent_reasoning_effort_overrides_the_model",
+        "agent_reasoning_effort_overrides_every_cascade_member",
+        "agent_workflows_are_workflow_tools",
+        "agent_resume_claim_and_reconcile",
+        "agent_stream_with_policy_sanitizes",
+        "agent_sse_frames_sync_and_async",
+        "agent_sse_every_stream_form",
+        "rust_codes_helper_mcp_catalog_and_resume_errors",
+        "agent_run_history_reaches_the_model"
+      ],
+      "observable": [
+        "agent.run reasoning_effort replaces the model configuration's reasoning_effort in the provider request, on every member of a providers cascade",
+        "agent.run workflows are model tools after the tools, served by the host tool callback, whose lifecycle events have entity type workflow; a name may not repeat a tool's",
+        "an agent's get_resume_claim/reconcile_resume act on its persistence store: no claim before a resume, running during one, retry_authorized after reconciling a stopped one, and a missing snapshot is not reconciled",
+        "a stream with a host policy delivers Rust's events in order and the policy's sanitized payload reaches the tool",
+        "every stream form of an agent (push, pull, sync, async) has an SSE form whose frames carry the same events, identical across the SDK's SSE forms",
+        "a missing argument of a portable helper operation, persistence.snapshot.reconcile_resume without process_stopped or resolution or with an unknown resolution are invalid_argument; an MCP catalog page limit or repeated cursor is catalog_page_limit / catalog_cursor_repeated",
+        "SSE frames of an agent stream are Rust's stream_event frames, the same in the synchronous and asynchronous form",
+        "the per-run history reaches the model before the prompt"
+      ],
+      "operations": []
     }
   ],
   "host_extensions": [
@@ -2701,37 +3034,39 @@
     ],
     "sdk_languages": [
       "python",
-      "typescript",
-      "csharp",
-      "java",
-      "go"
+      "typescript"
     ],
     "required_for_surface_complete": true,
-    "note": "This inventory covers SDK-owned Python, TypeScript, C#, Java, and Go declarations. Inherited declarations owned by non-SDK language runtimes or dependencies are excluded; Rust declarations are inventoried separately under rust_public_api_inventory. Do not interpret this field alone as complete six-language surface parity.",
-    "public_type_count": 590,
-    "public_member_count": 5050,
-    "top_level_declaration_count": 336,
-    "api_item_count": 5976,
+    "note": "This inventory covers the hand-written Python and TypeScript SDK declarations. Go, C# and Java are generated by sdks/generator from Rust-owned specs and are covered by sdks/generator/check_generated.py (generated banner on every non-kernel file, budgeted kernel) plus an operation table equal to the Rust manifest, not declaration by declaration. Inherited declarations owned by non-SDK language runtimes or dependencies are excluded; Rust declarations are inventoried separately under rust_public_api_inventory. Do not interpret this field alone as complete six-language surface parity.",
+    "public_type_count": 1158,
+    "public_member_count": 6690,
+    "top_level_declaration_count": 230,
+    "api_item_count": 8078,
     "unmapped_api_item_count": 0,
     "mapping_file": "public-api-map.json",
     "unclassified_item_count": 0,
-    "parameterized_api_item_count": 4845,
-    "parameter_count": 8105,
+    "parameterized_api_item_count": 4224,
+    "parameter_count": 9265,
     "structured_parameter_inventory_complete": true,
-    "required_unmapped_count": 0
+    "required_unmapped_count": 0,
+    "generated_sdk_languages": [
+      "csharp",
+      "java",
+      "go"
+    ]
   },
   "rust_public_api_inventory": {
     "status": "complete",
     "inventory_file": "rust-public-api-surface.json",
     "mapping_file": "rust-public-api-map.json",
     "required_for_surface_complete": true,
-    "package_count": 13,
-    "public_item_count": 2335,
-    "mapped_item_count": 2335,
+    "package_count": 12,
+    "public_item_count": 2606,
+    "mapped_item_count": 2606,
     "unmapped_item_count": 0,
     "note": "Rust is the behavioral authority, but its own exported workspace surface must also be mapped to portable capability contracts or explicitly Rust-specific APIs before claiming complete cross-language surface parity.",
-    "surface_fingerprint": "436cf579bffb635bdb52c50a3c8139cd4813d73d9aaa6256c06d00c479b128f4"
+    "surface_fingerprint": "9d7be04a3cdc6097cd69f4b9f7082d262d1135e44d417e9fae60f60bb819f987"
   },
-  "abi_version": "1.100",
+  "abi_version": "1.118",
   "case_inventory": []
 }

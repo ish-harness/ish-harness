@@ -56,7 +56,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             other => return Err(format!("unknown serve option: {other}").into()),
         }
     }
-    workspace = std::fs::canonicalize(workspace)?;
+    workspace = dunce::canonicalize(workspace)?;
     let ui_dir = ui_dir.map(|path| {
         if path.is_absolute() {
             path

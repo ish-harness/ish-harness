@@ -1,6 +1,6 @@
 import asyncio
 
-from ish import Condition, DurableWorkflow, SQLiteLogger, Workflow
+from ish import Condition, DurableWorkflow, PersistenceStore, Workflow
 
 
 def test_conditions_and_workflow_alias():
@@ -19,12 +19,8 @@ def test_conditions_and_workflow_alias():
 
 def test_durable_workflow_runs_callbacks_and_reuses_caller_owned_persistence():
     async def run_case():
-        store = SQLiteLogger(wal_mode="Memory")
-        wf = DurableWorkflow(
-            workflow_id="python-durable-control-flow",
-            entry="start",
-            persistence=store,
-        )
+        store = PersistenceStore(mode="Memory")
+        wf = DurableWorkflow.with_persistence_store(store, "python-durable-control-flow").entry("start")
         wf.add_step("start", "echo").add_edge("start", "END")
         calls = []
 
@@ -34,25 +30,23 @@ def test_durable_workflow_runs_callbacks_and_reuses_caller_owned_persistence():
 
         try:
             assert wf.validate() == {"valid": True, "node_count": 1, "max_steps": 50}
-            result = await wf.run({"value": 41}, step)
+            result = await wf.run_async({"value": 41}, step)
             assert result["status"] == "completed"
             assert result["state"] == {"value": 42}
             assert calls == ["echo"]
-            assert await store.get_workflow_steps("python-durable-control-flow")
+            assert store.get_workflow_steps(workflow_id="python-durable-control-flow")["steps"]
         finally:
-            await wf.close()
+            wf.close()
             assert not store._closed
-            await store.close()
+            store.close()
 
     asyncio.run(run_case())
 
 
 def test_durable_workflow_map_fanout_reducers_and_bounded_loop():
     async def run_case():
-        store = SQLiteLogger(wal_mode="Memory")
-        wf = DurableWorkflow(
-            workflow_id="python-durable-fanout", entry="start", persistence=store
-        ).max_steps(24)
+        store = PersistenceStore(mode="Memory")
+        wf = DurableWorkflow.with_persistence_store(store, "python-durable-fanout").entry("start").max_steps(24)
         wf.add_step("start", "noop")
         wf.add_map_step("map", "map_item", "items", "mapped", max_concurrency=2)
         wf.add_step("fork", "noop").add_step("branch_a", "branch_a").add_step("branch_b", "branch_b")
@@ -82,15 +76,15 @@ def test_durable_workflow_map_fanout_reducers_and_bounded_loop():
             if name == "draft": return {"score": state.get("score", 0) + 0.4}
             return {}
 
-        result = await wf.run({"items": ["first", "second", "third"], "score": 0}, handler=step)
+        result = await wf.run_async({"items": ["first", "second", "third"], "score": 0}, step)
         assert result["status"] == "completed"
         assert result["state"]["mapped"] == ["first", "second", "third"]
         assert result["state"]["ordered"] == ["a", "b"]
         assert result["state"]["sum"] == 3
         assert result["state"]["score"] == 0.8
         assert calls.count("map_item") == 3 and maximum <= 2
-        await wf.close()
-        await store.close()
+        wf.close()
+        store.close()
 
     asyncio.run(run_case())
 
@@ -100,10 +94,8 @@ def test_per_step_async_callbacks_keep_caller_loop_and_accept_one_argument():
         lock = asyncio.Lock()
         active = 0
         maximum = 0
-        store = SQLiteLogger(wal_mode="Memory")
-        workflow = DurableWorkflow(
-            workflow_id="python-one-arg-async-steps", entry="start", persistence=store
-        )
+        store = PersistenceStore(mode="Memory")
+        workflow = DurableWorkflow.with_persistence_store(store, "python-one-arg-async-steps").entry("start")
 
         async def start(_payload):
             return {"items": list(range(8))}
@@ -139,12 +131,12 @@ def test_per_step_async_callbacks_keep_caller_loop_and_accept_one_argument():
         workflow.add_parallel("fork", "left", "right")
         workflow.add_edge("left", "join").add_edge("right", "join").add_edge("join", "END")
         try:
-            result = await workflow.run({})
+            result = await workflow.run_async({})
             assert result["state"]["mapped"] == [0, 2, 4, 6, 8, 10, 12, 14]
             assert result["state"]["count"] == 8
             assert maximum == 4
         finally:
-            await workflow.close()
-            await store.close()
+            workflow.close()
+            store.close()
 
     asyncio.run(run_case())

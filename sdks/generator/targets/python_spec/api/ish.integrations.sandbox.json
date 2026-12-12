@@ -1,0 +1,211 @@
+{
+  "module": "ish.integrations.sandbox",
+  "path": "integrations/sandbox.py",
+  "items": [
+    {
+      "stmt": [
+        "from ish._ops_gen import Op"
+      ]
+    },
+    {
+      "stmt": [
+        "from ish.abi import _c"
+      ]
+    },
+    {
+      "stmt": [
+        "import asyncio, json, os"
+      ]
+    },
+    {
+      "def": "_sandbox_operation",
+      "sig": "(operation: str, payload: dict[str, object]) -> dict[str, object]",
+      "body": [
+        "return _ish_core._unwrap(operation, _ish_core.ish_invoke_json_py(operation, _ish_core._dumps(payload)))"
+      ]
+    },
+    {
+      "stmt": [
+        "from pathlib import Path"
+      ]
+    },
+    {
+      "stmt": [
+        "from typing import Any, Optional, Protocol, Union"
+      ]
+    },
+    {
+      "stmt": [
+        "from ish import _ish_core"
+      ]
+    },
+    {
+      "stmt": [
+        "from ish.primitives.base import Tool, tool"
+      ]
+    },
+    {
+      "def": "assess_sandbox_profile",
+      "sig": "(profile: dict[str, Any], capabilities: dict[str, Any]) -> dict[str, Any]",
+      "body": [
+        "payload = _ish_core._finite_json({\"profile\": profile, \"capabilities\": capabilities})",
+        "return _ish_core._unwrap(Op.SandboxAssess, _ish_core.ish_invoke_json_py(Op.SandboxAssess, payload))"
+      ]
+    },
+    {
+      "def": "run_wasi_module",
+      "sig": "(module: Union[bytes, bytearray, memoryview], *, profile: Optional[dict[str, Any]]=None, args: Optional[list[str]]=None, env: Optional[dict[str, str]]=None, stdin: Union[bytes, bytearray, memoryview]=b'', fuel_limit: Optional[int]=None) -> dict[str, Any]",
+      "body": [
+        "return _ish_core.run_wasi_module_py(",
+        "    module,",
+        "    profile=profile,",
+        "    args=args,",
+        "    env=env,",
+        "    stdin=stdin,",
+        "    fuel_limit=fuel_limit,",
+        ")"
+      ]
+    },
+    {
+      "stmt": [
+        "from ish.facades import CodeEvaluator, Sandbox, WebTools"
+      ]
+    },
+    {
+      "class": "LocalSandbox",
+      "bases": "",
+      "items": [
+        {
+          "def": "__init__",
+          "sig": "(self, root_dir: Optional[Union[str, Path]]=None, *, default_timeout: Optional[float]=None, max_cpu_seconds: Optional[int]=None, max_memory_bytes: Optional[int]=None, strict_cpu: Optional[bool]=None, strict_memory: Optional[bool]=None, process_sandbox: Optional[bool]=None, kernel_isolation: Optional[bool]=None, network: Optional[bool]=None)",
+          "body": [
+            "# Every execution option is a Rust sandbox.create field: Rust resolves its defaults and",
+            "# sandbox.execute applies the timeout, limits and isolation.",
+            "self._native = _ish_core.NativeSandbox(",
+            "    _ish_core._opt(str, root_dir), default_timeout=default_timeout, process_sandbox=process_sandbox,",
+            "    max_cpu_seconds=max_cpu_seconds, max_memory_bytes=max_memory_bytes, strict_cpu=strict_cpu,",
+            "    strict_memory=strict_memory, kernel_isolation=kernel_isolation, network=network,",
+            ")",
+            "self.root_dir = Path(self._native.root_dir())",
+            "self.default_timeout = self._native.default_timeout()",
+            "self.max_cpu_seconds = self._native.max_cpu_seconds()",
+            "self.max_memory_bytes = self._native.max_memory_bytes()"
+          ]
+        },
+        {
+          "def": "read_file",
+          "sig": "(self, path, offset=None, limit=None)",
+          "body": [
+            "return _c(self._native.read_file(path, offset, limit))"
+          ]
+        },
+        {
+          "def": "write_file",
+          "sig": "(self, path, content)",
+          "body": [
+            "return _c(self._native.write_file(path, content))"
+          ]
+        },
+        {
+          "def": "edit_file",
+          "sig": "(self, path, target, replacement)",
+          "body": [
+            "return _c(self._native.edit_file(path, target, replacement))"
+          ]
+        },
+        {
+          "def": "delete",
+          "sig": "(self, path, recursive=None)",
+          "body": [
+            "return _c(self._native.delete(path, recursive))"
+          ]
+        },
+        {
+          "def": "ls",
+          "sig": "(self, path=None)",
+          "body": [
+            "return _c(self._native.ls(path))"
+          ]
+        },
+        {
+          "def": "glob",
+          "sig": "(self, pattern=None, path=None)",
+          "body": [
+            "return _c(self._native.glob(pattern, path))"
+          ]
+        },
+        {
+          "def": "grep",
+          "sig": "(self, query, path=None, case_sensitive=None)",
+          "body": [
+            "return _c(self._native.grep(query, path, case_sensitive))"
+          ]
+        },
+        {
+          "def": "execute",
+          "async": true,
+          "sig": "(self, command: str, timeout: Optional[float]=None) -> str",
+          "body": [
+            "return await self._native.execute(command, timeout)"
+          ]
+        }
+      ]
+    },
+    {
+      "glue": "filesystem_tools"
+    },
+    {
+      "class": "ProcessSandbox",
+      "bases": "(LocalSandbox)",
+      "items": [
+        {
+          "def": "__init__",
+          "sig": "(self, root_dir: Optional[Union[str, Path]]=None, max_memory_bytes: Optional[int]=None, max_cpu_seconds: Optional[int]=None, default_timeout: Optional[float]=None, *, strict_cpu: Optional[bool]=None, strict_memory: Optional[bool]=None)",
+          "body": [
+            "super().__init__(",
+            "    root_dir, default_timeout=default_timeout, max_cpu_seconds=max_cpu_seconds,",
+            "    max_memory_bytes=max_memory_bytes, strict_cpu=strict_cpu, strict_memory=strict_memory,",
+            "    process_sandbox=True,",
+            ")"
+          ]
+        }
+      ]
+    },
+    {
+      "class": "KernelSandbox",
+      "bases": "(LocalSandbox)",
+      "items": [
+        {
+          "def": "__init__",
+          "sig": "(self, root_dir: Optional[Union[str, Path]]=None, network: Optional[bool]=None, max_memory_bytes: Optional[int]=None, max_cpu_seconds: Optional[int]=None, default_timeout: Optional[float]=None, *, strict_cpu: Optional[bool]=None, strict_memory: Optional[bool]=None)",
+          "body": [
+            "super().__init__(",
+            "    root_dir, default_timeout=default_timeout, max_cpu_seconds=max_cpu_seconds,",
+            "    max_memory_bytes=max_memory_bytes, strict_cpu=strict_cpu, strict_memory=strict_memory,",
+            "    kernel_isolation=True, network=network,",
+            ")",
+            "self.network = network"
+          ]
+        },
+        {
+          "def": "isolation_backend",
+          "decorators": [
+            "property"
+          ],
+          "sig": "(self) -> Optional[str]",
+          "body": [
+            "return self._native.kernel_isolation_backend()"
+          ]
+        },
+        {
+          "def": "execute",
+          "async": true,
+          "sig": "(self, command: str, timeout: Optional[float]=None) -> str",
+          "body": [
+            "return await self._native.execute(command, timeout, self.network)"
+          ]
+        }
+      ]
+    }
+  ]
+}

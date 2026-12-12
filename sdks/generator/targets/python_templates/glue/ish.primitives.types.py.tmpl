@@ -1,0 +1,40 @@
+#@ <contextvars>
+current_trace_id: ContextVar[Optional[str]] = ContextVar("current_trace_id", default=None)
+current_span_id: ContextVar[Optional[str]] = ContextVar("current_span_id", default=None)
+# The delegation state of the host subagent call being served (Rust's `delegation`); an agent run started under it
+# forwards it to Rust, which enforces the depth and cycle rules.
+current_delegation: ContextVar[Optional[dict]] = ContextVar("current_delegation", default=None)
+
+#@ with_delegation
+@contextmanager
+def with_delegation(delegation: Optional[dict]):
+    """Runs the with-block with delegation: agent runs started there forward it to Rust, which enforces the depth and
+    cycle rules."""
+    token = current_delegation.set(delegation)
+    try:
+        yield
+    finally:
+        current_delegation.reset(token)
+
+#@ _tool_calls
+def _tool_calls(calls):
+    return [ToolCall(**call) if isinstance(call, dict) else call for call in calls]
+
+#@ _BaseTypeMixin.model_dump
+def model_dump(self, mode="python", exclude_none=False):
+    value = asdict(self)
+    if exclude_none:
+        return {key: item for key, item in value.items() if item is not None}
+    return value
+
+#@ _BaseTypeMixin.model_copy
+def model_copy(self, update=None):
+    copied = copy.copy(self)
+    for key, value in (update or {}).items():
+        setattr(copied, key, value)
+    return copied
+
+#@ LifecycleContext.__post_init__
+def __post_init__(self):
+    if isinstance(self.entity_type, str):
+        self.entity_type = EntityType(self.entity_type)

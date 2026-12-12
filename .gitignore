@@ -95,3 +95,7 @@ obj/
 # Local agent working instructions
 /CLAUDE.md
 
+
+# Generated SDK conformance run reports
+generated/conformance/results*.json
+.claude/worktrees/

@@ -34,8 +34,12 @@ cargo build --workspace --release
 cargo test --workspace
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
-uv run --locked --directory sdks/python --extra all --extra dev python -m pytest tests -q
+uv run --locked --directory sdks/python --extra dev python -m pytest tests -q
 python3 sdks/conformance/run.py --sdk all --require-complete --require-surface-complete
+python3 sdks/generator/check_generated.py
+(cd sdks/go && go vet ./... && go test ./...)
+dotnet run --project sdks/csharp/tests/Ish.Harness.Tests.csproj -c Release
+mvn -f sdks/java/pom.xml test
 ```
 
 Benchmark runners and methodology are maintained at
@@ -48,9 +52,42 @@ parity rules and the user's authorized workload and budget.
 - `crates/ish-engine/`, `ish-models`, `ish-context`, `ish-data-plane`,
   `ish-storage`, `ish-workflows`, `ish-eval`, and `ish-caps`: shared runtime
   implementations.
-- `crates/ish-py/` and `crates/ish-node/`: Python and Node.js native bindings.
+- No native binding crates: Python (ctypes: `sdks/python/src/ish/_kernel.py` and the generated `_ish_core.py`) and
+  TypeScript (koffi: `sdks/typescript/src/kernel.ts` and the generated `src/generated/native.ts`) bind the C ABI.
 - `crates/ish-server/`: optional Control Plane server and SQLite CLI.
-- `sdks/`: C ABI, six language SDKs, and conformance suite.
+- `sdks/`: C ABI, the Python and TypeScript SDKs, the generated Go, C# and Java SDKs
+  (`sdks/go`, `sdks/csharp`, `sdks/java`, produced by `sdks/generator`), and the conformance suite.
+
+## Adding or changing a Rust operation
+
+Every operation in `sdks/c/abi/operations.json` must be reachable from all five
+host SDKs. When you add one:
+
+1. Implement it in Rust only; SDKs gain no logic. `sdks/c/abi/operations.json` and `sdks/c/include/ish.h` are generated
+   from the Rust source by `python3 sdks/generator/generate.py` (a new `extern "C"` entry point or callback alias, its
+   `///` doc comment and an ABI version bump all reach the header that way); never edit them by hand.
+2. Run `python3 sdks/c/scripts/generate_sdk_ops.py` (Python and TypeScript operation tables). The Python and
+   TypeScript public APIs are generated too: add the thin wrapper as a spec entry in
+   `sdks/generator/targets/python_spec/api/*.json` and `sdks/generator/targets/typescript_spec/*.json` using the
+   generated `Op…` constant (never an operation string; `check_sdk_ops_generated.py`), then run
+   `python3 sdks/generator/generate.py`. Go, C# and Java need no spec entry: the new operation appears as a typed
+   method with no hand-written code. Never edit SDK sources by hand except the kernels (`sdks/python/src/ish/_kernel.py`,
+   `sdks/typescript/src/kernel.ts`, each Go/C#/Java `kernel/` directory), tests, `cmd`/`conformance` runners and examples;
+   `python3 sdks/generator/check_generated.py` fails on drift, a missing generated banner, or an over-budget kernel.
+3. Add a conformance case in `sdks/conformance/cases.json`.
+4. Run `python3 sdks/conformance/check_operation_coverage.py --report`.
+5. After a full conformance run with `ISH_OPERATION_TRACE_DUMP=trace.json`, run
+   `python3 sdks/conformance/check_wrapper_fault_injection.py trace.json --limit 40`: Rust fails the
+   operation and every SDK that uses it must fail too. Then run it with `--mutate` (Rust returns a poisoned success; the SDK result must change) and
+   `check_unit_test_mutation.py --from cases.json` (the same check against each SDK's own unit tests,
+   for the pairs the cases did not prove; write `cases.json` with `--mutate --out cases.json`). A new survivor in
+   `mutation_survivors.json` fails CI; add or tighten a test instead of listing it. Hand-written SDK code is capped by
+   `check_sdk_size_budget.py` (every SDK counted alike: its kernel, under the one `KERNEL_CAP` of `check_generated.py`,
+   plus its declared glue as `check_glue.py` counts it); raising a budget is a reviewed change.
+
+Do not add `baseline` entries to `sdks/conformance/operation_exposure.json`. A
+new entry needs a real reason, and removing entries as wrappers land is
+encouraged.
 
 ## Coding conventions
 

@@ -4,7 +4,6 @@ import pytest
 from pathlib import Path
 from ish import (
     Agent,
-    OpenAICompatibleModel,
     SubagentDefinition,
     tool,
     EntityType,
@@ -13,7 +12,8 @@ from ish import (
     ToolCall,
     filesystem_tools,
 )
-from ish.context import Context
+from ish.context import ContextStore
+from ish.errors import IshError
 from ish.context import _invoke_core
 import ish.primitives.agent as agent_module
 
@@ -29,28 +29,27 @@ def test_agent_does_not_create_or_own_context_implicitly():
 
     async def calls_after_close():
         with pytest.raises(RuntimeError, match="Agent is closed"):
-            await implicit.run("must not run")
+            await implicit.run_async("must not run")
         with pytest.raises(RuntimeError, match="Agent is closed"):
-            await anext(implicit.stream("must not stream"))
+            await anext(implicit.stream_async("must not stream"))
 
     asyncio.run(calls_after_close())
 
-    caller_context = Context()
+    caller_context = ContextStore()
     caller_context.set("owner", "caller")
     explicit = Agent(pass_by_reference=True, context=caller_context)
     explicit_tools = set(explicit._context_tool_names)
     explicit.close()
     assert explicit.context is caller_context
-    assert caller_context.get("owner") == "caller"
+    assert caller_context.get("owner")["value"] == "caller"
     assert explicit_tools.issubset(explicit.primitives)
 
-    replaced = Agent(pass_by_reference=True)
-    replacement_context = Context()
+    replacement_context = ContextStore()
     replacement_context.set("owner", "caller")
-    replaced.attach_context(replacement_context)
+    replaced = Agent(pass_by_reference=True, context=replacement_context)
     replaced.close()
     assert replaced.context is replacement_context
-    assert replacement_context.get("owner") == "caller"
+    assert replacement_context.get("owner")["value"] == "caller"
 
     disabled = Agent(pass_by_reference=False)
     assert disabled.context is None
@@ -71,12 +70,12 @@ def test_agent_rejects_duplicate_tool_names_at_construction():
 
     first = tool(first, name="duplicate_lookup", description="First duplicate.")
     second = tool(second, name="duplicate_lookup", description="Second duplicate.")
-    with pytest.raises(ValueError, match="Duplicate tool name: duplicate_lookup"):
+    with pytest.raises(IshError, match="Duplicate tool name: duplicate_lookup"):
         Agent(tools=[first, second])
 
 
 def test_agent_context_request_plan_uses_shared_rust_context(monkeypatch):
-    context = Context()
+    context = ContextStore()
     context.set("profile", {"name": "Ada", "team": "core"})
     agent = Agent(
         name="context-planner",
@@ -106,7 +105,7 @@ def test_agent_context_request_plan_uses_shared_rust_context(monkeypatch):
     rust_tools = _invoke_core(
         "context.agent_tools", {"handle": context._handle, "agent_name": agent.name}
     )["tools"]
-    python_tools = {tool.name: tool for tool in context.get_tools(agent.name)}
+    python_tools = {tool.name: tool for tool in context.agent_tools(agent_name=agent.name)}
     for descriptor in rust_tools:
         tool = python_tools[descriptor["name"]]
         assert tool.description == descriptor["description"]
@@ -115,7 +114,7 @@ def test_agent_context_request_plan_uses_shared_rust_context(monkeypatch):
         assert tool.mutates == descriptor["mutates"]
 
 
-def test_agent_request_omits_an_unspecified_tool_schema(monkeypatch):
+def test_agent_request_sends_the_inferred_tool_schema(monkeypatch):
     @tool(name="no_schema", description="Tool without a schema DTO.")
     def no_schema(value):
         return value
@@ -132,11 +131,13 @@ def test_agent_request_omits_an_unspecified_tool_schema(monkeypatch):
     monkeypatch.setattr(agent_module, "_invoke_data", capture)
     agent._assemble_instructions()
 
-    assert "parameters" not in captured["tools"][0]
+    assert captured["tools"][0]["parameters"] == {
+        "type": "object", "properties": {"value": {"type": "string"}}, "required": ["value"],
+    }
 
 
 def test_python_context_store_and_ffi_context_operations_share_one_store():
-    context = Context()
+    context = ContextStore()
     context.set("first", "python")
     _invoke_core(
         "context.set",
@@ -147,7 +148,7 @@ def test_python_context_store_and_ffi_context_operations_share_one_store():
             "author": "test",
         },
     )
-    assert context.get("second") == "rust"
+    assert context.get("second")["value"] == "rust"
 
     context.set("third", "python again")
     entry = _invoke_core(
@@ -193,7 +194,7 @@ async def test_filesystem_tool_applies_rust_recursive_delete_default(tmp_path):
 @pytest.mark.asyncio
 async def test_zero_process_timeout_propagates_rust_validation(tmp_path):
     sandbox = LocalSandbox(root_dir=tmp_path)
-    with pytest.raises(RuntimeError, match="timeout must be greater than zero"):
+    with pytest.raises(RuntimeError, match="timeout must be a positive finite number"):
         await sandbox.execute("sleep 1", timeout=0)
 
 
@@ -217,7 +218,7 @@ async def test_agent_cost_rate_defaults_are_owned_by_rust():
     try:
         assert agent.prompt_cost_per_million_tokens is None
         assert agent.completion_cost_per_million_tokens is None
-        result = await agent.run("Use the runtime default price rates.")
+        result = await agent.run_async("Use the runtime default price rates.")
         assert result.total_cost_usd == pytest.approx(20 / 1_000_000)
     finally:
         agent.runner.close()
@@ -279,7 +280,7 @@ async def test_local_sandbox_and_filesystem_tools(tmp_path):
     assert "[exit_code: 0]" in res_exec
 
     # 8. Security containment
-    with pytest.raises(PermissionError):
+    with pytest.raises(IshError, match="Access denied: '../../outside.txt' outside"):
         await sandbox.read_file("../../outside.txt")
 
 
@@ -326,7 +327,7 @@ async def test_agent_with_inbuilt_filesystem_tools(tmp_path):
         tools=tools,
     )
 
-    result = await agent.run("Please calculate 2+2 via python")
+    result = await agent.run_async("Please calculate 2+2 via python")
     assert "Calculation finished" in result.content
     assert result.tool_calls_count == 2
     assert (tmp_path / "calc.py").read_text() == "print(2 + 2)"
@@ -368,18 +369,18 @@ async def test_unified_subagent_task_delegation():
         subagents=[coder_agent],
     )
 
-    # Verify task tool was registered
-    assert "task" in lead_agent.primitives
+    # Rust builds the task tool from the declared host subagent
+    assert [item["name"] for item in lead_agent._host_subagents] == ["python_coder"]
     assert "python_coder" in lead_agent.primitives
 
-    res = await lead_agent.run("Please write a greet function")
+    res = await lead_agent.run_async("Please write a greet function")
     assert "Coder finished" in res.content
     assert res.tool_calls_count == 1
 
 
 @pytest.mark.asyncio
 async def test_portable_subagent_source_scoping_uses_shared_rust_dispatch():
-    from ish.integrations.persistence import SQLiteLogger
+    from ish.integrations.persistence import PersistenceStore
 
     model = MockModel(
         [
@@ -410,7 +411,7 @@ async def test_portable_subagent_source_scoping_uses_shared_rust_dispatch():
             ModelResponse(content="Child reviewed invoice_data.", tool_calls=[]),
         ]
     )
-    persistence = SQLiteLogger(db_path=":memory:")
+    persistence = PersistenceStore(path=":memory:")
     agent = Agent(
         name="source_scoping_parent",
         model=model,
@@ -436,7 +437,7 @@ async def test_portable_subagent_source_scoping_uses_shared_rust_dispatch():
         "unrelated_notes": "private unrelated notes",
     }
 
-    result = await agent.run(
+    result = await agent.run_async(
         "Review invoice_data in the source document.", trace_id="source-scope-trace"
     )
 
@@ -450,14 +451,14 @@ async def test_portable_subagent_source_scoping_uses_shared_rust_dispatch():
         assert "invoice total = 42" in child_prompt
         assert "private unrelated notes" not in child_prompt
         assert "unrelated_notes" not in child_prompt
-    spans = await persistence.list_spans("source-scope-trace")
+    spans = persistence.list_spans("source-scope-trace")
     child_spans = [
         span
         for span in spans
         if span["entity_type"] == "agent_run"
-        and span["entity_name"] in {"reviewer", "verifier"}
+        and span["name"] in {"reviewer", "verifier"}
     ]
-    assert {span["entity_name"] for span in child_spans} == {"reviewer", "verifier"}
+    assert {span["name"] for span in child_spans} == {"reviewer", "verifier"}
     for child_span in child_spans:
         assert child_span["trace_id"] == "source-scope-trace"
         assert child_span["parent_span_id"] is not None
@@ -549,7 +550,8 @@ async def test_agent_task_cancellation_interrupts_portable_child_model_call():
     try:
         agent = Agent(
             name="cancel-parent",
-            model=OpenAICompatibleModel(
+            model=dict(
+                provider="openai_chat",
                 model="parent-cancel-model",
                 base_url=base_url,
                 api_key="test",
@@ -570,7 +572,7 @@ async def test_agent_task_cancellation_interrupts_portable_child_model_call():
             ],
             max_turns=3,
         )
-        running = asyncio.create_task(agent.run("Coordinate the review."))
+        running = asyncio.create_task(agent.run_async("Coordinate the review."))
         reached_child = await asyncio.to_thread(child_started.wait, 5)
         assert reached_child, "parent did not dispatch the portable child"
         running.cancel()

@@ -1,0 +1,344 @@
+{
+ "module": "ish.evaluation",
+ "path": "evaluation.py",
+ "items": [
+  {
+   "stmt": [
+    "from ish._ops_gen import Op"
+   ]
+  },
+  {
+   "stmt": [
+    "import json"
+   ]
+  },
+  {
+   "stmt": [
+    "from dataclasses import dataclass, field"
+   ]
+  },
+  {
+   "stmt": [
+    "from typing import Any, Optional, Union"
+   ]
+  },
+  {
+   "stmt": [
+    "from ish import _ish_core"
+   ]
+  },
+  {
+   "stmt": [
+    "from ish.primitives.types import _BaseTypeMixin"
+   ]
+  },
+  {
+   "def": "build_eval_artifact",
+   "sig": "(cases: list[dict[str, Any]]) -> dict[str, Any]",
+   "body": [
+    "return _ish_core.evaluate_case_suite_direct(cases)"
+   ]
+  },
+  {
+   "def": "evaluate_eval_quality_gate",
+   "sig": "(artifact: Union[str, dict[str, Any]], policy: dict[str, Any]) -> dict[str, Any]",
+   "body": [
+    "return _ish_core.evaluate_eval_quality_gate_direct(_ish_core._json_value(artifact), policy)"
+   ]
+  },
+  {
+   "def": "aggregate_eval_artifact_by_tag",
+   "sig": "(artifact: Union[str, dict[str, Any]]) -> dict[str, Any]",
+   "body": [
+    "return _ish_core.aggregate_eval_artifact_by_tag_direct(artifact)"
+   ]
+  },
+  {
+   "def": "_invoke_eval",
+   "sig": "(operation: str, payload: dict[str, Any]) -> dict[str, Any]",
+   "body": [
+    "return _ish_core._unwrap(operation, _ish_core.ish_invoke_json_py(operation, _ish_core._dumps(payload)))"
+   ]
+  },
+  {
+   "def": "parse_eval_jsonl",
+   "sig": "(text: str) -> list[dict[str, Any]]",
+   "body": [
+    "return _invoke_eval(Op.EvalParseJsonl, {\"text\": text})[\"cases\"]"
+   ]
+  },
+  {
+   "def": "validate_eval_cases",
+   "sig": "(cases: list[dict[str, Any]]) -> list[dict[str, Any]]",
+   "body": [
+    "return _invoke_eval(Op.EvalValidateCases, {\"cases\": cases})[\"cases\"]"
+   ]
+  },
+  {
+   "def": "normalize_eval_concurrency",
+   "sig": "(concurrency: Optional[int]=None) -> int",
+   "body": [
+    "payload = {} if concurrency is None else {\"concurrency\": concurrency}",
+    "return _invoke_eval(Op.EvalNormalizeConcurrency, payload)[\"concurrency\"]"
+   ]
+  },
+  {
+   "def": "format_eval_scoreboard",
+   "sig": "(suite: dict[str, Any]) -> str",
+   "body": [
+    "return _invoke_eval(Op.EvalFormatScoreboard, {\"suite\": suite})[\"scoreboard\"]"
+   ]
+  },
+  {
+   "def": "evaluate_eval_case",
+   "sig": "(request: dict[str, Any]) -> dict[str, Any]",
+   "body": [
+    "return _invoke_eval(Op.EvalCase, request)"
+   ]
+  },
+  {
+   "def": "assert_eval_case",
+   "sig": "(request: dict[str, Any]) -> dict[str, Any]",
+   "body": [
+    "return _invoke_eval(Op.EvalAssert, request)"
+   ]
+  },
+  {
+   "def": "aggregate_eval_results",
+   "sig": "(results: list[Any]) -> dict[str, Any]",
+   "body": [
+    "return _invoke_eval(Op.EvalAggregate, {\"results\": results})"
+   ]
+  },
+  {
+   "def": "run_eval_suite",
+   "sig": "(request: dict[str, Any]) -> dict[str, Any]",
+   "body": [
+    "\"\"\"Full eval suite request (cases plus optional captures and run metadata).\"\"\"",
+    "return _invoke_eval(Op.EvalSuite, request)"
+   ]
+  },
+  {
+   "def": "prepare_eval_run",
+   "sig": "(request: dict[str, Any]) -> dict[str, Any]",
+   "body": [
+    "\"\"\"Start an incremental eval run; Rust validates the request and schedules the cases.\"\"\"",
+    "return _invoke_eval(Op.EvalRunPrepare, request)"
+   ]
+  },
+  {
+   "def": "record_eval_run_case",
+   "sig": "(request: dict[str, Any]) -> dict[str, Any]",
+   "body": [
+    "\"\"\"Record one executed case into a prepared run.\"\"\"",
+    "return _invoke_eval(Op.EvalRunRecordCase, request)"
+   ]
+  },
+  {
+   "def": "finish_eval_run",
+   "sig": "(request: dict[str, Any]) -> dict[str, Any]",
+   "body": [
+    "\"\"\"Close an incremental eval run and return the Rust-built artifact.\"\"\"",
+    "return _invoke_eval(Op.EvalRunFinish, request)"
+   ]
+  },
+  {
+   "class": "EvalCase",
+   "decorators": [
+    "dataclass(slots=True)"
+   ],
+   "bases": "(_BaseTypeMixin)",
+   "items": [
+    {
+     "stmt": [
+      "input: str"
+     ]
+    },
+    {
+     "stmt": [
+      "id: Optional[str] = None"
+     ]
+    },
+    {
+     "stmt": [
+      "expected_tools: Optional[list[str]] = None"
+     ]
+    },
+    {
+     "stmt": [
+      "forbidden_tools: Optional[list[str]] = None"
+     ]
+    },
+    {
+     "stmt": [
+      "expected_output_contains: Optional[str] = None"
+     ]
+    },
+    {
+     "stmt": [
+      "expected_regex: Optional[str] = None"
+     ]
+    },
+    {
+     "stmt": [
+      "max_turns: Optional[int] = None"
+     ]
+    },
+    {
+     "stmt": [
+      "max_tokens: Optional[int] = None"
+     ]
+    },
+    {
+     "stmt": [
+      "expected_output_schema: Optional[dict[str, Any]] = None"
+     ]
+    },
+    {
+     "stmt": [
+      "expected_tool_sequence: Optional[list[str]] = None"
+     ]
+    },
+    {
+     "stmt": [
+      "expected_tool_calls: Optional[list[dict[str, Any]]] = None"
+     ]
+    },
+    {
+     "def": "__post_init__",
+     "sig": "(self)",
+     "body": [
+      "self.id = _ish_core._call(Op.EvalCaseId, _ish_core._drop({\"input\": self.input, \"id\": self.id}))[\"id\"]"
+     ]
+    }
+   ]
+  },
+  {
+   "class": "CaseResult",
+   "decorators": [
+    "dataclass(slots=True)"
+   ],
+   "bases": "(_BaseTypeMixin)",
+   "items": [
+    {
+     "stmt": [
+      "case_id: str"
+     ]
+    },
+    {
+     "stmt": [
+      "passed: bool"
+     ]
+    },
+    {
+     "stmt": [
+      "turns: int"
+     ]
+    },
+    {
+     "stmt": [
+      "duration_ms: float"
+     ]
+    },
+    {
+     "stmt": [
+      "tokens: int"
+     ]
+    },
+    {
+     "stmt": [
+      "cost_usd: float"
+     ]
+    },
+    {
+     "stmt": [
+      "tools_called: list[str]"
+     ]
+    },
+    {
+     "stmt": [
+      "failure_reasons: list[str] = field(default_factory=list)"
+     ]
+    },
+    {
+     "stmt": [
+      "output: str = \"\""
+     ]
+    }
+   ]
+  },
+  {
+   "class": "EvalSuiteResult",
+   "decorators": [
+    "dataclass(slots=True)"
+   ],
+   "bases": "(_BaseTypeMixin)",
+   "items": [
+    {
+     "stmt": [
+      "total: int"
+     ]
+    },
+    {
+     "stmt": [
+      "passed: int"
+     ]
+    },
+    {
+     "stmt": [
+      "failed: int"
+     ]
+    },
+    {
+     "stmt": [
+      "accuracy_pct: float"
+     ]
+    },
+    {
+     "stmt": [
+      "avg_duration_ms: float"
+     ]
+    },
+    {
+     "stmt": [
+      "total_tokens: int"
+     ]
+    },
+    {
+     "stmt": [
+      "total_cost_usd: float"
+     ]
+    },
+    {
+     "stmt": [
+      "results: list[CaseResult] = field(default_factory=list)"
+     ]
+    },
+    {
+     "stmt": [
+      "run_id: Optional[str] = None"
+     ]
+    },
+    {
+     "stmt": [
+      "artifact: Optional[dict[str, Any]] = None"
+     ]
+    }
+   ]
+  },
+  {
+   "def": "replay_eval_artifact",
+   "sig": "(artifact: Union[str, dict[str, Any]]) -> dict[str, Any]",
+   "body": [
+    "return _invoke_eval(Op.EvalReplayArtifact, {\"artifact\": _ish_core._json_value(artifact)})[\"artifact\"]"
+   ]
+  },
+  {
+   "def": "diff_eval_artifacts",
+   "sig": "(before: Union[str, dict[str, Any]], after: Union[str, dict[str, Any]]) -> dict[str, Any]",
+   "body": [
+    "return _ish_core.diff_eval_artifacts_direct(before, after)"
+   ]
+  }
+ ]
+}

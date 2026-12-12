@@ -594,11 +594,684 @@ impl ToolBackend for SubagentDispatchTool {
     }
 }
 
+/// Callback name under which Rust invokes a host-executed subagent through the
+/// ordinary host tool callback. The model-facing tool name stays `task`.
+pub const HOST_SUBAGENT_CALLBACK_NAME: &str = "__ish_host_subagent";
+
+/// Shared text for a run that declares Rust-native subagents together with a
+/// host-serviced `task` tool. One `task` tool cannot route to both today.
+pub const MIXED_SUBAGENTS_ERROR: &str =
+    "agent.run cannot mix native subagents with a host tool named 'task'";
+
+/// Error-envelope codes for a refused delegation.
+pub const SUBAGENT_CYCLE_CODE: &str = "subagent_cycle";
+pub const SUBAGENT_DEPTH_EXCEEDED_CODE: &str = "subagent_depth_exceeded";
+
+/// One host-executed child agent as declared in `host_subagents`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostSubagentDescriptor {
+    pub name: String,
+    pub description: String,
+    pub return_direct: bool,
+    pub requires_approval: bool,
+}
+
+/// Parse the `host_subagents` descriptor array.
+pub fn parse_host_subagent_descriptors(
+    descriptors: &Value,
+) -> Result<Vec<HostSubagentDescriptor>, String> {
+    let items = descriptors
+        .as_array()
+        .ok_or("host_subagents must be an array of descriptors")?;
+    items
+        .iter()
+        .map(|item| {
+            let name = item
+                .get("name")
+                .and_then(Value::as_str)
+                .filter(|name| !name.trim().is_empty())
+                .ok_or_else(|| "host subagent descriptors require a non-empty name".to_string())?;
+            Ok(HostSubagentDescriptor {
+                name: name.to_string(),
+                description: item
+                    .get("description")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string(),
+                return_direct: item.get("return_direct").and_then(Value::as_bool) == Some(true),
+                requires_approval: item.get("requires_approval").and_then(Value::as_bool)
+                    == Some(true),
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()
+}
+
+/// Reject two host subagents that share a name.
+pub fn ensure_unique_host_subagent_names(
+    descriptors: &[HostSubagentDescriptor],
+) -> Result<(), String> {
+    let mut names = std::collections::HashSet::new();
+    for descriptor in descriptors {
+        if !names.insert(descriptor.name.as_str()) {
+            return Err(format!(
+                "host subagent names must be unique: duplicate '{}'",
+                descriptor.name
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Model-facing description of the host `task` tool.
+pub fn host_task_tool_description<S: AsRef<str>>(names: &[S]) -> String {
+    let quoted = names
+        .iter()
+        .map(|name| format!("'{}'", name.as_ref()))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(
+        "Delegate a task to a specialized autonomous subagent ({quoted}). Provide subagent_name and prompt."
+    )
+}
+
+/// Tool-result text for a `task` call that names no declared host subagent.
+/// Names are listed in the order given (declaration order for descriptors).
+pub fn unknown_host_subagent_message<S: AsRef<str>>(name: &str, available: &[S]) -> String {
+    format!(
+        "Error: Unknown subagent '{name}'. Available: {}",
+        available
+            .iter()
+            .map(AsRef::as_ref)
+            .collect::<Vec<_>>()
+            .join(", ")
+    )
+}
+
+/// Position of a run in a delegation chain. `chain` lists the running agents
+/// from the outermost run to this one and `depth` is its length. The host
+/// receives it with every host subagent invocation and passes it back
+/// unchanged as `delegation` on a nested run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DelegationState {
+    pub depth: i64,
+    #[serde(default = "default_max_depth")]
+    pub max_depth: i64,
+    #[serde(default)]
+    pub chain: Vec<String>,
+}
+
+fn default_max_depth() -> i64 {
+    DEFAULT_MAX_DEPTH
+}
+
+/// Depth limit used when neither the run nor its `delegation` states one.
+pub const DEFAULT_MAX_DEPTH: i64 = 3;
+
+impl DelegationState {
+    /// State of a run that was not started by a host subagent invocation.
+    pub fn root(agent_name: &str, max_depth: i64) -> Self {
+        Self {
+            depth: 1,
+            max_depth,
+            chain: vec![agent_name.to_string()],
+        }
+    }
+}
+
+/// A delegation the recursion guard refused.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DelegationRefusal {
+    /// `subagent_cycle` or `subagent_depth_exceeded`.
+    pub code: String,
+    /// The text every binding reports.
+    pub message: String,
+    pub depth: i64,
+    pub max_depth: i64,
+    pub chain: Vec<String>,
+    /// The agent already in the chain whose delegation closed the cycle (`subagent_cycle` only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_agent: Option<String>,
+}
+
+/// The refusal (code and Rust's text) of a `check_recursion_guard` decision that did not allow the
+/// delegation; None when it did.
+pub fn delegation_refusal(
+    guard: &Value,
+    max_depth: i64,
+    target_agent: &str,
+) -> Option<DelegationRefusal> {
+    if guard["allowed"].as_bool().unwrap_or(false) {
+        return None;
+    }
+    let chain = guard["chain"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_string)
+        .collect::<Vec<_>>();
+    let joined = chain.join(" -> ");
+    let depth = guard["depth"].as_i64().unwrap_or(0);
+    let cycle = guard["reason"].as_str() == Some("cycle");
+    Some(DelegationRefusal {
+        code: if cycle {
+            SUBAGENT_CYCLE_CODE
+        } else {
+            SUBAGENT_DEPTH_EXCEEDED_CODE
+        }
+        .to_string(),
+        message: if cycle {
+            format!("Circular subagent delegation detected: {joined}")
+        } else {
+            format!(
+                "Subagent recursion depth {depth} exceeded max_depth={max_depth}. Delegation chain: {joined}"
+            )
+        },
+        depth,
+        max_depth,
+        chain,
+        target_agent: cycle.then(|| target_agent.to_string()),
+    })
+}
+
+/// Admit a run that a host subagent invocation started. `incoming` is the
+/// `delegation` value the host received, with `max_depth` already replaced by
+/// the nested run's own limit when it states one. Returns the nested run's own
+/// state, or the refusal when the agent is already in the chain or the chain
+/// is at its depth limit.
+pub fn check_run_delegation(
+    agent_name: &str,
+    incoming: &DelegationState,
+) -> Result<DelegationState, DelegationRefusal> {
+    let guard = check_recursion_guard(
+        agent_name,
+        incoming.depth,
+        &incoming.chain,
+        incoming.max_depth,
+    );
+    if let Some(refusal) = delegation_refusal(&guard, incoming.max_depth, agent_name) {
+        return Err(refusal);
+    }
+    let mut chain = incoming.chain.clone();
+    chain.push(agent_name.to_string());
+    Ok(DelegationState {
+        depth: incoming.depth.saturating_add(1),
+        max_depth: incoming.max_depth,
+        chain,
+    })
+}
+
+/// Resolve the delegation state of a run from its request: the `delegation`
+/// member when a host forwarded one, otherwise a root state. The run's own
+/// `max_depth` takes precedence over the forwarded limit.
+pub fn run_delegation_state(
+    agent_name: &str,
+    delegation: Option<&Value>,
+    own_max_depth: Option<i64>,
+) -> Result<DelegationState, DelegationRefusal> {
+    let Some(value) = delegation.filter(|value| !value.is_null()) else {
+        return Ok(DelegationState::root(
+            agent_name,
+            own_max_depth.unwrap_or(DEFAULT_MAX_DEPTH),
+        ));
+    };
+    let mut incoming: DelegationState =
+        serde_json::from_value(value.clone()).map_err(|error| DelegationRefusal {
+            code: "invalid_delegation".into(),
+            message: format!("Invalid delegation: {error}"),
+            depth: 0,
+            max_depth: own_max_depth.unwrap_or(DEFAULT_MAX_DEPTH),
+            chain: Vec::new(),
+            target_agent: None,
+        })?;
+    if let Some(max_depth) = own_max_depth {
+        incoming.max_depth = max_depth;
+    }
+    check_run_delegation(agent_name, &incoming)
+}
+
+/// Arguments of one host subagent invocation, serialised as the callback's
+/// arguments JSON.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HostSubagentInvocation {
+    /// Always one of the declared host subagent names.
+    pub subagent_name: String,
+    /// The normalised prompt exactly as the model wrote it.
+    pub prompt: String,
+    pub context: Option<String>,
+    /// `prompt` with the parent's relevant source data attached. It does not
+    /// include `context`, which the host receives separately.
+    pub prepared_prompt: String,
+    /// The source-data projection selected for `prepared_prompt`.
+    pub source_data: std::collections::BTreeMap<String, String>,
+    /// State of the delegating run; forward it unchanged to a nested run.
+    pub delegation: DelegationState,
+}
+
+/// Binding-specific transport that runs one host subagent.
+#[async_trait]
+pub trait HostSubagentInvoker: Send + Sync {
+    async fn invoke(&self, invocation: HostSubagentInvocation) -> Result<String, String>;
+}
+
+/// Tool flags of the host `task` tool that a binding may set from its planned
+/// descriptor. Name, description, parameters, `return_direct` and
+/// `requires_approval` always come from the host subagent descriptors.
+#[derive(Debug, Clone)]
+pub struct HostDispatchToolOptions {
+    pub read_only: bool,
+    pub mutates: bool,
+    pub parallel_safe: bool,
+    pub raw_handles: bool,
+    /// Argument objects already approved for this run (`approved_actions`).
+    pub approved_arguments: Vec<Value>,
+}
+
+impl Default for HostDispatchToolOptions {
+    fn default() -> Self {
+        Self {
+            read_only: true,
+            mutates: false,
+            parallel_safe: true,
+            raw_handles: false,
+            approved_arguments: Vec::new(),
+        }
+    }
+}
+
+impl HostDispatchToolOptions {
+    /// Read the flags the same way a host callback tool descriptor is read.
+    pub fn from_descriptor(tool: &Value, approved_actions: &[Value]) -> Result<Self, String> {
+        let metadata = ish_data_plane::tool_backend::normalize_tool_execution_metadata(tool)?;
+        Ok(Self {
+            read_only: metadata.read_only,
+            mutates: metadata.mutates,
+            parallel_safe: metadata.parallel_safe.unwrap_or(metadata.read_only),
+            raw_handles: tool
+                .get("raw_handles")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            approved_arguments: approved_actions
+                .iter()
+                .filter(|action| action.get("name").and_then(Value::as_str) == Some("task"))
+                .filter_map(|action| action.get("arguments").cloned())
+                .collect(),
+        })
+    }
+}
+
+/// Rust-owned dispatch for host-executed subagents. Rust normalises the
+/// model's arguments, answers unknown names, refuses circular delegation and
+/// prepares the prompt; only running the child is left to the host.
+pub struct HostSubagentDispatchTool {
+    descriptors: Vec<HostSubagentDescriptor>,
+    invoker: Arc<dyn HostSubagentInvoker>,
+    description: String,
+    schema: Value,
+    delegation: DelegationState,
+    pass_by_reference: bool,
+    options: HostDispatchToolOptions,
+    approved_arguments: std::sync::Mutex<Vec<Value>>,
+}
+
+impl HostSubagentDispatchTool {
+    pub fn new(
+        descriptors: Vec<HostSubagentDescriptor>,
+        invoker: Arc<dyn HostSubagentInvoker>,
+        delegation: DelegationState,
+        pass_by_reference: bool,
+        mut options: HostDispatchToolOptions,
+    ) -> Result<Self, String> {
+        if descriptors.is_empty() {
+            return Err("Host subagent dispatch requires at least one descriptor".into());
+        }
+        ensure_unique_host_subagent_names(&descriptors)?;
+        let agents = descriptors
+            .iter()
+            .map(|descriptor| (descriptor.name.clone(), descriptor.description.clone()))
+            .collect::<Vec<_>>();
+        let names = agents.iter().map(|(name, _)| name).collect::<Vec<_>>();
+        let approved_arguments =
+            std::sync::Mutex::new(std::mem::take(&mut options.approved_arguments));
+        Ok(Self {
+            description: host_task_tool_description(&names),
+            schema: task_tool_parameters_schema(&agents),
+            descriptors,
+            invoker,
+            delegation,
+            pass_by_reference,
+            options,
+            approved_arguments,
+        })
+    }
+
+    async fn execute(
+        &self,
+        arguments: Value,
+        source_data: &HashMap<String, String>,
+    ) -> Result<String, String> {
+        let request = normalize_task_arguments(&arguments)?;
+        if !self
+            .descriptors
+            .iter()
+            .any(|descriptor| descriptor.name == request.subagent_name)
+        {
+            let available = self
+                .descriptors
+                .iter()
+                .map(|descriptor| descriptor.name.as_str())
+                .collect::<Vec<_>>();
+            return Ok(unknown_host_subagent_message(
+                &request.subagent_name,
+                &available,
+            ));
+        }
+        // The cycle and depth checks belong to the child: the nested run that receives
+        // `delegation` refuses itself with a coded error (subagent_cycle or
+        // subagent_depth_exceeded), which ends every enclosing run.
+        let mut ordered_source = source_data.iter().collect::<Vec<_>>();
+        ordered_source.sort_by(|left, right| left.0.cmp(right.0));
+        let source_items = ordered_source
+            .into_iter()
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect::<Vec<_>>();
+        let prepared =
+            prepare_task_prompt(&request.prompt, &source_items, self.pass_by_reference, "");
+        let invocation = HostSubagentInvocation {
+            prepared_prompt: prepared["prompt"]
+                .as_str()
+                .unwrap_or(&request.prompt)
+                .to_string(),
+            source_data: prepared["source_data"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .filter_map(|(key, value)| {
+                    value.as_str().map(|value| (key.clone(), value.to_string()))
+                })
+                .collect(),
+            subagent_name: request.subagent_name,
+            prompt: request.prompt,
+            context: request.context,
+            delegation: self.delegation.clone(),
+        };
+        self.invoker.invoke(invocation).await
+    }
+}
+
+/// Build the host `task` dispatch tool from the `host_subagents` descriptor
+/// array. Returns `None` when no host subagent is declared.
+pub fn build_host_dispatch_tool(
+    descriptors: &Value,
+    invoker: Arc<dyn HostSubagentInvoker>,
+    delegation: &DelegationState,
+    pass_by_reference: bool,
+    options: HostDispatchToolOptions,
+) -> Result<Option<Arc<dyn ToolBackend>>, String> {
+    let descriptors = parse_host_subagent_descriptors(descriptors)?;
+    if descriptors.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(Arc::new(HostSubagentDispatchTool::new(
+        descriptors,
+        invoker,
+        delegation.clone(),
+        pass_by_reference,
+        options,
+    )?)))
+}
+
+#[async_trait]
+impl ToolBackend for HostSubagentDispatchTool {
+    fn name(&self) -> &str {
+        "task"
+    }
+    fn description(&self) -> &str {
+        &self.description
+    }
+    fn schema_json(&self) -> Option<Value> {
+        Some(self.schema.clone())
+    }
+    fn read_only(&self) -> bool {
+        self.options.read_only
+    }
+    fn mutates(&self) -> bool {
+        self.options.mutates
+    }
+    fn parallel_safe(&self) -> bool {
+        self.options.parallel_safe
+    }
+    fn raw_handles(&self) -> bool {
+        self.options.raw_handles
+    }
+    fn return_direct(&self) -> bool {
+        self.descriptors.len() == 1 && self.descriptors[0].return_direct
+    }
+    fn requires_approval(&self) -> Result<bool, String> {
+        Ok(self
+            .descriptors
+            .iter()
+            .any(|descriptor| descriptor.requires_approval))
+    }
+    fn approval_granted(&self) -> bool {
+        false
+    }
+    fn approval_granted_for(&self, arguments: &Value) -> bool {
+        let Ok(mut approved) = self.approved_arguments.lock() else {
+            return false;
+        };
+        if let Some(index) = approved.iter().position(|value| value == arguments) {
+            approved.remove(index);
+            true
+        } else {
+            false
+        }
+    }
+    fn cancellation_interrupts_in_flight(&self) -> bool {
+        false
+    }
+
+    async fn call(&self, arguments: Value) -> Result<String, String> {
+        self.execute(arguments, &HashMap::new()).await
+    }
+
+    async fn call_with_source_data(
+        &self,
+        arguments: Value,
+        source_data: &HashMap<String, String>,
+    ) -> Result<String, ToolCallError> {
+        self.execute(arguments, source_data)
+            .await
+            .map_err(ToolCallError::from_legacy)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{normalize_task_arguments, task_tool_parameters_schema};
     use async_trait::async_trait;
     use serde_json::{json, Value};
+
+    struct RecordingInvoker(std::sync::Mutex<Vec<super::HostSubagentInvocation>>);
+
+    #[async_trait]
+    impl super::HostSubagentInvoker for RecordingInvoker {
+        async fn invoke(
+            &self,
+            invocation: super::HostSubagentInvocation,
+        ) -> Result<String, String> {
+            let name = invocation.subagent_name.clone();
+            self.0.lock().unwrap().push(invocation);
+            Ok(format!("ran {name}"))
+        }
+    }
+
+    fn host_dispatch(
+        descriptors: Value,
+        pass_by_reference: bool,
+    ) -> (
+        std::sync::Arc<RecordingInvoker>,
+        std::sync::Arc<dyn crate::ToolBackend>,
+    ) {
+        let invoker = std::sync::Arc::new(RecordingInvoker(Default::default()));
+        let tool = super::build_host_dispatch_tool(
+            &descriptors,
+            invoker.clone(),
+            &super::DelegationState::root("lead", 3),
+            pass_by_reference,
+            super::HostDispatchToolOptions::default(),
+        )
+        .unwrap()
+        .unwrap();
+        (invoker, tool)
+    }
+
+    #[tokio::test]
+    async fn host_dispatch_normalises_aliases_and_prepares_the_prompt() {
+        let (invoker, tool) = host_dispatch(
+            json!([{"name": "reviewer", "description": "Reviews", "return_direct": true}]),
+            false,
+        );
+        assert_eq!(tool.name(), "task");
+        assert!(tool.return_direct());
+        assert!(!tool.requires_approval().unwrap());
+        assert_eq!(
+            tool.description(),
+            "Delegate a task to a specialized autonomous subagent ('reviewer'). Provide subagent_name and prompt."
+        );
+        assert_eq!(
+            tool.schema_json().unwrap(),
+            task_tool_parameters_schema(&[("reviewer".into(), "Reviews".into())])
+        );
+        let source =
+            std::collections::HashMap::from([("telemetry".to_string(), "cpu=91".to_string())]);
+        let output = tool
+            .call_with_source_data(
+                json!({"subagent": "reviewer", "task": "Check telemetry", "context": "T-42", "x": 1}),
+                &source,
+            )
+            .await
+            .unwrap();
+        assert_eq!(output, "ran reviewer");
+        let invocation = invoker.0.lock().unwrap()[0].clone();
+        assert_eq!(
+            serde_json::to_value(&invocation).unwrap(),
+            json!({
+                "subagent_name": "reviewer",
+                "prompt": "Check telemetry",
+                "context": "T-42",
+                "prepared_prompt": "Check telemetry\n\n[Source Data — telemetry]\ncpu=91",
+                "source_data": {"telemetry": "cpu=91"},
+                "delegation": {"depth": 1, "max_depth": 3, "chain": ["lead"]}
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn host_dispatch_answers_unknown_and_empty_names_in_declaration_order() {
+        let (invoker, tool) = host_dispatch(
+            json!([{"name": "zeta", "requires_approval": true}, {"name": "alpha"}]),
+            false,
+        );
+        assert!(!tool.return_direct());
+        assert!(tool.requires_approval().unwrap());
+        assert_eq!(
+            tool.call(json!({"subagent_name": "missing", "prompt": "x"}))
+                .await
+                .unwrap(),
+            "Error: Unknown subagent 'missing'. Available: zeta, alpha"
+        );
+        assert_eq!(
+            tool.call(json!({"prompt": "x"})).await.unwrap(),
+            "Error: Unknown subagent ''. Available: zeta, alpha"
+        );
+        assert_eq!(
+            tool.call(json!("not an object")).await.unwrap_err(),
+            "Subagent task arguments must be a JSON object"
+        );
+        assert!(invoker.0.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn host_dispatch_forwards_the_chain_to_the_invoker_that_refuses_a_cycle() {
+        // The invoker (the C ABI's) refuses a child already in the chain with a fatal
+        // subagent_cycle before the host runs anything; the dispatch forwards the chain.
+        let (invoker, tool) = host_dispatch(json!([{"name": "lead"}]), false);
+        tool.call(json!({"subagent_name": "lead", "prompt": "x"}))
+            .await
+            .unwrap();
+        let calls = invoker.0.lock().unwrap();
+        assert_eq!(calls[0].delegation.chain, vec!["lead".to_string()]);
+    }
+
+    #[test]
+    fn host_dispatch_rejects_invalid_descriptors() {
+        let build = |descriptors: Value| {
+            super::build_host_dispatch_tool(
+                &descriptors,
+                std::sync::Arc::new(RecordingInvoker(Default::default())),
+                &super::DelegationState::root("lead", 3),
+                false,
+                super::HostDispatchToolOptions::default(),
+            )
+            .map(|tool| tool.is_some())
+        };
+        assert_eq!(build(json!([])), Ok(false));
+        assert_eq!(
+            build(json!([{"name": " "}])).unwrap_err(),
+            "host subagent descriptors require a non-empty name"
+        );
+        assert_eq!(
+            build(json!([{"name": "a"}, {"name": "a"}])).unwrap_err(),
+            "host subagent names must be unique: duplicate 'a'"
+        );
+    }
+
+    #[test]
+    fn run_delegation_applies_the_nested_runs_own_depth_limit() {
+        use super::{run_delegation_state, DelegationState};
+        assert_eq!(
+            run_delegation_state("lead", None, None).unwrap(),
+            DelegationState {
+                depth: 1,
+                max_depth: 3,
+                chain: vec!["lead".into()]
+            }
+        );
+        // A root run is never refused, whatever its limit.
+        assert_eq!(
+            run_delegation_state("lead", None, Some(0))
+                .unwrap()
+                .max_depth,
+            0
+        );
+        let forwarded = json!({"depth": 1, "max_depth": 1, "chain": ["lead"]});
+        let refusal = run_delegation_state("reviewer", Some(&forwarded), None).unwrap_err();
+        assert_eq!(refusal.code, "subagent_depth_exceeded");
+        assert_eq!(
+            refusal.message,
+            "Subagent recursion depth 2 exceeded max_depth=1. Delegation chain: lead -> reviewer"
+        );
+        assert_eq!((refusal.depth, refusal.max_depth), (2, 1));
+        // The nested run's own max_depth governs.
+        assert_eq!(
+            run_delegation_state("reviewer", Some(&forwarded), Some(2)).unwrap(),
+            DelegationState {
+                depth: 2,
+                max_depth: 2,
+                chain: vec!["lead".into(), "reviewer".into()]
+            }
+        );
+        let cycle = run_delegation_state("lead", Some(&forwarded), Some(9)).unwrap_err();
+        assert_eq!(cycle.code, "subagent_cycle");
+        assert_eq!(cycle.message, "Circular subagent delegation detected: lead");
+        assert_eq!(
+            run_delegation_state("x", Some(&json!({"depth": "one"})), None)
+                .unwrap_err()
+                .code,
+            "invalid_delegation"
+        );
+    }
 
     #[test]
     fn task_schema_exposes_only_canonical_required_arguments() {

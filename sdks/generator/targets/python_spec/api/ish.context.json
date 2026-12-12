@@ -1,0 +1,117 @@
+{
+ "module": "ish.context",
+ "path": "context/__init__.py",
+ "items": [
+  {
+   "stmt": [
+    "from ish._ops_gen import Op"
+   ]
+  },
+  {
+   "stmt": [
+    "import json"
+   ]
+  },
+  {
+   "stmt": [
+    "from dataclasses import dataclass"
+   ]
+  },
+  {
+   "stmt": [
+    "from pathlib import Path"
+   ]
+  },
+  {
+   "stmt": [
+    "from typing import Any, Optional, Union"
+   ]
+  },
+  {
+   "stmt": [
+    "from ish import _ish_core"
+   ]
+  },
+  {
+   "stmt": [
+    "from ish.primitives.base import Tool"
+   ]
+  },
+  {
+   "stmt": [
+    "from ish.primitives.types import ChatMessage"
+   ]
+  },
+  {
+   "def": "_invoke_core",
+   "sig": "(operation: str, payload: dict[str, Any]) -> dict[str, Any]",
+   "body": [
+    "return _ish_core._unwrap(operation, _ish_core.ish_invoke_json_py(operation, _ish_core._dumps(payload)))"
+   ]
+  },
+  {
+   "def": "_context_operation",
+   "sig": "(operation: str, payload: dict[str, Any]) -> dict[str, Any]",
+   "body": [
+    "\"\"\"Call the Rust context operation; its validation and revision-conflict codes are ValueError.\"\"\"",
+    "return _ish_core._unwrap(operation, _ish_core.ish_invoke_json_py(operation, _ish_core._dumps(payload)))"
+   ]
+  },
+  {
+   "class": "ContextEntry",
+   "decorators": [
+    "dataclass"
+   ],
+   "bases": "",
+   "items": [
+    {
+     "stmt": [
+      "key: str"
+     ]
+    },
+    {
+     "stmt": [
+      "value: Any"
+     ]
+    },
+    {
+     "stmt": [
+      "author: str"
+     ]
+    },
+    {
+     "stmt": [
+      "description: str"
+     ]
+    },
+    {
+     "stmt": [
+      "timestamp: float"
+     ]
+    },
+    {
+     "stmt": [
+      "revision: int"
+     ]
+    }
+   ]
+  },
+  {
+   "stmt": [
+    "from ish.facades import BM25Index, BlobTable, ContextCompactor, ContextOffloader, ContextStore, Scratchpad"
+   ]
+  },
+  {
+   "def": "mark_prompt_cacheable",
+   "sig": "(content)",
+   "body": [
+    "return _invoke_core(Op.ModelCacheableText, {\"content\": content})[\"block\"]"
+   ]
+  },
+  {
+   "stmt": [
+    "from .document import DocumentIndex, ProgressiveContext"
+   ]
+  }
+ ]
+}

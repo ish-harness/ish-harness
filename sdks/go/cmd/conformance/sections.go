@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -14,7 +16,7 @@ import (
 	"sync"
 	"time"
 
-	ish "github.com/ish-harness/ish-harness/sdks/go"
+	gen "github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
 type sectionResults struct {
@@ -88,48 +90,40 @@ func (a *conformanceWorkflowPersistence) SaveStepResult(request map[string]any) 
 	return nil
 }
 
-func runWorkflowAdapterSection(client *ish.IshClient) (map[string]any, error) {
+func runWorkflowAdapterSection(client *IshClient) (map[string]any, error) {
 	adapter := &conformanceWorkflowPersistence{rows: map[string]map[string]any{}}
-	store, err := ish.NewWorkflowAdapterPersistenceStore(client, adapter)
+	store, err := client.c.OpenWorkflowStepStore(context.Background(), adapter)
 	if err != nil {
 		return nil, err
 	}
 	defer store.Close()
-	workflow, err := ish.NewDurableWorkflowWithStore(client, "adapter-workflow", store)
-	if err != nil {
-		return nil, err
-	}
-	defer workflow.Close()
 	calls := 0
 	execute := func(_ context.Context, _ any) (any, error) {
 		calls++
 		return map[string]any{"answer": 42}, nil
 	}
-	options := ish.HostDurableStepOptions{StepKey: "fixed"}
-	first, err := workflow.RunHostStep(context.Background(), "work", map[string]any{"value": 1}, execute, options)
+	request := gen.WorkflowCallbackStepRunRequest{
+		Handle: store.Handle, WorkflowId: "adapter-workflow", StepName: "work", StepKey: "fixed", Input: map[string]any{"value": 1},
+	}
+	first, err := client.c.WorkflowCallbackStepRunHandler(context.Background(), request, execute)
 	if err != nil {
 		return nil, err
 	}
-	replay, err := workflow.RunHostStep(context.Background(), "work", map[string]any{"value": 1}, execute, options)
+	replay, err := client.c.WorkflowCallbackStepRunHandler(context.Background(), request, execute)
 	if err != nil {
 		return nil, err
-	}
-	firstResult, firstOK := first.(map[string]any)
-	replayResult, replayOK := replay.(map[string]any)
-	if !firstOK || !replayOK {
-		return nil, fmt.Errorf("Rust callback-step result has unexpected type")
 	}
 	return map[string]any{
-		"first": firstResult["output"], "replay": replayResult["output"], "callback_count": calls,
+		"first": first.Output, "replay": replay.Output, "callback_count": calls,
 	}, nil
 }
 
-func runWorkflowCallbackStepLifecycleSection(client *ish.IshClient) (map[string]any, error) {
-	workflow, err := ish.NewDurableWorkflow(client, "conformance-callback-lifecycle", "")
+func runWorkflowCallbackStepLifecycleSection(client *IshClient) (map[string]any, error) {
+	store, err := gen.NewPersistenceStore(client.c, gen.PersistenceCreateRequest{})
 	if err != nil {
 		return nil, err
 	}
-	defer workflow.Close()
+	defer store.Close()
 	calls := 0
 	execute := func(_ context.Context, _ any) (any, error) {
 		calls++
@@ -138,39 +132,33 @@ func runWorkflowCallbackStepLifecycleSection(client *ish.IshClient) (map[string]
 		}
 		return map[string]any{"answer": 42}, nil
 	}
-	options := ish.HostDurableStepOptions{
-		StepKey: "callback-lifecycle-key", RequiresApproval: true, Retries: 1,
-		BackoffSeconds: 0, BackoffSecondsSet: true, BackoffFactor: 2, BackoffFactorSet: true,
+	request := gen.WorkflowCallbackStepRunRequest{
+		Handle: store.Handle, WorkflowId: "conformance-callback-lifecycle", StepName: "callback_lifecycle",
+		StepKey: "callback-lifecycle-key", Input: map[string]any{"value": 1}, RequiresApproval: ref(true), Retries: ref(int64(1)),
+		BackoffSeconds: ref(0.0), BackoffFactor: ref(2.0),
 	}
-	input := map[string]any{"value": 1}
-	paused, err := workflow.RunHostStep(context.Background(), "callback_lifecycle", input, execute, options)
+	paused, err := client.c.WorkflowCallbackStepRunHandler(context.Background(), request, execute)
 	if err != nil {
 		return nil, err
 	}
-	pausedResult := asMap(paused)
-	if asString(pausedResult["status"]) != "pending_approval" {
+	if string(paused.Status) != "pending_approval" || paused.SnapshotId == nil {
 		return nil, fmt.Errorf("callback step did not pause for approval")
 	}
 	pausedCount := calls
-	if err := workflow.Approve(asString(pausedResult["snapshot_id"])); err != nil {
+	if _, err := client.c.WorkflowApprove(gen.WorkflowApproveRequest{Handle: store.Handle, SnapshotId: *paused.SnapshotId}); err != nil {
 		return nil, err
 	}
-	resumed, err := workflow.RunHostStep(context.Background(), "callback_lifecycle", input, execute, options)
+	resumed, err := client.c.WorkflowCallbackStepRunHandler(context.Background(), request, execute)
 	if err != nil {
 		return nil, err
 	}
-	replayed, err := workflow.RunHostStep(context.Background(), "callback_lifecycle", input, execute, options)
+	replayed, err := client.c.WorkflowCallbackStepRunHandler(context.Background(), request, execute)
 	if err != nil {
 		return nil, err
-	}
-	resumedResult, resumedOK := asMap(resumed)["output"]
-	replayResult, replayOK := asMap(replayed)["output"]
-	if !resumedOK || !replayOK {
-		return nil, fmt.Errorf("callback-step result omitted output")
 	}
 	return map[string]any{
 		"pending_status": "pending_approval", "callback_count_at_pause": pausedCount,
-		"resumed_output": resumedResult, "replay_output": replayResult,
+		"resumed_output": resumed.Output, "replay_output": replayed.Output,
 		"callback_count_after_replay": calls, "final_status": "completed",
 	}, nil
 }
@@ -278,7 +266,7 @@ func (s *conformanceStorageConnector) Delete(collection, key string) (bool, erro
 }
 
 func runConformanceSections(
-	client *ish.IshClient,
+	client *IshClient,
 	testCase map[string]any,
 	kind string,
 	mockURL string,
@@ -333,48 +321,51 @@ func runConformanceSections(
 				return out, err
 			}
 			*tempDirs = append(*tempDirs, dbDir)
-			persistence, err := ish.NewPersistenceStore(client, filepath.Join(dbDir, "context.sqlite3"), "DiskSync", nil, "")
+			persistence, err := gen.NewPersistenceStore(client.c, gen.PersistenceCreateRequest{Path: ptr(filepath.Join(dbDir, "context.sqlite3")), Mode: ref(gen.PersistenceCreateRequestModeDiskSync)})
 			if err != nil {
 				return out, err
 			}
-			first, err := ish.NewContextStoreWithPersistence(client, "", persistence, "conformance-context-user-a")
+			first, err := gen.NewContextStore(client.c, gen.ContextCreateRequest{Namespace: ptr("conformance-context-user-a")}, persistence)
 			if err != nil {
 				persistence.Close()
 				return out, err
 			}
-			second, err := ish.NewContextStoreWithPersistence(client, "", persistence, "conformance-context-user-a")
+			second, err := gen.NewContextStore(client.c, gen.ContextCreateRequest{Namespace: ptr("conformance-context-user-a")}, persistence)
 			if err != nil {
 				first.Close()
 				persistence.Close()
 				return out, err
 			}
-			if _, err = first.Set("profile", map[string]any{"scope": "user", "theme": "dark"}); err != nil {
+			if _, err = first.Set(gen.ContextSetRequest{Key: "profile", Value: map[string]any{"scope": "user", "theme": "dark"}}); err != nil {
 				return out, err
 			}
-			if _, err = second.Set("locale", "en-US"); err != nil {
+			if _, err = second.Set(gen.ContextSetRequest{Key: "locale", Value: "en-US"}); err != nil {
 				return out, err
 			}
-			reopened, err := ish.NewContextStoreWithPersistence(client, "", persistence, "conformance-context-user-a")
+			reopened, err := gen.NewContextStore(client.c, gen.ContextCreateRequest{Namespace: ptr("conformance-context-user-a")}, persistence)
 			if err != nil {
 				return out, err
 			}
-			isolated, err := ish.NewContextStoreWithPersistence(client, "", persistence, "conformance-context-user-b")
+			isolated, err := gen.NewContextStore(client.c, gen.ContextCreateRequest{Namespace: ptr("conformance-context-user-b")}, persistence)
 			if err != nil {
 				return out, err
 			}
-			entry, found, err := reopened.Get("profile")
+			entryRec, err := reopened.Get(gen.ContextGetRequest{Key: "profile"})
+			entry, found := entryMap(entryRec)
 			if err != nil {
 				return out, err
 			}
-			otherFound, err := isolated.Has("profile")
+			otherFound, err := isolated.Has(gen.ContextHasRequest{Key: "profile"})
 			if err != nil {
 				return out, err
 			}
-			locale, localeFound, err := first.Get("locale")
+			localeRec, err := first.Get(gen.ContextGetRequest{Key: "locale"})
+			locale, localeFound := entryMap(localeRec)
 			if err != nil {
 				return out, err
 			}
-			profile, profileFound, err := second.Get("profile")
+			profileRec, err := second.Get(gen.ContextGetRequest{Key: "profile"})
+			profile, profileFound := entryMap(profileRec)
 			if err != nil {
 				return out, err
 			}
@@ -548,34 +539,48 @@ func runConformanceSections(
 		portableResults := asMap(ph)
 		if testCase["id"] == "portable_rust_helper_apis" {
 			fleet, err := invoke(client, "async_jobs.create", map[string]any{})
-			if err != nil { return out, err }
+			if err != nil {
+				return out, err
+			}
 			fleetHandle := asString(fleet["handle"])
 			defer invoke(client, "handle.close", map[string]any{"handle": fleetHandle})
 			definitions, err := invoke(client, "async_job.tool_definitions", map[string]any{})
-			if err != nil { return out, err }
+			if err != nil {
+				return out, err
+			}
 			unknown, err := invoke(client, "async_jobs.tool_action", map[string]any{
 				"handle": fleetHandle, "tool_name": "launch_subagent",
 				"arguments": map[string]any{"subagent_name": "missing", "prompt": "work"}, "subagents": []any{"worker"},
 			})
-			if err != nil { return out, err }
+			if err != nil {
+				return out, err
+			}
 			launched, err := invoke(client, "async_jobs.tool_action", map[string]any{
 				"handle": fleetHandle, "tool_name": "launch_subagent",
 				"arguments": map[string]any{"subagent_name": "worker", "prompt": "work"}, "subagents": []any{"worker"},
 			})
-			if err != nil { return out, err }
+			if err != nil {
+				return out, err
+			}
 			job := asMap(launched["job"])
 			jobID := asString(job["job_id"])
 			callbackResult, err := invoke(client, "async_jobs.callback_result", map[string]any{
 				"handle": fleetHandle, "job_id": jobID, "result": "fixture result",
 			})
-			if err != nil { return out, err }
+			if err != nil {
+				return out, err
+			}
 			checked, err := invoke(client, "async_jobs.tool_action", map[string]any{
 				"handle": fleetHandle, "tool_name": "check_subagent",
 				"arguments": map[string]any{"job_id": jobID}, "subagents": []any{"worker"},
 			})
-			if err != nil { return out, err }
+			if err != nil {
+				return out, err
+			}
 			toolNames := make([]string, 0)
-			for _, raw := range asSlice(definitions["tools"]) { toolNames = append(toolNames, asString(asMap(raw)["name"])) }
+			for _, raw := range asSlice(definitions["tools"]) {
+				toolNames = append(toolNames, asString(asMap(raw)["name"]))
+			}
 			portableResults["async_delegation"] = map[string]any{
 				"tool_names": toolNames, "unknown_subagent_text": unknown["text"],
 				"launch_action": launched["action"], "launch_status": job["status"],
@@ -584,34 +589,68 @@ func runConformanceSections(
 			}
 			source := "# Release Guide\n\nAlpha describes deployment.\n\nBeta describes rollback.\n"
 			indexResult, err := invoke(client, "document_index.create", map[string]any{"source": source, "format_hint": "markdown"})
-			if err != nil { return out, err }
+			if err != nil {
+				return out, err
+			}
 			indexHandle := asString(indexResult["handle"])
-			inspected, err := invoke(client, "document_index.inspect", map[string]any{"handle": indexHandle}); if err != nil { return out, err }
-			searched, err := invoke(client, "document_index.search", map[string]any{"handle": indexHandle, "query": "deployment"}); if err != nil { return out, err }
-			compared, err := invoke(client, "document_index.compare", map[string]any{"handle": indexHandle, "queries": []any{map[string]any{"label":"deploy","query":"deployment"},map[string]any{"label":"rollback","query":"rollback"}}}); if err != nil { return out, err }
-			read, err := invoke(client, "document_index.read", map[string]any{"handle": indexHandle,"start_line":1,"end_line":2}); if err != nil { return out, err }
-			stats, err := invoke(client, "document_index.stats", map[string]any{"handle": indexHandle}); if err != nil { return out, err }
+			inspected, err := invoke(client, "document_index.inspect", map[string]any{"handle": indexHandle})
+			if err != nil {
+				return out, err
+			}
+			searched, err := invoke(client, "document_index.search", map[string]any{"handle": indexHandle, "query": "deployment"})
+			if err != nil {
+				return out, err
+			}
+			compared, err := invoke(client, "document_index.compare", map[string]any{"handle": indexHandle, "queries": []any{map[string]any{"label": "deploy", "query": "deployment"}, map[string]any{"label": "rollback", "query": "rollback"}}})
+			if err != nil {
+				return out, err
+			}
+			read, err := invoke(client, "document_index.read", map[string]any{"handle": indexHandle, "start_line": 1, "end_line": 2})
+			if err != nil {
+				return out, err
+			}
+			stats, err := invoke(client, "document_index.stats", map[string]any{"handle": indexHandle})
+			if err != nil {
+				return out, err
+			}
 			portableResults["document_index"] = map[string]any{
-				"format":stats["format"],"inspect_has_section":strings.Contains(asString(inspected["output"]),"Release Guide"),
-				"search_has_deployment":strings.Contains(asString(searched["output"]),"deployment"),
-				"compare_has_labels":strings.Contains(asString(compared["output"]),"deploy:") && strings.Contains(asString(compared["output"]),"rollback:"),
-				"read_has_title":strings.Contains(asString(read["output"]),"Release Guide"),
-				"inspect_calls":stats["inspect_calls"],"search_calls":stats["search_calls"],"read_calls":stats["read_calls"],
+				"format": stats["format"], "inspect_has_section": strings.Contains(asString(inspected["output"]), "Release Guide"),
+				"search_has_deployment": strings.Contains(asString(searched["output"]), "deployment"),
+				"compare_has_labels":    strings.Contains(asString(compared["output"]), "deploy:") && strings.Contains(asString(compared["output"]), "rollback:"),
+				"read_has_title":        strings.Contains(asString(read["output"]), "Release Guide"),
+				"inspect_calls":         stats["inspect_calls"], "search_calls": stats["search_calls"], "read_calls": stats["read_calls"],
 			}
-			if _, err := invoke(client, "handle.close", map[string]any{"handle": indexHandle}); err != nil { return out, err }
-			stream, err := invoke(client, "agui.stream.create", map[string]any{}); if err != nil { return out, err }
+			if _, err := invoke(client, "handle.close", map[string]any{"handle": indexHandle}); err != nil {
+				return out, err
+			}
+			stream, err := invoke(client, "agui.stream.create", map[string]any{})
+			if err != nil {
+				return out, err
+			}
 			streamHandle := asString(stream["handle"])
-			if _, err := invoke(client, "agui.stream.emit", map[string]any{"handle":streamHandle,"event_type":"token","data":map[string]any{"text":"hello"},"timestamp":123.0}); err != nil { return out, err }
-			streamEvent, err := invoke(client, "agui.stream.receive", map[string]any{"handle":streamHandle}); if err != nil { return out, err }
-			if _, err := invoke(client, "agui.stream.close", map[string]any{"handle":streamHandle}); err != nil { return out, err }
-			closedEvent, err := invoke(client, "agui.stream.receive", map[string]any{"handle":streamHandle}); if err != nil { return out, err }
-			_, closedEmitErr := invoke(client, "agui.stream.emit", map[string]any{"handle":streamHandle,"event_type":"done","data":map[string]any{},"timestamp":123.0})
-			portableResults["agui_stream"] = map[string]any{
-				"status":asMap(streamEvent)["status"],"event_type":asMap(asMap(streamEvent)["event"])["event_type"],
-				"data":asMap(asMap(streamEvent)["event"])["data"],"sse":asMap(streamEvent)["sse"],
-				"closed_status":asMap(closedEvent)["status"],"closed_emit_rejected":closedEmitErr!=nil,
+			if _, err := invoke(client, "agui.stream.emit", map[string]any{"handle": streamHandle, "event_type": "token", "data": map[string]any{"text": "hello"}, "timestamp": 123.0}); err != nil {
+				return out, err
 			}
-			if _, err := invoke(client, "handle.close", map[string]any{"handle":streamHandle}); err != nil { return out, err }
+			streamEvent, err := invoke(client, "agui.stream.receive", map[string]any{"handle": streamHandle})
+			if err != nil {
+				return out, err
+			}
+			if _, err := invoke(client, "agui.stream.close", map[string]any{"handle": streamHandle}); err != nil {
+				return out, err
+			}
+			closedEvent, err := invoke(client, "agui.stream.receive", map[string]any{"handle": streamHandle})
+			if err != nil {
+				return out, err
+			}
+			_, closedEmitErr := invoke(client, "agui.stream.emit", map[string]any{"handle": streamHandle, "event_type": "done", "data": map[string]any{}, "timestamp": 123.0})
+			portableResults["agui_stream"] = map[string]any{
+				"status": asMap(streamEvent)["status"], "event_type": asMap(asMap(streamEvent)["event"])["event_type"],
+				"data": asMap(asMap(streamEvent)["event"])["data"], "sse": asMap(streamEvent)["sse"],
+				"closed_status": asMap(closedEvent)["status"], "closed_emit_rejected": closedEmitErr != nil,
+			}
+			if _, err := invoke(client, "handle.close", map[string]any{"handle": streamHandle}); err != nil {
+				return out, err
+			}
 		}
 		if testCase["id"] == "workflow_spec_validation" || testCase["id"] == "workflow_fanout_conditional_loop_and_replay" {
 			execution, err := runWorkflowExecutionSection(client)
@@ -620,14 +659,12 @@ func runConformanceSections(
 			}
 			portableResults["workflow_execution"] = execution
 			if testCase["id"] == "workflow_fanout_conditional_loop_and_replay" {
-				connectorStore, err := ish.NewConnectorPersistenceStore(
-					client, newConformanceStorageConnector(), "Memory", 1024, "Reject",
-				)
+				connectorStore, err := client.c.OpenStorageConnector(context.Background(), connectorOptions(), newConformanceStorageConnector())
 				if err != nil {
 					return out, err
 				}
 				defer connectorStore.Close()
-				sqliteStore, err := ish.NewPersistenceStore(client, "", "Memory", nil, "")
+				sqliteStore, err := gen.NewPersistenceStore(client.c, gen.PersistenceCreateRequest{Mode: ref(gen.PersistenceCreateRequestModeMemory)})
 				if err != nil {
 					return out, err
 				}
@@ -748,40 +785,40 @@ func runConformanceSections(
 				return out, err
 			}
 			*tempDirs = append(*tempDirs, dbDir)
-			persistence, err := ish.NewPersistenceStore(client, filepath.Join(dbDir, "memory.sqlite3"), "DiskSync", nil, "")
+			persistence, err := gen.NewPersistenceStore(client.c, gen.PersistenceCreateRequest{Path: ptr(filepath.Join(dbDir, "memory.sqlite3")), Mode: ref(gen.PersistenceCreateRequestModeDiskSync)})
 			if err != nil {
 				return out, err
 			}
-			first, err := ish.NewMemoryStoreWithPersistence(client, "team", persistence, "conformance-memory-user-a")
+			first, err := gen.NewMemoryStore(client.c, gen.MemoryCreateRequest{DefaultScope: ptr("team"), Namespace: ptr("conformance-memory-user-a")}, persistence)
 			if err != nil {
 				return out, err
 			}
-			if err = first.Store("durable-pref", "reusable preference", "user"); err != nil {
+			if err = first.Store(gen.MemoryStoreRequest{Key: "durable-pref", Content: "reusable preference", Scope: ptr("user")}); err != nil {
 				return out, err
 			}
-			reopened, err := ish.NewMemoryStoreWithPersistence(client, "team", persistence, "conformance-memory-user-a")
+			reopened, err := gen.NewMemoryStore(client.c, gen.MemoryCreateRequest{DefaultScope: ptr("team"), Namespace: ptr("conformance-memory-user-a")}, persistence)
 			if err != nil {
 				return out, err
 			}
-			isolated, err := ish.NewMemoryStoreWithPersistence(client, "team", persistence, "conformance-memory-user-b")
+			isolated, err := gen.NewMemoryStore(client.c, gen.MemoryCreateRequest{DefaultScope: ptr("team"), Namespace: ptr("conformance-memory-user-b")}, persistence)
 			if err != nil {
 				return out, err
 			}
-			value, err := reopened.Get("durable-pref", "user")
+			value, err := reopened.Get(gen.MemoryGetRequest{Key: "durable-pref", Scope: ptr("user")})
 			if err != nil {
 				return out, err
 			}
-			search, err := reopened.Search("reusable preference", "user")
+			search, err := reopened.Search(gen.MemorySearchRequest{Query: "reusable preference", Scope: ptr("user")})
 			if err != nil {
 				return out, err
 			}
-			other, err := isolated.Get("durable-pref", "user")
+			other, err := isolated.Get(gen.MemoryGetRequest{Key: "durable-pref", Scope: ptr("user")})
 			if err != nil {
 				return out, err
 			}
 			results := mr.(map[string]any)
 			results["durable_reopened_value"] = value
-			results["durable_search_count"] = len(search.Entries)
+			results["durable_search_count"] = len(search.Results)
 			results["durable_namespace_isolated"] = other == nil
 			out.memoryResults = results
 			first.Close()
@@ -822,6 +859,35 @@ func runConformanceSections(
 		out.workflowResults = wr
 	case "workflow_callback_step_lifecycle":
 		wr, err := runWorkflowCallbackStepLifecycleSection(client)
+		if err != nil {
+			return out, err
+		}
+		out.workflowResults = wr
+	case "facade_surface_guardrail_cycle", "facade_surface_tables", "facade_surface_scratchpad", "facade_surface_security",
+		"facade_surface_event_bus", "facade_surface_durable_mailbox", "facade_surface_agui", "facade_surface_search_plan",
+		"facade_surface_prompt_context_subagent", "facade_surface_async_jobs", "facade_surface_web_code_tools",
+		"facade_surface_side_effect", "facade_surface_graph_builder", "facade_surface_delegation":
+		wr, err := runFacadeSurfaceSection(client, kind)
+		if err != nil {
+			return out, err
+		}
+		out.workflowResults = wr
+	case "persistence_diagnostics", "approval_resume_session", "durable_workflow_methods":
+		wr, err := runFacadeMethodSection(client, kind)
+		if err != nil {
+			return out, err
+		}
+		out.workflowResults = wr
+	case "persistence_write_diagnostics", "snapshot_payload_validation", "persistence_db_path", "tool_openai_tool", "mailbox_stats_fields",
+		"approval_resume_session_settle", "skills_bind_tool", "data_policy_engine", "policy_rule_json":
+		wr, err := runRestoredSurfaceSection(client, kind)
+		if err != nil {
+			return out, err
+		}
+		out.workflowResults = wr
+	case "metrics_interceptor_facade", "otel_interceptor_facade", "mcp_client_facade", "mcp_tool_set_facade",
+		"model_providers_facade":
+		wr, err := runObservabilityMcpFacadeSection(client, testCase, kind, mockURL)
 		if err != nil {
 			return out, err
 		}
@@ -947,34 +1013,38 @@ func runConformanceSections(
 	return out, nil
 }
 
-func runWorkflowExecutionSection(client *ish.IshClient) (map[string]any, error) {
-	workflow, err := ish.NewDurableWorkflow(client, "conformance-graph-run", "")
+func runWorkflowExecutionSection(client *IshClient) (map[string]any, error) {
+	store, err := gen.NewPersistenceStore(client.c, gen.PersistenceCreateRequest{})
 	if err != nil {
 		return nil, err
 	}
-	defer workflow.Close()
-	workflow.Entry("start")
-	workflow.AddStep("start", "noop")
-	workflow.AddMapStep("map", "map_item", "items", "mapped", 2)
-	workflow.AddStep("fork", "noop")
-	workflow.AddStep("branch_a", "branch_a")
-	workflow.AddStep("branch_b", "branch_b")
-	workflow.AddJoinStep("join", "noop")
-	workflow.AddStepWithOptions("draft", "draft", map[string]any{"max_visits": 2})
-	workflow.AddStep("verify", "noop")
-	workflow.AddEdge("start", "map").AddEdge("map", "fork")
-	workflow.AddParallelEdges("fork", "branch_a", "branch_b")
-	workflow.AddEdge("branch_a", "join").AddEdge("branch_b", "join")
-	workflow.AddEdge("join", "draft").AddEdge("draft", "verify")
-	workflow.AddConditionalEdges("verify", []ish.WorkflowBranch{{
-		When: ish.ConditionAll(ish.ConditionLt("score", 0.8), ish.ConditionGte("score", 0.0)),
-		To:   "draft",
-	}}, "END")
-	workflow.SetReducer("ordered", "append").SetReducer("sum", "sum").MaxSteps(24)
+	defer store.Close()
+	graph := gen.NewWorkflowGraphBuilder().Entry("start").
+		AddStep("start", "noop").
+		AddMapFanOut("map", "map_item", gen.NodeWithItemsPath("items"), gen.NodeWithOutputKey("mapped"), gen.NodeWithMaxConcurrency(2)).
+		AddStep("fork", "noop").
+		AddStep("branch_a", "branch_a").
+		AddStep("branch_b", "branch_b").
+		AddStep("join", "noop", gen.NodeWithJoin(true)).
+		AddStep("draft", "draft", gen.NodeWithMaxVisits(2)).
+		AddStep("verify", "noop").
+		AddEdge("start", "map").AddEdge("map", "fork").
+		AddParallelEdge("fork", "branch_a", "branch_b").
+		AddEdge("branch_a", "join").AddEdge("branch_b", "join").
+		AddEdge("join", "draft").AddEdge("draft", "verify").
+		SetConditionalEdge("verify", gen.ConditionalEdges{Branches: []gen.ConditionalBranch{{
+			When: gen.ConditionAll(gen.ConditionLt("score", 0.8), gen.ConditionGte("score", 0.0)),
+			To:   "draft",
+		}}, Default: "END"}).
+		SetReducer("ordered", gen.StateReducerAppend).SetReducer("sum", gen.StateReducerSum).MaxSteps(24).Build()
 
+	var mu sync.Mutex // fan-out and parallel steps call the handler concurrently
 	calls := make([]string, 0, 16)
-	stepHandler := func(name string, state map[string]any) (any, error) {
+	stepHandler := func(_ context.Context, name string, input any) (any, error) {
+		state := asMap(input)
+		mu.Lock()
 		calls = append(calls, name)
+		mu.Unlock()
 		switch name {
 		case "map_item":
 			return state["item"], nil
@@ -990,26 +1060,25 @@ func runWorkflowExecutionSection(client *ish.IshClient) (map[string]any, error) 
 		}
 	}
 	initial := map[string]any{"items": []any{"first", "second", "third"}, "score": 0.0}
-	first, err := workflow.Run(initial, stepHandler)
+	request := gen.WorkflowGraphRunRequest{Handle: store.Handle, WorkflowId: "conformance-graph-run", Graph: graph, InitialState: initial}
+	first, err := client.c.WorkflowGraphRunHandlers(context.Background(), request, nil, stepHandler)
 	if err != nil {
 		return nil, err
 	}
 	callsAfterFirst := len(calls)
-	replay, err := workflow.Run(initial, stepHandler)
+	replay, err := client.c.WorkflowGraphRunHandlers(context.Background(), request, nil, stepHandler)
 	if err != nil {
 		return nil, err
 	}
-	firstState, _ := first["state"]
-	replayState, _ := replay["state"]
 	counts := map[string]int{}
 	for _, call := range calls {
 		counts[call]++
 	}
 	return map[string]any{
-		"status":               first["status"],
-		"state":                firstState,
+		"status":               first.Status,
+		"state":                first.State,
 		"step_calls":           callsAfterFirst,
-		"replay_state_matches": reflect.DeepEqual(replayState, firstState),
+		"replay_state_matches": reflect.DeepEqual(replay.State, first.State),
 		"replay_added_calls":   len(calls) - callsAfterFirst,
 		"map_calls":            counts["map_item"],
 		"branch_a_calls":       counts["branch_a"],
@@ -1018,54 +1087,54 @@ func runWorkflowExecutionSection(client *ish.IshClient) (map[string]any, error) 
 	}, nil
 }
 
-func runWorkflowApprovalGraphTrial(client *ish.IshClient, store *ish.PersistenceStore, workflowID string) (map[string]any, error) {
-	workflow, err := ish.NewDurableWorkflowWithStore(client, workflowID, store)
-	if err != nil {
-		return nil, err
-	}
-	defer workflow.Close()
-	workflow.Entry("prepare").AddStep("prepare", "prepare").
-		AddStepWithOptions("deploy", "deploy", map[string]any{"requires_approval": true}).
-		AddEdge("prepare", "deploy").AddEdge("deploy", "END")
+func runWorkflowApprovalGraphTrial(client *IshClient, store *gen.PersistenceStore, workflowID string) (map[string]any, error) {
+	graph := gen.NewWorkflowGraphBuilder().Entry("prepare").
+		AddStep("prepare", "prepare").
+		AddStep("deploy", "deploy", gen.NodeWithRequiresApproval(true)).
+		AddEdge("prepare", "deploy").AddEdge("deploy", "END").Build()
 	calls := make([]string, 0, 2)
-	handler := func(name string, _ map[string]any) (any, error) {
+	handler := func(_ context.Context, name string, _ any) (any, error) {
 		calls = append(calls, name)
 		if name == "prepare" {
 			return map[string]any{"prepared": true}, nil
 		}
 		return map[string]any{"deployed": true}, nil
 	}
-	pending, err := workflow.Run(map[string]any{}, handler)
+	request := gen.WorkflowGraphRunRequest{Handle: store.Handle, WorkflowId: workflowID, Graph: graph, InitialState: map[string]any{}}
+	run := func() (*gen.WorkflowGraphRunResponse, error) {
+		return client.c.WorkflowGraphRunHandlers(context.Background(), request, nil, handler)
+	}
+	pending, err := run()
 	if err != nil {
 		return nil, err
 	}
-	if asString(pending["status"]) != "pending_approval" {
+	if string(pending.Status) != "pending_approval" || pending.SnapshotId == nil {
 		return nil, fmt.Errorf("workflow graph did not pause for approval: %v", pending)
 	}
-	if err := workflow.Approve(asString(pending["snapshot_id"])); err != nil {
+	if _, err := client.c.WorkflowApprove(gen.WorkflowApproveRequest{Handle: store.Handle, SnapshotId: *pending.SnapshotId}); err != nil {
 		return nil, err
 	}
-	resumed, err := workflow.Run(map[string]any{}, handler)
+	resumed, err := run()
 	if err != nil {
 		return nil, err
 	}
 	afterResume := len(calls)
-	replayed, err := workflow.Run(map[string]any{}, handler)
+	replayed, err := run()
 	if err != nil {
 		return nil, err
 	}
 	return map[string]any{
-		"pause_status":                pending["status"],
-		"approval_node":               pending["node_id"],
+		"pause_status":                pending.Status,
+		"approval_node":               pending.NodeId,
 		"pre_approval_callback_count": 1,
-		"resume_status":               resumed["status"],
+		"resume_status":               resumed.Status,
 		"post_resume_callback_count":  afterResume,
-		"replay_status":               replayed["status"],
+		"replay_status":               replayed.Status,
 		"replay_added_calls":          len(calls) - afterResume,
 	}, nil
 }
 
-func runWorkflowImplicitPositionsSection(client *ish.IshClient) (map[string]any, error) {
+func runWorkflowImplicitPositionsSection(client *IshClient) (map[string]any, error) {
 	created, err := invoke(client, "persistence.create", map[string]any{"mode": "Memory"})
 	if err != nil {
 		return nil, err
@@ -1145,7 +1214,7 @@ func runWorkflowImplicitPositionsSection(client *ish.IshClient) (map[string]any,
 
 func ptr(value string) *string { return &value }
 
-func runDocumentSection(client *ish.IshClient) (any, error) {
+func runDocumentSection(client *IshClient) (any, error) {
 	rawStorageDir := os.Getenv("ISH_CONFORMANCE_STORAGE_DIR")
 	stCreated, err := invoke(client, "context.storage.create", map[string]any{"storage_dir": rawStorageDir})
 	if err != nil {
@@ -1273,7 +1342,7 @@ func runDocumentSection(client *ish.IshClient) (any, error) {
 		return nil, err
 	}
 	_, confErr := invoke(client, "context.set", map[string]any{"handle": dcH, "key": "revision-conflict", "value": "stale", "expected_rev": 0})
-	conflictDetected := confErr != nil && strings.Contains(confErr.Error(), "Conflict on key")
+	conflictDetected := errors.Is(confErr, gen.ErrRevisionConflict)
 
 	patchedProjRes, err := invoke(client, "context.project", map[string]any{"handle": dcH, "key": "json-config", "path": "service.name"})
 	if err != nil {
@@ -1424,7 +1493,7 @@ func runDocumentSection(client *ish.IshClient) (any, error) {
 	}, nil
 }
 
-func runSandboxWebSection(client *ish.IshClient, tempDirs *[]string) (any, error) {
+func runSandboxWebSection(client *IshClient, tempDirs *[]string) (any, error) {
 	sbRes, err := invoke(client, "sandbox.create", map[string]any{"root_dir": "."})
 	if err != nil {
 		return nil, err
@@ -1444,13 +1513,14 @@ func runSandboxWebSection(client *ish.IshClient, tempDirs *[]string) (any, error
 	if err != nil {
 		return nil, err
 	}
-	wasiSandbox, err := ish.NewSandbox(client, ".")
+	wasiSandbox, err := gen.NewSandbox(client.c, gen.SandboxCreateRequest{RootDir: ptr(".")})
 	if err != nil {
 		return nil, err
 	}
 	defer wasiSandbox.Close()
 	wasiModule, _ := base64.StdEncoding.DecodeString("AGFzbQEAAAABBAFgAAADAgEABwoBBl9zdGFydAAACgQBAgAL")
-	wasi, err := wasiSandbox.RunWasiModule(wasiModule, nil, nil, nil, nil, nil)
+	wasiRes, err := wasiSandbox.RunWasiModule(gen.SandboxWasmExecuteRequest{ModuleB64: base64.StdEncoding.EncodeToString(wasiModule)})
+	wasi := decodeWasi(wasiRes)
 	if err != nil {
 		return nil, err
 	}
@@ -1618,86 +1688,69 @@ func runSandboxWebSection(client *ish.IshClient, tempDirs *[]string) (any, error
 	}, nil
 }
 
-func runProtocolAdaptersSection(client *ish.IshClient, mockURL string) (any, error) {
-	serverTools := []any{
-		map[string]any{
-			"name":        "increment",
-			"description": "Increment a value",
-			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"value": map[string]any{"type": "integer"}}, "required": []string{"value"}},
-		},
+func runProtocolAdaptersSection(client *IshClient, mockURL string) (any, error) {
+	ctx := context.Background()
+	incrementTool := map[string]any{
+		"name":        "increment",
+		"description": "Increment a value",
+		"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"value": map[string]any{"type": "integer"}}, "required": []string{"value"}},
 	}
-	listed, err := invoke(client, "mcp.server.dispatch", map[string]any{
-		"request":            map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
-		"server_name":        "conformance",
-		"server_version":     "1.0.0",
-		"tools":              serverTools,
-		"resources":          []any{},
-		"resource_templates": []any{},
-		"prompts":            []any{},
-	})
+	mcpServer := gen.NewMcpServer(client.c, "conformance", "1.0.0")
+	if err := mcpServer.AddTool(incrementTool, func(_ context.Context, args map[string]any) (any, error) {
+		val, _ := asInt64(args["value"])
+		return fmt.Sprintf("incremented:%d", val+1), nil
+	}); err != nil {
+		return nil, err
+	}
+	listedResponse, err := mcpServer.HandleRequest(ctx, map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
 	if err != nil {
 		return nil, err
 	}
-	tcAct, err := invoke(client, "mcp.server.dispatch", map[string]any{
-		"request":            map[string]any{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": map[string]any{"name": "increment", "arguments": map[string]any{"value": 4}}},
-		"server_name":        "conformance",
-		"server_version":     "1.0.0",
-		"tools":              serverTools,
-		"resources":          []any{},
-		"resource_templates": []any{},
-		"prompts":            []any{},
-	})
+	listed := map[string]any{"response": listedResponse}
+	tcResp, err := mcpServer.HandleRequest(ctx, map[string]any{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": map[string]any{"name": "increment", "arguments": map[string]any{"value": 4}}})
 	if err != nil {
 		return nil, err
 	}
-	val, _ := asInt64(asMap(tcAct["arguments"])["value"])
-	tcResp, err := invoke(client, "mcp.server.complete_tool", map[string]any{
-		"id":             tcAct["id"],
-		"tool_value":     fmt.Sprintf("incremented:%d", val+1),
-		"is_error":       false,
-		"modern":         tcAct["modern"],
-		"server_name":    "conformance",
-		"server_version": "1.0.0",
-	})
-	if err != nil {
+	failingServer := gen.NewMcpServer(client.c, "conformance", "1.0.0")
+	if err := failingServer.AddTool(incrementTool, func(context.Context, map[string]any) (any, error) {
+		return nil, errors.New("fixture failed")
+	}); err != nil {
 		return nil, err
 	}
-	tcError, err := invoke(client, "mcp.server.complete_tool", map[string]any{
-		"id":         3,
-		"tool_error": map[string]any{"kind": "execution", "message": "fixture failed"},
-		"modern":     true, "server_name": "conformance", "server_version": "1.0.0",
-	})
+	tcError, err := failingServer.HandleRequest(ctx, map[string]any{"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": map[string]any{"name": "increment", "arguments": map[string]any{"value": 4}}})
 	if err != nil {
 		return nil, err
 	}
 
-	acpCreateRes, err := invoke(client, "acp.create", map[string]any{})
+	acpServer, err := gen.NewACPServer(client.c, func(_ context.Context, prompt, _ string) (string, error) {
+		return "handled: " + prompt, nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	acpH := asString(acpCreateRes["handle"])
-	if _, err := invoke(client, "acp.handle_rpc", map[string]any{"handle": acpH, "request": `{"jsonrpc":"2.0","id":3,"method":"initialize"}`}); err != nil {
+	if _, err := acpServer.HandleRPC(ctx, `{"jsonrpc":"2.0","id":3,"method":"initialize"}`); err != nil {
 		return nil, err
 	}
-	acpCreated, err := invoke(client, "acp.handle_rpc", map[string]any{"handle": acpH, "request": `{"jsonrpc":"2.0","id":4,"method":"session/create"}`})
+	acpCreated, err := acpServer.HandleRPC(ctx, `{"jsonrpc":"2.0","id":4,"method":"session/create"}`)
 	if err != nil {
 		return nil, err
 	}
-	sid := asString(asMap(asMap(acpCreated["response"])["result"])["sessionId"])
-	promptRPC, err := encodeJSON(map[string]any{"jsonrpc": "2.0", "id": 5, "method": "session/prompt", "params": map[string]any{"sessionId": sid, "prompt": "check build"}})
+	sid := asString(asMap(acpCreated["result"])["sessionId"])
+	promptRPC, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 5, "method": "session/prompt", "params": map[string]any{"sessionId": sid, "prompt": "check build"}})
 	if err != nil {
 		return nil, err
 	}
-	acpPrompted, err := invoke(client, "acp.handle_rpc", map[string]any{"handle": acpH, "request": promptRPC})
+	acpPrompted, err := acpServer.HandleRPC(ctx, string(promptRPC))
 	if err != nil {
 		return nil, err
 	}
-	acpAnswer := "handled: " + asString(acpPrompted["prompt"])
-	acpStatusRes, err := invoke(client, "acp.session_status", map[string]any{"handle": acpH, "session_id": sid})
+	acpAnswer := asString(asMap(acpPrompted["result"])["response"])
+	acpStatus, err := acpServer.SessionStatus(gen.AcpSessionStatusRequest{SessionId: &sid})
 	if err != nil {
 		return nil, err
 	}
-	if _, err := invoke(client, "handle.close", map[string]any{"handle": acpH}); err != nil {
+	acpStatusRes := map[string]any{"status": acpStatus.Status}
+	if err := acpServer.Close(); err != nil {
 		return nil, err
 	}
 
@@ -1706,50 +1759,45 @@ func runProtocolAdaptersSection(client *ish.IshClient, mockURL string) (any, err
 			return nil, err
 		}
 	}
-	a2aCreated, err := invoke(client, "a2a.create", map[string]any{})
+	router, err := gen.NewA2ARouter(client.c, gen.A2aCreateRequest{})
 	if err != nil {
 		return nil, err
 	}
-	a2aHandle := asString(a2aCreated["handle"])
-	if _, err := invoke(client, "a2a.endpoint.register", map[string]any{"handle": a2aHandle, "name": "worker"}); err != nil {
+	if err := router.RegisterEndpoint("worker", func(_ context.Context, message map[string]any) (any, error) {
+		return "received: " + asString(asMap(message["payload"])["task"]), nil
+	}); err != nil {
 		return nil, err
 	}
 	makeA2AMessage := func(recipient string) (map[string]any, error) {
-		created, err := invoke(client, "a2a.message.create", map[string]any{
-			"handle": a2aHandle, "sender": "client", "recipient": recipient,
-			"action": "delegate", "payload": map[string]any{"task": "review"},
-		})
-		if err != nil {
-			return nil, err
-		}
-		return asMap(created["message"]), nil
+		return router.CreateMessage(gen.A2aMessageCreateRequest{Sender: ref("client"), Recipient: ref(recipient), Action: ref("delegate"), Payload: map[string]any{"task": "review"}})
 	}
 	workerMessage, err := makeA2AMessage("worker")
 	if err != nil {
 		return nil, err
 	}
-	workerRoute, err := invoke(client, "a2a.message.route", map[string]any{"handle": a2aHandle, "message": workerMessage})
+	workerSent, err := router.Send(ctx, workerMessage)
 	if err != nil {
 		return nil, err
 	}
 	a2aAnswer := ""
-	if asString(workerRoute["status"]) == "dispatched" {
-		a2aAnswer = "received: " + asString(asMap(workerMessage["payload"])["task"])
+	if workerSent.Status == gen.A2aMessageSendResponseStatusDispatched {
+		a2aAnswer = asString(workerSent.Result)
 	}
 	unknownMessage, err := makeA2AMessage("missing")
 	if err != nil {
 		return nil, err
 	}
-	unknownRoute, err := invoke(client, "a2a.message.route", map[string]any{"handle": a2aHandle, "message": unknownMessage})
+	unknownSent, err := router.Send(ctx, unknownMessage)
 	if err != nil {
 		return nil, err
 	}
-	a2aHistory, err := invoke(client, "a2a.history", map[string]any{"handle": a2aHandle})
+	historyResp, err := router.History(gen.A2aHistoryRequest{})
 	if err != nil {
 		return nil, err
 	}
-	a2aUnknownRejected := asString(unknownRoute["status"]) == "unknown_recipient" && len(asSlice(a2aHistory["messages"])) == 1
-	if _, err := invoke(client, "handle.close", map[string]any{"handle": a2aHandle}); err != nil {
+	a2aHistory := map[string]any{"messages": historyResp.Messages}
+	a2aUnknownRejected := unknownSent.Status == gen.A2aMessageSendResponseStatusUnknownRecipient && len(historyResp.Messages) == 1
+	if err := router.Close(); err != nil {
 		return nil, err
 	}
 	a2aCapacityCreated, err := invoke(client, "a2a.create", map[string]any{"max_messages": 1})
@@ -1882,7 +1930,19 @@ func runProtocolAdaptersSection(client *ish.IshClient, mockURL string) (any, err
 	htPongVal, _ := asBool(htPong["pong"])
 	htHdrVal, _ := asBool(htPong["customHeaderReceived"])
 
-	return map[string]any{
+	probes, err := protocolHostProbes(client)
+	if err != nil {
+		return nil, err
+	}
+	acpTurn := asMap(acpPrompted["result"])
+	acpTurnKeys := make([]string, 0, len(acpTurn))
+	for key := range acpTurn {
+		acpTurnKeys = append(acpTurnKeys, key)
+	}
+	sort.Strings(acpTurnKeys)
+	probes["a2a_send_response"] = map[string]any{"status": string(workerSent.Status), "result": workerSent.Result}
+	probes["acp_turn_result"] = map[string]any{"keys": acpTurnKeys, "session_id_echoed": asString(acpTurn["sessionId"]) == sid}
+	results := map[string]any{
 		"mcp_tool_names":                        listedToolNames,
 		"mcp_tool_result":                       mcpToolResult,
 		"mcp_tool_error":                        asString(asMap(asSlice(asMap(tcError["result"])["content"])[0])["text"]),
@@ -1908,10 +1968,61 @@ func runProtocolAdaptersSection(client *ish.IshClient, mockURL string) (any, err
 			"notification_received":     htLastNotif,
 			"closed_operation_rejected": htClosedErr != nil,
 		},
+	}
+	for key, value := range probes {
+		results[key] = value
+	}
+	return results, nil
+}
+
+// protocolStdioInput is what every runner serves through McpServer's stdio loop (cases.json
+// mcp_acp_a2a_agui_portable_adapters): CRLF framing, a blank line, a malformed line, a notification and a final
+// line without a newline.
+const protocolStdioInput = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\r\n\n{bad\n{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"dup\",\"arguments\":{}}}"
+
+// protocolHostProbes: duplicate MCP tool names (first registration wins) and the MCP stdio loop, through McpServer.
+func protocolHostProbes(client *IshClient) (map[string]any, error) {
+	ctx := context.Background()
+	server := gen.NewMcpServer(client.c, "", "")
+	for _, description := range []string{"first", "second"} {
+		answer := description
+		if err := server.AddTool(map[string]any{"name": "dup", "description": description, "inputSchema": map[string]any{"type": "object"}},
+			func(context.Context, map[string]any) (any, error) { return answer, nil }); err != nil {
+			return nil, err
+		}
+	}
+	listed, err := server.HandleRequest(ctx, map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+	if err != nil {
+		return nil, err
+	}
+	called, err := server.HandleRequest(ctx, map[string]any{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": map[string]any{"name": "dup", "arguments": map[string]any{}}})
+	if err != nil {
+		return nil, err
+	}
+	descriptions := []any{}
+	for _, item := range asSlice(asMap(listed["result"])["tools"]) {
+		descriptions = append(descriptions, asMap(item)["description"])
+	}
+	var output strings.Builder
+	handled, err := server.ServeStdio(ctx, strings.NewReader(protocolStdioInput), &output)
+	if err != nil {
+		return nil, err
+	}
+	responses := []any{}
+	for _, line := range strings.Split(strings.TrimSpace(output.String()), "\n") {
+		var response any
+		if err := json.Unmarshal([]byte(line), &response); err != nil {
+			return nil, err
+		}
+		responses = append(responses, response)
+	}
+	return map[string]any{
+		"mcp_duplicate_tools": map[string]any{"listed": descriptions, "called": asMap(asSlice(asMap(called["result"])["content"])[0])["text"]},
+		"mcp_stdio":           map[string]any{"handled": handled, "responses": responses},
 	}, nil
 }
 
-func runProtocolEventProbesSection(client *ish.IshClient) (any, error) {
+func runProtocolEventProbesSection(client *IshClient) (any, error) {
 	evRes, err := invoke(client, "events.create", map[string]any{})
 	if err != nil {
 		return nil, err
@@ -2101,7 +2212,7 @@ func runProtocolEventProbesSection(client *ish.IshClient) (any, error) {
 	}, nil
 }
 
-func runSkillCatalogSection(client *ish.IshClient, tempDirs *[]string) (any, error) {
+func runSkillCatalogSection(client *IshClient, tempDirs *[]string) (any, error) {
 	skRes, err := invoke(client, "skills.create", map[string]any{})
 	if err != nil {
 		return nil, err
@@ -2220,7 +2331,7 @@ func runSkillCatalogSection(client *ish.IshClient, tempDirs *[]string) (any, err
 	}, nil
 }
 
-func runSkillLimitSection(client *ish.IshClient) (any, error) {
+func runSkillLimitSection(client *IshClient) (any, error) {
 	hRes, err := invoke(client, "skills.create", map[string]any{})
 	if err != nil {
 		return nil, err
@@ -2278,7 +2389,7 @@ func runSkillLimitSection(client *ish.IshClient) (any, error) {
 	}, nil
 }
 
-func runSecurityPolicySection(client *ish.IshClient) (any, error) {
+func runSecurityPolicySection(client *IshClient) (any, error) {
 	defPRes, err := invoke(client, "permissions.create", map[string]any{})
 	if err != nil {
 		return nil, err
@@ -2423,7 +2534,7 @@ func extractBytesString(raw any) string {
 	return string(buf)
 }
 
-func runDataPlaneSection(client *ish.IshClient, tempDirs *[]string) (any, error) {
+func runDataPlaneSection(client *IshClient, tempDirs *[]string) (any, error) {
 	objRes, err := invoke(client, "data.object.create", map[string]any{})
 	if err != nil {
 		return nil, err
@@ -2632,7 +2743,7 @@ func runDataPlaneSection(client *ish.IshClient, tempDirs *[]string) (any, error)
 	}, nil
 }
 
-func runPortableHelpersSection(client *ish.IshClient, tempDirs *[]string, probes []any) (any, error) {
+func runPortableHelpersSection(client *IshClient, tempDirs *[]string, probes []any) (any, error) {
 	bmRes, err := invoke(client, "bm25.create", map[string]any{"k1": 1.2, "b": 0.4})
 	if err != nil {
 		return nil, err
@@ -2895,7 +3006,7 @@ func runPortableHelpersSection(client *ish.IshClient, tempDirs *[]string, probes
 	}, nil
 }
 
-func runMemorySection(client *ish.IshClient, mh string) (any, error) {
+func runMemorySection(client *IshClient, mh string) (any, error) {
 	facRes, err := invoke(client, "memory.create", map[string]any{})
 	if err != nil {
 		return nil, err
@@ -3050,7 +3161,7 @@ func runMemorySection(client *ish.IshClient, mh string) (any, error) {
 	}, nil
 }
 
-func runEventBusSection(client *ish.IshClient) (any, error) {
+func runEventBusSection(client *IshClient) (any, error) {
 	ebRes, err := invoke(client, "events.create", map[string]any{"diagnostic_capacity": 1})
 	if err != nil {
 		return nil, err
@@ -3193,7 +3304,7 @@ func runEventBusSection(client *ish.IshClient) (any, error) {
 	}, nil
 }
 
-func runMailboxA2ALimitSection(client *ish.IshClient) (any, error) {
+func runMailboxA2ALimitSection(client *IshClient) (any, error) {
 	capErr := func(op string, pl map[string]any) string {
 		if _, err := invoke(client, op, pl); err != nil {
 			return err.Error()
@@ -3284,7 +3395,7 @@ func runMailboxA2ALimitSection(client *ish.IshClient) (any, error) {
 	return out, nil
 }
 
-func runWorkflowApprovalResumeSection(client *ish.IshClient) (any, error) {
+func runWorkflowApprovalResumeSection(client *IshClient) (any, error) {
 	pRes, err := invoke(client, "persistence.create", map[string]any{})
 	if err != nil {
 		return nil, err
@@ -3372,7 +3483,7 @@ func runWorkflowApprovalResumeSection(client *ish.IshClient) (any, error) {
 	}, nil
 }
 
-func runApprovalResumeRustHelpersSection(client *ish.IshClient) (any, error) {
+func runApprovalResumeRustHelpersSection(client *IshClient) (any, error) {
 	pRes, err := invoke(client, "persistence.create", map[string]any{})
 	if err != nil {
 		return nil, err
@@ -3478,7 +3589,7 @@ func runApprovalResumeRustHelpersSection(client *ish.IshClient) (any, error) {
 	}, nil
 }
 
-func runWorkflowApprovalRejectSection(client *ish.IshClient) (any, error) {
+func runWorkflowApprovalRejectSection(client *IshClient) (any, error) {
 	pRes, err := invoke(client, "persistence.create", map[string]any{})
 	if err != nil {
 		return nil, err
@@ -3529,7 +3640,7 @@ func runWorkflowApprovalRejectSection(client *ish.IshClient) (any, error) {
 	}, nil
 }
 
-func runWorkflowSubagentPortableOpsSection(client *ish.IshClient) (any, error) {
+func runWorkflowSubagentPortableOpsSection(client *IshClient) (any, error) {
 	can, err := invoke(client, "subagent.task.normalize", map[string]any{
 		"arguments": map[string]any{"subagent_name": "reviewer", "prompt": "Review invoice_data", "context": "source note"},
 	})
@@ -3616,7 +3727,7 @@ func runWorkflowSubagentPortableOpsSection(client *ish.IshClient) (any, error) {
 	}, nil
 }
 
-func runSubagentConfigValidationSection(client *ish.IshClient, mockURL string) any {
+func runSubagentConfigValidationSection(client *IshClient, mockURL string) any {
 	probeErr := func(def map[string]any) string {
 		sub := map[string]any{"name": "reviewer"}
 		for k, v := range def {
@@ -3646,7 +3757,7 @@ func runSubagentConfigValidationSection(client *ish.IshClient, mockURL string) a
 	}
 }
 
-func runEvaluationSection(client *ish.IshClient) (any, error) {
+func runEvaluationSection(client *IshClient) (any, error) {
 	cases := []any{
 		map[string]any{
 			"id": "good", "input": "q1", "tags": []string{"quality", "answer"},
@@ -3703,8 +3814,10 @@ func runEvaluationSection(client *ish.IshClient) (any, error) {
 	tamperedObserved := asMap(asMap(tamperedSources[0])["observed"])
 	tamperedObserved["content"] = asString(tamperedObserved["content"]) + " tampered"
 	tamperedDiffRejected := false
-	evaluator := ish.NewEvaluationClient(client)
-	if _, err := evaluator.Diff(artifact, tamperedArtifact); err != nil {
+	evaluator := gen.NewEvaluationClient(client.c)
+	beforeJSON, _ := json.Marshal(artifact)
+	afterJSON, _ := json.Marshal(tamperedArtifact)
+	if _, err := evaluator.Diff(gen.EvalDiffRequest{BeforeArtifactJson: ptr(string(beforeJSON)), AfterArtifactJson: ptr(string(afterJSON))}); err != nil {
 		tamperedDiffRejected = true
 	}
 	pRes, err := invoke(client, "persistence.create", map[string]any{})
@@ -3713,7 +3826,7 @@ func runEvaluationSection(client *ish.IshClient) (any, error) {
 	}
 	ph := asString(pRes["handle"])
 	tamperedRunSaveRejected := false
-	if _, err := evaluator.SaveRun(ph, "conformance-tampered-run", tamperedArtifact); err != nil {
+	if _, err := evaluator.SaveRun(gen.EvalRunSaveRequest{Handle: ph, RunId: "conformance-tampered-run", ArtifactJson: string(afterJSON)}); err != nil {
 		tamperedRunSaveRejected = true
 	}
 	if _, err := invoke(client, "eval.suite", map[string]any{"handle": ph, "run_id": "conformance-eval-run", "cases": artifact["source_cases"]}); err != nil {
@@ -3782,7 +3895,7 @@ func runEvaluationSection(client *ish.IshClient) (any, error) {
 	}, nil
 }
 
-func runPersistenceSection(client *ish.IshClient) (any, error) {
+func runPersistenceSection(client *IshClient) (any, error) {
 	pRes, err := invoke(client, "persistence.create", map[string]any{})
 	if err != nil {
 		return nil, err
@@ -3964,7 +4077,7 @@ func runPersistenceSection(client *ish.IshClient) (any, error) {
 	}, nil
 }
 
-func runPersistenceLimitSection(client *ish.IshClient) (any, error) {
+func runPersistenceLimitSection(client *IshClient) (any, error) {
 	defRes, err := invoke(client, "persistence.create", map[string]any{"mode": "Memory"})
 	if err != nil {
 		return nil, err
@@ -4033,24 +4146,24 @@ func runPersistenceLimitSection(client *ish.IshClient) (any, error) {
 	if _, err := invoke(client, "handle.close", map[string]any{"handle": zH}); err != nil {
 		return nil, err
 	}
-	telemetryStore, err := ish.NewPersistenceStore(client, "", "Memory", nil, "Reject")
+	telemetryStore, err := gen.NewPersistenceStore(client.c, gen.PersistenceCreateRequest{Mode: ref(gen.PersistenceCreateRequestModeMemory), OverflowPolicy: ref(gen.PersistenceCreateRequestOverflowPolicyReject)})
 	if err != nil {
 		return nil, err
 	}
 	defer telemetryStore.Close()
-	if err = telemetryStore.SetDiagnosticCapacity(2); err != nil {
+	if err = telemetryStore.SetDiagnosticCapacity(gen.PersistenceTelemetryRequest{DiagnosticCapacity: ref(int64(2))}); err != nil {
 		return nil, err
 	}
 	for index := 1; index <= 3; index++ {
 		timestamp := float64(index)
-		if err = telemetryStore.RecordDiagnostic("write", "IOError", fmt.Sprintf("failure-%d", index), &timestamp); err != nil {
+		if err = telemetryStore.RecordDiagnostic(gen.PersistenceTelemetryRequest{Operation: ptr("write"), ErrorType: ptr("IOError"), Message: ptr(fmt.Sprintf("failure-%d", index)), Timestamp: &timestamp}); err != nil {
 			return nil, err
 		}
-		if err = telemetryStore.RecordCommitLatency(float64(index * 10)); err != nil {
+		if err = telemetryStore.RecordCommitLatency(gen.PersistenceTelemetryRequest{ElapsedMs: ref(float64(index * 10))}); err != nil {
 			return nil, err
 		}
 	}
-	diagnostics, err := telemetryStore.Diagnostics()
+	diagnostics, err := telemetryDiagnostics(telemetryStore)
 	if err != nil {
 		return nil, err
 	}
@@ -4058,18 +4171,18 @@ func runPersistenceLimitSection(client *ish.IshClient) (any, error) {
 	for _, row := range diagnostics {
 		messages = append(messages, row.(map[string]any)["message"])
 	}
-	latency, err := telemetryStore.GetCommitLatencyPercentiles()
+	latency, err := telemetryLatency(telemetryStore)
 	if err != nil {
 		return nil, err
 	}
-	if err = telemetryStore.ClearDiagnostics(); err != nil {
+	if err = telemetryStore.ClearDiagnostics(gen.PersistenceTelemetryRequest{}); err != nil {
 		return nil, err
 	}
-	diagnostics, err = telemetryStore.Diagnostics()
+	diagnostics, err = telemetryDiagnostics(telemetryStore)
 	if err != nil {
 		return nil, err
 	}
-	telemetryRejected := telemetryStore.SetDiagnosticCapacity(0) != nil
+	telemetryRejected := telemetryStore.SetDiagnosticCapacity(gen.PersistenceTelemetryRequest{DiagnosticCapacity: ref(int64(0))}) != nil
 	return map[string]any{
 		"default_capacity":             defCapRes["capacity"],
 		"zero_capacity":                zCapRes["capacity"],
@@ -4082,8 +4195,8 @@ func runPersistenceLimitSection(client *ish.IshClient) (any, error) {
 	}, nil
 }
 
-func runHttpServerPolicySection(client *ish.IshClient) (any, error) {
-	policy := ish.NewHttpServerPolicy(client)
+func runHttpServerPolicySection(client *IshClient) (any, error) {
+	policy := gen.NewHttpServerPolicy(client.c)
 	normRoute := func(method string, target string, body string) (map[string]any, error) {
 		v, err := invoke(client, "server.route", map[string]any{"method": method, "target": target, "body": body, "accept": ""})
 		if err != nil {
@@ -4107,7 +4220,7 @@ func runHttpServerPolicySection(client *ish.IshClient) (any, error) {
 		if value, ok := tok.(string); ok {
 			token = &value
 		}
-		v, err := policy.ValidateRequest(auth, token, int64(cl), int64(maxb), te, hasCL)
+		v, err := policy.ValidateRequest(gen.ServerValidateRequestRequest{Authorization: &auth, AuthToken: token, ContentLength: ref(int64(cl)), MaxBodyBytes: ref(int64(maxb)), TransferEncoding: &te, HasContentLength: &hasCL})
 		if err != nil {
 			return nil, err
 		}
@@ -4310,5 +4423,143 @@ func runHttpServerPolicySection(client *ish.IshClient) (any, error) {
 		"stream_ndjson_error":               streamNDJSONError["record"],
 		"response_status_path_statuses":     statusPathStatuses,
 		"response_status_path_bodies":       statusPathBodies,
+	}, nil
+}
+
+func (s *conformanceStorageConnector) Scan(collection string) ([]map[string]any, error) {
+	return s.Query(collection, nil, nil, false, nil)
+}
+
+// connectorOptions asks Rust to open the host connector in scan mode.
+func connectorOptions() gen.PersistenceOpenConnectorRequest {
+	return gen.PersistenceOpenConnectorRequest{
+		Capacity: ref(int64(1024)), Mode: ref(gen.PersistenceOpenConnectorRequestModeMemory),
+		OverflowPolicy: ref(gen.PersistenceOpenConnectorRequestOverflowPolicyReject), ScanMode: ref(true),
+	}
+}
+
+// httpSocketResults runs the http_server_socket case over the public AgentHttpServer: each raw request (code points
+// below 256, one byte each) is sent over a real socket and its response read until the server closes the connection.
+func httpSocketResults(client *IshClient, spec map[string]any) (map[string]any, error) {
+	cancelled := make(chan struct{}, 16)
+	run := func(ctx context.Context, prompt string) (any, error) {
+		switch prompt {
+		case "approve":
+			return map[string]any{"approval_required": map[string]any{"reason": "needs review", "action": map[string]any{"tool": "t"}}}, nil
+		case "fail":
+			return nil, errors.New("run failed")
+		case "slow":
+			<-ctx.Done()
+			cancelled <- struct{}{}
+			return nil, ctx.Err()
+		}
+		return map[string]any{"echo": prompt}, nil
+	}
+	stream := func(_ context.Context, _ string, emit gen.HTTPStreamWriter) error {
+		if err := emit(map[string]any{"n": 1}); err != nil {
+			return err
+		}
+		return errors.New("producer failed")
+	}
+	latin1 := func(s string) []byte {
+		out := make([]byte, 0, len(s))
+		for _, r := range s {
+			out = append(out, byte(r))
+		}
+		return out
+	}
+	exchange := func(port int64, raw string, closeAfter time.Duration) (any, error) {
+		conn, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+		if err != nil {
+			return nil, err
+		}
+		defer conn.Close()
+		if _, err := conn.Write(latin1(raw)); err != nil {
+			return nil, err
+		}
+		if closeAfter > 0 {
+			time.Sleep(closeAfter)
+			return nil, nil
+		}
+		_ = conn.SetReadDeadline(time.Now().Add(30 * time.Second))
+		data, err := io.ReadAll(conn)
+		if err != nil {
+			return nil, err
+		}
+		runes := make([]rune, len(data))
+		for i, b := range data {
+			runes[i] = rune(b)
+		}
+		return string(runes), nil
+	}
+
+	defaults, err := gen.NewAgentHttpServer(client.c, gen.HTTPAgentAdapter{Run: run}, gen.HttpServerOptions{})
+	if err != nil {
+		return nil, err
+	}
+	if _, err := defaults.Stop(); err != nil {
+		return nil, err
+	}
+	var options gen.HttpServerOptions
+	encoded, err := json.Marshal(spec["options"])
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(encoded, &options); err != nil {
+		return nil, err
+	}
+	server, err := gen.NewAgentHttpServer(client.c, gen.HTTPAgentAdapter{Run: run, Stream: stream}, options)
+	if err != nil {
+		return nil, err
+	}
+	before, err := server.Address()
+	if err != nil {
+		return nil, err
+	}
+	started, err := server.Start()
+	if err != nil {
+		return nil, err
+	}
+	port := int64(0)
+	if started.Port != nil {
+		port = *started.Port
+	}
+	exchanges := map[string]any{}
+	for name, raw := range asMap(spec["requests"]) {
+		if exchanges[name], err = exchange(port, asString(raw), 0); err != nil {
+			return nil, fmt.Errorf("exchange %s: %w", name, err)
+		}
+	}
+	for len(cancelled) > 0 {
+		<-cancelled
+	}
+	if _, err := exchange(port, asString(spec["disconnect"]), 200*time.Millisecond); err != nil {
+		return nil, err
+	}
+	disconnectCancelled := false
+	select {
+	case <-cancelled:
+		disconnectCancelled = true
+	case <-time.After(5 * time.Second):
+	}
+	stopped, err := server.Stop()
+	if err != nil {
+		return nil, err
+	}
+	stoppedAgain, err := server.Stop()
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"default_host":                defaults.Settings.Host,
+		"default_port":                defaults.Settings.Port,
+		"default_max_body_bytes":      defaults.Settings.MaxBodyBytes,
+		"listening_before_start":      before.Listening,
+		"started_host":                started.Host,
+		"started_listening":           started.Listening,
+		"exchanges":                   exchanges,
+		"client_disconnect_cancelled": disconnectCancelled,
+		"stopped":                     stopped.Stopped,
+		"stopped_again":               stoppedAgain.Stopped,
 	}, nil
 }

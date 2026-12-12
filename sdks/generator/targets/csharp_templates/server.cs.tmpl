@@ -1,0 +1,225 @@
+@@BANNER@@
+#nullable enable
+
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Ish.Harness;
+
+// AgentHttpServer: a handle over the Rust agent HTTP server (ish_ffi_http_server_open_completion and the http_server.*
+// operations).
+// Rust owns the socket: it binds and listens, accepts, reads, admits, routes, keeps connections alive, times requests
+// out, detects clients that leave, frames responses and event streams, bounds every handler and delivers the approval
+// webhook. This file registers the adapter's callbacks as the server's handlers: each Rust handler call is a completion
+// request served under its own CancellationToken (cancelled when Rust abandons it), and a stream producer is served to
+// Rust's pull contract (one item per @@NEXT@@) straight from its IAsyncEnumerator, with no buffer of its own.
+
+// ApprovalRequiredException (thrown from HttpAgentAdapter.RunAsync or ResumeAsync to ask for approval) is the typed
+// error of the approval_required code, generated in Errors.g.cs: the kernel reports it with its code and details
+// (snapshot_id, reason, action) and Rust answers 202.
+
+/// <summary>The callbacks that must execute in the host, each in a synchronous (Run, Stream, ...) or an asynchronous form
+/// (RunAsync, StreamAsync, ...; it serves when both are set). RunAsync or Run is required (Rust refuses a server without it); a null
+/// callback makes Rust answer the 501 not_configured response for its route (a null EventsAsync: an empty event stream).
+/// StreamAsync and EventsAsync are producers: Rust pulls one item at a time, and the token is cancelled when the request
+/// ends or the client leaves. An exception a producer throws ends the stream with Rust's error frame.</summary>
+public sealed record HttpAgentAdapter
+{
+    /// <summary>Runs the agent for a prompt; throw ApprovalRequiredException to ask for approval.</summary>
+    public Func<string, CancellationToken, ValueTask<JsonNode?>>? RunAsync { get; init; }
+
+    /// <summary>Produces the agent stream of a prompt (the stream route).</summary>
+    public Func<string, CancellationToken, IAsyncEnumerable<JsonNode?>>? StreamAsync { get; init; }
+
+    /// <summary>Produces the events of a topic (the events route).</summary>
+    public Func<string, CancellationToken, IAsyncEnumerable<JsonNode?>>? EventsAsync { get; init; }
+
+    /// <summary>Looks up a pending approval by snapshot id; the result becomes the 200 body.</summary>
+    public Func<string, CancellationToken, ValueTask<JsonNode?>>? LookupApprovalAsync { get; init; }
+
+    /// <summary>Resumes a snapshot: (snapshot id, approved, feedback); the result becomes the 200 body.</summary>
+    public Func<string, bool, JsonNode?, CancellationToken, ValueTask<JsonNode?>>? ResumeAsync { get; init; }
+
+    /// <summary>Optional notification, called when RunAsync asks for approval.</summary>
+    public Func<ApprovalRequiredException, CancellationToken, ValueTask>? OnApprovalRequiredAsync { get; init; }
+
+    // The synchronous form of each callback (the asynchronous one serves when both are set).
+
+    /// <summary>RunAsync, synchronously.</summary>
+    public Func<string, CancellationToken, JsonNode?>? Run { get; init; }
+
+    /// <summary>StreamAsync, synchronously: a producer Rust pulls one item at a time.</summary>
+    public Func<string, CancellationToken, IEnumerable<JsonNode?>>? Stream { get; init; }
+
+    /// <summary>EventsAsync, synchronously.</summary>
+    public Func<string, CancellationToken, IEnumerable<JsonNode?>>? Events { get; init; }
+
+    /// <summary>LookupApprovalAsync, synchronously.</summary>
+    public Func<string, CancellationToken, JsonNode?>? LookupApproval { get; init; }
+
+    /// <summary>ResumeAsync, synchronously.</summary>
+    public Func<string, bool, JsonNode?, CancellationToken, JsonNode?>? Resume { get; init; }
+
+    /// <summary>OnApprovalRequiredAsync, synchronously.</summary>
+    public Action<ApprovalRequiredException, CancellationToken>? OnApprovalRequired { get; init; }
+
+    // This adapter with every synchronous callback in its asynchronous form.
+    internal HttpAgentAdapter Lifted() => this with
+    {
+        RunAsync = RunAsync ?? (Run is { } run ? (prompt, token) => ValueTask.FromResult(run(prompt, token)) : null),
+        StreamAsync = StreamAsync ?? (Stream is { } stream ? (prompt, token) => stream(prompt, token).ToAsyncEnumerable() : null),
+        EventsAsync = EventsAsync ?? (Events is { } events ? (topic, token) => events(topic, token).ToAsyncEnumerable() : null),
+        LookupApprovalAsync = LookupApprovalAsync ?? (LookupApproval is { } lookup ? (id, token) => ValueTask.FromResult(lookup(id, token)) : null),
+        ResumeAsync = ResumeAsync ?? (Resume is { } resume ? (id, approved, feedback, token) => ValueTask.FromResult(resume(id, approved, feedback, token)) : null),
+        OnApprovalRequiredAsync = OnApprovalRequiredAsync ?? (OnApprovalRequired is { } notify ? (error, token) => { notify(error, token); return ValueTask.CompletedTask; } : null),
+    };
+}
+
+/// <summary>A Rust agent HTTP server. The constructor registers it; Start binds and serves, Address reports the bound
+/// address and Stop (or Dispose) ends it.</summary>
+public sealed class AgentHttpServer : IDisposable
+{
+    private readonly IshClient client;
+    private readonly Dictionary<string, Func<string, JsonElement, CancellationToken, ValueTask<object?>>> handlers = new(StringComparer.Ordinal);
+    private readonly object gate = new();
+    private readonly Dictionary<string, Producer> streams = new(); // request id -> its open producer
+
+    /// <summary>Opens a Rust agent HTTP server serving agent. The options are Rust's (every unset member takes Rust's
+    /// default: 127.0.0.1, port 8000, ...); the handlers Rust may call are the adapter's. Nothing listens until Start.</summary>
+    public AgentHttpServer(IshClient client, HttpAgentAdapter agent, HttpServerOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        ArgumentNullException.ThrowIfNull(agent);
+        this.client = client;
+        Register(agent);
+        var names = new[] { "@@RUN@@", "@@STREAM@@", "@@EVENTS@@", "@@LOOKUP@@", "@@RESUME@@", "@@NOTIFY@@" }.Where(handlers.ContainsKey);
+        var request = new HttpServerOpenRequest
+        {
+            Handlers = [.. names.Select(name => JsonSerializer.Deserialize<HttpServerOpenRequestHandlersItem>(IshJson.Text(name), IshJson.Options))],
+            Options = options,
+        };
+        handlers["@@NEXT@@"] = Next;
+        handlers["@@CLOSE@@"] = (id, _, _) => Close(id);
+        var payload = IshJson.Bytes(request);
+        Settings = client.Retain<HttpServerOpenResponse>(Serve, user => client.K.Lib.HttpServerOpenCompletion(payload, user, 0));
+        Handle = Settings.Handle;
+    }
+
+    /// <summary>The Rust server handle of the http_server.* operations.</summary>
+    public string Handle { get; }
+
+    /// <summary>The settings Rust resolved (defaults applied).</summary>
+    public HttpServerOpenResponse Settings { get; }
+
+    /// <summary>Binds the socket and serves on Rust threads; the address carries the actual port when Port was 0.</summary>
+    public HttpServerStartResponse Start() => client.HttpServerStart(new HttpServerStartRequest { Handle = Handle });
+
+    /// <summary>Reports the bound address (Listening is false before Start).</summary>
+    public HttpServerAddressResponse Address() => client.HttpServerAddress(new HttpServerAddressRequest { Handle = Handle });
+
+    /// <summary>Stops accepting, cancels every running request, waits for open connections (Rust's default bound) and
+    /// releases the server. Stopping again returns the same answer.</summary>
+    public HttpServerStopResponse Stop() => client.HttpServerStop(new HttpServerStopRequest { Handle = Handle });
+
+    /// <summary>Stops the server; a failure, or a client that was disposed first, is swallowed (call Stop to observe it).</summary>
+    public void Dispose()
+    {
+        try { Stop(); }
+        catch (IshException) { }
+        catch (ObjectDisposedException) { }
+    }
+
+    // Serves one Rust handler call of the HTTP request request_id under the call's own token (cancelled when Rust abandons it).
+    private async Task<string?> Serve(string name, string argumentsJson, CancellationToken cancellationToken)
+    {
+        var args = IshJson.Parse(argumentsJson);
+        if (!handlers.TryGetValue(name, out var handler)) throw new InvalidOperationException("no host handler for " + name);
+        return IshJson.Text(await handler(Text(args, "request_id"), args, cancellationToken).ConfigureAwait(false));
+    }
+
+    private static string Text(JsonElement args, string name) =>
+        args.ValueKind == JsonValueKind.Object && args.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString()! : "";
+
+    private void Register(HttpAgentAdapter adapter)
+    {
+        var agent = adapter.Lifted();
+        if (agent.RunAsync is { } run)
+            handlers["@@RUN@@"] = async (_, args, token) => await run(Text(args, "prompt"), token).ConfigureAwait(false);
+        if (agent.StreamAsync is { } stream)
+            handlers["@@STREAM@@"] = (id, args, _) => Open(id, token => stream(Text(args, "prompt"), token));
+        if (agent.EventsAsync is { } events)
+            handlers["@@EVENTS@@"] = (id, args, _) => Open(id, token => events(Text(args, "topic"), token));
+        if (agent.LookupApprovalAsync is { } lookup)
+            handlers["@@LOOKUP@@"] = async (_, args, token) => await lookup(Text(args, "snapshot_id"), token).ConfigureAwait(false);
+        if (agent.ResumeAsync is { } resume)
+            handlers["@@RESUME@@"] = async (_, args, token) =>
+            {
+                var approved = args.TryGetProperty("approved", out var flag) && flag.ValueKind == JsonValueKind.True;
+                var feedback = args.TryGetProperty("feedback", out var given) && given.ValueKind != JsonValueKind.Null ? JsonNode.Parse(given.GetRawText()) : null;
+                return await resume(Text(args, "snapshot_id"), approved, feedback, token).ConfigureAwait(false);
+            };
+        if (agent.OnApprovalRequiredAsync is { } notify)
+            handlers["@@NOTIFY@@"] = async (_, args, token) =>
+            {
+                // Rust's approval text and details, as the error a run raises.
+                var details = new Dictionary<string, object?>
+                {
+                    ["kind"] = "approval_required", ["snapshot_id"] = Text(args, "snapshot_id"), ["reason"] = Text(args, "reason"),
+                    ["action"] = args.TryGetProperty("action", out var given) ? given.Clone() : null,
+                };
+                await notify(new ApprovalRequiredException(Text(args, "message"), details), token).ConfigureAwait(false);
+                return null;
+            };
+    }
+
+    // One opened stream or events producer, pulled with Next until done.
+    private sealed class Producer(IAsyncEnumerator<JsonNode?> items, CancellationTokenSource cancellation)
+    {
+        public readonly IAsyncEnumerator<JsonNode?> Items = items;
+        public readonly CancellationTokenSource Cancellation = cancellation;
+        public readonly SemaphoreSlim Gate = new(1, 1); // serialises Next and the release
+    }
+
+    // Opens the producer of request id; Rust pulls it with @@NEXT@@ and releases it with @@CLOSE@@.
+    private ValueTask<object?> Open(string id, Func<CancellationToken, IAsyncEnumerable<JsonNode?>> source)
+    {
+        var cancellation = new CancellationTokenSource();
+        var producer = new Producer(source(cancellation.Token).GetAsyncEnumerator(cancellation.Token), cancellation);
+        lock (gate) streams[id] = producer;
+        return ValueTask.FromResult<object?>(null);
+    }
+
+    // One item of the request's producer; Rust abandoning this pull (its client left, the server stops) ends the producer.
+    private async ValueTask<object?> Next(string id, JsonElement args, CancellationToken cancellationToken)
+    {
+        Producer? producer;
+        lock (gate) streams.TryGetValue(id, out producer);
+        if (producer is null) throw new InvalidOperationException("no open stream for request " + id);
+        await producer.Gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            using (cancellationToken.Register(producer.Cancellation.Cancel))
+                return await producer.Items.MoveNextAsync().ConfigureAwait(false)
+                    ? new Dictionary<string, object?> { ["events"] = new[] { producer.Items.Current }, ["done"] = false }
+                    : new Dictionary<string, object?> { ["events"] = Array.Empty<object?>(), ["done"] = true };
+        }
+        finally { producer.Gate.Release(); }
+    }
+
+    // Releases the producer of request id: its token is cancelled at once, then the enumerator is disposed once no pull
+    // is running.
+    private async ValueTask<object?> Close(string id)
+    {
+        Producer? producer;
+        lock (gate)
+        {
+            if (streams.Remove(id, out producer)) producer.Cancellation.Cancel();
+        }
+        if (producer is null) return null;
+        await producer.Gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try { await producer.Items.DisposeAsync().ConfigureAwait(false); }
+        catch (Exception) { }
+        finally { producer.Cancellation.Dispose(); }
+        return null;
+    }
+}

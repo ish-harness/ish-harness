@@ -259,7 +259,7 @@ fn durable_mailbox_quota_key(path: &std::path::Path) -> String {
             NEXT_MAILBOX_QUOTA_KEY.fetch_add(1, Ordering::Relaxed)
         );
     }
-    std::fs::canonicalize(path)
+    ish_data_plane::paths::canonicalize(path)
         .unwrap_or_else(|_| path.to_path_buf())
         .to_string_lossy()
         .into_owned()
@@ -571,6 +571,9 @@ pub struct SqliteMailbox {
     quota_lease: Arc<TenantQuotaLease>,
 }
 
+/// SQLite `synchronous` setting of a durable mailbox when none is requested.
+pub const DEFAULT_MAILBOX_SQLITE_SYNCHRONOUS: &str = "FULL";
+
 impl SqliteMailbox {
     pub fn open<P: AsRef<std::path::Path>>(
         path: P,
@@ -585,11 +588,41 @@ impl SqliteMailbox {
         quota: FlowControlQuota,
         tenant_id: impl Into<String>,
     ) -> Result<Self, rusqlite::Error> {
+        Self::open_for_tenant_with_synchronous(path, quota, tenant_id, None)
+    }
+
+    /// [`SqliteMailbox::open`] with a SQLite `synchronous` setting; `None` keeps the default.
+    pub fn open_with_synchronous<P: AsRef<std::path::Path>>(
+        path: P,
+        quota: FlowControlQuota,
+        synchronous: Option<&str>,
+    ) -> Result<Self, rusqlite::Error> {
+        let quota_key = durable_mailbox_quota_key(path.as_ref());
+        Self::open_for_tenant_with_synchronous(
+            path,
+            quota,
+            format!("__isolated_durable_{quota_key}"),
+            synchronous,
+        )
+    }
+
+    /// [`SqliteMailbox::open_for_tenant`] with a SQLite `synchronous` setting (`OFF`, `NORMAL`,
+    /// `FULL` or `EXTRA`); `None` keeps [`DEFAULT_MAILBOX_SQLITE_SYNCHRONOUS`].
+    pub fn open_for_tenant_with_synchronous<P: AsRef<std::path::Path>>(
+        path: P,
+        quota: FlowControlQuota,
+        tenant_id: impl Into<String>,
+        synchronous: Option<&str>,
+    ) -> Result<Self, rusqlite::Error> {
         let path = path.as_ref();
         let quota_key = durable_mailbox_quota_key(path);
         let conn = Connection::open(path)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
-        conn.pragma_update(None, "synchronous", "FULL")?;
+        conn.pragma_update(
+            None,
+            "synchronous",
+            synchronous.unwrap_or(DEFAULT_MAILBOX_SQLITE_SYNCHRONOUS),
+        )?;
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS ish_mailbox_messages (
                 seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -812,6 +845,11 @@ impl SqliteMailbox {
         self.len().map(|length| length == 0)
     }
 
+    /// The flow-control limits this mailbox enforces.
+    pub fn quota(&self) -> &FlowControlQuota {
+        &self.quota
+    }
+
     pub fn current_bytes(&self) -> Result<usize, rusqlite::Error> {
         self.conn
             .lock()
@@ -824,6 +862,15 @@ impl SqliteMailbox {
     }
 
     /// Returns queue length and payload bytes while holding the connection lock.
+    /// The SQLite `synchronous` setting of the mailbox connection, read back from SQLite.
+    pub fn sqlite_synchronous(&self) -> Result<&'static str, rusqlite::Error> {
+        let level = self
+            .conn
+            .lock()
+            .query_row("PRAGMA synchronous", [], |row| row.get::<_, i64>(0))?;
+        Ok(crate::wal::sqlite_synchronous_name(level))
+    }
+
     pub fn stats(&self) -> Result<(usize, usize), rusqlite::Error> {
         let conn = self.conn.lock();
         let count = conn.query_row("SELECT COUNT(*) FROM ish_mailbox_messages", [], |row| {
@@ -1365,8 +1412,13 @@ pub fn topic_matches(topic: &str, pattern: &str, grammar: TopicGrammar) -> bool 
     }
 }
 
+/// Messages a subscription buffers before a slow reader lags, when none is requested.
+pub const DEFAULT_EVENT_SUBSCRIPTION_BUFFER: usize = 1024;
+
 pub struct EventBus {
     grammar: TopicGrammar,
+    /// Messages each subscription buffers before a slow reader lags.
+    subscription_buffer: usize,
     snapshot: Arc<RwLock<Arc<RoutingSnapshot>>>,
     next_id: AtomicU64,
     next_event_id: AtomicU64,
@@ -1383,6 +1435,7 @@ impl EventBus {
     pub fn with_grammar(grammar: TopicGrammar) -> Self {
         Self {
             grammar,
+            subscription_buffer: DEFAULT_EVENT_SUBSCRIPTION_BUFFER,
             snapshot: Arc::new(RwLock::new(Arc::new(RoutingSnapshot::new(grammar)))),
             next_id: AtomicU64::new(1),
             next_event_id: AtomicU64::new(1),
@@ -1394,6 +1447,17 @@ impl EventBus {
 
     pub fn grammar(&self) -> TopicGrammar {
         self.grammar
+    }
+
+    /// A bus whose subscriptions each buffer `buffer` messages (at least 1).
+    pub fn with_subscription_buffer(mut self, buffer: usize) -> Self {
+        self.subscription_buffer = buffer.max(1);
+        self
+    }
+
+    /// Messages each subscription buffers before a slow reader lags.
+    pub fn subscription_buffer(&self) -> usize {
+        self.subscription_buffer
     }
 
     /// Register callback routing metadata. Callback invocation stays in the
@@ -1457,7 +1521,7 @@ impl EventBus {
 
     pub fn subscribe_with_id(&self, pattern: &str) -> (broadcast::Receiver<String>, SubscriberId) {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        let (tx, rx) = broadcast::channel(1024);
+        let (tx, rx) = broadcast::channel(self.subscription_buffer);
 
         let entry = SubscriberEntry {
             id,

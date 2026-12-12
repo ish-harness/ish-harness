@@ -1,0 +1,2583 @@
+{
+  "facade_spec_version": 1,
+  "description": "Language-neutral, Rust-owned spec of the host classes that are pure wrappers over ABI operations: one operation per method. SDK generators emit the classes from it; sdks/c/scripts/check_facades.py gates it against sdks/c/abi/operations.json and crates/ish-core/schemas/operation-schemas.json. Names are operation names, request/response field names and snake_case method names only.",
+  "rules": {
+    "request": "A method takes the operation's request object (typed from the schema). The handle field, when the facade owns a handle, is filled by the facade. Fields in 'fixed' are filled by the facade. An unset optional field is never sent.",
+    "result": "'result' is a response field name (the method returns that field's value), '*' (the method returns the whole response) or null (the response is an acknowledgement; the method returns only success or failure).",
+    "defaults": "The facade never invents a default: omitted optional fields stay omitted and Rust applies its own default.",
+    "uses_handle": "A facade with no handle kind of its own may carry a handle of a kind another facade owns: {\"kind\", \"create\"}. Every method, callback method and graph request that has the kind's request field gets the carried handle; its operations may lie outside the kind's owned prefix. Constructors: one that borrows the owning facade's handle (Close never releases a borrowed handle), one wrapping a handle the host already holds (Close releases it), and, when 'create' is true, one that calls the kind's creator with the creator's request and owns the new handle.",
+    "constructor_fields": "Request fields the constructor takes as arguments, in order, after the client (an optional field is an optional argument). A method, callback method or graph request that has the field and leaves it unset gets the constructor's value; a request that sets it keeps its own value.",
+    "callback_methods": "Methods that call a host-callback entry point (crates/ish-core/schemas/host-callbacks.json, 'entry'): the method takes the entry's request (handle and constructor fields filled as above), the host step callback and the language's native cancellation (Go context, C# CancellationToken, Java cancellation token), which reaches the entry's Rust token. 'result' is '*' or a response field.",
+    "graph": "The facade is also a builder for the graph the 'run' entry point executes: it keeps the graph definition (built with the generated graph builder) and the step callbacks registered inline (a node handler given as a callback is registered under the node id). Validate sends {graph} to the 'validate' operation; Run sends the graph, the initial state, the carried handle and the constructor fields to 'run' with the registered callbacks and an optional fallback callback, under the native cancellation; without a fallback it also sends the registered callback names as registered_handlers, so Rust refuses a node with no handler before any step runs. The graph builder is public in every SDK as <graph definition>Builder (WorkflowGraphBuilder), derived from the run entry's graph definition: a setter per scalar member, Add<item> per array or map of arrays, Set<item> per other map, Add<kind> per node kind, and Build.",
+    "handlers": "A method with 'handlers' runs its operation through ish_ffi_call_with_handlers (an operation of host-callbacks.json ish_ffi_call_with_handlers 'operations'): besides the request it takes one host function per listed handler name, each optional, and the language's native cancellation. The names of the functions given are sent as registered_handlers; a handler left out is never called and Rust applies its own behaviour. A handler receives the operation's handler arguments and returns its JSON result.",
+    "reserved": "A callback method's optional 'reserved' lists reserved callback names of its entry point (host-callbacks.json dispatch.reserved_names). Besides the host callback serving every other name, the method takes one optional host function per reserved name (named after it without the __ish_ prefix), which receives that name's arguments object and returns its JSON result. The method sends the entry's registered field (dispatch.registered_field) naming what it serves: the value of the request's dispatch field (dispatch.by) and each reserved name whose function is given; for a reserved name left out Rust applies its own behaviour."
+  },
+  "handle_kinds": {
+    "persistence": {
+      "creator": "persistence.create",
+      "close": "handle.close",
+      "owned_prefix": "persistence.",
+      "request_field": "handle"
+    },
+    "context": {
+      "creator": "context.create",
+      "close": "handle.close",
+      "owned_prefix": "context.",
+      "request_field": "handle"
+    },
+    "memory": {
+      "creator": "memory.create",
+      "close": "handle.close",
+      "owned_prefix": "memory.",
+      "request_field": "handle"
+    },
+    "sandbox": {
+      "creator": "sandbox.create",
+      "close": "handle.close",
+      "owned_prefix": "sandbox.",
+      "request_field": "handle"
+    },
+    "data_policy": {
+      "creator": "data_policy.create",
+      "close": "handle.close",
+      "owned_prefix": "data_policy.",
+      "request_field": "handle"
+    },
+    "permissions": {
+      "creator": "permissions.create",
+      "close": "permissions.remove",
+      "owned_prefix": "permissions.",
+      "request_field": "handle"
+    },
+    "document_index": {
+      "creator": "document_index.create",
+      "close": "handle.close",
+      "owned_prefix": "document_index.",
+      "request_field": "handle"
+    },
+    "skills": {
+      "creator": "skills.create",
+      "close": "handle.close",
+      "owned_prefix": "skills.",
+      "request_field": "handle"
+    },
+    "approval_session": {
+      "creator": "approval.resume.session.begin",
+      "close": "handle.close",
+      "owned_prefix": "approval.resume.session.",
+      "request_field": "handle"
+    },
+    "control_plane": {
+      "creator": "control_plane.start",
+      "close": "control_plane.stop",
+      "owned_prefix": "control_plane.",
+      "request_field": "handle"
+    },
+    "mailbox": {
+      "creator": "events.mailbox.create",
+      "close": "handle.close",
+      "owned_prefix": "events.mailbox.",
+      "request_field": "handle"
+    },
+    "guardrail": {
+      "creator": "guardrail.create",
+      "close": "handle.close",
+      "owned_prefix": "guardrail.",
+      "request_field": "handle"
+    },
+    "cycle_detector": {
+      "creator": "cycle_detector.create",
+      "close": "handle.close",
+      "owned_prefix": "cycle_detector.",
+      "request_field": "handle"
+    },
+    "object_table": {
+      "creator": "data.object.create",
+      "close": "handle.close",
+      "owned_prefix": "data.object.",
+      "request_field": "handle"
+    },
+    "blob_table": {
+      "creator": "data.blob.create",
+      "close": "handle.close",
+      "owned_prefix": "data.blob.",
+      "request_field": "handle"
+    },
+    "scratchpad": {
+      "creator": "scratchpad.create",
+      "close": "handle.close",
+      "owned_prefix": "scratchpad.",
+      "request_field": "handle"
+    },
+    "secret_masker": {
+      "creator": "security.masker.create",
+      "close": "handle.close",
+      "owned_prefix": "security.masker.",
+      "request_field": "handle"
+    },
+    "events": {
+      "creator": "events.create",
+      "close": "handle.close",
+      "owned_prefix": "events.",
+      "request_field": "handle"
+    },
+    "durable_mailbox": {
+      "creator": "events.durable_mailbox.open",
+      "close": "events.durable_mailbox.close",
+      "owned_prefix": "events.durable_mailbox.",
+      "request_field": "handle"
+    },
+    "agui_stream": {
+      "creator": "agui.stream.create",
+      "close": "handle.close",
+      "owned_prefix": "agui.stream.",
+      "request_field": "handle"
+    },
+    "agents_md": {
+      "creator": "agents_md.create",
+      "close": "handle.close",
+      "owned_prefix": "agents_md.",
+      "request_field": "handle"
+    },
+    "bm25": {
+      "creator": "bm25.create",
+      "close": "handle.close",
+      "owned_prefix": "bm25.",
+      "request_field": "handle"
+    },
+    "plan": {
+      "creator": "plan.create",
+      "close": "handle.close",
+      "owned_prefix": "plan.",
+      "request_field": "handle"
+    },
+    "async_jobs": {
+      "creator": "async_jobs.create",
+      "close": "handle.close",
+      "owned_prefix": "async_jobs.",
+      "request_field": "handle"
+    },
+    "metrics": {
+      "creator": "metrics.create",
+      "close": "handle.close",
+      "owned_prefix": "metrics.",
+      "request_field": "handle"
+    },
+    "otel_exporter": {
+      "creator": "otel.exporter.create",
+      "close": "handle.close",
+      "owned_prefix": "otel.exporter.",
+      "request_field": "handle"
+    },
+    "mcp_transport": {
+      "creator": "mcp.transport.start",
+      "close": "mcp.transport.close",
+      "owned_prefix": "mcp.transport.",
+      "request_field": "handle"
+    }
+  },
+  "facades": {
+    "PersistenceStore": {
+      "handle_kind": "persistence",
+      "prefixes": [
+        "persistence."
+      ],
+      "methods": [
+        {
+          "name": "await_durable_ack",
+          "op": "persistence.await_durable_ack",
+          "result": "*"
+        },
+        {
+          "name": "flush",
+          "op": "persistence.flush",
+          "result": "flushed"
+        },
+        {
+          "name": "get_ring_buffer_stats",
+          "op": "persistence.ring_buffer_stats",
+          "result": "*"
+        },
+        {
+          "name": "start_trace",
+          "op": "persistence.trace.start",
+          "result": null
+        },
+        {
+          "name": "finish_trace",
+          "op": "persistence.trace.finish",
+          "result": null
+        },
+        {
+          "name": "list_traces",
+          "op": "persistence.trace.list",
+          "result": "traces"
+        },
+        {
+          "name": "log_span",
+          "op": "persistence.span.log",
+          "result": null
+        },
+        {
+          "name": "list_spans",
+          "op": "persistence.span.list",
+          "result": "spans"
+        },
+        {
+          "name": "save_session_message",
+          "op": "persistence.session.save_message",
+          "result": null
+        },
+        {
+          "name": "get_session_messages",
+          "op": "persistence.session.get_messages",
+          "result": "messages"
+        },
+        {
+          "name": "save_step",
+          "op": "persistence.step.save",
+          "result": "snapshot_id"
+        },
+        {
+          "name": "get_step",
+          "op": "persistence.step.get",
+          "result": "step"
+        },
+        {
+          "name": "get_workflow_steps",
+          "op": "persistence.workflow.steps",
+          "result": "*"
+        },
+        {
+          "name": "execution_claims",
+          "op": "persistence.workflow.steps",
+          "result": "execution_claims"
+        },
+        {
+          "name": "list_workflows",
+          "op": "persistence.workflow.list",
+          "result": "workflows"
+        },
+        {
+          "name": "save_intent",
+          "op": "persistence.intent.save",
+          "result": "sequence"
+        },
+        {
+          "name": "claim_irreversible_intent",
+          "op": "persistence.intent.claim_irreversible",
+          "result": "*"
+        },
+        {
+          "name": "get_intent",
+          "op": "persistence.intent.get",
+          "result": "intent"
+        },
+        {
+          "name": "get_intent_by_idempotency_key",
+          "op": "persistence.intent.get_by_key",
+          "result": "intent"
+        },
+        {
+          "name": "update_intent_status",
+          "op": "persistence.intent.update",
+          "result": "sequence"
+        },
+        {
+          "name": "save_snapshot",
+          "op": "persistence.snapshot.save",
+          "result": null
+        },
+        {
+          "name": "get_snapshot",
+          "op": "persistence.snapshot.get",
+          "result": "*"
+        },
+        {
+          "name": "save_snapshot_claimed",
+          "op": "persistence.snapshot.save_claimed",
+          "result": "*"
+        },
+        {
+          "name": "claim_resume",
+          "op": "persistence.snapshot.claim_resume",
+          "result": "claimed"
+        },
+        {
+          "name": "finish_resume",
+          "op": "persistence.snapshot.finish_resume",
+          "result": "finished"
+        },
+        {
+          "name": "get_resume_claim",
+          "op": "persistence.snapshot.get_resume_claim",
+          "result": "claim"
+        },
+        {
+          "name": "reconcile_resume",
+          "op": "persistence.snapshot.reconcile_resume",
+          "result": "reconciled"
+        },
+        {
+          "name": "prepare_side_effect",
+          "op": "persistence.side_effect.prepare",
+          "result": "*"
+        },
+        {
+          "name": "finish_side_effect",
+          "op": "persistence.side_effect.finish",
+          "result": null
+        },
+        {
+          "name": "resolve_side_effect_status",
+          "op": "persistence.side_effect.resolve_status",
+          "result": "*"
+        },
+        {
+          "name": "set_diagnostic_capacity",
+          "op": "persistence.telemetry",
+          "result": null,
+          "fixed": {
+            "action": "configure"
+          }
+        },
+        {
+          "name": "diagnostics",
+          "op": "persistence.telemetry",
+          "result": "*",
+          "fixed": {
+            "action": "diagnostics"
+          }
+        },
+        {
+          "name": "clear_diagnostics",
+          "op": "persistence.telemetry",
+          "result": null,
+          "fixed": {
+            "action": "clear_diagnostics"
+          }
+        },
+        {
+          "name": "record_diagnostic",
+          "op": "persistence.telemetry",
+          "result": null,
+          "fixed": {
+            "action": "record_diagnostic"
+          }
+        },
+        {
+          "name": "record_commit_latency",
+          "op": "persistence.telemetry",
+          "result": null,
+          "fixed": {
+            "action": "record_latency"
+          }
+        },
+        {
+          "name": "get_commit_latency_percentiles",
+          "op": "persistence.telemetry",
+          "result": "*",
+          "fixed": {
+            "action": "latency_percentiles"
+          }
+        },
+        {
+          "name": "wal_mode",
+          "op": "persistence.info",
+          "result": "wal_mode"
+        },
+        {
+          "name": "get_step_result",
+          "op": "persistence.step.result",
+          "result": "step"
+        },
+        {
+          "name": "list_spans_by_trace",
+          "op": "persistence.span.list_all",
+          "result": "traces"
+        },
+        {
+          "name": "commit_latency_samples",
+          "op": "persistence.latency_samples",
+          "result": "samples"
+        }
+      ],
+      "excluded": {
+        "persistence.plan_run_spans": "stateless span-planning helper, not a store method",
+        "persistence.resolve": "opens or reuses a store (like persistence.create): the generated client operation, Python resolve_persistence and TypeScript PersistenceStore.resolve, not a method of an open store"
+      },
+      "constructor_response_properties": {
+        "db_path": "db_path"
+      }
+    },
+    "ContextStore": {
+      "handle_kind": "context",
+      "prefixes": [
+        "context."
+      ],
+      "constructor_handle_fields": {
+        "persistence_handle": "persistence"
+      },
+      "constructor_response_properties": {
+        "storage_directory": "storage_dir"
+      },
+      "methods": [
+        {
+          "name": "set",
+          "op": "context.set",
+          "result": "revision"
+        },
+        {
+          "name": "get",
+          "op": "context.get",
+          "result": "entry"
+        },
+        {
+          "name": "has",
+          "op": "context.has",
+          "result": "exists"
+        },
+        {
+          "name": "delete",
+          "op": "context.delete",
+          "result": "*"
+        },
+        {
+          "name": "list",
+          "op": "context.list",
+          "result": "entries"
+        },
+        {
+          "name": "prompt",
+          "op": "context.prompt",
+          "result": "prompt"
+        },
+        {
+          "name": "inspect_document",
+          "op": "context.document.inspect",
+          "result": "output"
+        },
+        {
+          "name": "search_document",
+          "op": "context.document.search",
+          "result": "output"
+        },
+        {
+          "name": "compare_document",
+          "op": "context.document.compare",
+          "result": "output"
+        },
+        {
+          "name": "read_document",
+          "op": "context.document.read",
+          "result": "output"
+        },
+        {
+          "name": "document_stats",
+          "op": "context.document.stats",
+          "result": "*"
+        },
+        {
+          "name": "read_lines",
+          "op": "context.read_lines",
+          "result": "slice"
+        },
+        {
+          "name": "read_bytes",
+          "op": "context.read_bytes",
+          "result": "slice"
+        },
+        {
+          "name": "read_formatted_slice",
+          "op": "context.read_formatted",
+          "result": "output"
+        },
+        {
+          "name": "search_formatted",
+          "op": "context.search_formatted",
+          "result": "output"
+        },
+        {
+          "name": "list_formatted",
+          "op": "context.list_formatted",
+          "result": "output"
+        },
+        {
+          "name": "grep",
+          "op": "context.grep",
+          "result": "matches"
+        },
+        {
+          "name": "append",
+          "op": "context.append",
+          "result": "revision"
+        },
+        {
+          "name": "replace_lines",
+          "op": "context.replace_lines",
+          "result": "revision"
+        },
+        {
+          "name": "list_sections",
+          "op": "context.sections",
+          "result": "output"
+        },
+        {
+          "name": "section",
+          "op": "context.section",
+          "result": "output"
+        },
+        {
+          "name": "project",
+          "op": "context.project",
+          "result": "output"
+        },
+        {
+          "name": "patch",
+          "op": "context.patch",
+          "result": "revision"
+        },
+        {
+          "name": "blackboard_action",
+          "op": "context.blackboard.action",
+          "result": "output"
+        },
+        {
+          "name": "tool_action",
+          "op": "context.tool_action",
+          "result": "output"
+        },
+        {
+          "name": "clear",
+          "op": "context.clear",
+          "result": null
+        },
+        {
+          "name": "agent_tools",
+          "op": "context.agent_tools",
+          "result": "tools"
+        },
+        {
+          "name": "check_storage_path",
+          "op": "context.check_storage_path",
+          "result": "path"
+        },
+        {
+          "name": "read_file",
+          "op": "context.file.read",
+          "result": "content"
+        },
+        {
+          "name": "write_file",
+          "op": "context.file.write",
+          "result": "*"
+        }
+      ],
+      "excluded": {
+        "context.compact_messages": "stateless message helper: the ContextCompactor facade's compact",
+        "context.format_host_entries": "stateless prompt helper, not a context-store method",
+        "context.offload_output": "stateless output-offload helper, not a context-store method",
+        "context.prompt_projection": "stateless prompt helper, not a context-store method",
+        "context.storage.create": "creates a directory from a bare path and has no handle; a handle gets its directory from context.create storage_dir"
+      }
+    },
+    "MemoryStore": {
+      "handle_kind": "memory",
+      "prefixes": [
+        "memory."
+      ],
+      "constructor_handle_fields": {
+        "persistence_handle": "persistence"
+      },
+      "methods": [
+        {
+          "name": "store",
+          "op": "memory.store",
+          "result": null
+        },
+        {
+          "name": "get",
+          "op": "memory.get",
+          "result": "value"
+        },
+        {
+          "name": "search",
+          "op": "memory.search",
+          "result": "*"
+        },
+        {
+          "name": "recall_formatted",
+          "op": "memory.recall",
+          "result": "text"
+        },
+        {
+          "name": "get_system_prompt_block",
+          "op": "memory.prompt",
+          "result": "prompt_block"
+        },
+        {
+          "name": "clear",
+          "op": "memory.clear",
+          "result": null
+        },
+        {
+          "name": "agent_tools",
+          "op": "memory.agent_tools",
+          "result": "tools"
+        }
+      ],
+      "excluded": {}
+    },
+    "EvaluationClient": {
+      "handle_kind": null,
+      "prefixes": [
+        "eval."
+      ],
+      "methods": [
+        {
+          "name": "parse_jsonl",
+          "op": "eval.parse_jsonl",
+          "result": "cases"
+        },
+        {
+          "name": "format_scoreboard",
+          "op": "eval.format_scoreboard",
+          "result": "scoreboard"
+        },
+        {
+          "name": "case_id",
+          "op": "eval.case_id",
+          "result": "id"
+        },
+        {
+          "name": "normalize_concurrency",
+          "op": "eval.normalize_concurrency",
+          "result": "concurrency"
+        },
+        {
+          "name": "validate_cases",
+          "op": "eval.validate_cases",
+          "result": "cases"
+        },
+        {
+          "name": "evaluate_case",
+          "op": "eval.case",
+          "result": "*"
+        },
+        {
+          "name": "assert_case",
+          "op": "eval.assert",
+          "result": "*"
+        },
+        {
+          "name": "aggregate",
+          "op": "eval.aggregate",
+          "result": "*"
+        },
+        {
+          "name": "build_suite",
+          "op": "eval.suite",
+          "result": "*"
+        },
+        {
+          "name": "prepare_run",
+          "op": "eval.run.prepare",
+          "result": "*"
+        },
+        {
+          "name": "record_run_case",
+          "op": "eval.run.record_case",
+          "result": "*"
+        },
+        {
+          "name": "finish_run",
+          "op": "eval.run.finish",
+          "result": "*"
+        },
+        {
+          "name": "replay_artifact",
+          "op": "eval.replay_artifact",
+          "result": "*"
+        },
+        {
+          "name": "aggregate_by_tag",
+          "op": "eval.aggregate_by_tag",
+          "result": "*"
+        },
+        {
+          "name": "quality_gate",
+          "op": "eval.quality_gate",
+          "result": "*"
+        },
+        {
+          "name": "diff",
+          "op": "eval.diff",
+          "result": "*"
+        },
+        {
+          "name": "save_run",
+          "op": "eval.run.save",
+          "result": "*"
+        },
+        {
+          "name": "claim_run",
+          "op": "eval.run.claim",
+          "result": "*"
+        },
+        {
+          "name": "release_run_claim",
+          "op": "eval.run.release",
+          "result": "released"
+        },
+        {
+          "name": "save_claimed_run",
+          "op": "eval.run.save_claimed",
+          "result": "*"
+        },
+        {
+          "name": "get_run",
+          "op": "eval.run.get",
+          "result": "artifact_json"
+        },
+        {
+          "name": "list_runs",
+          "op": "eval.run.list",
+          "result": "runs"
+        }
+      ],
+      "excluded": {}
+    },
+    "Sandbox": {
+      "handle_kind": "sandbox",
+      "prefixes": [
+        "sandbox."
+      ],
+      "constructor_response_properties": {
+        "kernel_isolation_backend": "kernel_isolation_backend",
+        "root_dir": "root_dir"
+      },
+      "methods": [
+        {
+          "name": "read_file",
+          "op": "sandbox.read_file",
+          "result": "output"
+        },
+        {
+          "name": "write_file",
+          "op": "sandbox.write_file",
+          "result": "output"
+        },
+        {
+          "name": "edit_file",
+          "op": "sandbox.edit_file",
+          "result": "output"
+        },
+        {
+          "name": "delete",
+          "op": "sandbox.delete",
+          "result": "output"
+        },
+        {
+          "name": "list",
+          "op": "sandbox.ls",
+          "result": "output"
+        },
+        {
+          "name": "glob",
+          "op": "sandbox.glob",
+          "result": "output"
+        },
+        {
+          "name": "grep",
+          "op": "sandbox.grep",
+          "result": "output"
+        },
+        {
+          "name": "execute",
+          "op": "sandbox.execute",
+          "result": "output"
+        },
+        {
+          "name": "evaluate_expression",
+          "op": "sandbox.eval_expression",
+          "result": "output"
+        },
+        {
+          "name": "process_options",
+          "op": "sandbox.process.options",
+          "result": "*"
+        },
+        {
+          "name": "format_process_output",
+          "op": "sandbox.process.format",
+          "result": "*"
+        },
+        {
+          "name": "execute_process",
+          "op": "sandbox.process.execute",
+          "result": "*"
+        },
+        {
+          "name": "assess_profile",
+          "op": "sandbox.assess",
+          "result": "*"
+        },
+        {
+          "name": "run_wasi_module",
+          "op": "sandbox.wasm.execute",
+          "result": "*"
+        },
+        {
+          "name": "agent_tools",
+          "op": "sandbox.tools",
+          "result": "tools"
+        },
+        {
+          "name": "resolve",
+          "op": "sandbox.resolve",
+          "result": "path"
+        }
+      ],
+      "excluded": {}
+    },
+    "HttpServerPolicy": {
+      "handle_kind": null,
+      "prefixes": [
+        "server."
+      ],
+      "methods": [
+        {
+          "name": "validate_bind",
+          "op": "server.validate_bind",
+          "result": "*"
+        },
+        {
+          "name": "validate_request",
+          "op": "server.validate_request",
+          "result": "*"
+        },
+        {
+          "name": "plan_route",
+          "op": "server.route",
+          "result": "*"
+        },
+        {
+          "name": "response_plan",
+          "op": "server.response_plan",
+          "result": "*"
+        },
+        {
+          "name": "stream_plan",
+          "op": "server.stream_plan",
+          "result": "*"
+        },
+        {
+          "name": "stream_record",
+          "op": "server.stream_record",
+          "result": "record"
+        },
+        {
+          "name": "sse_frame",
+          "op": "server.sse_frame",
+          "result": "frame"
+        },
+        {
+          "name": "json_body",
+          "op": "server.json_body",
+          "result": "*"
+        },
+        {
+          "name": "notify_webhook",
+          "op": "server.notify_webhook",
+          "result": "*"
+        },
+        {
+          "name": "configure_webhooks",
+          "op": "server.configure_webhooks",
+          "result": "*"
+        }
+      ],
+      "excluded": {}
+    },
+    "DataPlanePolicy": {
+      "handle_kind": "data_policy",
+      "prefixes": [
+        "data_policy."
+      ],
+      "methods": [
+        {
+          "name": "check",
+          "op": "data_policy.check",
+          "result": "allowed"
+        },
+        {
+          "name": "sanitize",
+          "op": "data_policy.sanitize",
+          "result": "sanitized"
+        },
+        {
+          "name": "sanitize_nested",
+          "op": "data_policy.sanitize_nested",
+          "result": "sanitized"
+        },
+        {
+          "name": "normalize_callback_result",
+          "op": "data_policy.normalize_callback_result",
+          "result": "*"
+        },
+        {
+          "name": "payload_length",
+          "op": "data_policy.payload_length",
+          "result": "payload_length"
+        },
+        {
+          "name": "describe",
+          "op": "data_policy.describe",
+          "result": "*"
+        },
+        {
+          "name": "check_with_engine",
+          "op": "data_policy.engine.check",
+          "result": "*",
+          "handlers": [
+            "policy_engine"
+          ]
+        },
+        {
+          "name": "sanitize_with_engine",
+          "op": "data_policy.engine.sanitize",
+          "result": "sanitized",
+          "handlers": [
+            "policy_engine"
+          ]
+        },
+        {
+          "name": "unmask_with_engine",
+          "op": "data_policy.engine.unmask",
+          "result": "value",
+          "handlers": [
+            "policy_engine"
+          ]
+        }
+      ],
+      "excluded": {}
+    },
+    "PermissionsManager": {
+      "handle_kind": "permissions",
+      "prefixes": [
+        "permissions."
+      ],
+      "methods": [
+        {
+          "name": "explain",
+          "op": "permissions.check",
+          "result": "*"
+        },
+        {
+          "name": "check",
+          "op": "permissions.check",
+          "result": "allowed"
+        },
+        {
+          "name": "check_file_tool",
+          "op": "permissions.check_file_tool",
+          "result": "allowed"
+        },
+        {
+          "name": "explain_file_tool",
+          "op": "permissions.explain_file_tool",
+          "result": "decision"
+        },
+        {
+          "name": "check_tool_call",
+          "op": "permissions.check_tool_call",
+          "result": "*"
+        },
+        {
+          "name": "describe",
+          "op": "permissions.describe",
+          "result": "*"
+        }
+      ],
+      "excluded": {}
+    },
+    "DocumentIndex": {
+      "handle_kind": "document_index",
+      "prefixes": [
+        "document_index."
+      ],
+      "methods": [
+        {
+          "name": "inspect",
+          "op": "document_index.inspect",
+          "result": "output"
+        },
+        {
+          "name": "search",
+          "op": "document_index.search",
+          "result": "output"
+        },
+        {
+          "name": "compare",
+          "op": "document_index.compare",
+          "result": "output"
+        },
+        {
+          "name": "read",
+          "op": "document_index.read",
+          "result": "output"
+        },
+        {
+          "name": "stats",
+          "op": "document_index.stats",
+          "result": "*"
+        }
+      ],
+      "excluded": {}
+    },
+    "SkillCatalog": {
+      "handle_kind": "skills",
+      "prefixes": [
+        "skills."
+      ],
+      "methods": [
+        {
+          "name": "register",
+          "op": "skills.register",
+          "result": null
+        },
+        {
+          "name": "add_search_path",
+          "op": "skills.add_search_path",
+          "result": "*"
+        },
+        {
+          "name": "remove",
+          "op": "skills.remove",
+          "result": "removed"
+        },
+        {
+          "name": "get",
+          "op": "skills.get",
+          "result": "content"
+        },
+        {
+          "name": "list",
+          "op": "skills.list",
+          "fixed": {
+            "records": false
+          },
+          "result": "skills"
+        },
+        {
+          "name": "search",
+          "op": "skills.search",
+          "result": "skills"
+        },
+        {
+          "name": "get_catalog_prompt",
+          "op": "skills.prompt",
+          "result": "prompt"
+        },
+        {
+          "name": "activate_stateless",
+          "op": "skills.activate_stateless",
+          "result": "*"
+        },
+        {
+          "name": "format_activation",
+          "op": "skills.activation.format",
+          "result": "*"
+        },
+        {
+          "name": "activate",
+          "op": "skills.activate",
+          "result": "*"
+        },
+        {
+          "name": "active_skills",
+          "op": "skills.active",
+          "result": "active_skills"
+        },
+        {
+          "name": "deactivate",
+          "op": "skills.deactivate",
+          "result": "active_skills"
+        },
+        {
+          "name": "activation_transition",
+          "op": "skills.activation.transition",
+          "result": "*"
+        },
+        {
+          "name": "list_files",
+          "op": "skills.list_files",
+          "result": "files"
+        },
+        {
+          "name": "read_reference",
+          "op": "skills.read_reference",
+          "result": "content"
+        },
+        {
+          "name": "parse_markdown",
+          "op": "skills.parse_markdown",
+          "result": "*"
+        },
+        {
+          "name": "attach_prompt",
+          "op": "skills.attach_prompt",
+          "result": "prompt"
+        },
+        {
+          "name": "agent_tools",
+          "op": "skills.agent_tools",
+          "result": "tools"
+        },
+        {
+          "name": "bind_tool",
+          "op": "skills.bind_tool",
+          "result": "tool"
+        }
+      ],
+      "excluded": {}
+    },
+    "DecisionsClient": {
+      "handle_kind": null,
+      "prefixes": [
+        "model.decide"
+      ],
+      "request_defaults": [
+        "provider",
+        "model",
+        "base_url",
+        "api_key"
+      ],
+      "methods": [
+        {
+          "name": "decide",
+          "op": "model.decide",
+          "result": "*"
+        }
+      ],
+      "excluded": {}
+    },
+    "ApprovalResumeSession": {
+      "handle_kind": "approval_session",
+      "prefixes": [
+        "approval.resume.session.",
+        "approval.resume.history"
+      ],
+      "constructor_handle_fields": {
+        "persistence_handle": "persistence"
+      },
+      "methods": [
+        {
+          "name": "state",
+          "op": "approval.resume.session.state",
+          "result": "*"
+        },
+        {
+          "name": "save_progress",
+          "op": "approval.resume.session.save_progress",
+          "result": "*"
+        },
+        {
+          "name": "finish",
+          "op": "approval.resume.session.finish",
+          "result": "finished"
+        },
+        {
+          "name": "inspect",
+          "op": "approval.resume.session.inspect",
+          "result": "*"
+        },
+        {
+          "name": "settle",
+          "op": "approval.resume.session.settle",
+          "result": "*"
+        },
+        {
+          "name": "history",
+          "op": "approval.resume.history",
+          "result": "history"
+        }
+      ],
+      "excluded": {}
+    },
+    "ControlPlaneServer": {
+      "handle_kind": "control_plane",
+      "prefixes": [
+        "control_plane."
+      ],
+      "constructor_response_properties": {
+        "url": "url",
+        "address": "address",
+        "host": "host",
+        "port": "port",
+        "database_path": "database_path",
+        "workspace": "workspace",
+        "admin_api_key": "admin_api_key"
+      },
+      "methods": [
+        {
+          "name": "status",
+          "op": "control_plane.status",
+          "result": "*"
+        },
+        {
+          "name": "stop",
+          "op": "control_plane.stop",
+          "result": "*"
+        }
+      ],
+      "excluded": {}
+    },
+    "DurableWorkflow": {
+      "handle_kind": null,
+      "uses_handle": {
+        "kind": "persistence",
+        "create": true
+      },
+      "constructor_fields": [
+        "workflow_id"
+      ],
+      "prefixes": [
+        "workflow."
+      ],
+      "methods": [
+        {
+          "name": "run_step",
+          "op": "workflow.run_step",
+          "result": "*"
+        },
+        {
+          "name": "step_key",
+          "op": "workflow.step_key",
+          "result": "step_key"
+        },
+        {
+          "name": "decide_step",
+          "op": "workflow.step_decision",
+          "result": "*"
+        },
+        {
+          "name": "retry_policy",
+          "op": "workflow.retry_policy",
+          "result": "*"
+        },
+        {
+          "name": "approve",
+          "op": "workflow.approve",
+          "result": null
+        },
+        {
+          "name": "reject",
+          "op": "workflow.reject",
+          "result": null
+        },
+        {
+          "name": "reconcile_claim",
+          "op": "workflow.reconcile_claim",
+          "result": "*"
+        },
+        {
+          "name": "steps",
+          "op": "persistence.workflow.steps",
+          "result": "steps"
+        },
+        {
+          "name": "execution_claims",
+          "op": "persistence.workflow.steps",
+          "result": "execution_claims"
+        }
+      ],
+      "callback_methods": [
+        {
+          "name": "run_host_step",
+          "entry": "ish_ffi_workflow_callback_step_run",
+          "result": "*"
+        }
+      ],
+      "graph": {
+        "run": "ish_ffi_workflow_graph_run",
+        "validate": "workflow.graph.validate"
+      },
+      "excluded": {
+        "workflow.callback_step.prepare": "Rust calls it inside ish_ffi_workflow_callback_step_run (run_host_step); hosts never sequence a callback step themselves.",
+        "workflow.callback_step.finish": "Rust calls it inside ish_ffi_workflow_callback_step_run (run_host_step); hosts never sequence a callback step themselves.",
+        "workflow.positions.create": "Sequence-workflow position bookkeeping used by the Python and TypeScript decorator workflows, not by the graph workflow facade.",
+        "workflow.positions.next": "Sequence-workflow position bookkeeping used by the Python and TypeScript decorator workflows, not by the graph workflow facade.",
+        "workflow.step_cache_key": "Step memoisation key for the Python and TypeScript decorator workflows; the facade's steps are keyed by step_key.",
+        "workflow.step_input_matches": "Replay comparison Rust performs inside run_step and the callback step entry point; the client method remains for direct use."
+      }
+    },
+    "RunnerCheckpointStore": {
+      "handle_kind": null,
+      "uses_handle": {
+        "kind": "persistence",
+        "create": true
+      },
+      "prefixes": [
+        "runner.checkpoint."
+      ],
+      "methods": [
+        {
+          "name": "get",
+          "op": "runner.checkpoint.get",
+          "result": "checkpoint"
+        },
+        {
+          "name": "reconcile",
+          "op": "runner.checkpoint.reconcile",
+          "result": "checkpoint"
+        },
+        {
+          "name": "flush",
+          "op": "persistence.flush",
+          "result": null
+        }
+      ],
+      "excluded": {
+        "runner.checkpoint.fingerprint": "The agent runner derives checkpoint fingerprints itself; the client method remains for direct use.",
+        "runner.checkpoint.validate_controls": "The agent runner validates checkpoint controls itself; the client method remains for direct use."
+      }
+    },
+    "ProgressiveContext": {
+      "handle_kind": null,
+      "uses_handle": {
+        "kind": "context",
+        "create": false
+      },
+      "constructor_fields": [
+        "default_key"
+      ],
+      "prefixes": [
+        "context.agent_tools"
+      ],
+      "methods": [
+        {
+          "name": "agent_tools",
+          "op": "context.agent_tools",
+          "result": "tools",
+          "fixed": {
+            "blackboard_only": true
+          }
+        },
+        {
+          "name": "get_tools",
+          "op": "context.agent_tools",
+          "result": "tools",
+          "fixed": {
+            "blackboard_only": true
+          }
+        }
+      ],
+      "excluded": {}
+    },
+    "BoundedMailbox": {
+      "handle_kind": "mailbox",
+      "prefixes": [
+        "events.mailbox."
+      ],
+      "methods": [
+        {
+          "name": "send",
+          "op": "events.mailbox.send",
+          "result": "sequence"
+        },
+        {
+          "name": "pop",
+          "op": "events.mailbox.pop",
+          "result": "message"
+        },
+        {
+          "name": "stats",
+          "op": "events.mailbox.stats",
+          "result": "*"
+        },
+        {
+          "name": "drain_delivery_gaps",
+          "op": "events.mailbox.delivery_gaps",
+          "result": "delivery_gaps"
+        },
+        {
+          "name": "static_telemetry_tags",
+          "op": "events.mailbox.telemetry_tags",
+          "result": "tags"
+        },
+        {
+          "name": "len",
+          "op": "events.mailbox.stats",
+          "result": "len"
+        },
+        {
+          "name": "is_empty",
+          "op": "events.mailbox.stats",
+          "result": "is_empty"
+        },
+        {
+          "name": "current_bytes",
+          "op": "events.mailbox.stats",
+          "result": "current_bytes"
+        },
+        {
+          "name": "quota",
+          "op": "events.mailbox.stats",
+          "result": "quota"
+        },
+        {
+          "name": "overflow_policy",
+          "op": "events.mailbox.stats",
+          "result": "overflow_policy"
+        }
+      ],
+      "excluded": {}
+    },
+    "ContextOffloader": {
+      "handle_kind": null,
+      "prefixes": [
+        "context.offload_output"
+      ],
+      "methods": [
+        {
+          "name": "offload",
+          "op": "context.offload_output",
+          "result": "offloaded"
+        }
+      ],
+      "excluded": {}
+    },
+    "PromptCache": {
+      "handle_kind": null,
+      "prefixes": [
+        "model.cacheable_text"
+      ],
+      "methods": [
+        {
+          "name": "mark_cacheable_text",
+          "op": "model.cacheable_text",
+          "result": "block"
+        },
+        {
+          "name": "mark_prompt_cacheable",
+          "op": "model.cacheable_text",
+          "result": "block"
+        }
+      ],
+      "excluded": {}
+    },
+    "RemoteAgent": {
+      "handle_kind": null,
+      "constructor_fields": [
+        "url",
+        "api_key",
+        "timeout"
+      ],
+      "prefixes": [
+        "remote_agent."
+      ],
+      "methods": [
+        {
+          "name": "run",
+          "op": "remote_agent.run",
+          "result": "result"
+        }
+      ],
+      "excluded": {}
+    },
+    "ToolDefinitions": {
+      "handle_kind": null,
+      "prefixes": [
+        "tool.openai_tool"
+      ],
+      "methods": [
+        {
+          "name": "to_openai_tool",
+          "op": "tool.openai_tool",
+          "result": "tool"
+        }
+      ],
+      "excluded": {}
+    },
+    "GuardrailChecker": {
+      "handle_kind": "guardrail",
+      "prefixes": [
+        "guardrail."
+      ],
+      "methods": [
+        {
+          "name": "check",
+          "op": "guardrail.check",
+          "result": "violation"
+        },
+        {
+          "name": "check_all",
+          "op": "guardrail.check_all",
+          "result": "violation"
+        }
+      ],
+      "excluded": {}
+    },
+    "CycleDetector": {
+      "handle_kind": "cycle_detector",
+      "prefixes": [
+        "cycle_detector."
+      ],
+      "methods": [
+        {
+          "name": "record",
+          "op": "cycle_detector.record",
+          "result": "*"
+        },
+        {
+          "name": "record_event",
+          "op": "cycle_detector.record_event",
+          "result": "*"
+        },
+        {
+          "name": "before_tool",
+          "op": "cycle_detector.before_tool",
+          "result": "*"
+        },
+        {
+          "name": "history",
+          "op": "cycle_detector.history",
+          "result": "cycles"
+        }
+      ],
+      "excluded": {}
+    },
+    "ObjectTable": {
+      "handle_kind": "object_table",
+      "prefixes": [
+        "data.object."
+      ],
+      "methods": [
+        {
+          "name": "store",
+          "op": "data.object.store",
+          "result": "reference"
+        },
+        {
+          "name": "get",
+          "op": "data.object.get",
+          "result": "*"
+        },
+        {
+          "name": "get_string",
+          "op": "data.object.get_str",
+          "result": "text"
+        },
+        {
+          "name": "contains",
+          "op": "data.object.contains",
+          "result": "contains"
+        },
+        {
+          "name": "delete",
+          "op": "data.object.delete",
+          "result": "deleted"
+        },
+        {
+          "name": "clear",
+          "op": "data.object.clear",
+          "result": null
+        },
+        {
+          "name": "len",
+          "op": "data.object.len",
+          "result": "count"
+        }
+      ],
+      "excluded": {}
+    },
+    "BlobTable": {
+      "handle_kind": "blob_table",
+      "prefixes": [
+        "data.blob."
+      ],
+      "methods": [
+        {
+          "name": "store",
+          "op": "data.blob.store",
+          "result": "*"
+        },
+        {
+          "name": "get",
+          "op": "data.blob.get",
+          "result": "*"
+        },
+        {
+          "name": "metadata",
+          "op": "data.blob.metadata",
+          "result": "metadata"
+        },
+        {
+          "name": "contains",
+          "op": "data.blob.contains",
+          "result": "contains"
+        },
+        {
+          "name": "get_path",
+          "op": "data.blob.path",
+          "result": "path"
+        },
+        {
+          "name": "delete",
+          "op": "data.blob.delete",
+          "result": "deleted"
+        },
+        {
+          "name": "clear",
+          "op": "data.blob.clear",
+          "result": null
+        },
+        {
+          "name": "clear_cache",
+          "op": "data.blob.clear_cache",
+          "result": null
+        },
+        {
+          "name": "purge",
+          "op": "data.blob.purge",
+          "result": null
+        },
+        {
+          "name": "cache_stats",
+          "op": "data.blob.cache_stats",
+          "result": "*"
+        },
+        {
+          "name": "cached_bytes",
+          "op": "data.blob.cache_stats",
+          "result": "cached_bytes"
+        },
+        {
+          "name": "cache_capacity_bytes",
+          "op": "data.blob.cache_stats",
+          "result": "cache_capacity_bytes"
+        },
+        {
+          "name": "len",
+          "op": "data.blob.len",
+          "result": "len"
+        },
+        {
+          "name": "is_empty",
+          "op": "data.blob.len",
+          "result": "is_empty"
+        }
+      ],
+      "excluded": {}
+    },
+    "Scratchpad": {
+      "handle_kind": "scratchpad",
+      "prefixes": [
+        "scratchpad."
+      ],
+      "constructor_response_properties": {
+        "node_id": "node_id"
+      },
+      "methods": [
+        {
+          "name": "set",
+          "op": "scratchpad.set",
+          "result": null
+        },
+        {
+          "name": "get",
+          "op": "scratchpad.get",
+          "result": "value"
+        },
+        {
+          "name": "export",
+          "op": "scratchpad.export",
+          "result": "*"
+        },
+        {
+          "name": "merge",
+          "op": "scratchpad.merge",
+          "result": "*"
+        },
+        {
+          "name": "normalize_entries",
+          "op": "scratchpad.normalize_entries",
+          "result": "*"
+        }
+      ],
+      "excluded": {}
+    },
+    "SecretMasker": {
+      "handle_kind": "secret_masker",
+      "prefixes": [
+        "security.masker."
+      ],
+      "methods": [
+        {
+          "name": "info",
+          "op": "security.masker.info",
+          "result": "*"
+        },
+        {
+          "name": "session_id",
+          "op": "security.masker.info",
+          "result": "session_id"
+        },
+        {
+          "name": "tenant_id",
+          "op": "security.masker.info",
+          "result": "tenant_id"
+        },
+        {
+          "name": "default_ttl_secs",
+          "op": "security.masker.info",
+          "result": "default_ttl_secs"
+        },
+        {
+          "name": "has_token",
+          "op": "security.masker.has",
+          "result": "has_token"
+        },
+        {
+          "name": "is_valid_token",
+          "op": "security.masker.valid",
+          "result": "valid"
+        },
+        {
+          "name": "revoke_token",
+          "op": "security.masker.revoke",
+          "result": "revoked"
+        },
+        {
+          "name": "register",
+          "op": "security.masker.register",
+          "result": "reference"
+        },
+        {
+          "name": "register_capability",
+          "op": "security.masker.register_capability",
+          "result": "reference"
+        },
+        {
+          "name": "mask",
+          "op": "security.masker.mask",
+          "result": "text"
+        },
+        {
+          "name": "unmask_text",
+          "op": "security.masker.unmask",
+          "result": "text"
+        },
+        {
+          "name": "unmask_nested",
+          "op": "security.masker.unmask_nested",
+          "result": "*"
+        },
+        {
+          "name": "unmask_nested_host",
+          "op": "security.masker.unmask_nested_host",
+          "result": "*"
+        },
+        {
+          "name": "resolve_secret_reference",
+          "op": "security.masker.resolve",
+          "result": "secret"
+        }
+      ],
+      "excluded": {}
+    },
+    "SecurityClient": {
+      "handle_kind": null,
+      "prefixes": [
+        "security.sanitize",
+        "security.check_domain",
+        "security.find_forged_secret"
+      ],
+      "methods": [
+        {
+          "name": "sanitize",
+          "op": "security.sanitize",
+          "result": "sanitized"
+        },
+        {
+          "name": "check_domain",
+          "op": "security.check_domain",
+          "result": "allowed"
+        },
+        {
+          "name": "find_forged_secret",
+          "op": "security.find_forged_secret",
+          "result": "path"
+        }
+      ],
+      "excluded": {}
+    },
+    "EventBus": {
+      "handle_kind": "events",
+      "prefixes": [
+        "events."
+      ],
+      "constructor_response_properties": {
+        "topic_grammar": "grammar"
+      },
+      "methods": [
+        {
+          "name": "publish",
+          "op": "events.publish",
+          "result": "event"
+        },
+        {
+          "name": "publish_batch",
+          "op": "events.publish_batch",
+          "result": "events"
+        },
+        {
+          "name": "subscribe",
+          "op": "events.subscribe",
+          "result": "subscription"
+        },
+        {
+          "name": "unsubscribe",
+          "op": "events.unsubscribe",
+          "result": "unsubscribed"
+        },
+        {
+          "name": "poll",
+          "op": "events.poll",
+          "result": "*"
+        },
+        {
+          "name": "history",
+          "op": "events.history",
+          "result": "events"
+        },
+        {
+          "name": "clear_history",
+          "op": "events.clear_history",
+          "result": null
+        },
+        {
+          "name": "inbox",
+          "op": "events.inbox",
+          "result": "events"
+        },
+        {
+          "name": "matches_topic",
+          "op": "events.matches_topic",
+          "result": "matches"
+        },
+        {
+          "name": "delivery_failures",
+          "op": "events.failures",
+          "result": "failures"
+        },
+        {
+          "name": "clear_delivery_failures",
+          "op": "events.clear_failures",
+          "result": null
+        },
+        {
+          "name": "record_failure",
+          "op": "events.record_failure",
+          "result": null
+        },
+        {
+          "name": "register_callback",
+          "op": "events.callback.register",
+          "result": "registration_id"
+        },
+        {
+          "name": "unregister_callback",
+          "op": "events.callback.unregister",
+          "result": "unregistered"
+        },
+        {
+          "name": "callback_plan",
+          "op": "events.callback.plan",
+          "result": "callbacks"
+        },
+        {
+          "name": "record_callback_failure",
+          "op": "events.callback.failure",
+          "result": null
+        },
+        {
+          "name": "agent_tools",
+          "op": "events.agent_tools",
+          "result": "tools"
+        },
+        {
+          "name": "run_tool",
+          "op": "events.tool_action",
+          "result": "*"
+        }
+      ],
+      "excluded": {
+        "events.mailbox.create": "creates a BoundedMailbox (its own handle kind), not a bus method",
+        "events.mailbox.send": "a BoundedMailbox method",
+        "events.mailbox.pop": "a BoundedMailbox method",
+        "events.mailbox.stats": "a BoundedMailbox method",
+        "events.mailbox.delivery_gaps": "a BoundedMailbox method",
+        "events.mailbox.telemetry_tags": "a BoundedMailbox method",
+        "events.durable_mailbox.open": "opens a DurableMailbox (its own handle kind), not a bus method",
+        "events.durable_mailbox.close": "closes a DurableMailbox, not a bus method",
+        "events.durable_mailbox.send": "a DurableMailbox method",
+        "events.durable_mailbox.pop": "a DurableMailbox method",
+        "events.durable_mailbox.claim": "a DurableMailbox method",
+        "events.durable_mailbox.ack": "a DurableMailbox method",
+        "events.durable_mailbox.stats": "a DurableMailbox method"
+      }
+    },
+    "DurableMailbox": {
+      "handle_kind": "durable_mailbox",
+      "prefixes": [
+        "events.durable_mailbox."
+      ],
+      "methods": [
+        {
+          "name": "send",
+          "op": "events.durable_mailbox.send",
+          "result": "sequence"
+        },
+        {
+          "name": "pop",
+          "op": "events.durable_mailbox.pop",
+          "result": "message"
+        },
+        {
+          "name": "claim",
+          "op": "events.durable_mailbox.claim",
+          "result": "claim"
+        },
+        {
+          "name": "ack",
+          "op": "events.durable_mailbox.ack",
+          "result": "acknowledged"
+        },
+        {
+          "name": "stats",
+          "op": "events.durable_mailbox.stats",
+          "result": "*"
+        },
+        {
+          "name": "len",
+          "op": "events.durable_mailbox.stats",
+          "result": "len"
+        },
+        {
+          "name": "is_empty",
+          "op": "events.durable_mailbox.stats",
+          "result": "is_empty"
+        },
+        {
+          "name": "current_bytes",
+          "op": "events.durable_mailbox.stats",
+          "result": "current_bytes"
+        },
+        {
+          "name": "quota",
+          "op": "events.durable_mailbox.stats",
+          "result": "quota"
+        }
+      ],
+      "excluded": {}
+    },
+    "AGUIStream": {
+      "handle_kind": "agui_stream",
+      "prefixes": [
+        "agui.stream."
+      ],
+      "methods": [
+        {
+          "name": "emit",
+          "op": "agui.stream.emit",
+          "result": "timestamp"
+        },
+        {
+          "name": "receive",
+          "op": "agui.stream.receive",
+          "result": "*"
+        },
+        {
+          "name": "close_stream",
+          "op": "agui.stream.close",
+          "result": "closed"
+        }
+      ],
+      "excluded": {}
+    },
+    "AGUIEvent": {
+      "handle_kind": null,
+      "constructor_fields": [
+        "event_type",
+        "data",
+        "timestamp"
+      ],
+      "prefixes": [
+        "agui.event."
+      ],
+      "methods": [
+        {
+          "name": "validate",
+          "op": "agui.event.validate",
+          "result": "*"
+        },
+        {
+          "name": "to_sse",
+          "op": "agui.event.sse",
+          "result": "sse"
+        }
+      ],
+      "excluded": {}
+    },
+    "AgentsMdMemory": {
+      "handle_kind": "agents_md",
+      "prefixes": [
+        "agents_md."
+      ],
+      "constructor_response_properties": {
+        "path": "path"
+      },
+      "methods": [
+        {
+          "name": "load",
+          "op": "agents_md.load",
+          "result": "content"
+        },
+        {
+          "name": "append",
+          "op": "agents_md.append",
+          "result": null
+        },
+        {
+          "name": "append_pitfall",
+          "op": "agents_md.append_pitfall",
+          "result": null
+        }
+      ],
+      "excluded": {}
+    },
+    "BM25Index": {
+      "handle_kind": "bm25",
+      "prefixes": [
+        "bm25."
+      ],
+      "methods": [
+        {
+          "name": "add_document",
+          "op": "bm25.add",
+          "result": "doc_id"
+        },
+        {
+          "name": "num_docs",
+          "op": "bm25.num_docs",
+          "result": "num_docs"
+        },
+        {
+          "name": "search",
+          "op": "bm25.search",
+          "result": "results"
+        },
+        {
+          "name": "tokenize",
+          "op": "bm25.tokenize",
+          "result": "tokens"
+        }
+      ],
+      "excluded": {}
+    },
+    "Plan": {
+      "handle_kind": "plan",
+      "prefixes": [
+        "plan."
+      ],
+      "methods": [
+        {
+          "name": "update_steps",
+          "op": "plan.update",
+          "result": "markdown"
+        },
+        {
+          "name": "steps",
+          "op": "plan.steps",
+          "result": "steps"
+        },
+        {
+          "name": "to_markdown",
+          "op": "plan.markdown",
+          "result": "markdown"
+        },
+        {
+          "name": "agent_tools",
+          "op": "plan.agent_tools",
+          "result": "tools"
+        }
+      ],
+      "excluded": {}
+    },
+    "ContextCompactor": {
+      "handle_kind": null,
+      "prefixes": [
+        "context.compact_messages"
+      ],
+      "methods": [
+        {
+          "name": "compact",
+          "op": "context.compact_messages",
+          "result": "*"
+        }
+      ],
+      "excluded": {}
+    },
+    "AsyncJobStore": {
+      "handle_kind": "async_jobs",
+      "prefixes": [
+        "async_jobs."
+      ],
+      "methods": [
+        {
+          "name": "launch",
+          "op": "async_jobs.launch",
+          "result": "job"
+        },
+        {
+          "name": "get",
+          "op": "async_jobs.get",
+          "result": "job"
+        },
+        {
+          "name": "list",
+          "op": "async_jobs.list",
+          "result": "jobs"
+        },
+        {
+          "name": "update",
+          "op": "async_jobs.update",
+          "result": "job"
+        },
+        {
+          "name": "complete",
+          "op": "async_jobs.complete",
+          "result": "job"
+        },
+        {
+          "name": "fail",
+          "op": "async_jobs.fail",
+          "result": "job"
+        },
+        {
+          "name": "cancel",
+          "op": "async_jobs.cancel",
+          "result": "job"
+        },
+        {
+          "name": "reconcile",
+          "op": "async_jobs.reconcile",
+          "result": "job"
+        },
+        {
+          "name": "claim",
+          "op": "async_jobs.claim",
+          "result": "job"
+        },
+        {
+          "name": "renew",
+          "op": "async_jobs.renew",
+          "result": "job"
+        },
+        {
+          "name": "release_claim",
+          "op": "async_jobs.release",
+          "result": "released"
+        },
+        {
+          "name": "complete_claimed",
+          "op": "async_jobs.complete_claimed",
+          "result": "job"
+        },
+        {
+          "name": "fail_claimed",
+          "op": "async_jobs.fail_claimed",
+          "result": "job"
+        },
+        {
+          "name": "cancel_claimed",
+          "op": "async_jobs.cancel_claimed",
+          "result": "job"
+        },
+        {
+          "name": "update_claimed",
+          "op": "async_jobs.update_claimed",
+          "result": "job"
+        },
+        {
+          "name": "callback_result",
+          "op": "async_jobs.callback_result",
+          "result": "*"
+        },
+        {
+          "name": "tool_action",
+          "op": "async_jobs.tool_action",
+          "result": "*"
+        }
+      ],
+      "excluded": {}
+    },
+    "PromptAssembler": {
+      "handle_kind": null,
+      "prefixes": [
+        "prompt."
+      ],
+      "methods": [
+        {
+          "name": "assemble",
+          "op": "prompt.assemble",
+          "result": "prompt"
+        }
+      ],
+      "excluded": {}
+    },
+    "SubagentSupport": {
+      "handle_kind": null,
+      "prefixes": [
+        "subagent."
+      ],
+      "methods": [
+        {
+          "name": "task_schema",
+          "op": "subagent.task.schema",
+          "result": "*"
+        },
+        {
+          "name": "normalize_task",
+          "op": "subagent.task.normalize",
+          "result": "*"
+        },
+        {
+          "name": "check_recursion",
+          "op": "subagent.guard.check",
+          "result": "*"
+        },
+        {
+          "name": "prepare_task",
+          "op": "subagent.task.prepare",
+          "result": "*"
+        },
+        {
+          "name": "format_report",
+          "op": "subagent.task.format_report",
+          "result": "*"
+        },
+        {
+          "name": "virtualization_plan",
+          "op": "subagent.task.virtualization_plan",
+          "result": "*"
+        },
+        {
+          "name": "virtualized_reference",
+          "op": "subagent.task.virtualized_reference",
+          "result": "*"
+        }
+      ],
+      "excluded": {}
+    },
+    "WebTools": {
+      "handle_kind": null,
+      "prefixes": [
+        "web."
+      ],
+      "methods": [
+        {
+          "name": "fetch_page",
+          "op": "web.fetch_page",
+          "result": "output"
+        },
+        {
+          "name": "agent_tools",
+          "op": "web.tools",
+          "result": "tools"
+        }
+      ],
+      "excluded": {}
+    },
+    "CodeEvaluator": {
+      "handle_kind": null,
+      "prefixes": [
+        "sandbox.eval_expression"
+      ],
+      "methods": [
+        {
+          "name": "eval_code",
+          "op": "sandbox.eval_expression",
+          "result": "output"
+        },
+        {
+          "name": "agent_tools",
+          "op": "sandbox.tools",
+          "result": "tools",
+          "fixed": {
+            "tool": "eval_code"
+          }
+        }
+      ],
+      "excluded": {}
+    },
+    "TransactionalSideEffect": {
+      "handle_kind": null,
+      "uses_handle": {
+        "kind": "persistence",
+        "create": false
+      },
+      "prefixes": [
+        "persistence.side_effect."
+      ],
+      "methods": [],
+      "callback_methods": [
+        {
+          "name": "execute",
+          "entry": "ish_ffi_transactional_side_effect_run",
+          "result": "*",
+          "reserved": [
+            "__ish_status_lookup"
+          ]
+        }
+      ],
+      "excluded": {
+        "persistence.side_effect.prepare": "Rust runs it inside ish_ffi_transactional_side_effect_run (execute); PersistenceStore keeps it as prepare_side_effect.",
+        "persistence.side_effect.finish": "Rust runs it inside ish_ffi_transactional_side_effect_run (execute); PersistenceStore keeps it as finish_side_effect.",
+        "persistence.side_effect.resolve_status": "Rust runs it inside ish_ffi_transactional_side_effect_run (execute); PersistenceStore keeps it as resolve_side_effect_status."
+      }
+    },
+    "MetricsInterceptor": {
+      "handle_kind": "metrics",
+      "prefixes": [
+        "metrics."
+      ],
+      "methods": [
+        {
+          "name": "on_lifecycle",
+          "op": "metrics.on_lifecycle",
+          "result": null
+        },
+        {
+          "name": "record_call",
+          "op": "metrics.record_call",
+          "result": null
+        },
+        {
+          "name": "record_error",
+          "op": "metrics.record_error",
+          "result": null
+        },
+        {
+          "name": "snapshot",
+          "op": "metrics.snapshot",
+          "result": "*"
+        },
+        {
+          "name": "metrics",
+          "op": "metrics.snapshot",
+          "result": "*"
+        },
+        {
+          "name": "call_counts",
+          "op": "metrics.snapshot",
+          "result": "calls"
+        },
+        {
+          "name": "errors_count",
+          "op": "metrics.snapshot",
+          "result": "errors"
+        },
+        {
+          "name": "total_duration_ms",
+          "op": "metrics.snapshot",
+          "result": "total_duration_ms"
+        },
+        {
+          "name": "observer",
+          "op": "metrics.observer",
+          "result": "observer"
+        }
+      ],
+      "excluded": {}
+    },
+    "OTelInterceptor": {
+      "handle_kind": "otel_exporter",
+      "prefixes": [
+        "otel.exporter."
+      ],
+      "constructor_response_properties": {
+        "endpoint": "endpoint",
+        "service_name": "service_name",
+        "trace_export_data": "trace_export_data",
+        "export_to_memory": "export_to_memory",
+        "disabled": "disabled",
+        "genai": "genai",
+        "preset": "preset"
+      },
+      "methods": [
+        {
+          "name": "on_lifecycle",
+          "op": "otel.exporter.on_lifecycle",
+          "result": null
+        },
+        {
+          "name": "exported_spans",
+          "op": "otel.exporter.spans",
+          "result": "spans"
+        },
+        {
+          "name": "observer",
+          "op": "otel.exporter.observer",
+          "result": "observer"
+        },
+        {
+          "name": "describe",
+          "op": "otel.exporter.describe",
+          "result": "*"
+        },
+        {
+          "name": "headers",
+          "op": "otel.exporter.describe",
+          "result": "headers"
+        }
+      ],
+      "excluded": {}
+    },
+    "McpClient": {
+      "handle_kind": "mcp_transport",
+      "prefixes": [
+        "mcp.transport."
+      ],
+      "constructor_response_properties": {
+        "transport": "transport"
+      },
+      "methods": [
+        {
+          "name": "list_tools",
+          "op": "mcp.transport.list_tools",
+          "result": "tools"
+        },
+        {
+          "name": "call_tool",
+          "op": "mcp.transport.call_tool",
+          "result": "text"
+        },
+        {
+          "name": "list_resources",
+          "op": "mcp.transport.list_resources",
+          "result": "resources"
+        },
+        {
+          "name": "read_resource",
+          "op": "mcp.transport.read_resource",
+          "result": "resource"
+        },
+        {
+          "name": "list_prompts",
+          "op": "mcp.transport.list_prompts",
+          "result": "prompts"
+        },
+        {
+          "name": "get_prompt",
+          "op": "mcp.transport.get_prompt",
+          "result": "prompt"
+        },
+        {
+          "name": "request",
+          "op": "mcp.transport.request",
+          "result": "result"
+        },
+        {
+          "name": "notify",
+          "op": "mcp.transport.notify",
+          "result": null
+        },
+        {
+          "name": "agent_tools",
+          "op": "mcp.transport.agent_tools",
+          "result": "tools"
+        }
+      ],
+      "excluded": {
+        "mcp.transport.start_stdio": "The stdio form of the constructor operation mcp.transport.start (given command), which calls it.",
+        "mcp.transport.start_http": "The HTTP form of the constructor operation mcp.transport.start (given url), which calls it.",
+        "mcp.transport.call": "The action-dispatch form agent tool descriptors (agent_tools) run in Rust; each action is its own method and operation."
+      }
+    },
+    "McpToolSet": {
+      "handle_kind": null,
+      "uses_handle": {
+        "kind": "mcp_transport",
+        "create": true
+      },
+      "prefixes": [
+        "mcp.transport.agent_tools"
+      ],
+      "methods": [
+        {
+          "name": "tools",
+          "op": "mcp.transport.agent_tools",
+          "result": "tools"
+        }
+      ],
+      "excluded": {}
+    },
+    "ModelProviders": {
+      "handle_kind": null,
+      "prefixes": [
+        "model.config"
+      ],
+      "methods": [
+        {
+          "name": "anthropic",
+          "op": "model.config",
+          "result": "config",
+          "fixed": {
+            "provider": "anthropic"
+          }
+        },
+        {
+          "name": "gemini",
+          "op": "model.config",
+          "result": "config",
+          "fixed": {
+            "provider": "gemini"
+          }
+        },
+        {
+          "name": "openai_chat",
+          "op": "model.config",
+          "result": "config",
+          "fixed": {
+            "provider": "openai_chat"
+          }
+        },
+        {
+          "name": "openai_responses",
+          "op": "model.config",
+          "result": "config",
+          "fixed": {
+            "provider": "openai_responses"
+          }
+        },
+        {
+          "name": "openai_compatible",
+          "op": "model.config",
+          "result": "config",
+          "fixed": {
+            "provider": "openai_compatible"
+          }
+        },
+        {
+          "name": "resolve",
+          "op": "model.config",
+          "result": "config"
+        }
+      ],
+      "excluded": {}
+    }
+  }
+}

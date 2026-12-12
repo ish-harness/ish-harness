@@ -1,0 +1,1379 @@
+//! The agent HTTP server, socket included: `ish_ffi_http_server_open` and the `http_server.*`
+//! operations.
+//!
+//! Rust binds and listens, accepts connections, reads and parses each request (head timeout,
+//! body limit, chunked bodies, malformed input), admits it before any body byte is read, routes
+//! it, calls the host handlers, frames the response or event stream (with its keepalive comments),
+//! keeps HTTP/1.1 connections alive between plain responses, detects a client that left, bounds
+//! every handler with the request's deadline and hard timeout, and delivers the approval webhook.
+//! Every SDK's `AgentHttpServer` is a handle over this: it registers its handlers and calls
+//! `http_server.start`, `http_server.address` and `http_server.stop`.
+//!
+//! The request path is [`super::server_host`]'s; this module is the transport around it. Each
+//! request gets an id (`request_id`, added to every handler's arguments) and a cancellation token.
+//! The token fires when the client leaves, when the hard handler timeout is spent and when the
+//! server stops; a handler call it fires is abandoned at once (the host is told with
+//! `__ish_cancel`) and the request is answered by Rust. A `run`, `approval_lookup` or
+//! `approval_resume` call also gets a child token that Rust's default handler deadline cancels:
+//! Rust's timers are the only clocks, so a failure is judged a deadline or a timeout by the
+//! timer that fired, never by comparing a host clock with Rust's.
+
+use super::host_ops::HostCall;
+use super::server_host::{self, RESPONSE_SINK};
+use dashmap::DashMap;
+use parking_lot::Mutex;
+use serde_json::{json, Map, Value};
+use std::io::{ErrorKind, Read, Write};
+use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+use tokio_util::sync::CancellationToken;
+
+/// Handler names a host may register (`handlers` of the open request). `run` is required.
+pub(crate) const HANDLERS: &[&str] = &[
+    "run",
+    "stream",
+    "events",
+    "approval_lookup",
+    "approval_resume",
+    "on_approval_required",
+];
+/// Reserved handler the synchronous form calls with `{request_id}` when Rust abandons that
+/// request's running handler (the completion form gets the generic `__ish_cancel` notice).
+pub(crate) const CANCEL_HANDLER: &str = "__ish_cancel";
+/// Reserved notice (id 0) of the completion form, sent once after the server stopped and every
+/// handler call returned.
+pub(crate) const CLOSED_NOTICE: &str = "__ish_http_server_closed";
+/// The longest request head (request line and headers) Rust reads.
+const MAX_HEAD_BYTES: usize = 64 * 1024;
+/// How often the accept loop and the per-request watcher look at their stop conditions.
+const POLL: Duration = Duration::from_millis(10);
+/// Default time `http_server.stop` lets open requests finish.
+const DEFAULT_STOP_TIMEOUT_MS: u64 = 5_000;
+/// Upper bound for `http_server.stop`'s `timeout_ms`.
+const MAX_STOP_TIMEOUT_MS: u64 = 600_000;
+
+/// The host's handlers. Every thread that may call into the host holds an `Arc` of it; the close
+/// callback (or notice) runs when the last one is dropped after the server stopped, so the host
+/// never releases a handler Rust can still call.
+pub(crate) struct Callbacks {
+    host: Arc<dyn HostCall + Send>,
+    /// The synchronous form: a call blocks a Rust thread inside the host; abandoning it means
+    /// calling `__ish_cancel` and no longer waiting. The completion form abandons by itself.
+    sync_form: bool,
+    on_close: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+}
+
+impl Drop for Callbacks {
+    fn drop(&mut self) {
+        if let Some(close) = self.on_close.get_mut().take() {
+            close();
+        }
+    }
+}
+
+impl Callbacks {
+    pub(crate) fn new(
+        host: Arc<dyn HostCall + Send>,
+        sync_form: bool,
+        on_close: Box<dyn FnOnce() + Send>,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            host,
+            sync_form,
+            on_close: Mutex::new(Some(on_close)),
+        })
+    }
+
+    /// Drop the close callback without running it (a failed open retains nothing).
+    pub(crate) fn forget_close(callbacks: &Arc<Self>) {
+        drop(callbacks.on_close.lock().take());
+    }
+
+    /// Call `name`, abandoning the call when `token` fires.
+    fn call(
+        self: &Arc<Self>,
+        name: &str,
+        args: &Value,
+        token: &CancellationToken,
+    ) -> Result<Value, String> {
+        if token.is_cancelled() {
+            return Err(server_host::CANCELLED.into());
+        }
+        if !self.sync_form {
+            return self.host.call_cancelable(name, args, token);
+        }
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let callbacks = Arc::clone(self);
+        let (owned_name, owned_args) = (name.to_owned(), args.clone());
+        std::thread::spawn(move || {
+            let result = callbacks.host.call(&owned_name, &owned_args);
+            let _ = sender.send(result);
+        });
+        loop {
+            match receiver.recv_timeout(POLL) {
+                Ok(result) => return result,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) if token.is_cancelled() => {
+                    let notice = json!({"request_id": args.get("request_id").cloned()});
+                    let _ = self.host.call(CANCEL_HANDLER, &notice);
+                    return Err(server_host::CANCELLED.into());
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                    return Err(format!("host handler '{name}' ended without a result"))
+                }
+            }
+        }
+    }
+}
+
+/// One open server (`ish_ffi_http_server_open`).
+struct Server {
+    callbacks: Arc<Callbacks>,
+    /// The request options of `server_host` (bind settings, token, flags), with `wire` set.
+    options: Map<String, Value>,
+    registered: Vec<String>,
+    request_timeout: Duration,
+    handler_timeout: Option<Duration>,
+    state: Mutex<State>,
+    /// Cancelled by `http_server.stop`: every request token is a child of it.
+    shutdown: CancellationToken,
+}
+
+#[derive(Default)]
+struct State {
+    started: bool,
+    address: Option<SocketAddr>,
+    accept: Option<JoinHandle<()>>,
+    connections: Vec<JoinHandle<()>>,
+    /// The open sockets, shut down by `http_server.stop` so that no read waits any longer.
+    sockets: Vec<(u64, TcpStream)>,
+}
+
+fn servers() -> &'static DashMap<String, Arc<Server>> {
+    static SERVERS: OnceLock<DashMap<String, Arc<Server>>> = OnceLock::new();
+    SERVERS.get_or_init(DashMap::new)
+}
+
+/// Handles `http_server.stop` released, so that stopping twice is answered the same way.
+fn stopped() -> &'static DashMap<String, ()> {
+    static STOPPED: OnceLock<DashMap<String, ()>> = OnceLock::new();
+    STOPPED.get_or_init(DashMap::new)
+}
+
+fn next_id() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+/// Validate the open request and register a server (not yet listening). The response is the
+/// handle and the resolved settings; on an error nothing is retained.
+pub(crate) fn open(options: &Value, callbacks: Arc<Callbacks>) -> Result<Value, String> {
+    let Value::Object(fields) = options else {
+        return Err(super::invalid_argument(
+            "options_json must be a JSON object",
+        ));
+    };
+    // The request is {handlers, options?}: the SDK fills handlers from its adapter, the caller's
+    // options (http_server_options) are a separate object, so no SDK option type carries handlers.
+    if let Some(field) = fields
+        .keys()
+        .find(|field| !matches!(field.as_str(), "handlers" | "options"))
+    {
+        return Err(super::invalid_argument(format!(
+            "{field} is not a field of the http server open request (handlers, options)"
+        )));
+    }
+    let mut fields = match fields.get("options") {
+        None | Some(Value::Null) => Map::new(),
+        Some(Value::Object(options)) => options.clone(),
+        Some(_) => return Err(super::invalid_argument("options must be a JSON object")),
+    };
+    let registered = match options.get("handlers") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(names)) => names
+            .iter()
+            .map(|name| match name {
+                Value::String(name) if HANDLERS.contains(&name.as_str()) => Ok(name.clone()),
+                other => Err(super::invalid_argument(format!(
+                    "handlers must name host handlers among {}; got {other}",
+                    HANDLERS.join(", ")
+                ))),
+            })
+            .collect::<Result<Vec<_>, _>>()?,
+        Some(_) => {
+            return Err(super::invalid_argument(
+                "handlers must be an array of handler names",
+            ))
+        }
+    };
+    if !registered.iter().any(|name| name == "run") {
+        return Err(super::invalid_argument(
+            "the agent HTTP server needs the run handler",
+        ));
+    }
+    if fields.contains_key("wire") || fields.contains_key("handlers") {
+        return Err(super::invalid_argument(
+            "wire and handlers are not options of the agent HTTP server",
+        ));
+    }
+    fields.insert("wire".into(), json!(true));
+    let resolved = server_host::resolve_options(&Value::Object(fields.clone()))
+        .map_err(super::invalid_argument)?;
+    let request_timeout = Duration::from_secs_f64(
+        resolved["request_timeout_seconds"]
+            .as_f64()
+            .unwrap_or(server_host::DEFAULT_REQUEST_TIMEOUT_SECONDS),
+    );
+    let handler_timeout = resolved["handler_timeout_ms"]
+        .as_u64()
+        .filter(|ms| *ms > 0)
+        .map(Duration::from_millis);
+    let handle = super::next_handle("http_server");
+    let server = Arc::new(Server {
+        callbacks,
+        options: fields,
+        registered,
+        request_timeout,
+        handler_timeout,
+        state: Mutex::new(State::default()),
+        shutdown: CancellationToken::new(),
+    });
+    servers().insert(handle.clone(), server);
+    let mut data = resolved;
+    data["handle"] = json!(handle);
+    Ok(data)
+}
+
+pub(super) fn dispatch(op: &str, args: &Value) -> Option<Result<Value, String>> {
+    Some(match op {
+        "http_server.start" => start(args),
+        "http_server.address" => address(args),
+        "http_server.stop" => stop(args),
+        _ => return None,
+    })
+}
+
+/// `handle.close` of an agent HTTP server handle: stop it (the default stop timeout). None for a
+/// handle of another kind.
+pub(super) fn close(handle: &str) -> Option<bool> {
+    if !servers().contains_key(handle) {
+        return None;
+    }
+    Some(stop(&json!({ "handle": handle })).is_ok())
+}
+
+fn handle_of(args: &Value, op: &str) -> Result<String, String> {
+    args.get("handle")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .ok_or_else(|| super::invalid_argument(format!("{op} requires handle")))
+}
+
+fn lookup(handle: &str) -> Result<Arc<Server>, String> {
+    if stopped().contains_key(handle) {
+        return Err(super::coded_error(
+            "invalid_state",
+            "the agent HTTP server was stopped",
+        ));
+    }
+    servers()
+        .get(handle)
+        .map(|entry| Arc::clone(entry.value()))
+        .ok_or_else(|| super::invalid_argument(format!("unknown agent HTTP server '{handle}'")))
+}
+
+fn address_json(address: Option<SocketAddr>) -> Value {
+    match address {
+        Some(address) => json!({
+            "listening": true,
+            "host": address.ip().to_string(),
+            "port": address.port(),
+            "url": format!("http://{address}"),
+        }),
+        None => json!({"listening": false, "host": null, "port": null, "url": null}),
+    }
+}
+
+fn start(args: &Value) -> Result<Value, String> {
+    let handle = handle_of(args, "http_server.start")?;
+    let server = lookup(&handle)?;
+    let mut state = server.state.lock();
+    if state.started {
+        return Err(super::coded_error(
+            "invalid_state",
+            "the agent HTTP server has already started",
+        ));
+    }
+    let resolved = server_host::resolve_options(&Value::Object(server.options.clone()))?;
+    let host = resolved["host"].as_str().unwrap_or_default().to_owned();
+    let port = resolved["port"]
+        .as_u64()
+        .and_then(|port| u16::try_from(port).ok())
+        .unwrap_or_default();
+    let addresses: Vec<SocketAddr> = (host.as_str(), port)
+        .to_socket_addrs()
+        .map_err(|error| {
+            super::coded_error(
+                "bind_failed",
+                format!("cannot resolve {host}:{port}: {error}"),
+            )
+        })?
+        .collect();
+    let listener = TcpListener::bind(&addresses[..]).map_err(|error| {
+        super::coded_error("bind_failed", format!("cannot bind {host}:{port}: {error}"))
+    })?;
+    let address = listener
+        .local_addr()
+        .map_err(|error| super::coded_error("bind_failed", error))?;
+    listener
+        .set_nonblocking(true)
+        .map_err(|error| super::coded_error("bind_failed", error))?;
+    state.started = true;
+    state.address = Some(address);
+    let accepting = Arc::clone(&server);
+    state.accept = Some(std::thread::spawn(move || {
+        accept_loop(&accepting, &listener)
+    }));
+    Ok(address_json(Some(address)))
+}
+
+fn address(args: &Value) -> Result<Value, String> {
+    let handle = handle_of(args, "http_server.address")?;
+    let server = lookup(&handle)?;
+    let address = server.state.lock().address;
+    Ok(address_json(address))
+}
+
+fn stop(args: &Value) -> Result<Value, String> {
+    let handle = handle_of(args, "http_server.stop")?;
+    let timeout_ms = match args.get("timeout_ms") {
+        None | Some(Value::Null) => DEFAULT_STOP_TIMEOUT_MS,
+        Some(value) => value
+            .as_u64()
+            .filter(|ms| *ms <= MAX_STOP_TIMEOUT_MS)
+            .ok_or_else(|| {
+                super::invalid_argument(format!(
+                    "http_server.stop timeout_ms must be an integer between 0 and {MAX_STOP_TIMEOUT_MS}"
+                ))
+            })?,
+    };
+    if stopped().contains_key(&handle) {
+        return Ok(json!({"stopped": true, "drained": true}));
+    }
+    let Some((_, server)) = servers().remove(&handle) else {
+        return Err(super::invalid_argument(format!(
+            "unknown agent HTTP server '{handle}'"
+        )));
+    };
+    stopped().insert(handle, ());
+    server.shutdown.cancel();
+    let (accept, connections) = {
+        let mut state = server.state.lock();
+        for (_, socket) in state.sockets.drain(..) {
+            let _ = socket.shutdown(Shutdown::Both);
+        }
+        (state.accept.take(), std::mem::take(&mut state.connections))
+    };
+    if let Some(accept) = accept {
+        let _ = accept.join();
+    }
+    // Connections accepted while the accept loop was ending.
+    let late = {
+        let mut state = server.state.lock();
+        for (_, socket) in state.sockets.drain(..) {
+            let _ = socket.shutdown(Shutdown::Both);
+        }
+        std::mem::take(&mut state.connections)
+    };
+    let deadline = Instant::now() + Duration::from_millis(timeout_ms);
+    let mut drained = true;
+    for connection in connections.into_iter().chain(late) {
+        while !connection.is_finished() && Instant::now() < deadline {
+            std::thread::sleep(POLL);
+        }
+        if connection.is_finished() {
+            let _ = connection.join();
+        } else {
+            drained = false;
+        }
+    }
+    Ok(json!({"stopped": true, "drained": drained}))
+}
+
+fn accept_loop(server: &Arc<Server>, listener: &TcpListener) {
+    while !server.shutdown.is_cancelled() {
+        match listener.accept() {
+            Ok((socket, _)) => {
+                if socket.set_nonblocking(false).is_err() {
+                    continue;
+                }
+                let _ = socket.set_nodelay(true);
+                let id = next_id();
+                let mut state = server.state.lock();
+                state.connections.retain(|thread| !thread.is_finished());
+                if let Ok(clone) = socket.try_clone() {
+                    state.sockets.push((id, clone));
+                }
+                let connection = Arc::clone(server);
+                state.connections.push(std::thread::spawn(move || {
+                    connection.serve(socket);
+                    connection
+                        .state
+                        .lock()
+                        .sockets
+                        .retain(|(open, _)| *open != id);
+                }));
+            }
+            Err(error) if error.kind() == ErrorKind::WouldBlock => std::thread::sleep(POLL),
+            Err(error) if error.kind() == ErrorKind::Interrupted => {}
+            Err(_) => std::thread::sleep(POLL),
+        }
+    }
+}
+
+/// A request head as read from the socket.
+struct Head {
+    method: String,
+    target: String,
+    /// HTTP/1.1 (persistent by default) rather than HTTP/1.0.
+    http11: bool,
+    headers: Vec<(String, String)>,
+}
+
+impl Head {
+    fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(candidate, _)| candidate.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
+    }
+
+    /// True when the client asked to close the connection after this request.
+    fn wants_close(&self) -> bool {
+        let tokens = |value: &str| {
+            value
+                .split(',')
+                .map(|token| token.trim().to_ascii_lowercase())
+                .collect::<Vec<_>>()
+        };
+        let connection = self
+            .headers
+            .iter()
+            .filter(|(name, _)| name.eq_ignore_ascii_case("connection"))
+            .flat_map(|(_, value)| tokens(value))
+            .collect::<Vec<_>>();
+        if self.http11 {
+            connection.iter().any(|token| token == "close")
+        } else {
+            !connection.iter().any(|token| token == "keep-alive")
+        }
+    }
+
+    fn headers_json(&self) -> Value {
+        Value::Array(
+            self.headers
+                .iter()
+                .map(|(name, value)| json!([name, value]))
+                .collect(),
+        )
+    }
+}
+
+/// What reading a request head produced.
+enum HeadRead {
+    /// The head, and the deadline by which the rest of the request must arrive.
+    Head(Head, Instant),
+    /// The connection ended or stayed silent before any byte of a request arrived.
+    Idle,
+    /// Part of a head arrived but not all of it in time.
+    TimedOut,
+    Malformed(&'static str),
+}
+
+/// Bytes read from a socket that belong to the next request part.
+struct Reader {
+    socket: TcpStream,
+    buffer: Vec<u8>,
+}
+
+enum Fill {
+    Data,
+    Eof,
+    TimedOut,
+}
+
+impl Reader {
+    /// Read more bytes before `deadline`.
+    fn fill(&mut self, deadline: Instant) -> Fill {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Fill::TimedOut;
+        }
+        let _ = self.socket.set_read_timeout(Some(remaining));
+        let mut chunk = [0u8; 16 * 1024];
+        match self.socket.read(&mut chunk) {
+            Ok(0) => Fill::Eof,
+            Ok(read) => {
+                self.buffer.extend_from_slice(&chunk[..read]);
+                Fill::Data
+            }
+            Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                Fill::TimedOut
+            }
+            Err(error) if error.kind() == ErrorKind::Interrupted => Fill::Data,
+            Err(_) => Fill::Eof,
+        }
+    }
+
+    fn take(&mut self, count: usize) -> Vec<u8> {
+        let rest = self.buffer.split_off(count);
+        std::mem::replace(&mut self.buffer, rest)
+    }
+
+    /// Read a request head. A connection may stay silent for `timeout` before a request starts;
+    /// from its first byte the whole request must arrive within `timeout`.
+    fn read_head(&mut self, timeout: Duration) -> HeadRead {
+        let mut deadline = Instant::now() + timeout;
+        let mut begun = !self.buffer.is_empty();
+        loop {
+            if let Some(end) = head_end(&self.buffer) {
+                let head = self.take(end);
+                return match parse_head(&head) {
+                    Ok(head) => HeadRead::Head(head, deadline),
+                    Err(message) => HeadRead::Malformed(message),
+                };
+            }
+            if self.buffer.len() > MAX_HEAD_BYTES {
+                return HeadRead::Malformed("Request header is too large");
+            }
+            match self.fill(deadline) {
+                Fill::Data if !begun => {
+                    begun = true;
+                    deadline = Instant::now() + timeout;
+                }
+                Fill::Data => {}
+                Fill::Eof => return HeadRead::Idle,
+                Fill::TimedOut if self.buffer.is_empty() => return HeadRead::Idle,
+                Fill::TimedOut => return HeadRead::TimedOut,
+            }
+        }
+    }
+
+    /// Read exactly `length` body bytes.
+    fn read_exact_body(&mut self, length: usize, deadline: Instant) -> Result<Vec<u8>, BodyFact> {
+        while self.buffer.len() < length {
+            match self.fill(deadline) {
+                Fill::Data => {}
+                Fill::Eof => return Err(BodyFact::Gone),
+                Fill::TimedOut => return Err(BodyFact::TimedOut),
+            }
+        }
+        Ok(self.take(length))
+    }
+
+    /// Read one CRLF-terminated line (without the line ending).
+    fn read_line(&mut self, deadline: Instant, limit: usize) -> Result<Vec<u8>, BodyFact> {
+        loop {
+            if let Some(end) = self.buffer.iter().position(|&byte| byte == b'\n') {
+                let mut line = self.take(end + 1);
+                line.pop();
+                if line.last() == Some(&b'\r') {
+                    line.pop();
+                }
+                return Ok(line);
+            }
+            if self.buffer.len() > limit {
+                return Err(BodyFact::Invalid);
+            }
+            match self.fill(deadline) {
+                Fill::Data => {}
+                Fill::Eof => return Err(BodyFact::Gone),
+                Fill::TimedOut => return Err(BodyFact::TimedOut),
+            }
+        }
+    }
+
+    /// Decode a chunked body (RFC 9112 7.1); more than `max` decoded bytes is `TooLarge`.
+    fn read_chunked_body(&mut self, max: usize, deadline: Instant) -> Result<Vec<u8>, BodyFact> {
+        let mut body = Vec::new();
+        loop {
+            let line = self.read_line(deadline, 1024)?;
+            let text = std::str::from_utf8(&line).map_err(|_| BodyFact::Invalid)?;
+            let size = text.split(';').next().unwrap_or("").trim();
+            if size.is_empty() || !size.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+                return Err(BodyFact::Invalid);
+            }
+            let size = usize::from_str_radix(size, 16).map_err(|_| BodyFact::TooLarge)?;
+            if size == 0 {
+                // Trailer fields until the empty line.
+                loop {
+                    if self.read_line(deadline, MAX_HEAD_BYTES)?.is_empty() {
+                        return Ok(body);
+                    }
+                }
+            }
+            if body.len().saturating_add(size) > max {
+                return Err(BodyFact::TooLarge);
+            }
+            body.extend(self.read_exact_body(size, deadline)?);
+            if !self.read_line(deadline, 2)?.is_empty() {
+                return Err(BodyFact::Invalid);
+            }
+        }
+    }
+}
+
+/// Why a body could not be read.
+enum BodyFact {
+    /// The client closed the connection: nothing is answered.
+    Gone,
+    TimedOut,
+    TooLarge,
+    Invalid,
+}
+
+impl BodyFact {
+    fn kind(&self) -> Option<&'static str> {
+        match self {
+            Self::Gone => None,
+            Self::TimedOut => Some("body_read_timeout"),
+            Self::TooLarge => Some("body_exceeded_limit"),
+            Self::Invalid => Some("body_read_error"),
+        }
+    }
+}
+
+/// The length of the head including its terminating empty line, once it is complete.
+fn head_end(buffer: &[u8]) -> Option<usize> {
+    let mut start = 0;
+    while let Some(offset) = buffer[start..].iter().position(|&byte| byte == b'\n') {
+        let end = start + offset + 1;
+        let line = &buffer[start..end];
+        if line == b"\r\n" || line == b"\n" {
+            // Empty lines before the request line are skipped (RFC 9112 2.2) by the parser.
+            if buffer[..start]
+                .iter()
+                .any(|byte| !byte.is_ascii_whitespace())
+            {
+                return Some(end);
+            }
+        }
+        start = end;
+    }
+    None
+}
+
+fn is_token(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte))
+}
+
+fn parse_head(raw: &[u8]) -> Result<Head, &'static str> {
+    const MALFORMED: &str = "Malformed HTTP request";
+    let text = std::str::from_utf8(raw).map_err(|_| MALFORMED)?;
+    let mut lines = text
+        .split('\n')
+        .map(|line| line.strip_suffix('\r').unwrap_or(line))
+        .skip_while(|line| line.is_empty());
+    let request_line = lines.next().ok_or(MALFORMED)?;
+    let mut parts = request_line.split(' ');
+    let (Some(method), Some(target), Some(version), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return Err(MALFORMED);
+    };
+    let http11 = match version {
+        "HTTP/1.1" => true,
+        "HTTP/1.0" => false,
+        _ => return Err(MALFORMED),
+    };
+    if !is_token(method) || target.is_empty() || target.bytes().any(|byte| byte <= b' ') {
+        return Err(MALFORMED);
+    }
+    let mut headers = Vec::new();
+    for line in lines {
+        if line.is_empty() {
+            break;
+        }
+        let (name, value) = line.split_once(':').ok_or(MALFORMED)?;
+        if !is_token(name) || value.bytes().any(|byte| byte < b' ' && byte != b'\t') {
+            return Err(MALFORMED);
+        }
+        headers.push((name.to_ascii_lowercase(), value.trim().to_owned()));
+    }
+    Ok(Head {
+        method: method.to_owned(),
+        target: target.to_owned(),
+        http11,
+        headers,
+    })
+}
+
+/// The host handlers of one request: every call carries the request id and is abandoned when the
+/// request token fires; the response sink writes to the socket.
+struct RequestHost<'a> {
+    callbacks: &'a Arc<Callbacks>,
+    request_id: String,
+    token: &'a CancellationToken,
+    socket: &'a TcpStream,
+    /// Set once a sink write failed: the client left.
+    gone: &'a AtomicBool,
+    /// Set by the watcher just before the hard handler timeout cancels `token`.
+    timed_out: &'a AtomicBool,
+    /// Bounds `stream_close`, which runs even after the request token fired: cancelled only by
+    /// `http_server.stop`.
+    shutdown: &'a CancellationToken,
+}
+
+impl HostCall for RequestHost<'_> {
+    fn call(&self, name: &str, args: &Value) -> Result<Value, String> {
+        if name == RESPONSE_SINK {
+            let wire = args.get("wire").and_then(Value::as_str).unwrap_or("");
+            return match (&mut &*self.socket).write_all(wire.as_bytes()) {
+                Ok(()) => Ok(Value::Null),
+                Err(error) => {
+                    self.gone.store(true, Ordering::SeqCst);
+                    self.token.cancel();
+                    Err(format!("the client left: {error}"))
+                }
+            };
+        }
+        let mut args = args.clone();
+        args["request_id"] = json!(self.request_id);
+        if name == server_host::STREAM_CLOSE {
+            // The producer is released whatever ended the stream, the client leaving included.
+            return self.callbacks.call(name, &args, self.shutdown);
+        }
+        self.callbacks.call(name, &args, self.token)
+    }
+
+    /// The call under a token of its own, a child of the request's: Rust's deadline timer cancels
+    /// it (the host is told with `__ish_cancel`) and the call fails with `deadline_error`. The
+    /// timer is the only clock: a host arms none.
+    fn call_with_deadline(
+        &self,
+        name: &str,
+        args: &Value,
+        deadline: Duration,
+        deadline_error: &str,
+    ) -> Result<Value, String> {
+        let mut args = args.clone();
+        args["request_id"] = json!(self.request_id);
+        let call_token = self.token.child_token();
+        let fired = AtomicBool::new(false);
+        let (finished, finish) = std::sync::mpsc::channel::<()>();
+        let result = std::thread::scope(|scope| {
+            let (fired, call_token) = (&fired, &call_token);
+            scope.spawn(move || {
+                if let Err(std::sync::mpsc::RecvTimeoutError::Timeout) =
+                    finish.recv_timeout(deadline)
+                {
+                    fired.store(true, Ordering::SeqCst);
+                    call_token.cancel();
+                }
+            });
+            let result = self.callbacks.call(name, &args, call_token);
+            drop(finished);
+            result
+        });
+        match result {
+            Err(_) if fired.load(Ordering::SeqCst) && !self.token.is_cancelled() => {
+                Err(deadline_error.to_owned())
+            }
+            other => other,
+        }
+    }
+
+    fn handler_timed_out(&self) -> bool {
+        self.timed_out.load(Ordering::SeqCst)
+    }
+}
+
+/// One plain response as bytes; `keep_alive` selects the Connection header.
+fn plain_bytes(response: &Value, keep_alive: bool) -> Vec<u8> {
+    let body = response["body"].as_str().unwrap_or("");
+    let mut text = format!(
+        "HTTP/1.1 {} {}\r\n",
+        response["status"],
+        response["reason_phrase"].as_str().unwrap_or("")
+    );
+    if let Some(headers) = response["headers"].as_object() {
+        for (name, value) in headers {
+            if !name.eq_ignore_ascii_case("connection") {
+                text.push_str(&format!("{name}: {}\r\n", value.as_str().unwrap_or("")));
+            }
+        }
+    }
+    text.push_str(&format!(
+        "Connection: {}\r\nContent-Length: {}\r\n\r\n{body}",
+        if keep_alive { "keep-alive" } else { "close" },
+        body.len()
+    ));
+    text.into_bytes()
+}
+
+impl Server {
+    fn request_args(&self, method: &str, target: &str, headers: Value) -> Value {
+        let mut options = self.options.clone();
+        // The bound address, so the approval webhook names the real port.
+        if let Some(address) = self.state.lock().address {
+            options.insert("port".into(), json!(address.port()));
+        }
+        let mut registered: Vec<Value> = self.registered.iter().map(|name| json!(name)).collect();
+        registered.push(json!(RESPONSE_SINK));
+        json!({
+            "method": method,
+            "target": target,
+            "headers": headers,
+            "options": options,
+            "registered_handlers": registered,
+        })
+    }
+
+    /// Serve requests on one connection until it closes.
+    fn serve(&self, socket: TcpStream) {
+        let _ = socket.set_write_timeout(Some(self.request_timeout));
+        let Ok(reader_socket) = socket.try_clone() else {
+            return;
+        };
+        let mut reader = Reader {
+            socket: reader_socket,
+            buffer: Vec::new(),
+        };
+        while !self.shutdown.is_cancelled() {
+            let (head, deadline) = match reader.read_head(self.request_timeout) {
+                HeadRead::Head(head, deadline) => (head, deadline),
+                HeadRead::Idle => break,
+                HeadRead::TimedOut => {
+                    self.answer(&socket, "timeout", json!({}));
+                    break;
+                }
+                HeadRead::Malformed(message) => {
+                    self.answer(&socket, "bad_request", json!({"error": message}));
+                    break;
+                }
+            };
+            if !self.serve_request(&socket, &mut reader, &head, deadline) {
+                break;
+            }
+        }
+        let _ = socket.shutdown(Shutdown::Both);
+    }
+
+    /// Write a response plan outcome and close.
+    fn answer(&self, socket: &TcpStream, outcome: &str, args: Value) {
+        if let Ok(plan) = crate::http_server::response_plan(outcome, &args) {
+            let response = json!({
+                "status": plan["status"],
+                "reason_phrase": plan["reason_phrase"],
+                "headers": {"Content-Type": plan["content_type"]},
+                "body": plan["body"],
+            });
+            let _ = (&mut &*socket).write_all(&plain_bytes(&response, false));
+        }
+    }
+
+    /// Serve one request whose head was read. True when the connection stays open.
+    fn serve_request(
+        &self,
+        socket: &TcpStream,
+        reader: &mut Reader,
+        head: &Head,
+        deadline: Instant,
+    ) -> bool {
+        let mut args = self.request_args(&head.method, &head.target, head.headers_json());
+        let admission = match server_host::admit_request(&args) {
+            Ok(admission) => admission,
+            Err(message) => {
+                self.answer(socket, "server_error", json!({"error": message}));
+                return false;
+            }
+        };
+        if admission["admitted"] != json!(true) {
+            let _ = (&mut &*socket).write_all(&plain_bytes(&admission["response"], false));
+            return false;
+        }
+        let max = admission["max_body_bytes"]
+            .as_u64()
+            .and_then(|max| usize::try_from(max).ok())
+            .unwrap_or(usize::MAX);
+        let chunked = head.header("transfer-encoding").is_some();
+        let declared = head
+            .header("content-length")
+            .and_then(|length| length.trim().parse::<usize>().ok())
+            .unwrap_or(0);
+        if (chunked || declared > 0)
+            && head
+                .header("expect")
+                .is_some_and(|expect| expect.eq_ignore_ascii_case("100-continue"))
+        {
+            let _ = (&mut &*socket).write_all(b"HTTP/1.1 100 Continue\r\n\r\n");
+        }
+        let body = if chunked {
+            reader.read_chunked_body(max, deadline)
+        } else {
+            reader.read_exact_body(declared, deadline)
+        };
+        let mut reusable = !head.wants_close();
+        match body {
+            Ok(body) => {
+                use base64::Engine as _;
+                args["body_base64"] = json!(base64::engine::general_purpose::STANDARD.encode(body));
+            }
+            Err(fact) => {
+                let Some(kind) = fact.kind() else {
+                    return false;
+                };
+                args["transport_error"] = json!({"kind": kind});
+                reusable = false;
+            }
+        }
+        let request_id = next_id().to_string();
+        let token = self.shutdown.child_token();
+        let gone = AtomicBool::new(false);
+        let timed_out = AtomicBool::new(false);
+        let host = RequestHost {
+            callbacks: &self.callbacks,
+            request_id,
+            token: &token,
+            socket,
+            gone: &gone,
+            timed_out: &timed_out,
+            shutdown: &self.shutdown,
+        };
+        let done = AtomicBool::new(false);
+        let outcome = std::thread::scope(|scope| {
+            scope.spawn(|| self.watch(socket, &token, &done, &timed_out));
+            let outcome = server_host::handle_request_with(&args, &host, &server_host::notify);
+            done.store(true, Ordering::SeqCst);
+            outcome
+        });
+        // The watcher changed the socket's read timeout; the next read sets its own.
+        let response = match outcome {
+            Ok(result) => result["response"].clone(),
+            Err(message) => {
+                self.answer(socket, "server_error", json!({"error": message}));
+                return false;
+            }
+        };
+        if gone.load(Ordering::SeqCst) || self.shutdown.is_cancelled() {
+            return false;
+        }
+        if response["streaming"] == json!(true) {
+            // A stream ends with its tail; an SSE stream ends when the connection closes.
+            let tail = response["wire"].as_str().unwrap_or("");
+            let _ = (&mut &*socket).write_all(tail.as_bytes());
+            return false;
+        }
+        let keep_alive = reusable && !token.is_cancelled();
+        let written = (&mut &*socket)
+            .write_all(&plain_bytes(&response, keep_alive))
+            .is_ok();
+        written && keep_alive
+    }
+
+    /// While a request is being answered: cancel its token when the client closes the connection
+    /// or the hard handler timeout is spent.
+    /// `timed_out` is set before the timeout cancels the token, so a failure that cancellation
+    /// causes is always judged a timeout.
+    fn watch(
+        &self,
+        socket: &TcpStream,
+        token: &CancellationToken,
+        done: &AtomicBool,
+        timed_out: &AtomicBool,
+    ) {
+        let started = Instant::now();
+        let _ = socket.set_read_timeout(Some(POLL));
+        let mut probe = [0u8; 1];
+        while !done.load(Ordering::SeqCst) && !token.is_cancelled() {
+            if self
+                .handler_timeout
+                .is_some_and(|limit| started.elapsed() >= limit)
+            {
+                timed_out.store(true, Ordering::SeqCst);
+                token.cancel();
+                break;
+            }
+            match socket.peek(&mut probe) {
+                Ok(0) => {
+                    token.cancel();
+                    break;
+                }
+                // Pipelined bytes of a next request: the client is still there.
+                Ok(_) => std::thread::sleep(POLL),
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted
+                    ) => {}
+                Err(_) => {
+                    token.cancel();
+                    break;
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+
+    /// A synchronous host: `run` echoes the prompt (`block` waits until cancelled, `approve`
+    /// asks for approval with no snapshot id), `stream` yields one item and fails.
+    #[derive(Default)]
+    struct Host {
+        calls: Mutex<Vec<(String, Value)>>,
+        cancelled: AtomicBool,
+        pulls: AtomicUsize,
+        /// `stream_next` yields large items forever.
+        endless: AtomicBool,
+    }
+
+    impl HostCall for Host {
+        fn call(&self, name: &str, args: &Value) -> Result<Value, String> {
+            self.calls.lock().push((name.to_owned(), args.clone()));
+            match name {
+                "run" => match args["prompt"].as_str().unwrap_or("") {
+                    "block" => {
+                        while !self.cancelled.load(Ordering::SeqCst) {
+                            std::thread::sleep(Duration::from_millis(5));
+                        }
+                        Err("cancelled by the host".into())
+                    }
+                    "approve" => Err(crate::ffi::host_failure::record(
+                        "handler",
+                        Some("run"),
+                        json!({"type": "ApprovalRequiredError", "message": "Approval required: r",
+                               "code": "approval_required",
+                               "details": {"snapshot_id": "", "reason": "r", "action": {}}})
+                        .to_string(),
+                    )),
+                    prompt => Ok(json!({"echo": prompt})),
+                },
+                CANCEL_HANDLER => {
+                    self.cancelled.store(true, Ordering::SeqCst);
+                    Ok(Value::Null)
+                }
+                "stream" | "stream_close" => Ok(Value::Null),
+                "stream_next" if self.endless.load(Ordering::SeqCst) => {
+                    Ok(json!({"events": [{"pad": "x".repeat(64 * 1024)}], "done": false}))
+                }
+                "stream_next" => match self.pulls.fetch_add(1, Ordering::SeqCst) {
+                    0 => Ok(json!({"events": [{"n": 1}], "done": false})),
+                    _ => Err("producer broke".into()),
+                },
+                other => Err(format!("unexpected {other}")),
+            }
+        }
+    }
+
+    struct Running {
+        handle: String,
+        port: u16,
+        host: Arc<Host>,
+        closed: Arc<AtomicBool>,
+    }
+
+    fn running(options: Value) -> Running {
+        let host = Arc::new(Host::default());
+        let closed = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&closed);
+        let callbacks = Callbacks::new(
+            Arc::clone(&host) as Arc<dyn HostCall + Send>,
+            true,
+            Box::new(move || flag.store(true, Ordering::SeqCst)),
+        );
+        let mut options = options;
+        options["port"] = json!(0);
+        let opened = open(
+            &json!({"handlers": ["run", "stream"], "options": options}),
+            callbacks,
+        )
+        .unwrap();
+        let handle = opened["handle"].as_str().unwrap().to_owned();
+        let started = start(&json!({ "handle": handle })).unwrap();
+        Running {
+            handle,
+            port: started["port"].as_u64().unwrap() as u16,
+            host,
+            closed,
+        }
+    }
+
+    impl Running {
+        fn connect(&self) -> TcpStream {
+            let socket = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            socket
+        }
+
+        /// Send `raw` and read until the server closes the connection.
+        fn exchange(&self, raw: &str) -> String {
+            let mut socket = self.connect();
+            socket.write_all(raw.as_bytes()).unwrap();
+            let mut text = String::new();
+            let _ = socket.read_to_string(&mut text);
+            text
+        }
+
+        fn stop(self) -> Arc<AtomicBool> {
+            let stopped = stop(&json!({"handle": self.handle})).unwrap();
+            assert_eq!(stopped["stopped"], true);
+            self.closed
+        }
+    }
+
+    fn post(path: &str, body: &str) -> String {
+        format!(
+            "POST {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+    }
+
+    #[test]
+    fn a_request_is_answered_over_a_real_socket_and_stop_releases_the_handlers() {
+        let server = running(json!({}));
+        let answer = server.exchange(&post("/run", r#"{"prompt":"hi"}"#));
+        assert!(answer.starts_with("HTTP/1.1 200 OK\r\n"), "{answer}");
+        assert!(answer.contains("Connection: close\r\n"), "{answer}");
+        assert!(answer.ends_with("\r\n\r\n{\"echo\":\"hi\"}"), "{answer}");
+        let calls = server.host.calls.lock().clone();
+        assert_eq!(calls[0].0, "run");
+        assert!(calls[0].1["request_id"].is_string());
+        // Rust times the handler deadline itself: no host timer is asked for.
+        assert!(calls[0].1.get("deadline_ms").is_none());
+        let address = address(&json!({"handle": server.handle})).unwrap();
+        assert_eq!(address["port"], server.port);
+        assert_eq!(address["listening"], true);
+        let handle = server.handle.clone();
+        let closed = server.stop();
+        assert!(closed.load(Ordering::SeqCst));
+        // Stopping again is the same answer; using the handle is an error.
+        assert_eq!(
+            stop(&json!({"handle": handle})).unwrap(),
+            json!({"stopped": true, "drained": true})
+        );
+        assert!(start(&json!({"handle": handle})).is_err());
+    }
+
+    #[test]
+    fn connections_stay_open_between_plain_responses() {
+        let server = running(json!({}));
+        let mut socket = server.connect();
+        let request = "POST /run HTTP/1.1\r\nContent-Length: 14\r\n\r\n{\"prompt\":\"a\"}";
+        socket.write_all(request.as_bytes()).unwrap();
+        socket
+            .write_all(request.replace("\"a\"", "\"b\"").as_bytes())
+            .unwrap();
+        socket
+            .write_all(b"GET /health HTTP/1.1\r\nConnection: close\r\n\r\n")
+            .unwrap();
+        let mut text = String::new();
+        socket.read_to_string(&mut text).unwrap();
+        assert_eq!(text.matches("HTTP/1.1 200 OK").count(), 3, "{text}");
+        assert_eq!(text.matches("Connection: keep-alive").count(), 2, "{text}");
+        assert!(text.contains("{\"echo\":\"b\"}"));
+        server.stop();
+    }
+
+    #[test]
+    fn malformed_heads_header_timeouts_and_oversize_bodies_get_canonical_answers() {
+        let server = running(json!({"request_timeout_seconds": 0.2, "max_body_bytes": 8}));
+        let malformed = server.exchange("NOT AN HTTP REQUEST\r\n\r\n");
+        assert!(
+            malformed.starts_with("HTTP/1.1 400 Bad Request"),
+            "{malformed}"
+        );
+        assert!(malformed.contains("Malformed HTTP request"), "{malformed}");
+        let slow = server.exchange("GET /health HTTP/1.1\r\nHost: x\r\n");
+        assert!(slow.starts_with("HTTP/1.1 408 "), "{slow}");
+        let large = server.exchange(&post("/run", r#"{"prompt":"far too long"}"#));
+        assert!(large.starts_with("HTTP/1.1 413 "), "{large}");
+        let chunked = server.exchange(
+            "POST /run HTTP/1.1\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n10\r\n0123456789abcdef\r\n0\r\n\r\n",
+        );
+        assert!(chunked.starts_with("HTTP/1.1 413 "), "{chunked}");
+        let small = server.exchange(
+            "POST /run HTTP/1.1\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n2\r\n{}\r\n0\r\n\r\n",
+        );
+        assert!(small.starts_with("HTTP/1.1 200 "), "{small}");
+        // A silent connection is closed without an answer.
+        assert_eq!(server.exchange(""), "");
+        assert!(server.host.calls.lock().len() == 1);
+        server.stop();
+    }
+
+    #[test]
+    fn rust_times_the_deadline_and_the_hard_timeout_and_cancels_the_handler() {
+        // The default deadline (the request timeout): Rust cancels the handler and answers 500.
+        let server = running(json!({"request_timeout_seconds": 0.2}));
+        let started = Instant::now();
+        let answer = server.exchange(&post("/run", r#"{"prompt":"block"}"#));
+        assert!(answer.starts_with("HTTP/1.1 500 "), "{answer}");
+        assert!(
+            answer.ends_with("{\"error\":\"context deadline exceeded\"}"),
+            "{answer}"
+        );
+        assert!(started.elapsed() < Duration::from_secs(3));
+        let calls = server.host.calls.lock().clone();
+        assert!(calls[0].1.get("deadline_ms").is_none(), "{:?}", calls[0]);
+        assert!(calls.iter().any(|(name, _)| name == CANCEL_HANDLER));
+        server.stop();
+        // The hard handler timeout: the watcher's own timer decides, every time.
+        for _ in 0..5 {
+            let server = running(json!({"handler_timeout_ms": 50}));
+            let answer = server.exchange(&post("/run", r#"{"prompt":"block"}"#));
+            assert!(answer.starts_with("HTTP/1.1 504 "), "{answer}");
+            server.stop();
+        }
+    }
+
+    #[test]
+    fn a_client_that_leaves_cancels_its_handler() {
+        let server = running(json!({}));
+        let mut socket = server.connect();
+        socket
+            .write_all(post("/run", r#"{"prompt":"block"}"#).as_bytes())
+            .unwrap();
+        while server.host.calls.lock().is_empty() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        drop(socket);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !server.host.cancelled.load(Ordering::SeqCst) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(server.host.cancelled.load(Ordering::SeqCst));
+        let calls = server.host.calls.lock().clone();
+        assert_eq!(calls[1].0, CANCEL_HANDLER);
+        assert_eq!(calls[1].1["request_id"], calls[0].1["request_id"]);
+        server.stop();
+    }
+
+    #[test]
+    fn a_producer_error_ends_the_event_stream_with_an_error_frame() {
+        let server = running(json!({}));
+        let answer = server.exchange("GET /stream?prompt=p HTTP/1.1\r\nConnection: close\r\n\r\n");
+        assert!(answer.starts_with("HTTP/1.1 200 OK\r\n"), "{answer}");
+        assert!(answer.contains("Content-Type: text/event-stream\r\n"));
+        assert!(
+            answer.ends_with(
+                "\r\n\r\ndata: {\"n\":1}\n\nevent: error\ndata: {\"error\":\"producer broke\"}\n\n"
+            ),
+            "{answer}"
+        );
+        let names: Vec<String> = server
+            .host
+            .calls
+            .lock()
+            .iter()
+            .map(|(name, _)| name.clone())
+            .collect();
+        assert_eq!(
+            names,
+            ["stream", "stream_next", "stream_next", "stream_close"]
+        );
+        server.stop();
+    }
+
+    #[test]
+    fn a_stream_whose_client_left_between_pulls_still_releases_its_producer() {
+        let server = running(json!({}));
+        server.host.endless.store(true, Ordering::SeqCst);
+        let mut socket = server.connect();
+        socket
+            .write_all(b"GET /stream?prompt=p HTTP/1.1\r\nConnection: close\r\n\r\n")
+            .unwrap();
+        let mut first = [0u8; 1024];
+        let _ = socket.read(&mut first).unwrap();
+        // Leave with a reset, so the server's next write fails on every platform (a plain close with
+        // unread data resets on Linux and macOS, but Windows may close gracefully and keep accepting
+        // the server's writes into its buffers for a while).
+        socket2::SockRef::from(&socket)
+            .set_linger(Some(Duration::ZERO))
+            .unwrap();
+        drop(socket);
+        let closed = || {
+            server
+                .host
+                .calls
+                .lock()
+                .iter()
+                .any(|(name, _)| name == "stream_close")
+        };
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !closed() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(closed(), "stream_close never reached the host");
+        server.stop();
+    }
+
+    #[test]
+    fn approval_without_a_snapshot_and_events_without_a_source_have_one_answer() {
+        let server = running(json!({}));
+        let approval = server.exchange(&post("/run", r#"{"prompt":"approve"}"#));
+        assert!(approval.starts_with("HTTP/1.1 500 "), "{approval}");
+        assert!(approval.contains("approval request is missing snapshot_id"));
+        let events = server.exchange("GET /events HTTP/1.1\r\nConnection: close\r\n\r\n");
+        assert!(events.starts_with("HTTP/1.1 200 OK\r\n"), "{events}");
+        assert!(events.ends_with("Connection: close\r\n\r\n"), "{events}");
+        server.stop();
+    }
+
+    #[test]
+    fn open_validates_its_options_and_retains_nothing_on_an_error() {
+        for options in [
+            json!({"handlers": ["stream"]}),
+            json!({"handlers": ["run", "nope"]}),
+            json!({"handlers": ["run"], "options": {"wire": true}}),
+            json!({"handlers": ["run"], "options": {"handlers": ["run"]}}),
+            json!({"handlers": ["run"], "options": {"host": "0.0.0.0"}}),
+            json!({"handlers": ["run"], "options": {"port": 70000}}),
+            json!({"handlers": ["run"], "port": 8001}),
+            json!({"handlers": ["run"], "options": []}),
+            json!([]),
+        ] {
+            let closed = Arc::new(AtomicBool::new(false));
+            let flag = Arc::clone(&closed);
+            let callbacks = Callbacks::new(
+                Arc::new(Host::default()) as Arc<dyn HostCall + Send>,
+                true,
+                Box::new(move || flag.store(true, Ordering::SeqCst)),
+            );
+            assert!(open(&options, Arc::clone(&callbacks)).is_err(), "{options}");
+            Callbacks::forget_close(&callbacks);
+            drop(callbacks);
+            assert!(!closed.load(Ordering::SeqCst));
+        }
+        let defaults = {
+            let callbacks = Callbacks::new(
+                Arc::new(Host::default()) as Arc<dyn HostCall + Send>,
+                true,
+                Box::new(|| {}),
+            );
+            open(&json!({"handlers": ["run"]}), callbacks).unwrap()
+        };
+        assert_eq!(defaults["port"], 8000);
+        assert_eq!(defaults["host"], "127.0.0.1");
+        let handle = defaults["handle"].as_str().unwrap();
+        assert_eq!(
+            address(&json!({ "handle": handle })).unwrap()["listening"],
+            false
+        );
+        assert_eq!(
+            stop(&json!({ "handle": handle })).unwrap(),
+            json!({"stopped": true, "drained": true})
+        );
+    }
+}

@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "survivors": {
+    "csharp": {
+      "mcp.client.result": {
+        "case": "protocol_event_wire_state_boundaries",
+        "reason": "reviewed false positive: the case feeds malformed MCP responses and expects an error, so a Rust failure is indistinguishable; the wrapper only forwards the response to Rust"
+      }
+    },
+    "go": {
+      "eval.run.save": {
+        "case": "evaluation_artifact_gate_and_tag_aggregation",
+        "reason": "reviewed false positive: the case expects Rust to reject a tampered artifact, so an injected failure looks the same; the wrapper only forwards to Rust"
+      },
+      "mcp.client.result": {
+        "case": "protocol_event_wire_state_boundaries",
+        "reason": "reviewed false positive: the case feeds malformed MCP responses and expects an error, so a Rust failure is indistinguishable; the wrapper only forwards the response to Rust"
+      }
+    },
+    "java": {
+      "mcp.client.result": {
+        "case": "protocol_event_wire_state_boundaries",
+        "reason": "reviewed false positive: the case feeds malformed MCP responses and expects an error, so a Rust failure is indistinguishable; the wrapper only forwards the response to Rust"
+      }
+    },
+    "python": {
+      "mcp.client.result": {
+        "case": "protocol_event_wire_state_boundaries",
+        "reason": "reviewed false positive: the case feeds malformed MCP responses and expects an error, so a Rust failure is indistinguishable; the wrapper only forwards the response to Rust"
+      },
+      "schema.provider.normalize": {
+        "case": "accepted_tool_result_published_to_context",
+        "reason": "reviewed: calling the wrapper directly under fault injection raises ValueError, so the SDK forwards Rust's failure; the case path tolerates it. Needs a case that asserts the normalized schema"
+      }
+    },
+    "typescript": {
+      "mcp.client.result": {
+        "case": "protocol_event_wire_state_boundaries",
+        "reason": "reviewed false positive: the case feeds malformed MCP responses and expects an error, so a Rust failure is indistinguishable; the wrapper only forwards the response to Rust"
+      }
+    }
+  }
+}

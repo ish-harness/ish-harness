@@ -1,0 +1,16 @@
+{
+ "module": "ish.prompts",
+ "path": "prompts.py",
+ "items": [
+  {
+   "stmt": [
+    "\"\"\"Shared Rust-backed prompt assembly helpers.\"\"\""
+   ]
+  },
+  {
+   "stmt": [
+    "from ish.facades import PromptAssembler"
+   ]
+  }
+ ]
+}

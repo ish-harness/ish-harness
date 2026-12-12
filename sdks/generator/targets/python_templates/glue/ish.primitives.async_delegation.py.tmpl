@@ -1,0 +1,32 @@
+#@ _job_handler
+def _job_handler(callback: Callable[[str], Any]) -> Callable[[str, str], Any]:
+    """A subagent callback as the fleet's completion handler: the job's prompt in, its result as JSON text out."""
+    if not callable(callback):
+        raise TypeError("subagent callback must be callable")
+
+    async def run(_name: str, args: str) -> str:
+        result = await _ish_core._awaited(callback(json.loads(args)["prompt"]))
+        return json.dumps(result)
+
+    return run
+
+#@ AsyncDelegationFleet.__init__
+def __init__(self, subagents: Optional[dict[str, Callable[[str], Any]]] = None, persistence_path: Optional[str] = None, max_concurrency: Optional[int] = None, sqlite_synchronous: Optional[str] = None):
+    self._handlers = {name: _job_handler(callback) for name, callback in (subagents or {}).items()}
+    opened = _ish_core._async_fleet_open({"subagents": list(self._handlers), "db_path": persistence_path, "max_concurrency": max_concurrency, "sqlite_synchronous": sqlite_synchronous}, self._handlers)
+    self._handle, self.store_handle, self._closed = opened["handle"], opened["store_handle"], False
+
+#@ AsyncDelegationFleet.register_subagent
+def register_subagent(self, name: str, callback: Callable[[str], Any]) -> None:
+    previous, self._handlers[name] = self._handlers.get(name), _job_handler(callback)
+    try:
+        abi_invoke(Op.AsyncFleetRegisterSubagent, {"handle": self._handle, "name": name})
+    except BaseException:
+        self._handlers.pop(name) if previous is None else self._handlers.update({name: previous})
+        raise
+
+#@ AsyncDelegationFleet.close
+async def close(self) -> None:
+    if not self._closed:
+        await _ish_core._in_thread(abi_invoke, Op.AsyncFleetClose, {"handle": self._handle})
+        self._closed = True

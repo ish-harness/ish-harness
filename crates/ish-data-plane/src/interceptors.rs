@@ -94,7 +94,8 @@ impl LifecycleContext {
             });
         self.ended_at_unix_ms = Some(ended);
         self.duration_ms = Some(ended.saturating_sub(self.started_at_unix_ms) as f64);
-        self.error = error.map(str::to_string);
+        // Observers see the error text without a callback failure marker.
+        self.error = error.map(|error| crate::callback_failure::strip(error).into_owned());
         if error.is_none() {
             self.output_payload = output;
         }
@@ -419,6 +420,16 @@ mod metrics_lifecycle_tests {
         assert_eq!(snapshot.calls.get("tool"), Some(&1));
         assert_eq!(snapshot.errors, 1);
         assert_eq!(snapshot.total_duration_ms, 15.5);
+    }
+}
+
+/// Canonical user-facing message for a repeated identical tool call.
+/// `action == "warn"` yields the warning wording; anything else the error wording.
+pub fn cycle_detection_message(tool_name: &str, repeated_calls: usize, action: &str) -> String {
+    if action == "warn" {
+        format!("Warning: Tool '{tool_name}' invoked {repeated_calls} times identically.")
+    } else {
+        format!("Infinite cycle detected: Tool '{tool_name}' invoked {repeated_calls} times with identical arguments.")
     }
 }
 

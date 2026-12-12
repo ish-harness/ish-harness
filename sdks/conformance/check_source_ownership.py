@@ -17,6 +17,7 @@ import re
 import shutil
 import subprocess
 import sys
+import textwrap
 from collections import Counter
 from functools import lru_cache
 from pathlib import Path
@@ -289,7 +290,7 @@ def python_named_callable(source: str | list[str], symbol: str, public_name: str
 def python_callable_invokes(body: str, callee: str) -> bool:
     """Check that a callable body actually invokes a named helper."""
     try:
-        tree = ast.parse(body)
+        tree = ast.parse(textwrap.dedent(body))
     except SyntaxError:
         return False
     for node in ast.walk(tree):
@@ -429,7 +430,13 @@ def python_operation_reachable(
         if key in seen:
             continue
         seen.add(key)
-        if any(isinstance(part, ast.Constant) and part.value == operation for part in ast.walk(node)):
+        pascal_name = "".join(piece[:1].upper() + piece[1:] for piece in re.split(r"[._]", operation) if piece)
+        if any(
+            (isinstance(part, ast.Constant) and part.value == operation)
+            or (isinstance(part, ast.Attribute) and part.attr == pascal_name
+                and isinstance(part.value, ast.Name) and part.value.id in {"Op", "_Op"})
+            for part in ast.walk(node)
+        ):
             return True
         for call in (part for part in ast.walk(node) if isinstance(part, ast.Call)):
             func = call.func
@@ -577,6 +584,26 @@ def go_ts_callable_index(sdk: str) -> dict[str, list[tuple[str, str, str | None,
     return indexed
 
 
+
+def names_operation(text: str, operation: str) -> bool:
+    """True when ``text`` names an ABI operation by quoted literal or generated constant.
+
+    Migrated SDKs (see check_sdk_ops_generated.py) reference operations through a
+    generated ``Op<PascalName>`` constant instead of spelling the operation string.
+    """
+    if f'"{operation}"' in text or f"`{operation}`" in text:
+        return True
+    name = "".join(part[:1].upper() + part[1:] for part in re.split(r"[._]", operation) if part)
+    return re.search(rf"\b(?:op|Ops\.|Op\.){name}\b", text) is not None
+
+
+
+def operations_named(text: str, prefix: str) -> list[str]:
+    """ABI operations with ``prefix`` that ``text`` names by literal or generated constant."""
+    manifest = json.loads(MANIFEST.read_text())["operations"]
+    return [op for op in manifest if op.startswith(prefix) and names_operation(text, op)]
+
+
 def trace_go_ts_operation(
     sdk: str, body: str, owner: str | None, source: str, symbol: str, operation: str,
     max_depth: int = 8,
@@ -599,7 +626,7 @@ def trace_go_ts_operation(
     }
     while queue:
         current, current_source, current_owner, chain = queue.pop(0)
-        if f'"{operation}"' in current or f'`{operation}`' in current:
+        if names_operation(current, operation):
             return chain
         if len(chain) >= max_depth:
             continue
@@ -625,52 +652,900 @@ def trace_go_ts_operation(
     return None
 
 
+
+TS_NATIVE_BINDING = ROOT / "sdks/typescript/src/generated/native.ts"
+# Generated binding functions the TypeScript Agent and IshClient use for agent runs, and the C ABI entry each must name.
+TS_AGENT_BINDINGS = (
+    "runAgentJson", "runAgentJsonWithCallbacks", "runAgentJsonWithModelCallback",
+    "streamAgentJson", "streamAgentJsonWithCallbacks", "streamAgentJsonWithModelCallback",
+    "streamAgentSyncJson", "streamAgentSyncCancelableJson",
+)
+
+
+def typescript_binding_entry(native: str, export: str) -> str | None:
+    """The C ABI entry point the generated TypeScript binding function `export` calls (None when it names none)."""
+    body = (named_brace_body(native, "export const nativeAddon") or native) + ";"  # the last member ends at "\n};"
+    match = re.search(rf"\b{export}:\s*\([^)]*\)\s*=>(?P<body>.*?)(?:,\n  [a-zA-Z]+:|\n}};)", body, flags=re.S)
+    if not match:
+        return None
+    entry = re.search(r"ENTRIES\.(\w+)", match.group("body"))
+    if not entry:
+        return None
+    proto = re.search(rf"\b{entry.group(1)}:\s*{{ proto: \"void \*(ish_ffi_\w+)\(", native)
+    return proto.group(1) if proto else None
+
+
+def typescript_binding_reaches_agent_entry(native: str, c_api: str, export: str) -> bool:
+    """The generated binding marshals `export` to a completion agent entry that Rust implements with run_agent."""
+    entry = typescript_binding_entry(native, export)
+    if entry not in {"ish_ffi_agent_run_completion_v2", "ish_ffi_agent_stream_completion_v2"}:
+        return False
+    declared = f'pub unsafe extern "C" fn {entry}('
+    return declared in c_api and "ffi_agent_completion_v2(" in c_api and "run_agent(" in c_api
+
+
+def typescript_runs_agent_pump(item: dict, bodies: list) -> bool:
+    """A TypeScript blocking agent call: its body runs the glue runSync, which calls the generated runAgentSync binding,
+    whose C ABI entry is the Rust agent completion entry point (run through the Rust pump)."""
+    if item.get("sdk") != "typescript" or not any(
+        "runSync(loadNativeAgentAddon()," in (entry.get("body_excerpt") or "") for entry in bodies
+    ):
+        return False
+    glue_text = source_text(ROOT / "sdks/typescript/src/glue/agent.ts")
+    start = glue_text.find("export function runSync(")
+    glue = glue_text[start:glue_text.find("\n}\n", start)] if start >= 0 else None
+    return bool(glue and "addon.runAgentSync(" in glue and typescript_binding_reaches_agent_entry(
+        source_text(TS_NATIVE_BINDING), source_text(ROOT / "crates/ish-core/src/ffi/c_api.rs"), "runAgentSync"))
+
+
+# AgentCall form -> (the glue call its body makes, that glue function, the generated binding the glue function calls).
+# streamAsync/streamToAsync start the run with AgentCall.start (glue runAsync); the SSE forms map another verified form.
+TS_AGENT_CALL_FORMS = {
+    "run": ("runSync(loadNativeAgentAddon(),", "runSync", "runAgentSync"),
+    "runAsync": ("runAsync(loadNativeAgentAddon(),", "runAsync", "runAgentAsync"),
+    "stream": ("streamEvents(loadNativeAgentAddon(),", "streamEvents", "streamAgentEvents"),
+    "streamTo": ("streamSync(loadNativeAgentAddon(),", "streamSync", "runAgentSync"),
+}
+TS_AGENT_CALL_STARTED = {"streamAsync": "pullStream(invokeRustOperationAsync, () => this.start(signal))",
+                         "streamToAsync": "streamAsync(invokeRustOperationAsync, this.start(signal),"}
+TS_AGENT_CALL_SSE = {"streamSse": "this.stream(token)", "streamSseAsync": "this.streamAsync(signal)",
+                     "streamSseTo": "this.streamTo(", "streamSseToAsync": "this.streamToAsync("}
+TS_AGENT_CALL_FACTORIES = {"Agent": ("call", "new AgentCall(() => planAgentRequest(prompt, merged), merged)"),
+                           "IshClient": ("agentCall", "new AgentCall(() => hostedRequest(request),")}
+
+
+def typescript_agent_call_form(item: dict, bodies: list[str]) -> bool:
+    """A TypeScript Agent/IshClient agent call: its body is one `return this.<factory>(...).<form>(...)`, the factory builds
+    the AgentCall, and that AgentCall form runs a glue function whose generated binding is the Rust agent completion
+    entry point (the SSE forms map Rust's server.stream_record over another such form)."""
+    owner = item.get("type")
+    if item.get("sdk") != "typescript" or owner not in TS_AGENT_CALL_FACTORIES:
+        return False
+    factory, construction = TS_AGENT_CALL_FACTORIES[owner]
+    index = str(ROOT / "sdks/typescript/src/index.ts")
+    methods = typescript_callable_bodies(index)
+    factory_bodies = [body for _h, body, current in methods.get(factory, []) if current == owner]
+    if len(factory_bodies) != 1 or construction not in factory_bodies[0]:
+        return False
+    native, c_api = source_text(TS_NATIVE_BINDING), source_text(ROOT / C_ABI_ENTRY_SOURCE)
+    glue = typescript_callable_bodies(str(ROOT / "sdks/typescript/src/glue/agent.ts"))
+
+    def agent_call(form: str) -> str | None:
+        found = [body for _h, body, current in methods.get(form, []) if current == "AgentCall"]
+        return found[0] if len(found) == 1 else None
+
+    def runs_rust(form: str, depth: int = 0) -> bool:
+        body = agent_call(form)
+        if body is None or depth > 1:
+            return False
+        if form in TS_AGENT_CALL_SSE:
+            return TS_AGENT_CALL_SSE[form] in body and "sseRecord" in body and runs_rust(
+                {"streamSse": "stream", "streamSseAsync": "streamAsync", "streamSseTo": "streamTo",
+                 "streamSseToAsync": "streamToAsync"}[form], depth + 1)
+        if form in TS_AGENT_CALL_STARTED:
+            start = agent_call("start")
+            return TS_AGENT_CALL_STARTED[form] in body and start is not None and "this.prepare()" in start and (
+                "runAsync(loadNativeAgentAddon()," in start and glue_reaches("runAsync", "runAgentAsync"))
+        call, function, binding = TS_AGENT_CALL_FORMS.get(form, (None, None, None))
+        return bool(call and call in body and "this.prepare" in body and glue_reaches(function, binding))
+
+    def glue_reaches(function: str, binding: str) -> bool:
+        found = [body for _h, body, _o in glue.get(function, [])]
+        return len(found) == 1 and f"addon.{binding}(" in found[0] and typescript_binding_reaches_agent_entry(native, c_api, binding)
+
+    pattern = re.compile(rf"\{{\s*return this\.{factory}\([^;]*?\)\.(\w+)\([^;]*\);\s*\}}", re.S)
+    for body in bodies:
+        match = pattern.fullmatch((body or "").strip())
+        if match and runs_rust(match.group(1)):
+            return True
+    return False
+
+
+# ---- Python C ABI binding evidence -------------------------------------------
+#
+# The Python SDK reaches Rust only through the C ABI. Every native symbol the
+# hand-written Python layer calls (`_ish_core.NativeX`, `_ish_core.*_py`) is
+# defined in the GENERATED module below; its body names each ABI operation
+# through the generated `Op.<Pascal>` constants, or runs a completion entry
+# point through `_kernel.run`/`arun`/`retain`. The evidence below verifies the
+# exact generated definition (function, or class + method, found with `ast`),
+# and refuses a module that lost its generator banner so hand-written code
+# cannot satisfy it.
+
+PYTHON_GENERATED_CORE = "sdks/python/src/ish/_ish_core.py"
+PYTHON_OPS_SOURCE = "sdks/python/src/ish/_ops_gen.py"
+C_ABI_HEADER = "sdks/c/include/ish.h"
+C_ABI_ENTRY_SOURCE = "crates/ish-core/src/ffi/c_api.rs"
+PYTHON_GENERATED_BANNER = "# Code generated by sdks/generator/generate.py; DO NOT EDIT."
+KERNEL_COMPLETION_CALLS = frozenset({"run", "arun", "retain"})
+KERNEL_GENERIC_CALLS = frozenset({"call", "call_json"})
+
+
+@lru_cache(maxsize=None)
+def python_op_constants() -> dict[str, str]:
+    """`Op.<Pascal>` -> operation name, from the generated `_ops_gen.py`."""
+    try:
+        tree = ast.parse(source_text(ROOT / PYTHON_OPS_SOURCE))
+    except SyntaxError:
+        return {}
+    constants: dict[str, str] = {}
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef) and node.name == "Op":
+            for statement in node.body:
+                if (
+                    isinstance(statement, ast.Assign)
+                    and len(statement.targets) == 1
+                    and isinstance(statement.targets[0], ast.Name)
+                    and isinstance(statement.value, ast.Constant)
+                    and isinstance(statement.value.value, str)
+                ):
+                    constants[statement.targets[0].id] = statement.value.value
+    return constants
+
+
+def python_op_constant_name(operation: str) -> str:
+    """The `Op.<Pascal>` spelling of an operation (for error messages)."""
+    names = [name for name, value in python_op_constants().items() if value == operation]
+    return f"Op.{names[0]}" if names else f"Op.<{operation}>"
+
+
+@lru_cache(maxsize=None)
+def generated_python_core() -> dict:
+    """Index the generated `_ish_core.py`: banner, module functions, class methods."""
+    text = source_text(ROOT / PYTHON_GENERATED_CORE)
+    index: dict = {"banner": text.splitlines()[:1] == [PYTHON_GENERATED_BANNER], "functions": {}, "classes": {}}
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        index["banner"] = False
+        return index
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            index["functions"][node.name] = node
+        elif isinstance(node, ast.ClassDef):
+            index["classes"][node.name] = {
+                child.name: child for child in node.body
+                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
+            }
+    return index
+
+
+def generated_python_def(symbol: str):
+    """The exact generated definition `function` or `Class.method`, else None."""
+    core = generated_python_core()
+    if not isinstance(symbol, str) or not symbol:
+        return None
+    if "." in symbol:
+        owner, method = symbol.split(".", 1)
+        return core["classes"].get(owner, {}).get(method)
+    return core["functions"].get(symbol)
+
+
+def generated_python_c_abi_reach(symbol: str) -> dict:
+    """What one generated definition does at the C ABI boundary.
+
+    `operations`: operations it names through `Op.<Pascal>`; `entry_points`:
+    `ish_ffi_*` entry names it passes as call arguments; `completion`: it calls
+    `_kernel.run`/`arun`/`retain`; `generic`: it forwards one of its own
+    parameters as the operation of `_kernel.call`/`call_json`; `calls`: the
+    generated helpers it invokes (`name`, or `Class.method` via self/cls).
+    """
+    node = generated_python_def(symbol)
+    reach = {"operations": set(), "unknown_ops": set(), "entry_points": set(), "completion": False, "generic": False, "calls": set()}
+    if node is None:
+        return reach
+    owner = symbol.split(".", 1)[0] if "." in symbol else None
+    constants = python_op_constants()
+    parameters = {arg.arg for arg in [*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs]}
+    for child in ast.walk(node):
+        if isinstance(child, ast.Attribute) and isinstance(child.value, ast.Name) and child.value.id == "Op":
+            if child.attr in constants:
+                reach["operations"].add(constants[child.attr])
+            else:
+                reach["unknown_ops"].add(child.attr)
+        if not isinstance(child, ast.Call):
+            continue
+        function = child.func
+        # `contextvars.Context.run(_kernel.run, entry, ...)`: the kernel completion call made in a copied context.
+        if (isinstance(function, ast.Attribute) and function.attr == "run" and child.args
+                and isinstance(child.args[0], ast.Attribute) and isinstance(child.args[0].value, ast.Name)
+                and child.args[0].value.id == "_kernel" and child.args[0].attr in KERNEL_COMPLETION_CALLS):
+            reach["completion"] = True
+        for argument in child.args:
+            if isinstance(argument, ast.Constant) and isinstance(argument.value, str) and re.fullmatch(r"ish_ffi_\w+", argument.value):
+                reach["entry_points"].add(argument.value)
+        if isinstance(function, ast.Attribute) and isinstance(function.value, ast.Name):
+            if function.value.id == "_kernel" and function.attr in KERNEL_COMPLETION_CALLS:
+                reach["completion"] = True
+            elif (
+                function.value.id == "_kernel"
+                and function.attr in KERNEL_GENERIC_CALLS
+                and child.args
+                and isinstance(child.args[0], ast.Name)
+                and child.args[0].id in parameters
+            ):
+                reach["generic"] = True
+            elif function.value.id in {"self", "cls"} and owner:
+                reach["calls"].add(f"{owner}.{function.attr}")
+            elif function.value.id in generated_python_core()["classes"]:
+                reach["calls"].add(f"{function.value.id}.{function.attr}")
+        elif isinstance(function, ast.Name):
+            reach["calls"].add(function.id)
+    return reach
+
+
+def generated_c_abi_binding_record(symbol: str) -> dict:
+    """Evidence record for a generated definition: what it reaches, following one helper hop if it names nothing itself.
+
+    Used by generate_source_ownership_map.py; check_call_path_records re-verifies
+    every recorded field against the current generated source.
+    """
+    record: dict = {"source": PYTHON_GENERATED_CORE, "symbol": symbol}
+    reach = generated_python_c_abi_reach(symbol)
+    helpers: list[str] = []
+    if not (reach["operations"] or (reach["entry_points"] and reach["completion"]) or reach["generic"]):
+        for helper in sorted(reach["calls"]):
+            if generated_python_def(helper) is None:
+                continue
+            hop = generated_python_c_abi_reach(helper)
+            if hop["operations"] or (hop["completion"] and (reach["entry_points"] | hop["entry_points"])):
+                helpers = [helper]
+                reach = {
+                    **hop,
+                    "entry_points": reach["entry_points"] | hop["entry_points"],
+                }
+                break
+    if helpers:
+        record["helpers"] = helpers
+    if reach["operations"]:
+        record["operations"] = sorted(reach["operations"])
+    if reach["completion"] and reach["entry_points"]:
+        record["entry_points"] = sorted(reach["entry_points"])
+    if not reach["operations"] and not record.get("entry_points") and reach["generic"]:
+        record["generic_operation"] = True
+    return record
+
+
+def rust_entry_point_exported(entry: str) -> bool:
+    """A C ABI entry point is declared in the public header and exported by Rust."""
+    header = source_text(ROOT / C_ABI_HEADER)
+    rust = source_text(ROOT / C_ABI_ENTRY_SOURCE)
+    return bool(
+        re.search(rf"\b{re.escape(entry)}\s*\(", header)
+        and re.search(rf"#\[no_mangle\]\s*pub\s+(?:unsafe\s+)?extern\s+\"C\"\s+fn\s+{re.escape(entry)}\s*\(", rust)
+    )
+
+
+def verify_generated_c_abi_binding(label: str, binding: object, operations: set[str]) -> list[str]:
+    """Verify one generated `_ish_core` definition reaches the recorded C ABI targets.
+
+    The record names the definition (`function` or `Class.method`), an optional
+    chain of generated helpers it delegates to (each must be invoked by its
+    predecessor), and what it reaches: `operations` (each named via
+    `Op.<Pascal>` in the chain and present in the ABI manifest),
+    `entry_points` (completion entry points passed in the chain to
+    `_kernel.run`/`arun`/`retain`, declared in ish.h and exported by Rust), or
+    `generic_operation` (the raw invoke forwarding its caller's operation).
+    """
+    if not isinstance(binding, dict):
+        return [f"{label}: Python evidence has no generated C ABI binding record"]
+    errors: list[str] = []
+    if binding.get("source") != PYTHON_GENERATED_CORE:
+        errors.append(f"{label}: C ABI binding source must be the generated {PYTHON_GENERATED_CORE}, not {binding.get('source')!r}")
+        return errors
+    if not generated_python_core()["banner"]:
+        errors.append(
+            f"{label}: {PYTHON_GENERATED_CORE} lacks its generator banner {PYTHON_GENERATED_BANNER!r}; "
+            "hand-written code cannot stand in for the generated C ABI binding"
+        )
+        return errors
+    symbol = binding.get("symbol")
+    if generated_python_def(symbol) is None:
+        errors.append(f"{label}: generated C ABI binding {symbol!r} is absent from {PYTHON_GENERATED_CORE}")
+        return errors
+    reach = generated_python_c_abi_reach(symbol)
+    named_ops = set(reach["operations"])
+    entries = set(reach["entry_points"])
+    completion, generic = reach["completion"], reach["generic"]
+    unknown = set(reach["unknown_ops"])
+    previous, previous_calls = symbol, reach["calls"]
+    for helper in binding.get("helpers") or []:
+        if helper not in previous_calls:
+            errors.append(f"{label}: generated helper hop {helper!r} is not invoked by {previous!r}")
+            return errors
+        if generated_python_def(helper) is None:
+            errors.append(f"{label}: generated helper {helper!r} is absent from {PYTHON_GENERATED_CORE}")
+            return errors
+        hop = generated_python_c_abi_reach(helper)
+        named_ops |= hop["operations"]
+        entries |= hop["entry_points"]
+        unknown |= hop["unknown_ops"]
+        completion = completion or hop["completion"]
+        generic = generic or hop["generic"]
+        previous, previous_calls = helper, hop["calls"]
+    if unknown:
+        errors.append(f"{label}: generated binding {symbol!r} names unknown operation constants {sorted('Op.' + name for name in unknown)}")
+    recorded_ops = binding.get("operations") or []
+    recorded_entries = binding.get("entry_points") or []
+    recorded_generic = binding.get("generic_operation") is True
+    if not recorded_ops and not recorded_entries and not recorded_generic:
+        errors.append(f"{label}: generated binding {symbol!r} records no C ABI operation or entry point")
+    for operation in recorded_ops:
+        if operation not in operations:
+            errors.append(f"{label}: recorded C ABI operation {operation!r} is absent from the ABI manifest")
+        elif operation not in named_ops:
+            errors.append(
+                f"{label}: generated binding {symbol!r} does not name the recorded operation "
+                f"{operation!r} ({python_op_constant_name(operation)})"
+            )
+    for entry in recorded_entries:
+        if entry not in entries or not completion:
+            errors.append(f"{label}: generated binding {symbol!r} does not run the recorded completion entry point {entry!r} through _kernel")
+        elif not rust_entry_point_exported(entry):
+            errors.append(f"{label}: completion entry point {entry!r} is not declared in {C_ABI_HEADER} and exported by {C_ABI_ENTRY_SOURCE}")
+    if recorded_generic and not generic:
+        errors.append(f"{label}: generated binding {symbol!r} does not forward its operation parameter to _kernel.call/call_json")
+    return errors
+
+
+def verify_rust_call_chain(label: str, chain: list[tuple[str, str]], core_calls: list[str]) -> list[str]:
+    """Each Rust function in `chain` calls the next; the last makes every core call."""
+    errors: list[str] = []
+    bodies = []
+    for source, function in chain:
+        body = rust_free_function_body(source_text(ROOT / source), function)
+        if body is None:
+            errors.append(f"{label}: Rust function {function!r} is absent (or ambiguous) in {source}")
+            return errors
+        bodies.append(body)
+    for (_, function), body, (_, callee) in zip(chain, bodies, chain[1:]):
+        if not re.search(rf"\b{re.escape(callee)}\s*\(", body):
+            errors.append(f"{label}: Rust function {function!r} does not call {callee!r}")
+    for core_call in core_calls:
+        parts = re.split(r"::|\.", core_call)
+        pattern = (
+            rf"\b{re.escape(parts[-2])}\s*::\s*{re.escape(parts[-1])}\s*\(" if "::" in core_call and len(parts) >= 2
+            else rf"\b{re.escape(parts[-1])}\s*\("
+        )
+        if not re.search(pattern, bodies[-1]):
+            errors.append(f"{label}: Rust function {chain[-1][1]!r} does not make core call {core_call!r}")
+    return errors
+
+
+def python_reexports_generated_class(source: str, public_name: str, generated_name: str) -> bool:
+    """`public_name = _ish_core.generated_name` (also inside tuple assignments) at module level."""
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return False
+    for node in tree.body:
+        if not isinstance(node, ast.Assign):
+            continue
+        for target in node.targets:
+            targets = target.elts if isinstance(target, ast.Tuple) else [target]
+            values = node.value.elts if isinstance(node.value, (ast.Tuple, ast.List)) else [node.value]
+            if len(targets) != len(values):
+                continue
+            for name, value in zip(targets, values):
+                if (
+                    isinstance(name, ast.Name) and name.id == public_name
+                    and isinstance(value, ast.Attribute) and value.attr == generated_name
+                    and isinstance(value.value, ast.Name) and value.value.id == "_ish_core"
+                ):
+                    return True
+    return False
+
+
+# Public declarations whose Rust path is a completion entry point rather than a
+# named operation: the C entry point, its Rust call chain, and the shared-core
+# calls the chain must end in.
+PYTHON_COMPLETION_PATHS = {
+    "ish.primitives.agent.Agent.run": {
+        "bindings": [("NativeRunner.run_sync", ["NativeRunner._execute"], "ish_ffi_agent_run_completion_v2")],
+        "rust_chain": [
+            (C_ABI_ENTRY_SOURCE, "ish_ffi_agent_run_completion_v2"),
+            (C_ABI_ENTRY_SOURCE, "ffi_agent_completion_v2"),
+            (C_ABI_ENTRY_SOURCE, "ffi_agent_run_with_lifecycle_callbacks"),
+            ("crates/ish-core/src/ffi.rs", "run_agent"),
+        ],
+        "core_calls": ["CoreRunner::with_config", "run_with_history_events_typed"],
+    },
+}
+
+
+
+# ---- Python agent call forms and host-callback entry calls --------------------
+
+PY_AGENT_SOURCE = "sdks/python/src/ish/primitives/agent.py"
+PY_RUNNER_SOURCE = "sdks/python/src/ish/primitives/runner.py"
+PY_CLIENT_SOURCE = "sdks/python/src/ish/client.py"
+# Runner method -> the generated NativeRunner method its body runs on the NativeRunner _prepare_run builds.
+PY_RUNNER_NATIVE = {"run": "run_sync", "run_async": "run_sync", "stream": "_stream", "stream_async": "_stream"}
+# Mapped capability -> the C ABI completion entry points that implement it.
+PY_ENTRY_CAPABILITIES = {
+    "workflow-graph-validation": {"ish_ffi_workflow_graph_run_completion", "ish_ffi_workflow_sequence_run_completion"},
+    "workflows-checkpoints-approval-resume": {"ish_ffi_workflow_callback_step_run_completion"},
+    "persistence-adapters": {"ish_ffi_transactional_side_effect_run_completion"},
+}
+
+
+def python_method_node(source: str, owner: str | None, name: str):
+    """The unique `owner.name` method (or module function when owner is None) of a Python source file."""
+    try:
+        tree = ast.parse(source_text(ROOT / source))
+    except SyntaxError:
+        return None
+    scopes = [node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == owner] if owner else [tree]
+    found = [node for scope in scopes for node in scope.body
+             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name]
+    return found[0] if len(found) == 1 else None
+
+
+def _python_statements(node) -> list:
+    """A function's statements without its docstring."""
+    body = list(node.body)
+    if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant) and isinstance(body[0].value.value, str):
+        body = body[1:]
+    return body
+
+
+def _self_calls(node, receiver: str) -> list:
+    """The calls `<receiver>.<name>(...)` in node, receiver being `self` or `self.runner`."""
+    return [child for child in ast.walk(node) if isinstance(child, ast.Call) and isinstance(child.func, ast.Attribute)
+            and ast.unparse(child.func.value) == receiver]
+
+
+def python_agent_form_chain(name: str, depth: int = 0) -> tuple[str, str] | None:
+    """Agent.<name> -> (the Runner method it runs, the generated NativeRunner method that runs), when its body makes
+    exactly one `self.runner.<method>(...)` call, or calls exactly one other public Agent form that does."""
+    node = python_method_node(PY_AGENT_SOURCE, "Agent", name)
+    if node is None or depth > 2:
+        return None
+    runner_calls = _self_calls(node, "self.runner")
+    if len(runner_calls) == 1:
+        call = runner_calls[0]
+        method = call.func.attr
+        if method not in PY_RUNNER_NATIVE:
+            return None
+        policy = [keyword for keyword in call.keywords if keyword.arg == "policy_engine"]
+        if "policy" in name and not (len(policy) == 1 and ast.unparse(policy[0].value) == "policy"):
+            return None
+        return method, PY_RUNNER_NATIVE[method]
+    if runner_calls:
+        return None
+    # Otherwise it runs exactly one other public Agent form (drained, or framed as server-sent events).
+    forms = [call.func.attr for call in _self_calls(node, "self") if not call.func.attr.startswith("_")]
+    return python_agent_form_chain(forms[0], depth + 1) if len(forms) == 1 else None
+
+
+def verify_python_agent_form(label: str, item: dict, detail: dict, operations: set[str]) -> list[str]:
+    """An Agent call form (or an IshClient form that runs it): Agent.<form> -> Runner.<method> -> the NativeRunner
+    _prepare_run builds -> NativeRunner.<run_sync|_stream> -> the agent completion entry point -> Rust's CoreRunner."""
+    owner, name = item.get("type"), item.get("name", "")
+    form = name
+    if owner == "IshClient":
+        node = python_method_node(PY_CLIENT_SOURCE, "IshClient", name)
+        statements = _python_statements(node) if node is not None else []
+        refusal = f"_ish_core._refuse_on_loop('IshClient.{name}')"
+        if statements and ast.unparse(statements[0]) == refusal:
+            statements = statements[1:]
+        only = statements[0] if len(statements) == 1 else None
+        # `return [await] <run>`, `yield from <run>`, or `async for item in <run>: yield item`.
+        value = only.value if isinstance(only, (ast.Return, ast.Expr)) else None
+        value = value.value if isinstance(value, (ast.Await, ast.YieldFrom)) else value
+        if (isinstance(only, ast.AsyncFor) and len(only.body) == 1 and not only.orelse
+                and ast.unparse(only.body[0]) == f"yield {ast.unparse(only.target)}"):
+            value = only.iter
+        delegated = (isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute) and value.func.attr == "_run"
+                     and ast.unparse(value.func.value) == "AgentRequest(request)" and value.args
+                     and isinstance(value.args[0], ast.Constant) and value.args[0].value == name)
+        runner = python_method_node(PY_CLIENT_SOURCE, "AgentRequest", "_run")
+        runner_text = ast.unparse(runner) if runner is not None else ""
+        if not delegated or "getattr(agent, form)(" not in runner_text or "agent = Agent(" not in runner_text:
+            return [f"{label}: IshClient form does not run Agent.{name} through AgentRequest._run"]
+    elif owner != "Agent":
+        return [f"{label}: Python agent-form evidence names an unknown owner {owner!r}"]
+    chain = python_agent_form_chain(form)
+    if chain is None:
+        return [f"{label}: Agent.{form} does not run exactly one Runner method (with the policy where it takes one)"]
+    method, native = chain
+    if (detail.get("runner_method"), detail.get("native_method")) != chain:
+        return [f"{label}: recorded Runner/NativeRunner methods {detail.get('runner_method')!r}/{detail.get('native_method')!r} are not {chain}"]
+    runner_body = python_method_node(PY_RUNNER_SOURCE, "Runner", method)
+    prepare = python_method_node(PY_RUNNER_SOURCE, "Runner", "_prepare_run")
+    builder = python_method_node(PY_RUNNER_SOURCE, "Runner", "_build_native_runner")
+    runner_text = ast.unparse(runner_body) if runner_body is not None else ""
+    errors: list[str] = []
+    if "context.run(self._prepare_run," not in runner_text or f"native.{native}" not in runner_text:
+        errors.append(f"{label}: Runner.{method} does not run NativeRunner.{native} on the NativeRunner _prepare_run builds")
+    if prepare is None or "self._build_native_runner(" not in ast.unparse(prepare) or "policy_engine)" not in ast.unparse(prepare):
+        errors.append(f"{label}: Runner._prepare_run does not build the NativeRunner (with the run's policy_engine)")
+    if builder is None or "_ish_core.NativeRunner(" not in ast.unparse(builder) or "_ish_core._or(policy_engine, self.policy_engine)" not in ast.unparse(builder):
+        errors.append(f"{label}: Runner._build_native_runner does not construct the generated NativeRunner with the run's policy")
+    binding = {"source": PYTHON_GENERATED_CORE, "symbol": f"NativeRunner.{native}", "helpers": ["NativeRunner._execute"],
+               "entry_points": ["ish_ffi_agent_run_completion_v2"]}
+    errors.extend(verify_generated_c_abi_binding(label, binding, operations))
+    expected = PYTHON_COMPLETION_PATHS["ish.primitives.agent.Agent.run"]
+    errors.extend(verify_rust_call_chain(label, expected["rust_chain"], expected["core_calls"]))
+    return errors
+
+
+def python_completion_entry_call(item: dict) -> str | None:
+    """The completion entry an IshClient host-callback run form passes to the generated _ish_core._run_entry (blocking,
+    with its own public name) or _run_entry_async, as its whole body."""
+    name = item.get("name", "")
+    node = python_method_node(PY_CLIENT_SOURCE, item.get("type"), name)
+    statements = _python_statements(node) if node is not None else []
+    value = statements[0].value if len(statements) == 1 and isinstance(statements[0], ast.Return) else None
+    value = value.value if isinstance(value, ast.Await) else value
+    if not isinstance(value, ast.Call):
+        return None
+    target, args = ast.unparse(value.func), value.args
+    literal = lambda arg: arg.value if isinstance(arg, ast.Constant) and isinstance(arg.value, str) else None  # noqa: E731
+    if target == "_ish_core._run_entry" and len(args) >= 2 and literal(args[0]) == f"{item.get('type')}.{name}":
+        return literal(args[1])
+    if target == "_ish_core._run_entry_async" and args and name.endswith("_async"):
+        return literal(args[0])
+    return None
+
+
+def verify_python_completion_entry_call(label: str, item: dict, detail: dict) -> list[str]:
+    """IshClient.<x>_run(_async) -> generated _run_entry(_async) -> `_kernel.run`/`arun` of the recorded completion entry,
+    a C ABI entry point implementing the mapped capability."""
+    entry = python_completion_entry_call(item)
+    cap = (item.get("mapping") or {}).get("rust_capability")
+    if entry is None or entry != detail.get("entry_point"):
+        return [f"{label}: body does not pass the recorded completion entry {detail.get('entry_point')!r} to _ish_core._run_entry(_async)"]
+    if entry not in PY_ENTRY_CAPABILITIES.get(cap, set()):
+        return [f"{label}: completion entry {entry!r} does not implement mapped capability {cap!r}"]
+    helper = "_run_entry_async" if item.get("name", "").endswith("_async") else "_run_entry"
+    generated = generated_python_def(helper)
+    text = ast.unparse(generated) if generated is not None else ""
+    if not generated_python_core()["banner"] or ("_kernel.arun(entry," not in text and "_kernel.run, entry," not in text):
+        return [f"{label}: generated _ish_core.{helper} does not run its entry through _kernel"]
+    if not re.search(rf'pub (?:unsafe )?extern "C" fn {re.escape(entry)}\(', source_text(ROOT / C_ABI_ENTRY_SOURCE)):
+        return [f"{label}: {entry!r} is not a C ABI entry point of {C_ABI_ENTRY_SOURCE}"]
+    return []
+
+
+def verify_python_completion_path(label: str, public_path: str, binding_records: object, operations: set[str]) -> list[str]:
+    """Verify the generated adapters and Rust chain of a completion-entry public path."""
+    expected = PYTHON_COMPLETION_PATHS[public_path]
+    records = binding_records if isinstance(binding_records, list) else []
+    by_symbol = {row.get("symbol"): row for row in records if isinstance(row, dict)}
+    errors: list[str] = []
+    for symbol, helpers, entry in expected["bindings"]:
+        row = by_symbol.get(symbol)
+        if row is None or row.get("entry_points") != [entry] or list(row.get("helpers") or []) != helpers:
+            errors.append(f"{label}: evidence lacks the generated completion binding {symbol!r} -> {entry!r}")
+            continue
+        errors.extend(verify_generated_c_abi_binding(label, row, operations))
+    chains = expected.get("rust_chains") or [(expected["rust_chain"], expected["core_calls"])]
+    for chain, core_calls in chains:
+        errors.extend(verify_rust_call_chain(label, chain, core_calls))
+    return errors
+
+
+def python_declaration_body(item: dict, sources: list[str]) -> str | None:
+    """The declared callable: the exact owner's definition, else a unique inherited one."""
+    owner, name = item.get("type"), item.get("name", "")
+    if owner:
+        exact = [body for text in sources if (body := python_callable_body(text, f"{owner}.{name}")) is not None]
+        if len(exact) == 1:
+            return textwrap.dedent(exact[0])
+        if exact:
+            return None
+    found = python_named_callable(sources, name, name, owner)
+    return found[0] if found else None
+
+
+def python_evidence_path_bodies(label: str, item: dict, sources: list[str], source: str, path: object) -> tuple[list[str], list[str]]:
+    """Walk a recorded Python call path: the declaration, then each helper hop it invokes."""
+    body = python_declaration_body(item, sources)
+    if body is None:
+        return [], [f"{label}: Python callable {item.get('type') or 'module'}.{item.get('name')} is absent or ambiguous"]
+    hops = path if isinstance(path, list) else []
+    if not hops or hops[0] != label:
+        return [], [f"{label}: Python C ABI trace does not start at the declared callable"]
+    bodies = [body]
+    for helper in hops[1:]:
+        if not isinstance(helper, str):
+            return [], [f"{label}: Python call-path hop {helper!r} is not a callable name"]
+        helper_name = helper.rsplit(".", 1)[-1]
+        helper_owner = helper.rsplit(".", 1)[0].rsplit(".", 1)[-1] if "." in helper else None
+        if not python_callable_invokes(body, helper_name):
+            return [], [f"{label}: declared Python call-path hop {helper!r} is not called by its predecessor"]
+        helper_body = python_unique_callable_by_name(source_text(ROOT / source), helper_name, helper_owner)
+        if helper_body is None:
+            return [], [f"{label}: declared Python call-path helper {helper!r} is ambiguous or absent in {source}"]
+        body = textwrap.dedent(helper_body)  # a method hop is indented in its class
+        bodies.append(body)
+    return bodies, []
+
+
+def python_call_targets(body: str) -> set[str]:
+    """Dotted call targets in a body (`self._native.get`, `_ish_core.NativeX`), plus `getattr(x, 'm', ...)` calls."""
+    try:
+        tree = ast.parse(textwrap.dedent(body))
+    except SyntaxError:
+        return set()
+    targets: set[str] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        targets.add(ast.unparse(node.func))
+        if (
+            isinstance(node.func, ast.Name) and node.func.id == "getattr" and len(node.args) >= 2
+            and isinstance(node.args[1], ast.Constant) and isinstance(node.args[1].value, str)
+        ):
+            targets.add(ast.unparse(node))
+    return targets
+
+
+def native_call_method(native_call: str, generated_class: str) -> str | None:
+    """The generated method a recorded native call reaches (None if it names another class)."""
+    getattr_call = re.fullmatch(r"getattr\((.+), '(\w+)'(?:, .*)?\)", native_call)
+    if getattr_call:
+        return getattr_call.group(2) if "native" in getattr_call.group(1).lower() else None
+    if native_call == f"_ish_core.{generated_class}":
+        return "__init__"
+    receiver, _, method = native_call.rpartition(".")
+    if receiver == f"_ish_core.{generated_class}":
+        return method
+    if receiver.startswith("_ish_core."):
+        return None
+    return method if receiver and "native" in receiver.lower() else None
+
+
+def verify_python_c_abi_method(label: str, item: dict, detail: dict, sdk_sources: list[str], operations: set[str]) -> list[str]:
+    """Python callable -> generated `_ish_core.NativeX.method` -> recorded C ABI operation(s)."""
+    errors: list[str] = []
+    source = detail.get("source")
+    binding = detail.get("binding")
+    symbol = binding.get("symbol") if isinstance(binding, dict) else None
+    if not isinstance(symbol, str) or symbol.count(".") != 1:
+        return [f"{label}: Python C ABI method evidence has no generated `Class.method` binding: {symbol!r}"]
+    generated_class, generated_method = symbol.split(".")
+    errors.extend(verify_generated_c_abi_binding(label, binding, operations))
+    py_type, py_name = item.get("type"), item.get("name", "")
+    expected_methods = {py_name}
+    native_call = detail.get("native_call")
+    if native_call is None:
+        # The public declaration is the generated class itself, re-exported.
+        if py_type != generated_class:
+            errors.append(f"{label}: public type {py_type!r} is not the generated class {generated_class!r} and records no native call")
+        elif generated_method not in expected_methods:
+            errors.append(f"{label}: generated method {generated_method!r} does not match the public declaration {py_name!r}")
+        elif not any(
+            python_reexports_generated_class(source_text(ROOT / path), py_type, generated_class)
+            for path in dict.fromkeys([*sdk_sources, source])
+        ):
+            errors.append(f"{label}: {py_type} is not re-exported as _ish_core.{generated_class} in {sdk_sources}")
+        return errors
+    reached = native_call_method(str(native_call), generated_class)
+    if reached is None or reached != generated_method:
+        errors.append(f"{label}: recorded native call {native_call!r} does not reach the generated binding {symbol!r}")
+        return errors
+    py_sources = [source_text(ROOT / path) for path in dict.fromkeys([*sdk_sources, source])]
+    bodies, path_errors = python_evidence_path_bodies(label, item, py_sources, source, detail.get("path") or [label])
+    if path_errors:
+        return errors + path_errors
+    if native_call not in python_call_targets(bodies[-1]):
+        errors.append(f"{label}: Python wrapper does not call the recorded native method {native_call!r}")
+    if not str(native_call).startswith("_ish_core.") and f"_ish_core.{generated_class}" not in source_text(ROOT / source):
+        errors.append(f"{label}: {source} never constructs _ish_core.{generated_class}, so {native_call!r} is not its binding")
+    return errors
+
+
+def verify_python_c_abi_function(label: str, item: dict, detail: dict, sdk_sources: list[str], operations: set[str]) -> list[str]:
+    """Python callable/helper path -> generated `_ish_core.function` -> recorded C ABI operation(s)."""
+    errors: list[str] = []
+    source = detail.get("source")
+    binding = detail.get("binding")
+    symbol = binding.get("symbol") if isinstance(binding, dict) else None
+    if not isinstance(symbol, str) or not symbol or "." in symbol:
+        return [f"{label}: Python C ABI function evidence has no generated function binding: {symbol!r}"]
+    errors.extend(verify_generated_c_abi_binding(label, binding, operations))
+    if detail.get("native_call") != f"_ish_core.{symbol}":
+        errors.append(f"{label}: recorded native call {detail.get('native_call')!r} is not _ish_core.{symbol}")
+        return errors
+    py_sources = [source_text(ROOT / path) for path in dict.fromkeys([*sdk_sources, source])]
+    bodies, path_errors = python_evidence_path_bodies(label, item, py_sources, source, detail.get("path"))
+    if path_errors:
+        return errors + path_errors
+    if f"_ish_core.{symbol}" not in python_call_targets(bodies[-1]):
+        errors.append(f"{label}: exact declared Python callable/helper path does not call _ish_core.{symbol}")
+    caller_ops = detail.get("caller_operations") or []
+    if binding.get("generic_operation") is True:
+        constants = python_op_constants()
+        named = {
+            constants.get(match)
+            for body in bodies
+            for match in re.findall(r"\bOp\.(\w+)\b", body)
+        }
+        for operation in caller_ops:
+            if operation not in operations:
+                errors.append(f"{label}: caller operation {operation!r} is absent from the ABI manifest")
+            elif operation not in named:
+                errors.append(f"{label}: Python call path does not pass {python_op_constant_name(operation)} to the generic invoke")
+    elif caller_ops:
+        errors.append(f"{label}: caller_operations are only meaningful for the generic invoke")
+    return errors
+
+
+def generated_state_from_response(constructor: str, attribute: str) -> bool:
+    """`constructor` stores `self.<attribute>` only as a field of its own operation response.
+
+    Every assignment of the attribute must be `self.<attribute> = r[...]` where
+    `r` is bound in the same constructor to the result of `_call(...)` or
+    `_kernel.call(...)` (the operation the constructor names through `Op`).
+    """
+    node = generated_python_def(constructor)
+    if node is None:
+        return False
+    response_bound = any(
+        isinstance(child, ast.Assign)
+        and any(isinstance(target, ast.Name) and target.id == "r" for target in child.targets)
+        and isinstance(child.value, ast.Call)
+        and ast.unparse(child.value.func) in {"_call", "_kernel.call"}
+        for child in ast.walk(node)
+    )
+    assigns = [
+        child for child in ast.walk(node) if isinstance(child, ast.Assign)
+        and any(
+            isinstance(target, ast.Attribute) and target.attr == attribute
+            and isinstance(target.value, ast.Name) and target.value.id == "self"
+            for target in child.targets
+        )
+    ]
+    return response_bound and bool(assigns) and all(
+        isinstance(child.value, ast.Subscript)
+        and isinstance(child.value.value, ast.Name) and child.value.value.id == "r"
+        for child in assigns
+    )
+
+
+def generated_state_getter(symbol: str) -> tuple[str, str] | None:
+    """(attribute, constructor) when generated `Class.method` only returns response state its constructor stored."""
+    node = generated_python_def(symbol)
+    if node is None or "." not in symbol:
+        return None
+    statements = node.body
+    if not (
+        len(statements) == 1 and isinstance(statements[0], ast.Return)
+        and isinstance(statements[0].value, ast.Attribute)
+        and isinstance(statements[0].value.value, ast.Name) and statements[0].value.value.id == "self"
+    ):
+        return None
+    owner = symbol.split(".", 1)[0]
+    attribute = statements[0].value.attr
+    constructor = f"{owner}.__init__"
+    if generated_state_from_response(constructor, attribute):
+        return attribute, constructor
+    return None
+
+
+def verify_generated_state_getter(label: str, item: dict, detail: dict, sdk_sources: list[str], operations: set[str]) -> list[str]:
+    """A re-exported generated getter returning state its constructor stored from a recorded operation."""
+    errors: list[str] = []
+    binding = detail.get("binding")
+    if not isinstance(binding, dict):
+        return [f"{label}: generated state getter evidence has no binding"]
+    symbol, attribute, constructor = binding.get("symbol"), binding.get("state_attribute"), binding.get("state_source")
+    if not isinstance(symbol, str) or symbol.count(".") != 1 or symbol.split(".")[1] != item.get("name") or symbol.split(".")[0] != item.get("type"):
+        return [f"{label}: generated state getter {symbol!r} is not the public declaration"]
+    if not isinstance(constructor, str) or constructor.split(".")[0] != symbol.split(".")[0] or constructor.split(".")[-1] != "__init__":
+        return [f"{label}: generated state getter does not name its class constructor: {constructor!r}"]
+    errors.extend(verify_generated_c_abi_binding(label, {**binding, "symbol": constructor}, operations))
+    getter = generated_python_def(symbol)
+    statements = getter.body if getter is not None else []
+    if not (
+        len(statements) == 1 and isinstance(statements[0], ast.Return)
+        and isinstance(statements[0].value, ast.Attribute) and statements[0].value.attr == attribute
+        and isinstance(statements[0].value.value, ast.Name) and statements[0].value.value.id == "self"
+    ):
+        errors.append(f"{label}: generated {symbol} does not only return self.{attribute}")
+    if not generated_state_from_response(constructor, str(attribute)):
+        errors.append(f"{label}: generated {constructor} does not store self.{attribute} from its operation response")
+    if not any(python_reexports_generated_class(source_text(ROOT / path), item.get("type"), symbol.split(".")[0]) for path in sdk_sources):
+        errors.append(f"{label}: {item.get('type')} is not re-exported from _ish_core in {sdk_sources}")
+    return errors
+
+
+def _sequence_runner(c_api: str, _workflows: str, completion: str) -> bool:
+    runner = named_brace_body(c_api, 'pub unsafe extern "C" fn ish_ffi_workflow_sequence_run(')
+    return "ish_ffi_workflow_sequence_run(" in completion and bool(runner and "crate::workflows::run_sequence_cancelable(" in runner)
+
+
+def _graph_runner(c_api: str, workflows: str, completion: str) -> bool:
+    runner = named_brace_body(c_api, 'pub unsafe extern "C" fn ish_ffi_workflow_graph_run_cancelable(')
+    return ("pub async fn run_spec_json_cancelable(" in workflows and "ish_ffi_workflow_graph_run_cancelable(" in completion
+            and bool(runner and "Workflow::run_spec_json_cancelable(" in runner))
+
+
+# Generated TypeScript binding -> (mapped capabilities, its C ABI completion entry, check of the Rust implementation it runs).
+TS_FEATURE_BINDINGS = {
+    **{binding: ({"workflow.graph.validate", "workflow-graph-validation"}, "ish_ffi_workflow_graph_run_completion", _graph_runner)
+       for binding in ("runWorkflowGraphJson", "runWorkflowGraphSync")},
+    **{binding: ({"workflow.graph.validate", "workflow-graph-validation"}, "ish_ffi_workflow_sequence_run_completion", _sequence_runner)
+       for binding in ("runWorkflowSequenceJson", "runWorkflowSequenceSync")},
+    **{binding: ({"workflows-checkpoints-approval-resume"}, "ish_ffi_workflow_callback_step_run_completion",
+                 lambda c_api, _w, _c: "crate::workflows::run_durable_step_with_store_cancelable(" in c_api)
+       for binding in ("runWorkflowCallbackStepJson", "runWorkflowCallbackStepSync")},
+    **{binding: ({"persistence-adapters"}, "ish_ffi_transactional_side_effect_run_completion",
+                 lambda c_api, _w, completion: "ish_ffi_transactional_side_effect_run" in completion)
+       for binding in ("runTransactionalSideEffectJson", "runTransactionalSideEffectSync")},
+}
+
+
 def verify_rust_feature_dispatch(sdk: str, item: dict, body: str) -> bool:
     """Verify known Rust-native dispatch families that do not use JSON operations."""
     public_path = item.get("public_path", "")
     capability = (item.get("mapping") or {}).get("rust_capability")
     name = (item.get("name") or "").lower()
-    node = source_text(ROOT / "crates/ish-node/src/lib.rs")
+    native = source_text(TS_NATIVE_BINDING)
     c_api = source_text(ROOT / "crates/ish-core/src/ffi/c_api.rs")
     workflows = source_text(ROOT / "crates/ish-workflows/src/lib.rs")
     if capability == "agent.run" and sdk == "typescript":
-        entries = {
-            "runAgentJson": ("run_agent_json", "execute_run"),
-            "runAgentJsonWithCallbacks": ("run_agent_json_with_callbacks", "execute_run"),
-            "runAgentJsonWithModelCallback": ("run_agent_json_with_model_callback", "execute_run"),
-            "streamAgentJson": ("stream_agent_json", "execute_run"),
-            "streamAgentJsonWithCallbacks": ("stream_agent_json_with_callbacks", "execute_run"),
-            "streamAgentJsonWithModelCallback": ("stream_agent_json_with_model_callback", "execute_run"),
-            "streamAgentSyncJson": ("stream_agent_sync_json", "stream_agent_sync_inner"),
-            "streamAgentSyncCancelableJson": ("stream_agent_sync_cancelable_json", "stream_agent_sync_inner"),
-        }
-        for js_name, (rust_name, delegated) in entries.items():
+        if "streamSync(" in body:  # the synchronous streams share the generated glue loop over the binding
+            glue = source_text(ROOT / "sdks/typescript/src/glue/agent.ts")
+            # The parameter list destructures an object (`{ request, tools, ... }`), so the body starts after `): JsonObject {`.
+            start, head = glue.find("export function streamSync("), "\n): JsonObject {"
+            end = glue.find(head, start)
+            if start >= 0 and end >= 0:
+                body += named_brace_body(glue, glue[start:end + len(head)]) or ""
+        if "startAgentRun(" in body:  # the async client streams start the run as Agent does
+            index = source_text(ROOT / "sdks/typescript/src/index.ts")
+            start, head = index.find("async function startAgentRun("), "\n): Promise<string> {"
+            end = index.find(head, start)
+            if start >= 0 and end >= 0:
+                body += named_brace_body(index, index[start:end + len(head)]) or ""
+        for js_name in TS_AGENT_BINDINGS:
             if js_name not in body:
                 continue
-            fn_body = named_brace_body(node, f"pub fn {rust_name}(")
-            delegated_body = named_brace_body(node, f"async fn {delegated}(") or named_brace_body(node, f"fn {delegated}(")
-            if not fn_body or not delegated_body:
-                return False
-            if delegated == "execute_run":
-                return "prepare_run" in fn_body and "execute_run(" in fn_body and "run_with_history_events_typed" in delegated_body
-            return delegated in fn_body and "run_with_history_events_typed" in delegated_body
+            return typescript_binding_reaches_agent_entry(native, c_api, js_name)
+    if sdk == "typescript":
+        # A generated binding run as `loadNativeAgentAddon().<binding>(`: its C ABI entry must be the completion entry
+        # point of the mapped Rust feature, and that entry must run the Rust implementation named here.
+        for binding, (capabilities, entry, implementation) in TS_FEATURE_BINDINGS.items():
+            if (capability in capabilities and f"loadNativeAgentAddon().{binding}(" in body
+                    and typescript_binding_entry(native, binding) == entry):
+                declared = named_brace_body(c_api, f'pub unsafe extern "C" fn {entry}(')
+                return bool(declared and implementation(c_api, workflows, declared))
     if capability in {"workflow.graph.validate", "workflow-graph-validation"} and name.lower() == "run":
         rust_runner = (
-            "pub async fn run_spec_json(" in workflows
-            and "Workflow::run_spec_json(" in c_api
+            "pub async fn run_spec_json_cancelable(" in workflows
+            and "Workflow::run_spec_json_cancelable(" in c_api
         )
-        if sdk == "typescript" and "runWorkflowGraphJson" in body:
-            fn_body = named_brace_body(node, "pub fn run_workflow_graph_json(")
-            return bool(fn_body and "Workflow::run_spec_json(" in fn_body and rust_runner)
         if sdk == "go" and "runWorkflowGraph" in body:
             go_bridge = source_text(ROOT / "sdks/go/ffi.go")
             go_c = source_text(ROOT / "sdks/go/bridge.c")
-            fn_body = named_brace_body(c_api, "pub unsafe extern \"C\" fn ish_ffi_workflow_graph_run(")
+            fn_body = named_brace_body(c_api, "pub unsafe extern \"C\" fn ish_ffi_workflow_graph_run_cancelable(")
             return (
                 "ish_go_workflow_graph_run" in go_bridge
                 and "ish_ffi_workflow_graph_run" in go_c
                 and fn_body is not None
-                and "Workflow::run_spec_json(" in fn_body
+                and "Workflow::run_spec_json_cancelable(" in fn_body
                 and rust_runner
             )
         if sdk == "csharp" and "RunWorkflowGraph" in body:
@@ -680,8 +1555,6 @@ def verify_rust_feature_dispatch(sdk: str, item: dict, body: str) -> bool:
             sdk_client = source_text(ROOT / "sdks/java/src/main/java/io/github/ishharness/IshClient.java")
             return "ish_ffi_workflow_graph_run" in sdk_client and rust_runner
     if capability == "workflows-checkpoints-approval-resume" and name == "runhoststep":
-        if sdk == "typescript" and "runWorkflowCallbackStepJson" in body:
-            return "run_durable_step_with_store_cancelable" in node
         if sdk == "go" and "runWorkflowCallbackStep" in body:
             go_bridge = source_text(ROOT / "sdks/go/ffi.go")
             go_c = source_text(ROOT / "sdks/go/bridge.c")
@@ -692,9 +1565,7 @@ def verify_rust_feature_dispatch(sdk: str, item: dict, body: str) -> bool:
             )
     if capability == "persistence-adapters" and sdk == "typescript":
         if "invokeJsonWithStorageCallback" in body:
-            return "ish_core::ffi::ish_invoke_json" in node
-        if "runTransactionalSideEffectJson" in body:
-            return "ish_ffi_transactional_side_effect_run" in node and "run_transactional_side_effect_json" in node
+            return "kernel().callWithStorage(operation, payloadJson, storageHandle, syncCallback)" in native
     if capability == "persistence-adapters" and sdk == "go":
         if "runTransactionalSideEffect" in body:
             return "ish_ffi_transactional_side_effect_run" in source_text(ROOT / "sdks/go/bridge.c")
@@ -778,166 +1649,32 @@ def check_call_path_records(
                     )
                     if callable_found is None or not (operation_in_callable or operation_reachable):
                         errors.append(f"{label}: Python operation {operation!r} is absent from its named callable body")
-            elif kind in {"pyo3_to_rust_method", "python_pyo3_class_method"}:
-                binding = detail.get("binding")
-                if not isinstance(binding, dict) or not isinstance(binding.get("source"), str) or not (ROOT / binding["source"]).is_file():
-                    errors.append(f"{label}: Python evidence lacks a valid Rust binding source")
-                else:
-                    bridge = source_text(ROOT / binding["source"])
-                    rust_symbol = binding.get("symbol")
-                    if not isinstance(rust_symbol, str) or "::" not in rust_symbol:
-                        errors.append(f"{label}: Python Rust binding evidence has no qualified method: {rust_symbol!r}")
-                    else:
-                        impl_type, method = rust_symbol.rsplit("::", 1)
-                        binding_body = rust_impl_method_body(bridge, impl_type, method)
-                        if binding_body is None:
-                            errors.append(f"{label}: recorded PyO3 method {rust_symbol!r} was not found in its impl block")
-                        for core_call in binding.get("core_calls") or []:
-                            if not isinstance(core_call, str):
-                                continue
-                            parts = re.split(r"::|\.", core_call)
-                            leaf = parts[-1]
-                            # The audit evidence also records types, enum variants,
-                            # and constants in `core_calls`. Only verify callable
-                            # expressions here; uppercase terminal identifiers are
-                            # data references, not function calls.
-                            if not leaf or leaf[0].isupper() or leaf.isupper():
-                                continue
-                            if len(parts) < 2:
-                                call_pattern = rf"\b{re.escape(leaf)}\s*\("
-                            elif "::" in core_call:
-                                call_pattern = rf"\b{re.escape(parts[-2])}\s*::\s*{re.escape(leaf)}\s*\("
-                            else:
-                                call_pattern = rf"\b{re.escape(parts[-2])}\s*\.\s*{re.escape(leaf)}\s*\("
-                            if binding_body is None or not re.search(call_pattern, binding_body):
-                                errors.append(f"{label}: recorded Rust core call {core_call!r} is absent from {rust_symbol} body")
-                        if kind == "python_pyo3_class_method":
-                            py_symbol = detail.get("python_symbol")
-                            py_owner = detail.get("python_owner")
-                            py_name = item.get("name", "")
-                            py_sources = [source_text(ROOT / current) for current in (sdk_sources or [])]
-                            py_callable = python_named_callable(py_sources, py_name, py_name, py_owner)
-                            if py_callable is None:
-                                errors.append(f"{label}: Python class method {py_owner}.{py_name} is absent or ambiguous")
-                            elif py_symbol == "NativeMetrics" and not re.search(r"\bNativeMetrics\s*\(", py_callable[0]):
-                                errors.append(f"{label}: Python wrapper does not construct the recorded PyO3 class")
-                            elif py_symbol != "NativeMetrics" and not re.search(rf"\b(?:self\.)?_native\.{re.escape(str(py_symbol))}\s*\(", py_callable[0]):
-                                errors.append(f"{label}: Python wrapper does not call the recorded PyO3 method {py_symbol!r}")
-            elif kind == "pyo3_free_function":
-                binding = detail.get("binding")
-                if not isinstance(binding, dict):
-                    errors.append(f"{label}: Python free-function evidence has no PyO3 binding")
-                    continue
-                binding_source = binding.get("source")
-                rust_symbol = binding.get("symbol")
-                source = detail.get("source")
-                python_symbol = detail.get("symbol")
-                if not isinstance(binding_source, str) or not (ROOT / binding_source).is_file():
-                    errors.append(f"{label}: Python free-function binding source is missing")
-                    continue
-                binding_body = rust_free_function_body(source_text(ROOT / binding_source), str(rust_symbol))
-                if binding_body is None:
-                    errors.append(f"{label}: PyO3 free function {rust_symbol!r} was not found in Rust source")
-                py_body = python_named_callable([source_text(ROOT / str(source))], str(python_symbol), str(python_symbol), None)
-                if py_body is None or not re.search(rf"_ish_core\.{re.escape(str(rust_symbol))}\s*\(", py_body[0]):
-                    errors.append(f"{label}: Python helper does not call the recorded PyO3 free function {rust_symbol!r}")
-            elif kind == "pyo3_class_method":
-                binding = detail.get("binding")
-                if not isinstance(binding, dict):
-                    errors.append(f"{label}: Python direct PyO3 class evidence has no binding record")
-                    continue
-                binding_source = binding.get("source")
-                rust_symbol = binding.get("symbol")
-                if not isinstance(binding_source, str) or not (ROOT / binding_source).is_file():
-                    errors.append(f"{label}: Python PyO3 class binding source does not exist: {binding_source!r}")
-                    continue
-                if not isinstance(rust_symbol, str) or "::" not in rust_symbol:
-                    errors.append(f"{label}: Python PyO3 class evidence has no qualified Rust binding method")
-                    continue
-                impl_type, method = rust_symbol.rsplit("::", 1)
-                expected_method = "new" if item.get("kind") == "constructor" else item.get("name")
-                if method != expected_method:
-                    errors.append(f"{label}: PyO3 method {method!r} does not match the public declaration {expected_method!r}")
-                binding_text = source_text(ROOT / binding_source)
-                class_name = item.get("type") or item.get("name")
-                class_pattern = rf"#\[pyclass\s*\(\s*name\s*=\s*\"{re.escape(str(class_name))}\"\s*\)\][\s\S]{{0,300}}?pub\s+struct\s+{re.escape(impl_type)}\b"
-                if not re.search(class_pattern, binding_text):
-                    errors.append(f"{label}: Rust PyO3 class {impl_type!r} is not exported with the public Python name {class_name!r}")
-                binding_body = rust_impl_method_body(binding_text, impl_type, method)
-                if binding_body is None:
-                    errors.append(f"{label}: PyO3 class method {rust_symbol!r} is absent from its impl block")
-                module_source = ROOT / "crates/ish-py/src/lib.rs"
-                if not module_source.is_file() or not re.search(
-                    rf"add_class\s*::\s*<\s*{re.escape(impl_type)}\s*>\s*\(\s*\)",
-                    source_text(module_source),
-                ):
-                    errors.append(f"{label}: PyO3 class {impl_type!r} is not registered in the extension module")
-                for core_call in binding.get("core_calls") or []:
-                    if not isinstance(core_call, str):
-                        continue
-                    parts = re.split(r"::|\.", core_call)
-                    leaf = parts[-1]
-                    if "::" in core_call and len(parts) >= 2:
-                        pattern = rf"\b{re.escape(parts[-2])}\s*::\s*{re.escape(leaf)}\s*\("
-                    elif "." in core_call and len(parts) >= 2:
-                        pattern = rf"\b{re.escape(parts[-2])}\s*\.\s*{re.escape(leaf)}\s*\("
-                    else:
-                        pattern = rf"\b{re.escape(leaf)}\s*\("
-                    if binding_body is None or not re.search(pattern, binding_body):
-                        errors.append(f"{label}: Rust core call {core_call!r} is absent from {rust_symbol}")
-            elif kind == "direct_pyo3_binding":
-                if not isinstance(detail.get("symbol"), str) or not detail.get("symbol"):
-                    errors.append(f"{label}: Python bridge evidence lacks its implementation symbol")
-                symbol = detail.get("symbol", "").rsplit(".", 1)[-1]
-                source_paths = list(dict.fromkeys([*(sdk_sources or []), source]))
-                source_code = [source_text(ROOT / current) for current in source_paths]
-                callable_found = python_named_callable(
-                    source_code, symbol, item.get("name", ""), item.get("type")
+            elif kind == "python_c_abi_method":
+                errors.extend(verify_python_c_abi_method(label, item, detail, sdk_sources or [], operations))
+            elif kind == "python_c_abi_function":
+                errors.extend(verify_python_c_abi_function(label, item, detail, sdk_sources or [], operations))
+            elif kind == "generated_c_abi_state_getter":
+                errors.extend(verify_generated_state_getter(label, item, detail, sdk_sources or [], operations))
+            elif kind == "python_agent_form":
+                errors.extend(verify_python_agent_form(label, item, detail, operations))
+            elif kind == "python_completion_entry_call":
+                errors.extend(verify_python_completion_entry_call(label, item, detail))
+            elif kind == "facade_c_abi_entrypoint":
+                entry = str(detail.get("entry_point") or "")
+                facade = source_text(ROOT / source)
+                body = python_named_callable([facade], item.get("name", ""), item.get("name", ""), item.get("type"))
+                # The blocking form runs the same entry through _run_entry_blocking -> _blocking -> _kernel.run.
+                blocking = f"_run_entry_blocking('{item.get('type')}.{item.get('name')}', '{entry}'"
+                helpers = [python_named_callable([facade], name, name, None) for name in ("_run_entry_blocking", "_blocking")]
+                runs_blocking = bool(
+                    body is not None and blocking in body[0] and all(helpers)
+                    and "_blocking(call, entry + \"_completion\"," in helpers[0][0]
+                    and "_kernel.run, entry, request, handlers" in helpers[1][0]
                 )
-                body = callable_found[0] if callable_found else None
-                call_path = detail.get("path") or []
-                if call_path and call_path[0] != label:
-                    errors.append(f"{label}: Python PyO3 trace does not start at the declared callable")
-                for helper in call_path[1:]:
-                    helper_name = helper.rsplit(".", 1)[-1]
-                    helper_owner = helper.rsplit(".", 1)[0].rsplit(".", 1)[-1] if "." in helper else None
-                    if not body or not python_callable_invokes(body, helper_name):
-                        errors.append(f"{label}: declared Python call-path hop {helper!r} is not called by its predecessor")
-                        body = None
-                        break
-                    helper_body = python_unique_callable_by_name(
-                        source_text(ROOT / source), helper_name, helper_owner
-                    )
-                    if helper_body is None:
-                        errors.append(f"{label}: declared Python call-path helper {helper!r} is ambiguous or absent")
-                        body = None
-                        break
-                    body = helper_body
-                if not body or not re.search(rf"\b{re.escape(symbol)}\s*\(", body):
-                    errors.append(f"{label}: exact declared Python callable/helper path does not invoke PyO3 symbol {symbol!r}")
-                py_sources = list((ROOT / "crates/ish-py/src").rglob("*.rs"))
-                pyfunction_body = None
-                for path in py_sources:
-                    rust_source = source_text(path)
-                    body_candidate = rust_free_function_body(rust_source, symbol)
-                    if body_candidate is None:
-                        continue
-                    declaration = re.search(rf"\bfn\s+{re.escape(symbol)}\b", rust_source)
-                    prefix = rust_source[max(0, declaration.start() - 180):declaration.start()] if declaration else ""
-                    if "#[pyfunction" in prefix:
-                        pyfunction_body = body_candidate
-                        break
-                if pyfunction_body is None:
-                    errors.append(f"{label}: PyO3 function {symbol!r} is absent from crates/ish-py")
-                for core_call in detail.get("core_calls") or []:
-                    if not isinstance(core_call, str):
-                        continue
-                    leaf = core_call.rsplit("::", 1)[-1].rsplit(".", 1)[-1]
-                    if not pyfunction_body or not re.search(rf"\b{re.escape(leaf)}\s*\(", pyfunction_body):
-                        errors.append(f"{label}: recorded core call {core_call!r} is absent from the exact PyO3 function body")
-                operation = detail.get("operation")
-                if operation and (not pyfunction_body or json.dumps(operation)[1:-1] not in pyfunction_body):
-                    errors.append(f"{label}: mapped Rust ABI operation {operation!r} is absent from the exact PyO3 function body")
+                if body is None or not (f"_run_entry('{entry}'" in body[0] or runs_blocking):
+                    errors.append(f"{label}: generated facade method does not run the recorded C ABI entry point {entry!r}")
+                elif not re.search(rf"pub (?:unsafe )?extern \"C\" fn {re.escape(entry)}\(", source_text(ROOT / C_ABI_ENTRY_SOURCE)):
+                    errors.append(f"{label}: {entry!r} is not a C ABI entry point of {C_ABI_ENTRY_SOURCE}")
             elif kind == "python_inherited_method":
                 symbol = detail.get("symbol", "")
                 operation = detail.get("operation")
@@ -945,7 +1682,7 @@ def check_call_path_records(
                     errors.append(f"{label}: inherited Python method evidence lacks its actual implementation and delegation trace")
                 if operation not in operations or operation != cap or operation not in source_text(ROOT / source):
                     errors.append(f"{label}: inherited Python method does not call its mapped Rust operation {operation!r}")
-            elif kind in {"rust_bridge", "rust_bridge_via_persistence", "rust_bridge_with_host_callback_adapter", "rust_state_machine_host_callback_bridge", "rust_callback_bridge", "rust_persistence_adapter", "rust_persistence_adapter_with_local_precondition"}:
+            elif kind in {"rust_bridge", "rust_bridge_via_persistence", "rust_bridge_with_host_callback_adapter", "rust_runner_with_host_callback_adapter", "rust_state_machine_host_callback_bridge", "rust_callback_bridge", "rust_persistence_adapter", "rust_persistence_adapter_with_local_precondition"}:
                 symbol = detail.get("symbol", "")
                 if not isinstance(symbol, str) or not symbol or not detail.get("trace"):
                     errors.append(f"{label}: Python manual bridge record lacks a source symbol/trace")
@@ -964,35 +1701,43 @@ def check_call_path_records(
                         graph_body[0] if (workflow_body and "_run_graph" in workflow_body[0] and graph_body) else "",
                         seq_body[0] if (workflow_body and "_run_sequence" in workflow_body[0] and seq_body) else "",
                     ])
-                    adapter_source = source_text(ROOT / "crates/ish-py/src/persistence_bindings.rs")
                     if not all(token in body for token in (
-                        "workflow_graph_run_py", "workflow_sequence_run_py",
-                        "run_sync", "dispatch",
+                        "_ish_core._workflow_graph_run", "_ish_core._workflow_sequence_run",
+                        "_native._run", "dispatch",
                     )):
                         errors.append(f"{label}: workflow run body does not prove Rust execution plus host callback dispatch")
-                    if not all(token in adapter_source for token in (
-                        "ish_workflows::run_sequence_cancelable",
-                        "Workflow::run_spec_json",
-                    )):
-                        errors.append(f"{label}: PyO3 workflow adapter does not reach the Rust workflow engine")
+                    # The generated adapters run the C ABI completion entry
+                    # points, whose Rust bodies reach the workflow engine.
+                    errors.extend(verify_python_completion_path(label, item["public_path"], detail.get("bindings"), operations))
                 elif (
                     kind == "rust_runner_with_host_callback_adapter"
                     and item.get("public_path") == "ish.primitives.agent.Agent.run"
                 ):
                     agent_source = source_text(ROOT / "sdks/python/src/ish/primitives/agent.py")
                     runner_source = source_text(ROOT / "sdks/python/src/ish/primitives/runner.py")
-                    binding_source = source_text(ROOT / "crates/ish-py/src/runner_bindings.rs")
                     agent_body = python_named_callable([agent_source], "run", "run", "Agent")
                     runner_body = python_named_callable([runner_source], "run", "run", "Runner")
                     if agent_body is None or "self.runner.run(" not in agent_body[0]:
                         errors.append(f"{label}: Agent.run does not delegate execution to Runner.run")
-                    if runner_body is None or "_build_native_runner(" not in runner_body[0] or "nr.run_sync(" not in runner_body[0]:
-                        errors.append(f"{label}: Runner.run does not reach the PyO3 NativeRunner")
-                    if "CoreRunner::with_config" not in binding_source or "run_with_history_events_typed(" not in binding_source:
-                        errors.append(f"{label}: PyO3 NativeRunner does not dispatch through Rust CoreRunner")
+                    builder_body = python_named_callable([runner_source], "_build_native_runner", "_build_native_runner", "Runner")
+                    # Runner.run prepares the agent.run request and builds the NativeRunner in
+                    # Runner._prepare_run, then runs that NativeRunner.
+                    prepare_body = python_named_callable([runner_source], "_prepare_run", "_prepare_run", "Runner")
+                    if (
+                        runner_body is None or prepare_body is None
+                        or "self._prepare_run," not in runner_body[0]
+                        or "self._build_native_runner(" not in prepare_body[0]
+                        or "native.run_sync," not in runner_body[0]
+                    ):
+                        errors.append(f"{label}: Runner.run does not run the generated NativeRunner it builds with _build_native_runner")
+                    if builder_body is None or "_ish_core.NativeRunner" not in builder_body[0]:
+                        errors.append(f"{label}: Runner._build_native_runner does not construct the generated _ish_core.NativeRunner")
+                    # NativeRunner.run_sync runs the agent completion entry
+                    # point; its Rust chain reaches CoreRunner.
+                    errors.extend(verify_python_completion_path(label, item["public_path"], detail.get("bindings"), operations))
                 if kind == "rust_persistence_adapter_with_local_precondition" and not detail.get("trace", "").startswith("Calls persistence"):
                     errors.append(f"{label}: Python persistence adapter has an unreviewed local precondition")
-            elif kind not in {"host_callback_protocol", "host_resource_lifecycle", "host_async_stream_adapter", "host_filesystem_adapter", "resource_lifecycle_glue", "host_dto_serialization", "compatibility_noop", "portable_descriptor_builder", "portable_descriptor_alias", "portable_descriptor_builder_with_host_callback", "rust_runner_with_host_callback_adapter"}:
+            elif kind not in {"host_callback_protocol", "host_resource_lifecycle", "host_async_stream_adapter", "host_filesystem_adapter", "resource_lifecycle_glue", "host_dto_serialization", "compatibility_noop", "portable_descriptor_builder", "portable_descriptor_alias", "portable_descriptor_builder_with_host_callback"}:
                 errors.append(f"{label}: unrecognized Python source-ownership category {kind!r}")
         elif item.get("sdk") in {"go", "typescript"}:
             evidence = row.get("call_evidence")
@@ -1044,7 +1789,7 @@ def check_call_path_records(
             if cap in operations and operations_seen and cap not in operations_seen:
                 errors.append(f"{label}: Rust operation {cap!r} is not present in the audited call path")
             if detail.get("kind") == "direct_operation_call" and cap in operations:
-                if not any(f'"{cap}"' in body or f"`{cap}`" in body for body in callable_bodies):
+                if not any(names_operation(body, cap) for body in callable_bodies):
                     errors.append(f"{label}: mapped Rust operation {cap!r} is not called in the current SDK callable body")
             if cap in capabilities and detail.get("kind") == "native_ffi_entrypoint":
                 verified_native = False
@@ -1058,38 +1803,12 @@ def check_call_path_records(
                     ):
                         verified_native = True
                         break
-                if not verified_native and item.get("sdk") == "typescript" and item.get("public_path") in {
-                    "ish.Agent.run", "ish.Agent.stream"
-                }:
-                    source_path = ROOT / "sdks/typescript/src/index.ts"
-                    source_text_ts = source_text(source_path)
-                    method_name = item.get("name")
-                    methods = typescript_callable_bodies(str(source_path)).get(method_name or "", [])
-                    ts_agent_methods = [
-                        body for _signature, body, owner in methods if owner == "Agent"
-                    ]
-                    planner_body = named_brace_body(source_text_ts, "function planAgentRequest(")
-                    node_source = source_text(ROOT / "crates/ish-node/src/lib.rs")
-                    addon_name = "runAgentJson" if method_name == "run" else "streamAgentJson"
-                    verified_native = bool(
-                        len(ts_agent_methods) == 1
-                        and "planAgentRequest(" in ts_agent_methods[0]
-                        and addon_name in ts_agent_methods[0]
-                        and planner_body
-                        and '"agent.request.plan"' in planner_body
-                        and "fn prepare_run_with_model(" in node_source
-                        and "fn execute_run(" in node_source
-                        and "run_with_history_events_typed(" in node_source
-                    )
+                if not verified_native:
+                    verified_native = typescript_agent_call_form(item, callable_bodies)
                 if not verified_native:
                     errors.append(f"{label}: no verified native Rust feature-dispatch path for {cap!r}")
             if cap in operations and detail.get("kind") not in {"staged_dto", "direct_operation_call"}:
-                verified = bool(
-                    cap in capabilities
-                    and detail.get("kind") == "native_ffi_entrypoint"
-                    and item.get("sdk") == "typescript"
-                    and item.get("public_path") in {"ish.Agent.run", "ish.Agent.stream"}
-                )
+                verified = typescript_runs_agent_pump(item, bodies) or typescript_agent_call_form(item, callable_bodies)
                 for entry, current_body, current_owner in zip(bodies, callable_bodies, callable_owners):
                     if verified:
                         break
@@ -1155,7 +1874,7 @@ def check_call_path_records(
                     errors.append(f"{label}: transport adapter must identify its Rust operation and source")
                 elif not any("serverDispatchRaw" in body for body in method_bodies(ROOT / source, "runStdio")):
                     errors.append(f"{label}: stdio adapter does not route raw requests through Rust protocol dispatch")
-                elif not isinstance(protocol_source, str) or not (ROOT / protocol_source).is_file() or '"mcp.server.dispatch"' not in source_text(ROOT / protocol_source):
+                elif not isinstance(protocol_source, str) or not (ROOT / protocol_source).is_file() or not names_operation(source_text(ROOT / protocol_source), "mcp.server.dispatch"):
                     errors.append(f"{label}: stdio adapter lacks a Rust-dispatching MCP protocol helper")
             elif evidence.get("kind") in {"direct_operation", "delegated_operation"}:
                 operation = evidence.get("operation")
@@ -1218,7 +1937,7 @@ def check_call_path_records(
                                     errors.append(f"{label}: {node_symbol} calls {next_symbol} with arity {sorted(actual_arities)}, not the recorded overload arity {next_arity}")
                                     valid_chain = False
                                     break
-                            elif f'"{operation}"' not in declaration["body"]:
+                            elif not names_operation(declaration["body"], operation):
                                 errors.append(f"{label}: terminal delegate {node_symbol} does not call {operation!r}")
                                 valid_chain = False
                                 break
@@ -1229,9 +1948,9 @@ def check_call_path_records(
                         declaration = exact_sdk_declaration(item, source, symbol, signature) if isinstance(signature, str) else None
                         if declaration is None:
                             errors.append(f"{label}: direct-operation overload {symbol} lacks a unique exact declaration match")
-                        elif f'"{operation}"' not in declaration["body"]:
+                        elif not names_operation(declaration["body"], operation):
                             errors.append(f"{label}: exact direct-operation overload {symbol} does not contain {operation!r}")
-                    elif not any(f'"{operation}"' in body for body in method_bodies(evidence_path, symbol)):
+                    elif not any(names_operation(body, operation) for body in method_bodies(evidence_path, symbol)):
                         errors.append(f"{label}: recorded {evidence.get('kind')} {symbol} does not contain {operation!r}")
                     elif evidence.get("kind") == "direct_operation" and symbol != item.get("name"):
                         errors.append(f"{label}: direct operation evidence names a different SDK member")
@@ -1259,7 +1978,7 @@ def check_call_path_records(
                                           if decl.get("signature") == step_signature), None) if isinstance(step_source, str) and isinstance(step_symbol, str) else None
                         arity = step.get("call_arity")
                         called = isinstance(arity, int) and arity in method_call_arities(top["body"], step_symbol)
-                        if not step_decl or not called or not isinstance(step_operation, str) or f'"{step_operation}"' not in step_decl["body"]:
+                        if not step_decl or not called or not isinstance(step_operation, str) or not names_operation(step_decl["body"], step_operation):
                             errors.append(f"{label}: multi-operation adapter step does not prove its SDK call and Rust operation: {step!r}")
                             continue
                         verified.add(step_operation)
@@ -1602,14 +2321,14 @@ def verify_csharp_java_feature_dispatch(item: dict, evidence: dict, rust_sources
         return bool(
             operation
             and re.search(rf"\bjobs\s*\.\s*{re.escape(method)}\s*\(", joined)
-            and any(operation in body for body in method_bodies(
+            and any(names_operation(body, operation) for body in method_bodies(
                 ROOT / "sdks/java/src/main/java/io/github/ishharness/AsyncJobStore.java", method
             ))
-            and operation in store
+            and names_operation(store, operation)
             and operation in (rust_text + rust_dispatch)
         )
     if cap == "skills-progressive-activation":
-        operations = [match.group(1) for body in bodies for match in re.finditer(r'"(skills\.[a-z0-9_.]+)"', body)]
+        operations = [op for body in bodies for op in operations_named(body, "skills.")]
         return bool(operations and any(operation in (rust_text + rust_dispatch) for operation in operations))
     return False
 
@@ -1642,9 +2361,8 @@ def method_call_evidence(item: dict, sdk_paths: list[Path], all_sources: dict[st
         if declaration_matches_parameters(item, declaration)
     ]
     bodies = [(path, declaration["body"]) for path, declaration in declarations]
-    operation_token = f'"{cap}"'
     for path, body in bodies:
-        if operation_token in body:
+        if names_operation(body, cap):
             direct.append((path, name))
     if direct:
         path, symbol = direct[0]
@@ -1719,7 +2437,7 @@ def method_call_evidence(item: dict, sdk_paths: list[Path], all_sources: dict[st
                         "call_arity": matching_arities[0] if matching_arities else len(declaration["parameters"]),
                     }]
                     candidate = declaration["body"]
-                    if operation_token in candidate:
+                    if names_operation(candidate, cap):
                         return {"kind": "delegated_operation", "operation": cap,
                                 "source": str(path.relative_to(ROOT)), "symbol": helper,
                                 "delegate_chain": next_chain,
@@ -1845,10 +2563,15 @@ def main() -> int:
     rust_map = json.loads((ROOT / "sdks/conformance/rust-public-api-map.json").read_text())["items"]
     feature_by_id = {feature["id"]: feature for feature in capabilities["feature_inventory"]}
     feature_ids = set(feature_by_id)
+    # Go, C# and Java are generated (sdks/generator): no declaration-by-declaration ownership evidence is kept for them.
+    # Every file is generated except the budgeted kernel, so ownership holds by construction and is asserted below.
     all_sources = {
         sdk: source_files(ROOT / "sdks" / sdk)
-        for sdk in ("python", "typescript", "go", "csharp", "java")
+        for sdk in ("python", "typescript")
     }
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import generated_sdks
+    generated_problems = generated_sdks.verify()
     issues: list[str] = []
     evidence_rows = 0
     ownership_counts = Counter()
@@ -1918,9 +2641,6 @@ def main() -> int:
     bridge_markers = {
         "python": ("ish_invoke_json_py", "NativeRunner", "NativeSqliteWalLogger"),
         "typescript": ("invokeRustOperation", "class IshClient", "this.client.invoke"),
-        "go": ("Invoke(", "func invoke", "ish_ffi_call"),
-        "csharp": ("Call(string operation", "ish_ffi_call", "IshClient"),
-        "java": ("JsonNode invoke", "ish_ffi_call", "class IshClient"),
     }
     for sdk, markers in bridge_markers.items():
         text = "\n".join(path.read_text(errors="ignore") for path in all_sources[sdk])
@@ -1949,6 +2669,7 @@ def main() -> int:
     for sdk in all_sources:
         sdk_rows = sum(n for (row_sdk, _), n in ownership_counts.items() if row_sdk == sdk)
         print(f"  {sdk}: {sdk_rows} declarations; unresolved SDK source={unresolved_sdk[sdk]}, Rust source={unresolved_rust[sdk]}")
+    issues.extend(f"generated SDK coverage: {problem}" for problem in generated_problems)
     if issues:
         print(f"FAIL: {len(issues)} source ownership issues", file=sys.stderr)
         for issue in issues[:100]:
@@ -1956,6 +2677,7 @@ def main() -> int:
         if len(issues) > 100:
             print(f"  ... {len(issues) - 100} more", file=sys.stderr)
         return 1
+    print(generated_sdks.SUMMARY)
     print(f"PASS: {len(call_path_doc.get('call_paths', []))} portable callable declarations have explicit SDK → bridge → Rust source records")
     print("LIMIT: verified call paths are static and bounded; this check does not model every conditional branch, dynamic dispatch target, or arbitrary runtime behavior.")
     return 0

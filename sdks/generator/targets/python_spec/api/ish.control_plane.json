@@ -1,0 +1,36 @@
+{
+ "module": "ish.control_plane",
+ "path": "control_plane.py",
+ "items": [
+  {
+   "stmt": [
+    "\"\"\"The ish-server control plane (HTTP/SSE API, SQLite control state, audit chain) run by Rust in this process.\"\"\""
+   ]
+  },
+  {
+   "stmt": [
+    "from __future__ import annotations"
+   ]
+  },
+  {
+   "stmt": [
+    "from ish._ops_gen import Op"
+   ]
+  },
+  {
+   "stmt": [
+    "from typing import Any"
+   ]
+  },
+  {
+   "stmt": [
+    "from . import _ish_core"
+   ]
+  },
+  {
+   "stmt": [
+    "from ish.facades import ControlPlaneServer"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,1145 @@
+{
+  "items": [
+    {
+      "decl": "JsonPrimitive",
+      "exported": true,
+      "text": [
+        "",
+        "",
+        "export type JsonPrimitive = string | number | boolean | null;"
+      ]
+    },
+    {
+      "decl": "JsonValue",
+      "exported": true,
+      "text": [
+        "",
+        "export type JsonValue =",
+        "  | JsonPrimitive",
+        "  | JsonValue[]",
+        "  | { [key: string]: JsonValue };"
+      ]
+    },
+    {
+      "decl": "JsonObject",
+      "exported": true,
+      "text": [
+        "",
+        "export type JsonObject = { [key: string]: JsonValue };"
+      ]
+    },
+    {
+      "decl": "StorageInteger",
+      "exported": true,
+      "text": [
+        "",
+        "",
+        "/** Exact JSON integer forms used by StorageConnector for Rust u64/usize values. */",
+        "export type StorageInteger = number | bigint | string;"
+      ]
+    },
+    {
+      "decl": "StorageJsonValue",
+      "exported": true,
+      "text": [
+        "",
+        "export type StorageJsonValue = JsonPrimitive | bigint | StorageJsonValue[] | { [key: string]: StorageJsonValue };"
+      ]
+    },
+    {
+      "decl": "StorageJsonObject",
+      "exported": true,
+      "text": [
+        "",
+        "// JSON serialization omits undefined object members. Allowing that directly in",
+        "// the ABI object type keeps wrappers focused on field mapping; Rust owns the",
+        "// defaults and validation for omitted fields.",
+        "export type StorageJsonObject = { [key: string]: StorageJsonValue | undefined };"
+      ]
+    },
+    {
+      "decl": "StorageConnector",
+      "exported": true,
+      "text": [
+        "",
+        "",
+        "/**",
+        " * Thread-safe host record store; putIf must compare revisions atomically. Implement query (the host filters, orders",
+        " * and limits) or scan (every record of a collection; Rust filters, orders and limits); query is used when present.",
+        " */",
+        "export interface StorageConnector {",
+        "  get(collection: string, key: string): StorageJsonObject | null | Promise<StorageJsonObject | null>;",
+        "  put(collection: string, key: string, record: StorageJsonObject): void | Promise<void>;",
+        "  putIf(collection: string, key: string, record: StorageJsonObject, expectedRevision?: StorageInteger): boolean | Promise<boolean>;",
+        "  query?(collection: string, filters: StorageJsonObject, orderBy?: string, descending?: boolean, limit?: StorageInteger): StorageJsonObject[] | Promise<StorageJsonObject[]>;",
+        "  scan?(collection: string): StorageJsonObject[] | Promise<StorageJsonObject[]>;",
+        "  delete(collection: string, key: string): boolean | Promise<boolean>;",
+        "}"
+      ]
+    },
+    {
+      "function": "errorMessage",
+      "exported": false,
+      "text": [
+        "",
+        "",
+        "function errorMessage(error: unknown): string {",
+        "  return error instanceof Error ? error.message : String(error);",
+        "}"
+      ]
+    },
+    {
+      "decl": "AbiValidation",
+      "exported": true,
+      "text": [
+        "",
+        "",
+        "export interface AbiValidation extends JsonObject {",
+        "  operation: string;",
+        "  schema_available: boolean;",
+        "  valid: boolean;",
+        "  errors: JsonValue[];",
+        "}"
+      ]
+    },
+    {
+      "decl": "IshError",
+      "exported": true,
+      "errors": true
+    },
+    {
+      "decl": "StreamEvent",
+      "exported": true,
+      "text": [
+        "",
+        "",
+        "export interface StreamEvent {",
+        "  event_type: string;",
+        "  data: JsonValue;",
+        "  event_id?: string;",
+        "  trace_id?: string;",
+        "  session_id?: string;",
+        "  sequence?: number;",
+        "  tool_call_id?: string;",
+        "}"
+      ]
+    },
+    {
+      "decl": "NativeOptions",
+      "exported": true,
+      "text": [
+        "",
+        "",
+        "export interface NativeOptions {",
+        "  /** Path to libish_core, loaded as given; only the first client in a process loads it (a later path naming another file fails). Without one: ISH_NATIVE_LIBRARY (an existing file), the packaged native/ library, then the system loader. */",
+        "  libraryPath?: string;",
+        "}"
+      ]
+    },
+    {
+      "decl": "ModelProviderFields",
+      "exported": true,
+      "text": [
+        "",
+        "",
+        "export interface ModelProviderFields {",
+        "  provider?: \"openai_chat\" | \"openai_responses\" | \"anthropic\" | \"gemini\";",
+        "  base_url?: string;",
+        "  api_key?: string;",
+        "  temperature?: number;",
+        "  timeout?: number;",
+        "  max_output_tokens?: number;",
+        "  retry_attempts?: number;",
+        "  connect_timeout?: number;",
+        "  retry_backoff_base?: number;",
+        "  retry_backoff_max?: number;",
+        "  sse_max_line_bytes?: number;",
+        "  reasoning_effort?: string;",
+        "  store?: boolean;",
+        "  extra_headers?: JsonObject | null;",
+        "  extra_body?: JsonObject | null;",
+        "  stream_options_include_usage?: boolean | null;",
+        "  anthropic_prompt_caching?: boolean;",
+        "  prompt_cost_per_million_tokens?: number | null;",
+        "  completion_cost_per_million_tokens?: number | null;",
+        "  cached_prompt_cost_per_million_tokens?: number | null;",
+        "  cache_write_cost_per_million_tokens?: number | null;",
+        "  cost_rate_provenance?: JsonObject | null;",
+        "  [key: string]: JsonValue | ModelProviderConfig[] | undefined;",
+        "}"
+      ]
+    },
+    {
+      "decl": "ModelOptions",
+      "exported": true,
+      "text": [
+        "",
+        "",
+        "export interface ModelOptions extends ModelProviderFields {",
+        "  name?: string;",
+        "  providers?: ModelProviderConfig[];",
+        "}"
+      ]
+    },
+    {
+      "decl": "HostModelRequest",
+      "exported": true,
+      "text": [
+        "",
+        "",
+        "/** Common request delivered to a host-defined model by the Rust agent loop. */",
+        "export interface HostModelRequest {",
+        "  messages: Array<{",
+        "    role: string;",
+        "    content?: string | null;",
+        "    name?: string | null;",
+        "    tool_call_id?: string | null;",
+        "    tool_calls?: Array<{ id: string; name: string; arguments: JsonValue }>;",
+        "  }>;",
+        "  tools: JsonValue[];",
+        "  output_schema?: JsonValue;",
+        "  options: JsonValue;",
+        "}"
+      ]
+    },
+    {
+      "decl": "HostModelProvider",
+      "exported": true,
+      "text": [
+        "",
+        "",
+        "/** A language-hosted model implementation. Agent orchestration remains in Rust. */",
+        "export interface HostModelProvider {",
+        "  options?: ModelOptions;",
+        "  /** `signal` aborts when the run is cancelled or Rust abandons this request; providers may ignore it. */",
+        "  generate(",
+        "    request: HostModelRequest,",
+        "    signal?: AbortSignal,",
+        "  ): HostModelResponse | Promise<HostModelResponse>;",
+        "}"
+      ]
+    },
+    {
+      "decl": "HostModelResponse",
+      "exported": true,
+      "text": [
+        "",
+        "",
+        "/** JSON response contract returned by a host-defined model implementation. */",
+        "export interface HostModelResponse {",
+        "  content?: string | null;",
+        "  tool_calls?: Array<{ id: string; name: string; arguments: JsonValue }>;",
+        "  prompt_tokens?: number;",
+        "  cached_prompt_tokens?: number;",
+        "  cache_write_tokens?: number;",
+        "  completion_tokens?: number;",
+        "  reasoning_tokens?: number;",
+        "  total_tokens?: number;",
+        "  latency_ms?: number;",
+        "  provider?: string;",
+        "  model?: string;",
+        "  estimated_cost_usd?: number | null;",
+        "  cost_rate_provenance?: JsonObject;",
+        "}"
+      ]
+    },
+    {
+      "decl": "ModelProviderConfig",
+      "exported": true,
+      "text": [
+        "",
+        "",
+        "/** Typed provider entry consumed by the Rust ordered-fallback model cascade. */",
+        "export interface ModelProviderConfig extends ModelProviderFields {",
+        "  model: string;",
+        "}"
+      ]
+    },
+    {
+      "class": "ModelCascade",
+      "head": [
+        "",
+        "",
+        "/** Ordered provider fallback; request execution and fallback policy are Rust-owned. */",
+        "export class ModelCascade {"
+      ],
+      "members": [
+        {
+          "text": [
+            "",
+            "  readonly providers: readonly ModelProviderConfig[];"
+          ]
+        },
+        {
+          "text": [
+            "",
+            "",
+            "  constructor(providers: readonly (ModelOptions | ModelProviderConfig)[]) {",
+            "    const normalized = invokeRustOperation<{ providers: ModelProviderConfig[] }>(",
+            "      Op.ModelCascadeNormalize, { providers: providers as JsonObject[] },",
+            "    );",
+            "    this.providers = normalized.providers;",
+            "  }"
+          ]
+        },
+        {
+          "text": [
+            "",
+            "",
+            "  toModelOptions(): ModelOptions {",
+            "    return { providers: this.providers.map((provider) => ({ ...provider })) };",
+            "  }"
+          ]
+        }
+      ],
+      "tail": [
+        "",
+        "}"
+      ]
+    },
+    {
+      "decl": "ToolDefinition",
+      "exported": true,
+      "text": [
+        "",
+        "",
+        "export interface ToolDefinition {",
+        "  name: string;",
+        "  description?: string;",
+        "  parameters?: JsonObject;",
+        "  /** Rust operation to execute inside the shared runner, when applicable. */",
+        "  operation?: string;",
+        "  /** Return this string property from a Rust operation as the tool result. */",
+        "  result_text_field?: string;",
+        "  /** Fixed Rust-operation payload merged with model-provided arguments. */",
+        "  base_payload?: JsonObject;",
+        "  /** Dotted payload field that receives the model's arguments (default: merged into base_payload). */",
+        "  arguments_field?: string;",
+        "  /** JSON Schema of the tool's structured result, when it declares one. */",
+        "  output_schema?: JsonObject;",
+        "  /** Host callback; Rust-generated descriptors may use it to route an operation",
+        "   * through the IshClient that owns the operation's handles. */",
+        "  /** The signal aborts when the run is cancelled or Rust abandons the call (a read-only, unstaged tool of a",
+        "   * cancelled run); a mutating or staged tool is awaited, so it should finish or fail on its own. */",
+        "  execute?: (",
+        "    arguments_: JsonValue,",
+        "    signal?: AbortSignal,",
+        "  ) => unknown | Promise<unknown>;",
+        "  read_only?: boolean;",
+        "  return_direct?: boolean;",
+        "  exposed_to_model?: boolean;",
+        "  requires_approval?: boolean;",
+        "  secret_inputs?: string[];",
+        "  raw_handles?: boolean;",
+        "  parallel_safe?: boolean;",
+        "  mutates?: boolean;",
+        "  unfoldable?: boolean;",
+        "  unfold_strategy?: \"zip\" | \"cartesian_product\";",
+        "  /** Skill name that must be active before Rust exposes or executes this tool. */",
+        "  requires_skill?: string;",
+        "  /** Rust catalog handle that owns this tool's skill activation state. */",
+        "  skill_catalog_handle?: string;",
+        "}"
+      ]
+    },
+    {
+      "decl": "HostSubagentHandler",
+      "exported": true,
+      "text": [
+        "",
+        "",
+        "export type HostSubagentHandler = (",
+        "  task: string,",
+        "  context?: string,",
+        "  signal?: AbortSignal,",
+        ") => unknown | Promise<unknown>;"
+      ]
+    },
+    {
+      "class": "HostSubagent",
+      "head": [
+        "",
+        "",
+        "/** A process-local child-agent callback exposed as an ordinary host tool. */",
+        "export class HostSubagent {"
+      ],
+      "members": [
+        {
+          "text": [
+            "",
+            "  readonly name: string;"
+          ]
+        },
+        {
+          "text": [
+            "",
+            "  readonly description: string;"
+          ]
+        },
+        {
+          "text": [
+            "",
+            "  readonly returnDirect: boolean | undefined;"
+          ]
+        },
+        {
+          "text": [
+            "",
+            "  readonly requiresApproval: boolean | undefined;"
+          ]
+        },
+        {
+          "text": [
+            "",
+            "  private readonly execute: HostSubagentHandler;"
+          ]
+        },
+        {
+          "text": [
+            "",
+            "",
+            "  constructor(options: {",
+            "    name: string;",
+            "    description: string;",
+            "    execute: HostSubagentHandler;",
+            "    returnDirect?: boolean;",
+            "    requiresApproval?: boolean;",
+            "  }) {",
+            "    this.name = options.name;",
+            "    this.description = options.description;",
+            "    this.execute = options.execute;",
+            "    this.returnDirect = options.returnDirect;",
+            "    this.requiresApproval = options.requiresApproval;",
+            "  }"
+          ]
+        },
+        {
+          "text": [
+            "",
+            "",
+            "  toToolDefinition(): ToolDefinition {",
+            "    const { tool } = invokeRustOperation<{ tool: ToolDefinition }>(Op.SubagentTaskSchema, {",
+            "      standalone: true,",
+            "      host_subagents: [hostSubagentDescriptor(this)],",
+            "    });",
+            "    return {",
+            "      ...tool,",
+            "      execute: (arguments_, signal) => {",
+            "        const { prompt, context } = invokeRustOperation<{ prompt: string; context: string | null }>(",
+            "          Op.SubagentTaskNormalize,",
+            "          { standalone: true, arguments: arguments_ },",
+            "        );",
+            "        return this.execute(prompt, context ?? undefined, signal);",
+            "      },",
+            "    };",
+            "  }"
+          ]
+        },
+        {
+          "text": [
+            "",
+            "",
+            "  invokeTask(task: string, context?: string, signal?: AbortSignal): unknown | Promise<unknown> {",
+            "    return this.execute(task, context, signal);",
+            "  }"
+          ]
+        }
+      ],
+      "tail": [
+        "",
+        "}"
+      ]
+    },
+    {
+      "function": "encodeAbiJson",
+      "exported": false,
+      "text": [
+        "",
+        "",
+        "/** The exact JSON of an ABI payload (bigint integers; non-finite numbers as bare tokens, which Rust rejects). */",
+        "function encodeAbiJson(value: unknown): string {",
+        "  return stringifyJson(value);",
+        "}"
+      ]
+    },
+    {
+      "function": "invokeRustOperation",
+      "exported": false,
+      "text": [
+        "",
+        "",
+        "function invokeRustOperation<T>(operation: string, payload: JsonObject = {}): T {",
+        "  return parseEnvelope<T>(",
+        "    loadNativeAgentAddon().invokeJson(operation, encodeAbiJson(payload)),",
+        "  );",
+        "}",
+        "",
+        "/** An operation run off the event loop (on a Rust thread). */",
+        "async function invokeRustOperationAsync<T>(operation: string, payload: Record<string, unknown> = {}): Promise<T> {",
+        "  return parseEnvelope<T>(await loadNativeAgentAddon().invokeJsonAsync(operation, encodeAbiJson(payload)));",
+        "}"
+      ]
+    },
+    {
+      "decl": "SubagentDefinition",
+      "exported": true,
+      "text": [
+        "",
+        "",
+        "/** Portable child-agent definition executed by the Rust runner. */",
+        "export interface SubagentDefinition {",
+        "  name: string;",
+        "  description?: string;",
+        "  instructions?: string;",
+        "  /** Optional provider/model configuration; omitted means inherit the parent model. */",
+        "  model?: ModelOptions | ops.ModelConfig | JsonObject;",
+        "  /** Names of parent tools the child may use; omitted means inherit all tools except `task`. */",
+        "  tools?: string[];",
+        "  max_turns?: number;",
+        "  max_depth?: number;",
+        "  pass_by_reference?: boolean;",
+        "  /** Return the child result directly when it is the only configured child. */",
+        "  return_direct?: boolean;",
+        "  subagents?: Array<SubagentDefinition | HostSubagent>;",
+        "}"
+      ]
+    },
+    {
+      "decl": "AgentOptions",
+      "exported": true,
+      "text": [
+        "",
+        "",
+        "/**",
+        " * The options of one agent run: every agent.run request field, typed from Rust's schema (`ops.AgentRunRequest`, the",
+        " * generated request the Go, C# and Java SDKs take), except the fields the options below fill from host objects: `agent_name`",
+        " * (`name`), `system_prompt` (planned by Rust from `instructions`), `user_prompt` (the prompt argument), `model`, `tools`,",
+        " * `workflows`, `subagents`, `speculative_draft_model`, `skill_catalog_handle` (`skill_catalog`), `context_handle` (`context`),",
+        " * `host_persistence` (`persistence`), and `host_subagents` and `registered_tools` (from `subagents` and `tools`).",
+        " * An omitted option is not sent: Rust applies its default.",
+        " */",
+        "export interface AgentOptions",
+        "  extends Omit<",
+        "    { [K in keyof ops.AgentRunRequest as string extends K ? never : K]: ops.AgentRunRequest[K] },",
+        "    | \"agent_name\"",
+        "    | \"system_prompt\"",
+        "    | \"user_prompt\"",
+        "    | \"model\"",
+        "    | \"tools\"",
+        "    | \"workflows\"",
+        "    | \"subagents\"",
+        "    | \"speculative_draft_model\"",
+        "    | \"skill_catalog_handle\"",
+        "    | \"context_handle\"",
+        "    | \"host_persistence\"",
+        "    | \"host_subagents\"",
+        "    | \"registered_tools\"",
+        "  > {",
+        "  name?: string;",
+        "  /** Attach Rust-backed context and mount its shared Blackboard tools. */",
+        "  context?: ContextStore;",
+        "  /** Draft model of one speculative read-only tool prefetch: Rust's model configuration, or a HostModelProvider (its",
+        "   * `generate` serves the draft model's calls, Rust's `__ish_draft_model` host handler). */",
+        "  speculative_draft_model?: ModelOptions | ops.ModelConfig | HostModelProvider;",
+        "  model?: string | ModelOptions | ops.ModelConfig | ModelCascade | HostModelProvider;",
+        "  tools?: ToolDefinition[];",
+        "  /** Agent-callable workflows: host tool definitions sent in wire `workflows` (never in `tools`); Rust plans them after",
+        "   * the tools and reports each call's lifecycle events with entity_type `workflow`. */",
+        "  workflows?: ToolDefinition[];",
+        "  /** Rust skill catalog whose activation state gates tools marked with requires_skill. */",
+        "  skill_catalog?: SkillCatalog;",
+        "  subagents?: Array<SubagentDefinition | HostSubagent>;",
+        "  /** Shared Rust lifecycle hook. Awaitable for lifecycle events; model_chunk is a non-blocking notification. Return a replacement context to apply mutations. */",
+        "  lifecycle?: (",
+        "    request: LifecycleRequest,",
+        "  ) => LifecycleContext | void | Promise<LifecycleContext | void>;",
+        "  /** Host policy callback of the run (every form; a blocking run rejects a pending promise); decision and sanitization",
+        "   * results are normalized in Rust. */",
+        "  policy_engine?: DataPlanePolicyEngine;",
+        "  /** Host persistence object: Rust calls the hooks it implements (traces, spans, session history). Not with persistence_handle. */",
+        "  persistence?: HostPersistence;",
+        "}"
+      ]
+    },
+    {
+      "decl": "AgentRunInput",
+      "exported": true,
+      "text": [
+        "",
+        "",
+        "/**",
+        " * A client-level agent.run request (every IshClient agent call): Rust's request JSON (ops.AgentRunRequest), except",
+        " * that a `tools` or `workflows` entry may be a host ToolDefinition (its `execute` serves the calls; the name is added to",
+        " * `registered_tools`), a `subagents` entry a HostSubagent, `model` and `speculative_draft_model` a HostModelProvider",
+        " * (its `generate` serves the calls; a model's `options` are sent as `model`), and `lifecycle`, `policy_engine` and",
+        " * `persistence` the run's host hooks, as the Agent options of the same names. Every other field is sent unchanged.",
+        " */",
+        "export type AgentRunInput = JsonObject | AgentRequestFields;",
+        "",
+        "/** The fields of an AgentRequest (see AgentRunInput). */",
+        "export interface AgentRequestFields {",
+        "  [field: string]: unknown;",
+        "  tools?: Array<ToolDefinition | JsonObject>;",
+        "  workflows?: Array<ToolDefinition | JsonObject>;",
+        "  subagents?: Array<SubagentDefinition | HostSubagent>;",
+        "  model?: HostModelProvider | JsonValue;",
+        "  speculative_draft_model?: HostModelProvider | JsonValue;",
+        "  lifecycle?: AgentOptions[\"lifecycle\"];",
+        "  policy_engine?: DataPlanePolicyEngine;",
+        "  persistence?: HostPersistence;",
+        "}",
+        "",
+        "/** An agent.run request for the client's agent calls: Rust's request fields and host objects (AgentRunInput), with the",
+        " * registration methods of Agent. */",
+        "export class AgentRequest implements AgentRequestFields {",
+        "  [field: string]: unknown;",
+        "  declare tools?: Array<ToolDefinition | JsonObject>;",
+        "  declare workflows?: Array<ToolDefinition | JsonObject>;",
+        "  declare subagents?: Array<SubagentDefinition | HostSubagent>;",
+        "",
+        "  constructor(fields: AgentRunInput = {}) {",
+        "    Object.assign(this, fields);",
+        "  }",
+        "",
+        "  /** Adds one host tool (or a Rust tool descriptor) to `tools`. */",
+        "  addTool(tool: ToolDefinition | JsonObject): this {",
+        "    return this.addTools([tool]);",
+        "  }",
+        "",
+        "  /** Adds host tools (or Rust tool descriptors) to `tools`. */",
+        "  addTools(tools: Array<ToolDefinition | JsonObject>): this {",
+        "    this.tools = [...(this.tools ?? []), ...tools];",
+        "    return this;",
+        "  }",
+        "",
+        "  /** Adds one agent-callable workflow to `workflows`. */",
+        "  addWorkflow(workflow: ToolDefinition | JsonObject): this {",
+        "    return this.addWorkflows([workflow]);",
+        "  }",
+        "",
+        "  /** Adds agent-callable workflows to `workflows`. */",
+        "  addWorkflows(workflows: Array<ToolDefinition | JsonObject>): this {",
+        "    this.workflows = [...(this.workflows ?? []), ...workflows];",
+        "    return this;",
+        "  }",
+        "",
+        "  /** Adds one subagent (a portable definition or a HostSubagent) to `subagents`. */",
+        "  addSubagent(subagent: SubagentDefinition | HostSubagent): this {",
+        "    return this.addSubagents([subagent]);",
+        "  }",
+        "",
+        "  /** Adds subagents (portable definitions or HostSubagents) to `subagents`. */",
+        "  addSubagents(subagents: Array<SubagentDefinition | HostSubagent>): this {",
+        "    this.subagents = [...(this.subagents ?? []), ...subagents];",
+        "    return this;",
+        "  }",
+        "}"
+      ]
+    },
+    {
+      "decl": "HostPersistence",
+      "exported": true,
+      "text": [
+        "",
+        "",
+        "/**",
+        " * Fields of one host persistence hook call, as Rust sends them (snake_case wire names; times are seconds since the",
+        " * Unix epoch). start_trace: trace_id, agent_name, input_prompt, start_time. get_session_history: session_id.",
+        " * log_span: trace_id, span_id, parent_span_id, entity_type, entity_name, input_payload, output_payload.",
+        " * end_trace: trace_id, end_time, duration_ms and output_response, or error and status \"cancelled\".",
+        " * save_session_message: session_id, role, content, tool_calls, tool_call_id, name.",
+        " */",
+        "export type HostPersistenceFields = JsonObject;",
+        "",
+        "/**",
+        " * A host persistence object (AgentOptions.persistence). Implement any subset of the hooks; Rust decides when each",
+        " * runs, the span ids, the ordering and which failures are fatal. Each hook receives one fields object. An object that",
+        " * implements none of them is refused by Rust (invalid_argument), as in every SDK.",
+        " */",
+        "export interface HostPersistence {",
+        "  startTrace?(fields: HostPersistenceFields): unknown;",
+        "  /** The prior messages of the session (or null): the run continues them before the request's history. */",
+        "  getSessionHistory?(fields: HostPersistenceFields): JsonObject[] | null | Promise<JsonObject[] | null>;",
+        "  logSpan?(fields: HostPersistenceFields): unknown;",
+        "  endTrace?(fields: HostPersistenceFields): unknown;",
+        "  saveSessionMessage?(fields: HostPersistenceFields): unknown;",
+        "}",
+        ""
+      ]
+    },
+    {
+      "decl": "LifecycleRequest",
+      "exported": true,
+      "text": [
+        "",
+        "",
+        "export interface LifecycleRequest {",
+        "  event:",
+        "    | \"before_model\"",
+        "    | \"after_model\"",
+        "    | \"model_error\"",
+        "    | \"model_chunk\"",
+        "    | \"before_tool\"",
+        "    | \"after_tool\"",
+        "    | \"tool_error\";",
+        "  context: LifecycleContext;",
+        "  chunk?: string | null;",
+        "}"
+      ]
+    },
+    {
+      "decl": "LifecycleObserver",
+      "exported": true,
+      "text": [
+        "",
+        "",
+        "export type LifecycleObserver = {",
+        "  kind: \"metrics\" | \"otel_exporter\";",
+        "  handle: string;",
+        "  events?: LifecycleRequest[\"event\"][];",
+        "  entity_types?: LifecycleContext[\"entity_type\"][];",
+        "};"
+      ]
+    },
+    {
+      "decl": "LifecycleContext",
+      "exported": true,
+      "text": [
+        "",
+        "",
+        "export interface LifecycleContext {",
+        "  trace_id: string;",
+        "  entity_type: \"agent\" | \"model\" | \"tool\" | \"subagent\" | \"workflow\";",
+        "  entity_name: string;",
+        "  span_id: string;",
+        "  parent_span_id?: string | null;",
+        "  input_payload?: JsonValue | null;",
+        "  output_payload?: JsonValue | null;",
+        "  error?: string | null;",
+        "  started_at_unix_ms: number;",
+        "  ended_at_unix_ms?: number | null;",
+        "  duration_ms?: number | null;",
+        "  metadata: JsonValue;",
+        "}"
+      ]
+    },
+    {
+      "decl": "AgentResult",
+      "exported": true,
+      "text": [
+        "",
+        "",
+        "export interface AgentResult extends JsonObject {",
+        "  trace_id: string;",
+        "  content: string;",
+        "  history: JsonValue[];",
+        "  tool_calls_count: number;",
+        "  duration_ms: number;",
+        "  total_tokens: number;",
+        "  prompt_tokens: number;",
+        "  completion_tokens: number;",
+        "  total_cost_usd: number;",
+        "  model_usages: JsonValue[];",
+        "}"
+      ]
+    },
+    {
+      "decl": "ApprovalRequestAction",
+      "exported": true,
+      "text": [
+        "",
+        "",
+        "export interface ApprovalRequestAction extends JsonObject {",
+        "  id: string;",
+        "  name: string;",
+        "  arguments: JsonObject;",
+        "}"
+      ]
+    },
+    {
+      "decl": "SideEffectCapabilityTier",
+      "exported": true,
+      "text": [
+        "",
+        "",
+        "export type SideEffectCapabilityTier =",
+        "  | \"StableIdempotency\"",
+        "  | \"StatusLookup\"",
+        "  | \"Neither\";"
+      ]
+    },
+    {
+      "function": "parseEnvelope",
+      "exported": false,
+      "text": [
+        "",
+        "",
+        "/** The envelope's data; its error is thrown as an IshError with `code` and `details`. */",
+        "function parseEnvelope<T>(json: string): T {",
+        "  return envelope(json) as T;",
+        "}"
+      ]
+    },
+    {
+      "class": "IshClient",
+      "head": [
+        "",
+        "",
+        "/** Synchronous Rust operation wrapper; C ABI streaming helpers block the caller. */",
+        "export class IshClient {"
+      ],
+      "members": [
+        {
+          "text": [
+            "",
+            "  private readonly versionNative: () => number;"
+          ]
+        },
+        {
+          "text": [
+            "",
+            "",
+            "  constructor(options: NativeOptions = {}) {",
+            "    loadKernel(options.libraryPath);",
+            "    this.versionNative = () => loadNativeAgentAddon().abiVersion();",
+            "  }"
+          ]
+        },
+        {
+          "text": [
+            "",
+            "",
+            "  get abiVersion(): { major: number; minor: number } {",
+            "    const encoded = this.versionNative() as number;",
+            "    return { major: encoded >>> 16, minor: encoded & 0xffff };",
+            "  }"
+          ]
+        },
+        {
+          "text": [
+            "",
+            "",
+            "  /** Invoke any operation listed by Op.AbiSchema / the C ABI operation inventory. */",
+            "  invoke<T = JsonValue>(operation: string, payload: StorageJsonObject = {}): T {",
+            "    const handle = payload.handle ?? payload.persistence_handle;",
+            "    if (typeof handle === \"string\") {",
+            "      const callback = storageCallbacks.get(this)?.get(handle) ?? foreignStorage(handle);",
+            "      if (callback) return invokeWithStorageCallback<T>(operation, payload, handle, callback);",
+            "    }",
+            "    const raw = loadNativeAgentAddon().invokeJson(",
+            "      operation,",
+            "      stringifyStorageJson(payload),",
+            "    );",
+            "    return parseEnvelope<T>(raw);",
+            "  }"
+          ]
+        },
+        {
+          "text": [
+            "",
+            "",
+            "  /** Read the Rust ABI schema catalog, optionally for one operation. */",
+            "  schema<T = JsonObject>(operation?: string): T {",
+            "    return this.invoke<T>(",
+            "      Op.AbiSchema,",
+            "      operation === undefined ? {} : { operation },",
+            "    );",
+            "  }"
+          ]
+        },
+        {
+          "lead": [
+            "",
+            "",
+            "  /** Validate an operation payload against its Rust-published schema. */",
+            "  validate(operation: string, payload: JsonValue): AbiValidation {"
+          ],
+          "indent": 2,
+          "kind": "return",
+          "via": "this.invoke",
+          "T": "AbiValidation",
+          "op": "AbiValidate",
+          "payload": [
+            [
+              "operation",
+              "operation"
+            ],
+            [
+              "payload",
+              "payload"
+            ]
+          ],
+          "ret": "$"
+        },
+        {
+          "text": [
+            "",
+            "",
+            "  /** Create a native cancellation token: pass it to a blocking call (run, stream, streamTo, ...) and cancel it from",
+            "   * another thread. Keep it alive until the call returns. */",
+            "  createCancellationToken(): bigint {",
+            "    return loadNativeAgentAddon().createCancellationToken();",
+            "  }"
+          ]
+        },
+        {
+          "text": [
+            "",
+            "",
+            "  /** Request cancellation from another Node worker/thread while a blocking call holding `token` runs. */",
+            "  cancel(token: bigint): void {",
+            "    loadNativeAgentAddon().cancelCancellationToken(token);",
+            "  }"
+          ]
+        },
+        {
+          "text": [
+            "",
+            "",
+            "  /** Release a token after all calls and cancellations using it have returned. */",
+            "  freeCancellationToken(token: bigint): void {",
+            "    loadNativeAgentAddon().freeCancellationToken(token);",
+            "  }"
+          ]
+        },
+        {
+          "text": [
+            "",
+            "",
+            "  /** One client-level agent call: `request` is Rust's agent.run request (an AgentRequest or its plain fields), whose host",
+            "   * tools, workflows, subagents, model, draft model, persistence and lifecycle are served by this SDK; `policy` overrides",
+            "   * its policy_engine. */",
+            "  private agentCall(request: AgentRunInput, policy?: DataPlanePolicyEngine): AgentCall {",
+            "    const { lifecycle, policy_engine: engine } = request as Pick<AgentOptions, \"lifecycle\" | \"policy_engine\">;",
+            "    return new AgentCall(() => hostedRequest(request), { lifecycle, policy_engine: policy ?? engine });",
+            "  }"
+          ]
+        },
+        {
+          "text": [
+            "",
+            "",
+            "  /** One agent.run, blocking: its host callbacks run on this thread (a callback returning a promise ends the run with",
+            "   * AsyncHandlerInSyncCallError). `token` (createCancellationToken) cancels it from another thread. */",
+            "  run(request: AgentRunInput, token?: bigint): AgentResult {",
+            "    return this.agentCall(request).run(token);",
+            "  }"
+          ]
+        },
+        {
+          "text": [
+            "",
+            "",
+            "  /** The same run as `run`, asynchronous: host callbacks run on the event loop and may return promises; `signal` cancels it. */",
+            "  runAsync(request: AgentRunInput, signal?: AbortSignal): Promise<JsonObject> {",
+            "    return this.agentCall(request).runAsync(signal);",
+            "  }"
+          ]
+        },
+        {
+          "text": [
+            "",
+            "",
+            "  /** The run's events, blocking: an iterable over Rust's pull stream (the run starts at the first iteration; leaving it",
+            "   * early closes the stream). `token` cancels it. */",
+            "  stream(request: AgentRunInput, token?: bigint): Iterable<StreamEvent> {",
+            "    return this.agentCall(request).stream(token);",
+            "  }"
+          ]
+        },
+        {
+          "text": [
+            "",
+            "",
+            "  /** The run's events as an async iterable over Rust's pull stream; `signal` cancels it, and so does leaving early. */",
+            "  streamAsync(request: AgentRunInput, signal?: AbortSignal): AsyncIterable<StreamEvent> {",
+            "    return this.agentCall(request).streamAsync(signal);",
+            "  }"
+          ]
+        },
+        {
+          "text": [
+            "",
+            "",
+            "  /** The run's events pushed to onEvent, blocking; returns the run's result. A failing onEvent stops the run: its error is",
+            "   * the cause of the run's StreamHandlerFailedError. `token` cancels it. */",
+            "  streamTo(request: AgentRunInput, onEvent: (event: StreamEvent) => void, token?: bigint): JsonObject {",
+            "    return this.agentCall(request).streamTo(onEvent, token);",
+            "  }"
+          ]
+        },
+        {
+          "text": [
+            "",
+            "",
+            "  /** The run's events pushed to onEvent, asynchronously (host callbacks may return promises); resolves with the result. */",
+            "  streamToAsync(request: AgentRunInput, onEvent: (event: StreamEvent) => void, signal?: AbortSignal): Promise<JsonObject> {",
+            "    return this.agentCall(request).streamToAsync(onEvent, signal);",
+            "  }"
+          ]
+        },
+        {
+          "text": [
+            "",
+            "",
+            "  /** `stream` as Rust's Server-Sent Events frames (server.stream_record), blocking. */",
+            "  streamSse(request: AgentRunInput, token?: bigint): Iterable<string> {",
+            "    return this.agentCall(request).streamSse(token);",
+            "  }"
+          ]
+        },
+        {
+          "text": [
+            "",
+            "",
+            "  /** `streamAsync` as Rust's Server-Sent Events frames. */",
+            "  streamSseAsync(request: AgentRunInput, signal?: AbortSignal): AsyncIterable<string> {",
+            "    return this.agentCall(request).streamSseAsync(signal);",
+            "  }"
+          ]
+        },
+        {
+          "text": [
+            "",
+            "",
+            "  /** `streamTo` with each event as its Server-Sent Events frame. */",
+            "  streamSseTo(request: AgentRunInput, onFrame: (frame: string) => void, token?: bigint): JsonObject {",
+            "    return this.agentCall(request).streamSseTo(onFrame, token);",
+            "  }"
+          ]
+        },
+        {
+          "text": [
+            "",
+            "",
+            "  /** `streamToAsync` with each event as its Server-Sent Events frame. */",
+            "  streamSseToAsync(request: AgentRunInput, onFrame: (frame: string) => void, signal?: AbortSignal): Promise<JsonObject> {",
+            "    return this.agentCall(request).streamSseToAsync(onFrame, signal);",
+            "  }"
+          ]
+        },
+        {
+          "text": [
+            "",
+            "",
+            "  /** `run` with a host policy callback (Rust's policy requests; Rust validates and applies its decisions). A policy",
+            "   * returning a promise ends this blocking run with AsyncHandlerInSyncCallError; callback errors fail closed. */",
+            "  runWithPolicy(request: AgentRunInput, policy: DataPlanePolicyEngine, token?: bigint): JsonObject {",
+            "    return this.agentCall(request, policy).run(token);",
+            "  }"
+          ]
+        },
+        {
+          "text": [
+            "",
+            "",
+            "  /** `runAsync` with a host policy callback, which may answer asynchronously. */",
+            "  runWithPolicyAsync(request: AgentRunInput, policy: DataPlanePolicyEngine, signal?: AbortSignal): Promise<JsonObject> {",
+            "    return this.agentCall(request, policy).runAsync(signal);",
+            "  }"
+          ]
+        },
+        {
+          "text": [
+            "",
+            "",
+            "  /** `streamTo` with a host policy callback. */",
+            "  streamWithPolicy(request: AgentRunInput, onEvent: (event: StreamEvent) => void, policy: DataPlanePolicyEngine,",
+            "    token?: bigint): JsonObject {",
+            "    return this.agentCall(request, policy).streamTo(onEvent, token);",
+            "  }"
+          ]
+        },
+        {
+          "text": [
+            "",
+            "",
+            "  /** `streamToAsync` with a host policy callback, which may answer asynchronously. */",
+            "  streamWithPolicyAsync(request: AgentRunInput, onEvent: (event: StreamEvent) => void, policy: DataPlanePolicyEngine,",
+            "    signal?: AbortSignal): Promise<JsonObject> {",
+            "    return this.agentCall(request, policy).streamToAsync(onEvent, signal);",
+            "  }"
+          ]
+        },
+        {
+          "text": [
+            "",
+            "",
+            "  /** libish_core stays loaded for the life of the process (its handles and Rust threads outlive a client). */",
+            "  close(): void {}"
+          ]
+        }
+      ],
+      "tail": [
+        "",
+        "}"
+      ]
+    },
+    {
+      "decl": "invokeWithStorageCallback",
+      "exported": false,
+      "text": [
+        "",
+        "",
+        "/** ish_ffi_call whose storage-connector requests for storageHandle are answered by callback (IshClient.invoke routes a registered handle here). */",
+        "function invokeWithStorageCallback<T = JsonValue>(operation: string, payload: StorageJsonObject,",
+        "  storageHandle: string, callback: (requestJson: string) => string): T {",
+        "  const raw = loadNativeAgentAddon().invokeJsonWithStorageCallback(",
+        "    operation, stringifyStorageJson(payload), storageHandle, callback,",
+        "  );",
+        "  return parseEnvelope<T>(raw);",
+        "}"
+      ]
+    },
+    {
+      "decl": "storageCallbacks",
+      "exported": false,
+      "text": [
+        "",
+        "",
+        "const storageCallbacks = new WeakMap<IshClient, Map<string, (requestJson: string) => string>>();",
+        "",
+        "/** The storage callback of a blocking call on connector `handle` made outside its PersistenceStore while this thread's",
+        " * event loop serves the connector: it cannot be served on this blocked thread, so every request fails with Rust's",
+        " * BlockingCallInAsyncContextError (call \"StorageConnector\"). None for any other handle. */",
+        "function foreignStorage(handle: string): ((requestJson: string) => string) | undefined {",
+        "  return loadKernel().serves(handle)",
+        "    ? () => invokeRustOperation<string>(Op.HostBlockingCallInAsyncContext, { call: \"StorageConnector\" }) : undefined;",
+        "}",
+        "",
+        "/** The host storage connector `handle` names, if it is one of this client's: its handle and handler, for a blocking call",
+        " * that serves it on the calling thread (its connector requests reach that thread, not the event loop). */",
+        "function connectorRoute(client: IshClient, handle: unknown): Handlers | undefined {",
+        "  const storage = storageCallbacks.get(client)?.get(handle as string);",
+        "  return storage && { handle: handle as string, storage };",
+        "}"
+      ]
+    },
+    {
+      "function": "registerStorageCallback",
+      "exported": false,
+      "text": [
+        "",
+        "",
+        "function registerStorageCallback(client: IshClient, handle: string, callback: (requestJson: string) => string): void {",
+        "  let callbacks = storageCallbacks.get(client);",
+        "  if (!callbacks) { callbacks = new Map(); storageCallbacks.set(client, callbacks); }",
+        "  callbacks.set(handle, callback);",
+        "}"
+      ]
+    },
+    {
+      "function": "unregisterStorageCallback",
+      "exported": false,
+      "text": [
+        "",
+        "",
+        "function unregisterStorageCallback(client: IshClient, handle: string): void {",
+        "  const callbacks = storageCallbacks.get(client);",
+        "  callbacks?.delete(handle);",
+        "  if (callbacks?.size === 0) storageCallbacks.delete(client);",
+        "}"
+      ]
+    }
+  ]
+}

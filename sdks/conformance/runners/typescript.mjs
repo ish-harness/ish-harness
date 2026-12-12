@@ -1,7 +1,15 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { connect } from "node:net";
 import { join } from "node:path";
-import { ACPServer, A2ARouter, AGUIEvent, Agent, AgentsMdMemory, BlobTable, BM25Index, BoundedMailbox, captureEnvironmentFingerprint, ContextOffloader, ContextStore, DataPlanePolicy, DecisionsClient, DurableWorkflow, EvaluationClient, EventBus, HostSubagent, HttpServerPolicy, IshClient, LwwScratchpad, McpServer, McpTransportClient, MemoryStore, Metrics, MetricsInterceptor, ModelCascade, ObjectTable, OTelGenAIInterceptor, OTelInterceptor, PermissionsManager, PersistenceStore, RunnerCheckpointStore, Plan, PromptAssembler, Sandbox, SecretMasker, SecurityClient, SkillCatalog, verifyEnvironmentIntegrity, fetchPage, markPromptCacheable, webAgentTools } from "../../typescript/dist/index.js";
+import { Readable, Writable } from "node:stream";
+import { ACPServer, A2ARouter, AGUIEvent, Agent, AgentRequest, AgentsMdMemory, BlobTable, BM25Index, BoundedMailbox, captureEnvironmentFingerprint, ContextOffloader, ContextStore, DataPlanePolicy, DecisionsClient, DurableWorkflow, EvaluationClient, EventBus, HostSubagent, HttpServerPolicy, IshClient, Scratchpad, McpClient, McpServer, McpToolSet, MemoryStore, MetricsInterceptor, ModelCascade, ModelProviders, ObjectTable, OTelInterceptor, PermissionsManager, PersistenceStore, RunnerCheckpointStore, Plan, PromptAssembler, Sandbox, SecretMasker, SecurityClient, SkillCatalog, verifyEnvironmentIntegrity, WebTools, markPromptCacheable, ApprovalRequiredError, openStorageConnector, openWorkflowAdapter, ApprovalResumeSession, ToolDefinitions } from "../../typescript/dist/index.js";
+import { AgentHttpServer, AGUIStream, AsyncJobStore, CodeEvaluator, ContextCompactor, CycleDetector, DurableMailbox, GuardrailChecker, SubagentSupport, TransactionalSideEffect, WorkflowGraphBuilder, delegationFromContext, withDelegation } from "../../typescript/dist/index.js";
+// The bytes every runner serves through McpServer's stdio loop (cases.json mcp_acp_a2a_agui_portable_adapters):
+// CRLF framing, a blank line, a malformed line, a notification and a final line without a newline.
+const PROTOCOL_STDIO_INPUT = '{"jsonrpc":"2.0","id":1,"method":"ping"}\r\n\n{bad\n{"jsonrpc":"2.0","method":"notifications/initialized"}\n{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"dup","arguments":{}}}';
+// Rust's JSON is parsed exactly (integers beyond 2^53 are bigint), so the report is written with the SDK's exact writer.
+import { stringifyJson } from "../../typescript/dist/glue/storage.js";
 
 const testCase = JSON.parse(process.env.ISH_CONFORMANCE_CASE_FILE
   ? readFileSync(process.env.ISH_CONFORMANCE_CASE_FILE, "utf8")
@@ -11,6 +19,8 @@ const canonicalJson = (value) => Array.isArray(value)
   : value && typeof value === "object"
     ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalJson(value[key])]))
     : value;
+// The catalogue type of an SDK error object: its class name without the Error suffix ("IshError" for the base class).
+const errorType = (error) => (error?.constructor?.name === "IshError" ? "IshError" : String(error?.constructor?.name ?? "Error").replace(/Error$/, ""));
 function createConformanceStorageConnector() {
   const rows = new Map();
   return {
@@ -41,6 +51,8 @@ function createConformanceStorageConnector() {
 }
 const events = [];
 const toolArguments = [];
+const toolErrors = [];
+let raisedError = null;
 let toolMetadataActive = 0;
 let toolMetadataMaxActive = 0;
 const toolMetadataArguments = [];
@@ -70,7 +82,12 @@ if (["observation_tombstone", "nano_preset"].includes(testCase.kind)) {
     { role: "tool", name: "heavy_query", content: `latest-result:${"y".repeat(120)}` },
   ];
 }
-const model = testCase.kind === "host_model_callback"
+const model = testCase.kind === "model_providers_facade"
+  // The run's model is what ModelProviders builds, passed to the agent unchanged.
+  ? new ModelProviders(new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY })).openaiChat({
+    model: "gpt-4.1", baseUrl: process.env.ISH_CONFORMANCE_MOCK_URL, apiKey: "conformance-test-key", temperature: testCase.temperature,
+  })
+  : testCase.kind === "host_model_callback"
   ? {
     options: { temperature: 0.25 },
     async generate(request) {
@@ -98,34 +115,34 @@ const model = testCase.kind === "host_model_callback"
     api_key: "conformance-test-key",
   };
 if (testCase.kind !== "model_decisions_api" && !testCase.providers && testCase.retry_attempts !== undefined && testCase.retry_attempts !== null) model.retry_attempts = testCase.retry_attempts;
-if (!testCase.providers && testCase.temperature !== null) model.temperature = testCase.temperature;
+if (!testCase.providers && testCase.temperature !== null && testCase.kind !== "model_providers_facade") model.temperature = testCase.temperature;
 let sharedContext = null;
 if (["portable_subagent_nested", "portable_subagent_depth", "context_result_publication"].includes(testCase.kind)) {
-  const contextClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
+  const contextClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
   sharedContext = new ContextStore(contextClient);
-  for (const [key, value] of Object.entries(testCase.initial_source_data ?? {})) sharedContext.set(key, value);
+  for (const [key, value] of Object.entries(testCase.initial_source_data ?? {})) sharedContext.set({ key, value });
 }
 const traceStoreClient = testCase.kind === "agent_trace_context"
-  ? new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY }) : null;
+  ? new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY }) : null;
 const agentTraceConnector = testCase.storage_connector_test ? createConformanceStorageConnector() : null;
 const agentTraceStore = traceStoreClient
   ? agentTraceConnector
-    ? PersistenceStore.fromConnector(traceStoreClient, agentTraceConnector, { mode: "Memory" })
+    ? openStorageConnector(traceStoreClient, agentTraceConnector, { mode: "Memory" })
     : new PersistenceStore(traceStoreClient, { mode: "Memory" })
   : null;
 const checkpointStoreClient = ["agent_checkpoint", "agent_checkpoint_stream"].includes(testCase.kind) || testCase.agent_checkpoint_reconcile
-  ? new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY }) : null;
+  ? new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY }) : null;
 const checkpointStoreRoot = checkpointStoreClient ? mkdtempSync(join(tmpdir(), "ish-conformance-checkpoint-store-")) : null;
 const agentCheckpointStore = checkpointStoreClient
   ? new RunnerCheckpointStore(checkpointStoreClient, join(checkpointStoreRoot, "runner-checkpoint.sqlite"))
   : null;
 
 const planningClient = testCase.kind === "plan_agent_tool"
-  ? new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY })
+  ? new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY })
   : null;
 const planningPlan = planningClient ? new Plan(planningClient) : null;
 const portableMemoryClient = testCase.memory_store
-  ? new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY })
+  ? new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY })
   : null;
 const durableMemoryRoot = testCase.durable_memory ? mkdtempSync(join(tmpdir(), "ish-conformance-memory-db-")) : null;
 const durableMemoryPersistence = testCase.durable_memory && portableMemoryClient
@@ -134,30 +151,40 @@ const durableMemoryPersistence = testCase.durable_memory && portableMemoryClient
 let protocolResults = null;
 let protocolEventProbes = null;
 if (testCase.protocol_adapters) {
-  const protocolClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
-  const mcp = new McpServer(protocolClient, { name: "conformance", version: "1.0.0", tools: [{
+  const protocolClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
+  const mcp = new McpServer(protocolClient, "conformance", "1.0.0");
+  mcp.addTool({
     name: "increment", description: "Increment a value",
     inputSchema: { type: "object", properties: { value: { type: "integer" } }, required: ["value"] },
-    handler: ({ value }) => `incremented:${value + 1}`,
-  }] });
-  const listed = await mcp.handleRequest({ jsonrpc: "2.0", id: 1, method: "tools/list" });
-  const toolCall = await mcp.handleRequest({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "increment", arguments: { value: 4 } } });
+  }, ({ value }) => `incremented:${value + 1}`);
+  const listed = await mcp.handleRequestAsync({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+  const toolCall = await mcp.handleRequestAsync({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "increment", arguments: { value: 4 } } });
+  const duplicate = new McpServer(protocolClient);
+  duplicate.addTool({ name: "dup", description: "first", inputSchema: { type: "object" } }, () => "first");
+  duplicate.addTool({ name: "dup", description: "second", inputSchema: { type: "object" } }, () => "second");
+  const duplicateList = await duplicate.handleRequestAsync({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+  const duplicateCall = await duplicate.handleRequestAsync({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "dup", arguments: {} } });
+  const stdioChunks = [];
+  const stdioHandled = await duplicate.serveStdioAsync(
+    Readable.from([Buffer.from(PROTOCOL_STDIO_INPUT)]),
+    new Writable({ write(chunk, _encoding, done) { stdioChunks.push(Buffer.from(chunk)); done(); } }),
+  );
   const router = new A2ARouter(protocolClient);
   router.registerEndpoint("worker", (message) => `received: ${message.payload.task}`);
-  const a2aAnswer = await router.send(router.createMessage("client", "worker", "delegate", { task: "review" }));
-  const unknownRoute = await router.send(router.createMessage("client", "missing", "delegate", { task: "review" }));
-  const a2aUnknownRecipientRejected = unknownRoute?.status === "unknown_recipient" && router.history().length === 1;
+  const a2aSend = await router.requestAsync("client", "worker", "delegate", { task: "review" });
+  const unknownRoute = await router.requestAsync("client", "missing", "delegate", { task: "review" });
+  const a2aUnknownRecipientRejected = unknownRoute.status === "unknown_recipient" && router.history().length === 1;
   const limitedRouter = new A2ARouter(protocolClient, { maxMessages: 1 });
   limitedRouter.registerEndpoint("worker", () => "accepted");
-  await limitedRouter.send(limitedRouter.createMessage("client", "worker", "delegate", { task: "first" }));
-  await limitedRouter.send(limitedRouter.createMessage("client", "worker", "delegate", { task: "second" }));
+  await limitedRouter.requestAsync("client", "worker", "delegate", { task: "first" });
+  await limitedRouter.requestAsync("client", "worker", "delegate", { task: "second" });
   const limitedHistory = limitedRouter.history();
   const a2aSingleCapacityOverrideEnforced = limitedHistory.length === 1 && limitedHistory[0].payload.task === "second";
   const acp = new ACPServer(protocolClient, async (prompt) => `handled: ${prompt}`);
-  await acp.handleMessage('{"jsonrpc":"2.0","id":3,"method":"initialize"}');
-  const created = await acp.handleMessage('{"jsonrpc":"2.0","id":4,"method":"session/create"}');
+  await acp.handleRpcAsync('{"jsonrpc":"2.0","id":3,"method":"initialize"}');
+  const created = await acp.handleRpcAsync('{"jsonrpc":"2.0","id":4,"method":"session/create"}');
   const sessionId = created.result.sessionId;
-  const prompted = await acp.handleMessage(JSON.stringify({ jsonrpc: "2.0", id: 5, method: "session/prompt", params: { sessionId, prompt: "check build" } }));
+  const prompted = await acp.handleRpcAsync(JSON.stringify({ jsonrpc: "2.0", id: 5, method: "session/prompt", params: { sessionId, prompt: "check build" } }));
   const toolError = protocolClient.invoke("mcp.server.complete_tool", {
     id: 3,
     tool_error: { kind: "execution", message: "fixture failed" },
@@ -173,20 +200,30 @@ if (testCase.protocol_adapters) {
     mcp_tool_names: listed.result.tools.map((item) => item.name),
     mcp_tool_result: toolCall.result.content[0].text,
     mcp_tool_error: toolError.result.content[0].text,
-    a2a_answer: a2aAnswer,
+    a2a_answer: a2aSend.result,
+    a2a_send_response: a2aSend,
     a2a_history_count: router.history().length,
     a2a_unknown_recipient_rejected: a2aUnknownRecipientRejected,
     a2a_single_capacity_override_enforced: a2aSingleCapacityOverrideEnforced,
     acp_answer: prompted.result.response,
+    acp_turn_result: { keys: Object.keys(prompted.result).sort(), session_id_echoed: prompted.result.sessionId === sessionId },
+    mcp_duplicate_tools: {
+      listed: duplicateList.result.tools.map((item) => item.description),
+      called: duplicateCall.result.content[0].text,
+    },
+    mcp_stdio: {
+      handled: stdioHandled,
+      responses: Buffer.concat(stdioChunks).toString("utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)),
+    },
     acp_status: acp.sessionStatus(sessionId),
     agui_events: aguiEvents,
   };
   const transportCommand = JSON.parse(process.env.ISH_CONFORMANCE_MCP_SERVER_COMMAND);
-  const transportClient = McpTransportClient.stdio(protocolClient, transportCommand, { timeout: 5 });
-  const genericRequest = transportClient.request("ping");
+  const transportClient = new McpClient(protocolClient, { command: transportCommand, timeout: 5 });
+  const genericRequest = transportClient.request({ method: "ping" });
   const transportTools = transportClient.listTools();
-  const transportResult = transportClient.callTool("echo", { value: 7 });
-  transportClient.notify("notifications/progress", { token: "step-1" });
+  const transportResult = transportClient.callTool({ name: "echo", arguments: { value: 7 } });
+  transportClient.notify({ method: "notifications/progress", params: { token: "step-1" } });
   const notificationPath = process.env.ISH_CONFORMANCE_MCP_NOTIFY_MARKER;
   for (let attempt = 0; attempt < 100 && !existsSync(notificationPath); attempt++)
     await new Promise((resolve) => setTimeout(resolve, 10));
@@ -204,20 +241,20 @@ if (testCase.protocol_adapters) {
     notification_received: notification,
     closed_operation_rejected: closedOperationRejected,
   };
-  const httpTransport = McpTransportClient.http(
-    protocolClient,
-    `${process.env.ISH_CONFORMANCE_MOCK_URL}/mcp`,
-    { headers: { "X-ISH-Conformance": "mcp-http" }, timeout: 5 },
-  );
-  const httpPong = httpTransport.request("ping");
+  const httpTransport = new McpClient(protocolClient, {
+    url: `${process.env.ISH_CONFORMANCE_MOCK_URL}/mcp`,
+    headers: { "X-ISH-Conformance": "mcp-http" },
+    timeout: 5,
+  });
+  const httpPong = httpTransport.request({ method: "ping" });
   const httpTools = httpTransport.listTools();
-  const httpToolResult = httpTransport.callTool("echo", { value: 9 });
-  httpTransport.notify("notifications/progress", { token: "http-step-1" });
-  const httpAfterNotify = httpTransport.request("ping");
+  const httpToolResult = httpTransport.callTool({ name: "echo", arguments: { value: 9 } });
+  httpTransport.notify({ method: "notifications/progress", params: { token: "http-step-1" } });
+  const httpAfterNotify = httpTransport.request({ method: "ping" });
   httpTransport.close();
   httpTransport.close();
   let httpClosedOperationRejected = false;
-  try { httpTransport.request("ping"); } catch { httpClosedOperationRejected = true; }
+  try { httpTransport.request({ method: "ping" }); } catch { httpClosedOperationRejected = true; }
   protocolResults.mcp_http_transport = {
     generic_request_pong: httpPong.pong === true,
     custom_header_forwarded: httpPong.customHeaderReceived === true,
@@ -229,10 +266,10 @@ if (testCase.protocol_adapters) {
   acp.close(); router.close(); limitedRouter.close(); protocolClient.close();
 }
 const skillClient = ["skill_tool_activation", "skill_tool_roundtrip", "skill_bundle_tool_activation"].includes(testCase.kind)
-  ? new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY })
+  ? new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY })
   : null;
 const skillCatalog = skillClient ? new SkillCatalog(skillClient) : null;
-if (skillCatalog) skillCatalog.register("incident-review", "Review incident evidence", "Use the timestamped source notes.");
+if (skillCatalog) skillCatalog.register({ name: "incident-review", description: "Review incident evidence", content: "Use the timestamped source notes." });
 const skillReferenceRoot = testCase.kind === "skill_tool_roundtrip"
   ? mkdtempSync(join(tmpdir(), "ish-conformance-agent-skill-")) : null;
 if (skillCatalog && skillReferenceRoot) {
@@ -241,28 +278,31 @@ if (skillCatalog && skillReferenceRoot) {
   mkdirSync(referenceDir, { recursive: true });
   writeFileSync(join(skillDir, "SKILL.md"), "---\nname: field-guide\ndescription: Read trace detail\n---\n# Field Guide\nUse trace ids.\n", "utf8");
   writeFileSync(join(referenceDir, "trace.md"), "trace-id: span-7\n", "utf8");
-  skillCatalog.addSearchPath(skillReferenceRoot);
+  skillCatalog.addSearchPath({ path: skillReferenceRoot });
 }
 const virtualizationClient = testCase.kind === "auto_virtualize_large_tool_output"
-  ? new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY })
+  ? new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY })
   : null;
 const virtualizationBlobTable = virtualizationClient ? new BlobTable(virtualizationClient) : null;
 const portableMemory = portableMemoryClient ? new MemoryStore(
-  portableMemoryClient, "team",
-  durableMemoryPersistence ? { persistence: durableMemoryPersistence, namespace: "conformance-memory-user-a" } : undefined,
+  portableMemoryClient,
+  { defaultScope: "team", ...(durableMemoryPersistence ? { namespace: "conformance-memory-user-a" } : {}) },
+  durableMemoryPersistence ?? undefined,
 ) : null;
 if (portableMemory) {
-  portableMemory.store("default-note", "Remember the shared API.");
-  portableMemory.store("invoice", "Quartz ledger invoice INV-42.", "project");
-  portableMemory.store("empty-scope-note", "A deliberate empty scope.", "");
+  portableMemory.store({ key: "default-note", content: "Remember the shared API." });
+  portableMemory.store({ key: "invoice", content: "Quartz ledger invoice INV-42.", scope: "project" });
+  portableMemory.store({ key: "empty-scope-note", content: "A deliberate empty scope.", scope: "" });
 }
 const configuredTools = [
-  ...(testCase.kind === "skill_bundle_tool_activation" ? [skillCatalog.bindTool({
+  ...(testCase.kind === "skill_bundle_tool_activation" ? [{
     name: "review_document",
     description: "Review a case document.",
     parameters: { type: "object", properties: { case_id: { type: "string" } }, required: ["case_id"] },
     execute: ({ case_id }) => { toolArguments.push(case_id); return "bundle-tool-result"; },
-  }, "incident-review")] : []),
+    requires_skill: "incident-review",
+    skill_catalog_handle: skillCatalog.handle,
+  }] : []),
   ...(testCase.kind === "host_model_callback" ? [{
     name: "lookup", description: "Look up a host model callback fixture.",
     parameters: { type: "object", properties: { key: { type: "string" } }, required: ["key"] },
@@ -331,6 +371,12 @@ const configuredTools = [
     unfold_strategy: "invalid",
     execute: ({ left, right }) => { toolArguments.push(`${left}/${right}`); return `pair:${left}/${right}`; },
   }] : []),
+  ...(testCase.kind === "tool_errors" ? [{
+    name: "failing_lookup",
+    description: "Look up a record; this one always fails.",
+    parameters: { type: "object", properties: { value: { type: "string" } }, required: ["value"] },
+    execute: ({ value }) => { toolArguments.push(value); toolErrors.push(new Error("conformance tool failure")); throw toolErrors.at(-1); },
+  }] : []),
   ...(testCase.kind === "tool_array_fanout" || testCase.kind === "tool_array_fanout_limit" ? [{
     name: "batch_lookup",
     description: "Look up each supplied record.",
@@ -370,7 +416,7 @@ if (testCase.kind === "duplicate_tool_names") {
   let duplicateAgent;
   try {
     duplicateAgent = new Agent();
-    await duplicateAgent.run("validate tool declarations", { model, tools: [
+    await duplicateAgent.runAsync("validate tool declarations", { model, tools: [
       { name: "duplicate_lookup", execute: ({ value }) => value },
       { name: "duplicate_lookup", execute: ({ value }) => value },
     ] });
@@ -379,8 +425,8 @@ if (testCase.kind === "duplicate_tool_names") {
   } finally {
     duplicateAgent?.close();
   }
-  const abi = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY }).invoke("abi.schema", {});
-  await new Promise((resolve) => process.stdout.write(JSON.stringify({
+  const abi = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY }).invoke("abi.schema", {});
+  await new Promise((resolve) => process.stdout.write(stringifyJson({
     content: null, stream_summary: null, error: errorMessage !== null, error_message: errorMessage,
     events: [], tool_arguments: [], tool_calls: 0, abi,
   }), resolve));
@@ -390,32 +436,32 @@ const agentInstructions = testCase.omit_system_prompt
   ? undefined
   : [
     "Follow the user instruction exactly.",
-    portableMemory?.systemPromptBlock(),
+    portableMemory?.getSystemPromptBlock(),
   ]
     .filter(Boolean).join("\n\n");
 const attachedSecretMaskerClient = testCase.kind === "secret_masker_attachment"
-  ? new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY }) : null;
+  ? new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY }) : null;
 const attachedSecretMasker = attachedSecretMaskerClient
-  ? new SecretMasker(attachedSecretMaskerClient, ["private-token-456"]) : null;
+  ? new SecretMasker(attachedSecretMaskerClient, { knownSecrets: ["private-token-456"] }) : null;
 const attachedDataPolicyClient = testCase.kind === "data_policy_handle_attachment"
-  ? new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY }) : null;
+  ? new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY }) : null;
 const attachedDataPolicy = attachedDataPolicyClient
   ? new DataPlanePolicy(attachedDataPolicyClient, { maskSecrets: true, maskPii: true }) : null;
 const attachedObjectTableClient = ["object_table_handle_resolution", "object_table_binary_reference_resolution"].includes(testCase.kind)
-  ? new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY }) : null;
+  ? new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY }) : null;
 const attachedObjectTable = attachedObjectTableClient ? new ObjectTable(attachedObjectTableClient) : null;
 if (attachedObjectTable) {
   const payload = testCase.object_table_payload_bytes ? Uint8Array.from(testCase.object_table_payload_bytes) : testCase.object_table_payload;
-  const reference = attachedObjectTable.store(payload);
+  const reference = attachedObjectTable.store(typeof payload === "string" ? { text: payload } : { bytes: Array.from(payload) });
   if (reference !== testCase.object_table_reference) throw new Error(`object table reference mismatch: ${reference}`);
 }
 const attachedBlobTableClient = testCase.kind === "blob_table_reference_resolution"
-  ? new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY }) : null;
+  ? new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY }) : null;
 const attachedBlobTable = attachedBlobTableClient
-  ? new BlobTable(attachedBlobTableClient, testCase.storage_path) : null;
+  ? new BlobTable(attachedBlobTableClient, { directory: testCase.storage_path }) : null;
 if (attachedBlobTable) {
   const payload = testCase.blob_payload_bytes ? Uint8Array.from(testCase.blob_payload_bytes) : testCase.blob_payload;
-  const reference = attachedBlobTable.store(payload).reference;
+  const reference = attachedBlobTable.store(typeof payload === "string" ? { text: payload } : { bytes: Array.from(payload) }).reference;
   if (reference !== testCase.blob_reference) throw new Error(`blob table reference mismatch: ${reference}`);
 }
 const agentOptions = {
@@ -430,8 +476,8 @@ const agentOptions = {
   known_secrets: testCase.known_secrets,
   secret_masker_handle: attachedSecretMasker?.handle,
   data_policy_handle: attachedDataPolicy?.handle,
-  object_table_handle: attachedObjectTable?.getHandle(),
-  blob_table_handle: attachedBlobTable?.getHandle(),
+  object_table_handle: attachedObjectTable?.handle,
+  blob_table_handle: attachedBlobTable?.handle,
   sanitize_literal_arguments: testCase.sanitize_literal_arguments,
   sovereign: testCase.sovereign,
   policy_engine: testCase.kind === "literal_argument_sanitization"
@@ -449,12 +495,13 @@ const agentOptions = {
   timeout: testCase.timeout,
   context_window_tokens: testCase.context_window_tokens,
   max_unfolded_calls: testCase.max_unfolded_calls,
+  tool_errors: testCase.tool_errors,
   max_depth: testCase.max_depth,
   pass_by_reference: testCase.pass_by_reference,
   auto_virtualize: testCase.auto_virtualize,
   virtualize_threshold: testCase.virtualize_threshold,
   context_offload: testCase.context_offload,
-  blob_table_handle: attachedBlobTable?.getHandle() ?? virtualizationBlobTable?.getHandle(),
+  blob_table_handle: attachedBlobTable?.handle ?? virtualizationBlobTable?.handle,
   subagents: testCase.kind === "host_subagent_callback" ? [new HostSubagent({
     name: "reviewer",
     description: "Review source evidence",
@@ -548,11 +595,12 @@ const agentOptions = {
 };
 const agent = new Agent();
 const runAgent = (prompt, options = {}) =>
-  agent.run(prompt, { ...agentOptions, ...options });
+  agent.runAsync(prompt, { ...agentOptions, ...options });
 const streamAgent = (prompt, options = {}) =>
-  agent.stream(prompt, { ...agentOptions, ...options });
+  agent.streamAsync(prompt, { ...agentOptions, ...options });
 
 let result;
+let httpSocketResults = null;
 let failed = false;
 let errorMessage = null;
 let state = null;
@@ -585,12 +633,72 @@ let portableHelperResults = null;
 let abiValidationProbeResults = [];
 let securityResults = null;
 let planResults = null;
+// Resolves operation_sequence placeholders: "$ref:key.path" is an earlier step's answer,
+// "$case:field/suffix" a case field and "$env:NAME/suffix" an environment variable.
+function sequenceRef(value, results) {
+  if (typeof value === "string" && value.startsWith("$ref:")) {
+    const [key, ...path] = value.slice(5).split(".");
+    return path.reduce((found, part) => (Array.isArray(found) ? found[Number(part)] : found[part]), results[key]);
+  }
+  if (typeof value === "string" && (value.startsWith("$case:") || value.startsWith("$env:"))) {
+    const rest = value.slice(value.indexOf(":") + 1);
+    const slash = rest.indexOf("/");
+    const name = slash < 0 ? rest : rest.slice(0, slash);
+    const suffix = slash < 0 ? "" : rest.slice(slash);
+    return (value.startsWith("$case:") ? testCase[name] : process.env[name]) + suffix;
+  }
+  if (Array.isArray(value)) return value.map((item) => sequenceRef(item, results));
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, sequenceRef(item, results)]));
+  }
+  return value;
+}
+
+function sequenceField(value, path) {
+  for (const part of path.split(".")) {
+    if (Array.isArray(value)) value = value[Number(part)] ?? null;
+    else if (value && typeof value === "object") value = value[part] ?? null;
+    else return null;
+  }
+  return value;
+}
+
+// Calls each step's operation through the public IshClient.invoke entry point and records its answer.
+// expect_error true records the error message; a string records error_contains when the message
+// contains it. fields records only those dotted paths; record: false keeps a step for later $ref use.
+function runOperationSequence(steps) {
+  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
+  const results = {};
+  const recorded = {};
+  for (const step of steps) {
+    const payload = sequenceRef(step.payload ?? {}, results);
+    const expect = step.expect_error;
+    let value;
+    let failed = false;
+    try {
+      value = client.invoke(step.operation, payload);
+    } catch (error) {
+      if (!expect) throw error;
+      failed = true;
+      const message = error instanceof Error ? error.message : String(error);
+      value = typeof expect === "string" && message.includes(expect) ? { error_contains: expect } : { error: message };
+      Object.assign(value, { code: error?.code ?? null, error_type: errorType(error) });
+    }
+    if (expect && !failed) throw new Error(`${step.key}: ${step.operation} succeeded but an error was expected`);
+    results[step.key] = value;
+    if (step.record ?? true) {
+      const fields = expect ? null : step.fields;
+      recorded[step.key] = fields ? Object.fromEntries(fields.map((name) => [name, sequenceField(value, name)])) : value;
+    }
+  }
+  return recorded;
+}
 let memoryResults = null;
 let eventResults = null;
 let eventCallbackResults = null;
 let mailboxA2ALimitResults = null;
 if (testCase.kind === "portable_rust_helpers") {
-  const helperClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
+  const helperClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
   abiValidationProbeResults = testCase.abi_validation_probes.map((probe) => ({
     operation: probe.operation,
     probe_id: probe.probe_id,
@@ -599,9 +707,8 @@ if (testCase.kind === "portable_rust_helpers") {
       payload: probe.payload,
     }),
   }));
-  const bm25 = new BM25Index(helperClient, 1.2, 0.4);
-  const permissions = new PermissionsManager(helperClient,
-    [{ paths: ["secret/**"], operations: ["read"], mode: "deny" }], "allow");
+  const bm25 = new BM25Index(helperClient, { k1: 1.2, b: 0.4 });
+  const permissions = new PermissionsManager(helperClient, { rules: [{ paths: ["secret/**"], operations: ["read"], mode: "deny" }], defaultMode: "allow" });
   try {
     const environmentDirectory = mkdtempSync(join(tmpdir(), "ish-conformance-env-"));
     const sourcePath = join(environmentDirectory, "source.txt");
@@ -622,24 +729,25 @@ if (testCase.kind === "portable_rust_helpers") {
     let rejectsUnsafeMaxFiles = false;
     try { captureEnvironmentFingerprint(helperClient, environmentDirectory, Number.MAX_SAFE_INTEGER + 1); } catch { rejectsUnsafeMaxFiles = true; }
     const offloadDirectory = mkdtempSync(join(tmpdir(), "ish-conformance-offload-"));
-    const atLimit = ContextOffloader.offload(helperClient, "0123456789", { max_bytes: 10, directory: offloadDirectory });
-    const offloaded = ContextOffloader.offload(helperClient, "0123456789", {
-      max_bytes: 4, directory: offloadDirectory, entity_name: "parity", span_id: "probe", preview_chars: 3,
+    const offloader = new ContextOffloader(helperClient);
+    const atLimit = offloader.offload({ output: "0123456789", maxBytes: 10, directory: offloadDirectory });
+    const offloaded = offloader.offload({
+      output: "0123456789", maxBytes: 4, directory: offloadDirectory, entityName: "parity", spanId: "probe", previewChars: 3,
     });
     const artifactUrl = offloaded.split("file://", 2)[1].split("]", 1)[0];
     const artifactMatches = readFileSync(new URL(`file://${artifactUrl}`), "utf8") === "0123456789";
     const previewMatches = offloaded.includes("10 bytes offloaded") && offloaded.includes("Preview:\n012...");
     let rejectsNegativeOffloadMaxBytes = false;
-    try { ContextOffloader.offload(helperClient, "x", { max_bytes: -1, directory: offloadDirectory }); } catch { rejectsNegativeOffloadMaxBytes = true; }
+    try { offloader.offload({ output: "x", maxBytes: -1, directory: offloadDirectory }); } catch { rejectsNegativeOffloadMaxBytes = true; }
     let rejectsNegativePreviewChars = false;
-    try { ContextOffloader.offload(helperClient, "x", { max_bytes: 0, directory: offloadDirectory, preview_chars: -1 }); } catch { rejectsNegativePreviewChars = true; }
+    try { offloader.offload({ output: "x", maxBytes: 0, directory: offloadDirectory, previewChars: -1 }); } catch { rejectsNegativePreviewChars = true; }
     let invalidOutputError = null;
-    try { ContextOffloader.offload(helperClient, 3, { directory: offloadDirectory }); }
+    try { offloader.offload({ output: 3, directory: offloadDirectory }); }
     catch (error) { invalidOutputError = error instanceof Error ? error.message : String(error); }
     rmSync(offloadDirectory, { recursive: true, force: true });
     rmSync(environmentDirectory, { recursive: true, force: true });
-    const firstId = bm25.addDocument("Aster deployment rollback", { tag: "ops" });
-    bm25.addDocument("Beta incident");
+    const firstId = bm25.addDocument({ text: "Aster deployment rollback", metadata: { tag: "ops" } });
+    bm25.addDocument({ text: "Beta incident" });
     const skillHandle = helperClient.invoke("skills.create", {}).handle;
     helperClient.invoke("skills.register", {
       handle: skillHandle, name: "release", description: "release checks", content: "Run tests before release.",
@@ -677,16 +785,16 @@ if (testCase.kind === "portable_rust_helpers") {
     portableHelperResults = {
       abi_generic_sha256: helperClient.invoke("crypto.sha256", { text: "conformance" }).sha256,
       abi_generic_unknown_error: abiGenericUnknownError,
-      bm25_tokens: bm25.tokenize("Aster BETA_2"),
-      bm25_doc_count: bm25.documentCount,
+      bm25_tokens: bm25.tokenize({ text: "Aster BETA_2" }),
+      bm25_doc_count: bm25.numDocs(),
       bm25_first_id: firstId,
-      bm25_search_ids: bm25.search("aster").map((hit) => hit.doc_id),
-      bm25_search_metadata: bm25.search("aster")[0]?.metadata ?? null,
-      permission_file_tool_allowed: permissions.checkFileTool("read_file", "secret/api-key"),
-      permission_explanation: permissions.explainFileTool("read_file", "secret/api-key"),
-      permission_write_tool_allowed: permissions.checkFileTool("write_file", "secret/config"),
-      permission_unknown_tool_allowed: permissions.checkFileTool("custom_tool", "secret/api-key"),
-      permission_unknown_tool_explanation: permissions.explainFileTool("custom_tool", "secret/api-key"),
+      bm25_search_ids: bm25.search({ query: "aster" }).map((hit) => hit.doc_id),
+      bm25_search_metadata: bm25.search({ query: "aster" })[0]?.metadata ?? null,
+      permission_file_tool_allowed: permissions.checkFileTool({ toolName: "read_file", path: "secret/api-key" }),
+      permission_explanation: permissions.explainFileTool({ toolName: "read_file", path: "secret/api-key" }),
+      permission_write_tool_allowed: permissions.checkFileTool({ toolName: "write_file", path: "secret/config" }),
+      permission_unknown_tool_allowed: permissions.checkFileTool({ toolName: "custom_tool", path: "secret/api-key" }),
+      permission_unknown_tool_explanation: permissions.explainFileTool({ toolName: "custom_tool", path: "secret/api-key" }),
       environment_max_files_one_count: Object.keys(fingerprint.file_hashes).length,
       environment_max_files_zero_count: Object.keys(emptyFingerprint.file_hashes).length,
       environment_max_files_safe_boundary_count: Object.keys(maxSafeFingerprint.file_hashes).length,
@@ -797,8 +905,8 @@ if (testCase.kind === "portable_rust_helpers") {
           return connectorRows.delete(`${collection}/${key}`);
         },
       };
-      const graphStore = PersistenceStore.fromConnector(helperClient, graphConnector, { mode: "Memory" });
-      const graph = new DurableWorkflow(helperClient, "conformance-graph-run", graphStore).entry("start")
+      const graphStore = openStorageConnector(helperClient, graphConnector, { mode: "Memory" });
+      const graph = DurableWorkflow.withPersistenceStore(graphStore, "conformance-graph-run").entry("start")
         .addNode("start", "noop")
         .addMapNode("map", "map_item", "items", "mapped", 2)
         .addNode("fork", "noop")
@@ -830,9 +938,9 @@ if (testCase.kind === "portable_rust_helpers") {
       };
       const initialGraphState = { items: ["first", "second", "third"], score: 0 };
       try {
-        const graphResult = await graph.run(initialGraphState, graphStep);
+        const graphResult = await graph.runAsync(initialGraphState, graphStep);
         const callsAfterFirst = graphCalls.length;
-        const replayResult = await graph.run(initialGraphState, graphStep);
+        const replayResult = await graph.runAsync(initialGraphState, graphStep);
         portableHelperResults.workflow_execution = {
           status: graphResult.status,
           state: graphResult.state,
@@ -846,21 +954,21 @@ if (testCase.kind === "portable_rust_helpers") {
         };
         if (testCase.id === "workflow_fanout_conditional_loop_and_replay") {
           const approvalTrial = async (store, workflowId) => {
-            const approvalGraph = new DurableWorkflow(helperClient, workflowId, store).entry("prepare")
+            const approvalGraph = DurableWorkflow.withPersistenceStore(store, workflowId).entry("prepare")
               .addNode("prepare", "prepare")
               .addNode("deploy", "deploy", { requires_approval: true })
               .addEdge("prepare", "deploy").addEdge("deploy", "END");
             const callbacks = [];
             const step = async (name) => { callbacks.push(name); return name === "prepare" ? { prepared: true } : { deployed: true }; };
-            const pending = await approvalGraph.run({}, step);
-            const snapshot = store.getStep(pending.snapshot_id);
+            const pending = await approvalGraph.runAsync({}, step);
+            const snapshot = store.getStep({ snapshotId: pending.snapshot_id });
             if (!snapshot) throw new Error("approval graph snapshot was not persisted");
             store.saveStep({ snapshotId: pending.snapshot_id, workflowId, stepName: "deploy",
               stepKey: snapshot.step_key, status: "approved", input: snapshot.input,
               output: snapshot.output, error: snapshot.error, durationMs: snapshot.duration_ms });
-            const resumed = await approvalGraph.run({}, step);
+            const resumed = await approvalGraph.runAsync({}, step);
             const afterResume = callbacks.length;
-            const replayed = await approvalGraph.run({}, step);
+            const replayed = await approvalGraph.runAsync({}, step);
             return {
               pause_status: pending.status, approval_node: pending.node_id, pre_approval_callback_count: 1,
               resume_status: resumed.status, post_resume_callback_count: afterResume,
@@ -884,32 +992,30 @@ if (testCase.kind === "portable_rust_helpers") {
   }
 }
 if (testCase.context_state) {
-  const contextClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
+  const contextClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
   const context = new ContextStore(contextClient);
-  const revision = context.set("conformance", testCase.context_value);
-  const entry = context.get("conformance");
-  const existed = context.has("conformance");
-  const deleted = context.delete("conformance");
-  state = { revision, value: entry?.value, existed, deleted, exists_after_delete: context.has("conformance") };
+  const revision = context.set({ key: "conformance", value: testCase.context_value });
+  const entry = context.get({ key: "conformance" });
+  const existed = context.has({ key: "conformance" });
+  const deleted = context.delete({ key: "conformance" }).deleted;
+  state = { revision, value: entry?.value, existed, deleted, exists_after_delete: context.has({ key: "conformance" }) };
   context.close();
   if (testCase.durable_state) {
     const durableContextRoot = mkdtempSync(join(tmpdir(), "ish-conformance-context-db-"));
     const persistence = new PersistenceStore(contextClient, { path: join(durableContextRoot, "context.sqlite3"), mode: "DiskSync" });
     const options = { persistence, namespace: "conformance-context-user-a" };
-    const first = new ContextStore(contextClient, undefined, options);
-    const second = new ContextStore(contextClient, undefined, options);
-    first.set("profile", { scope: "user", theme: "dark" });
-    second.set("locale", "en-US");
-    const reopened = new ContextStore(contextClient, undefined, options);
-    const isolated = new ContextStore(contextClient, undefined, {
-      persistence, namespace: "conformance-context-user-b",
-    });
+    const first = new ContextStore(contextClient, { namespace: options.namespace }, options.persistence);
+    const second = new ContextStore(contextClient, { namespace: options.namespace }, options.persistence);
+    first.set({ key: "profile", value: { scope: "user", theme: "dark" } });
+    second.set({ key: "locale", value: "en-US" });
+    const reopened = new ContextStore(contextClient, { namespace: options.namespace }, options.persistence);
+    const isolated = new ContextStore(contextClient, { namespace: "conformance-context-user-b" }, persistence);
     durableStateResults = {
-      context_reopened_value: reopened.get("profile")?.value ?? null,
-      context_namespace_isolated: !isolated.has("profile"),
+      context_reopened_value: reopened.get({ key: "profile" })?.value ?? null,
+      context_namespace_isolated: !isolated.has({ key: "profile" }),
       context_multi_handle_shared_entries:
-        first.get("profile")?.value && first.get("locale")?.value === "en-US"
-        && second.get("profile")?.value !== undefined,
+        first.get({ key: "profile" })?.value && first.get({ key: "locale" })?.value === "en-US"
+        && second.get({ key: "profile" })?.value !== undefined,
     };
     first.close(); second.close(); reopened.close(); isolated.close(); persistence.close();
     rmSync(durableContextRoot, { recursive: true, force: true });
@@ -917,67 +1023,67 @@ if (testCase.context_state) {
 }
 
 if (testCase.context_document) {
-  const documentClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
-  const documentContext = new ContextStore(documentClient, process.env.ISH_CONFORMANCE_STORAGE_DIR);
+  const documentClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
+  const documentContext = new ContextStore(documentClient, { storageDir: process.env.ISH_CONFORMANCE_STORAGE_DIR });
   const documentSource = "# Ledger Manual\n\nThe quartz ledger uses a rotating cipher.\nAster protocol differs from the quartz ledger.\n";
-  documentContext.set("manual", documentSource);
+  documentContext.set({ key: "manual", value: documentSource });
   documentResults = {
-    search: documentContext.searchDocument("manual", "quartz rotating cipher", 2),
-    read: documentContext.readDocument("manual", { start_line: 4, end_line: 4 }),
-    sections: documentContext.listSections("manual"),
-    section: documentContext.section("manual", "Ledger Manual"),
+    search: documentContext.searchDocument({ key: "manual", query: "quartz rotating cipher", limit: 2 }),
+    read: documentContext.readDocument({ key: "manual", startLine: 4, endLine: 4 }),
+    sections: documentContext.listSections({ key: "manual" }),
+    section: documentContext.section({ key: "manual", heading: "Ledger Manual" }),
   };
-  documentContext.set("json-config", { service: { name: "ledger", port: 8123 } });
+  documentContext.set({ key: "json-config", value: { service: { name: "ledger", port: 8123 } } });
   Object.assign(documentResults, {
-    lines: documentContext.readLines("manual", 3, 4),
-    bytes: documentContext.readBytes("manual", 0, 18),
-    formatted_slice: documentContext.readFormattedSlice("manual", 3, 4),
-    formatted_search: documentContext.searchFormatted("manual", "Aster", false, 1),
-    grep: documentContext.grep("manual", "quartz|Aster", { context_lines: 0, max_matches: 1 }),
+    lines: documentContext.readLines({ key: "manual", startLine: 3, endLine: 4 }),
+    bytes: documentContext.readBytes({ key: "manual", offset: 0, limit: 18 }),
+    formatted_slice: documentContext.readFormattedSlice({ key: "manual", startLine: 3, endLine: 4 }),
+    formatted_search: documentContext.searchFormatted({ key: "manual", query: "Aster", useRegex: false, maxMatches: 1 }),
+    grep: documentContext.grep({ key: "manual", pattern: "quartz|Aster", contextLines: 0, maxMatches: 1 }),
     list_formatted: documentContext.listFormatted(),
-    project: documentContext.project("json-config", "service.name"),
+    project: documentContext.project({ key: "json-config", path: "service.name" }),
   });
-  const patchRevision = documentContext.patch("json-config", "service.name", "catalog", "system", 1);
-  documentContext.set("editable", "alpha\nbeta\n");
-  const appendRevision = documentContext.append("editable", "gamma\n", "auditor", 1);
-  const replaceRevision = documentContext.replaceLines("editable", 2, 2, "BETA", "auditor", 2);
-  documentContext.writeFile("notes.txt", "shared storage note\n");
-  const contextTools = documentContext.agentTools("conformance", "manual");
+  const patchRevision = documentContext.patch({ key: "json-config", path: "service.name", content: "catalog", author: "system", expectedRev: 1 });
+  documentContext.set({ key: "editable", value: "alpha\nbeta\n" });
+  const appendRevision = documentContext.append({ key: "editable", content: "gamma\n", author: "auditor", expectedRev: 1 });
+  const replaceRevision = documentContext.replaceLines({ key: "editable", startLine: 2, endLine: 2, replacement: "BETA", author: "auditor", expectedRev: 2 });
+  documentContext.writeFile({ filename: "notes.txt", content: "shared storage note\n" });
+  const contextTools = documentContext.agentTools({ agentName: "conformance", defaultKey: "manual" });
   const blackboardTool = contextTools.find((item) => item.name === "blackboard");
   if (!blackboardTool?.execute) throw new Error("Context initialization omitted the Rust Blackboard tool");
   blackboardTool.execute({ action: "write", key: "blackboard-note", content: "shared working note" });
   const blackboardRead = blackboardTool.execute({ action: "read", key: "blackboard-note" });
-  documentContext.set("revision-conflict", "initial");
+  documentContext.set({ key: "revision-conflict", value: "initial" });
   let conflictDetected = false;
-  try { documentContext.set("revision-conflict", "stale", { expectedRev: 0 }); }
+  try { documentContext.set({ key: "revision-conflict", value: "stale", expectedRev: 0 }); }
   catch (error) { conflictDetected = String(error).includes("Conflict on key"); }
   Object.assign(documentResults, {
     patch_revision: patchRevision,
-    patched_project: documentContext.project("json-config", "service.name"),
+    patched_project: documentContext.project({ key: "json-config", path: "service.name" }),
     append_revision: appendRevision,
     replace_revision: replaceRevision,
-    edited_text: documentContext.get("editable")?.value,
-    storage_file_content: documentContext.readFile("notes.txt"),
+    edited_text: documentContext.get({ key: "editable" })?.value,
+    storage_file_content: documentContext.readFile({ filename: "notes.txt" }),
     context_tool_names: contextTools.map((item) => item.name),
     blackboard_read: blackboardRead,
     revision_conflict_detected: conflictDetected,
   });
   const queries = [{ label: "Quartz", query: "quartz" }, { label: "Aster", query: "aster" }];
-  documentContext.set("default-lines", "alpha\nbeta\n");
-  const defaultReplaceRevision = documentContext.replaceLines("default-lines", 2, 2, "BETA");
-  documentContext.set("default-json", { service: { name: "before" } });
-  const defaultPatchRevision = documentContext.patch("default-json", "service.name", "after");
-  documentContext.set("explicit-default-json", { service: { name: "before" } });
-  const explicitDefaultPatchRevision = documentContext.patch("explicit-default-json", "service.name", "after", "system", undefined);
+  documentContext.set({ key: "default-lines", value: "alpha\nbeta\n" });
+  const defaultReplaceRevision = documentContext.replaceLines({ key: "default-lines", startLine: 2, endLine: 2, replacement: "BETA" });
+  documentContext.set({ key: "default-json", value: { service: { name: "before" } } });
+  const defaultPatchRevision = documentContext.patch({ key: "default-json", path: "service.name", content: "after" });
+  documentContext.set({ key: "explicit-default-json", value: { service: { name: "before" } } });
+  const explicitDefaultPatchRevision = documentContext.patch({ key: "explicit-default-json", path: "service.name", content: "after", author: "system" });
   const defaultOverloadsMatchExplicit = {
-    document_search: documentContext.searchDocument("manual", "quartz rotating cipher") === documentContext.searchDocument("manual", "quartz rotating cipher", 6),
-    document_read: documentContext.readDocument("manual") === documentContext.readDocument("manual", { start_line: 1, end_line: undefined, path: undefined, full: false }),
-    document_compare: documentContext.compareDocument("manual", queries) === documentContext.compareDocument("manual", queries, 1),
-    grep: JSON.stringify(documentContext.grep("manual", "quartz|Aster")) === JSON.stringify(documentContext.grep("manual", "quartz|Aster", { context_lines: 2, max_matches: 20 })),
-    replace_lines: defaultReplaceRevision === 2 && documentContext.get("default-lines")?.value === "alpha\nBETA",
+    document_search: documentContext.searchDocument({ key: "manual", query: "quartz rotating cipher" }) === documentContext.searchDocument({ key: "manual", query: "quartz rotating cipher", limit: 6 }),
+    document_read: documentContext.readDocument({ key: "manual" }) === documentContext.readDocument({ key: "manual", startLine: 1, endLine: undefined, path: undefined, full: false }),
+    document_compare: documentContext.compareDocument({ key: "manual", queries }) === documentContext.compareDocument({ key: "manual", queries, limitEach: 1 }),
+    grep: JSON.stringify(documentContext.grep({ key: "manual", pattern: "quartz|Aster" })) === JSON.stringify(documentContext.grep({ key: "manual", pattern: "quartz|Aster", contextLines: 2, maxMatches: 20 })),
+    replace_lines: defaultReplaceRevision === 2 && documentContext.get({ key: "default-lines" })?.value === "alpha\nBETA",
     patch: defaultPatchRevision === explicitDefaultPatchRevision && defaultPatchRevision === 2
-      && JSON.stringify(documentContext.get("default-json")?.value) === JSON.stringify(documentContext.get("explicit-default-json")?.value),
-    section: documentContext.section("manual") === documentContext.section("manual", "", undefined, undefined),
+      && JSON.stringify(documentContext.get({ key: "default-json" })?.value) === JSON.stringify(documentContext.get({ key: "explicit-default-json" })?.value),
+    section: documentContext.section({ key: "manual" }) === documentContext.section({ key: "manual", heading: "" }),
   };
   const errorText = (operation) => {
     try { operation(); }
@@ -986,29 +1092,27 @@ if (testCase.context_document) {
   };
   documentResults.default_overloads_match_explicit = defaultOverloadsMatchExplicit;
   documentResults.negative_limit_errors = {
-    read_lines: errorText(() => documentContext.readLines("manual", -1, 1)),
-    read_bytes: errorText(() => documentContext.readBytes("manual", 0, -1)),
-    grep: errorText(() => documentContext.grep("manual", "quartz", { context_lines: -1 })),
-    search_formatted: errorText(() => documentContext.searchFormatted("manual", "quartz", false, -1)),
-    document_search: errorText(() => documentContext.searchDocument("manual", "quartz", -1)),
-    document_compare: errorText(() => documentContext.compareDocument("manual", queries, -1)),
-    document_read: errorText(() => documentContext.readDocument("manual", { start_line: -1 })),
-    section: errorText(() => documentContext.section("manual", "Ledger Manual", -1)),
+    read_lines: errorText(() => documentContext.readLines({ key: "manual", startLine: -1, endLine: 1 })),
+    read_bytes: errorText(() => documentContext.readBytes({ key: "manual", offset: 0, limit: -1 })),
+    grep: errorText(() => documentContext.grep({ key: "manual", pattern: "quartz", contextLines: -1 })),
+    search_formatted: errorText(() => documentContext.searchFormatted({ key: "manual", query: "quartz", useRegex: false, maxMatches: -1 })),
+    document_search: errorText(() => documentContext.searchDocument({ key: "manual", query: "quartz", limit: -1 })),
+    document_compare: errorText(() => documentContext.compareDocument({ key: "manual", queries, limitEach: -1 })),
+    document_read: errorText(() => documentContext.readDocument({ key: "manual", startLine: -1 })),
+    section: errorText(() => documentContext.section({ key: "manual", heading: "Ledger Manual", maxDepth: -1 })),
   };
   documentResults.list_formatted = documentContext.listFormatted();
   documentContext.close();
 }
 
 if (testCase.kernel_isolation) {
-  const kernelClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
-  const kernelSandbox = new Sandbox(kernelClient, ".");
+  const kernelClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
+  const kernelSandbox = new Sandbox(kernelClient, { rootDir: "." });
   const backend = kernelSandbox.kernelIsolationBackend;
   let safeOutcome = false;
   try {
-    const result = kernelSandbox.executeKernelProcess("printf 'kernel-parity-ok'", {
-      timeoutMs: 5_000,
-      network: false,
-    });
+    const result = kernelSandbox.executeProcess({ command: "printf 'kernel-parity-ok'", kernelIsolation: true, timeoutMs: 5_000,
+      network: false });
     safeOutcome = backend !== null
       && result.isolation_backend === backend
       && result.exit_code === 0
@@ -1025,47 +1129,47 @@ if (testCase.kernel_isolation) {
 }
 
 if (testCase.sandbox_web) {
-  const sandboxClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
-  const sandbox = new Sandbox(sandboxClient, ".");
+  const sandboxClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
+  const sandbox = new Sandbox(sandboxClient, { rootDir: "." });
   sandboxWebResults = {
     filesystem_tool_names: sandbox.agentTools().map((item) => item.name),
-    web_tool_names: webAgentTools(sandboxClient).map((item) => item.name),
-    file_url_error: fetchPage(sandboxClient, "file:///tmp/blocked", 64),
+    web_tool_names: new WebTools(sandboxClient).agentTools().map((item) => item.name),
+    file_url_error: new WebTools(sandboxClient).fetchPage({ url: "file:///tmp/blocked", maxChars: 64 }),
   };
-  const wasiResult = sandbox.runWasiModule(Buffer.from("AGFzbQEAAAABBAFgAAADAgEABwoBBl9zdGFydAAACgQBAgAL", "base64"));
+  const wasiResult = sandbox.runWasiModule({ moduleB64: "AGFzbQEAAAABBAFgAAADAgEABwoBBl9zdGFydAAACgQBAgAL" });
   sandboxWebResults.wasi_execution = {
     exit_code_zero: wasiResult.exit_code === 0,
     timed_out_false: wasiResult.timed_out === false,
     output_truncated_false: wasiResult.output_truncated === false,
-    stdout_bytes: wasiResult.stdout.length,
-    stderr_bytes: wasiResult.stderr.length,
+    stdout_bytes: Buffer.from(wasiResult.stdout_b64, "base64").length,
+    stderr_bytes: Buffer.from(wasiResult.stderr_b64, "base64").length,
   };
   const networkPolicy = new SecurityClient(sandboxClient);
   sandboxWebResults.network_domain_checks = {
-    allowed_subdomain: networkPolicy.checkDomain("https://api.example.com/v1", ["*.example.com"]),
-    blocked_domain: networkPolicy.checkDomain("https://blocked.test/v1", ["*.example.com"]),
-    default_allow: networkPolicy.checkDomain("https://any.test/v1", [], true),
+    allowed_subdomain: networkPolicy.checkDomain({ url: "https://api.example.com/v1", allowedDomains: ["*.example.com"] }),
+    blocked_domain: networkPolicy.checkDomain({ url: "https://blocked.test/v1", allowedDomains: ["*.example.com"] }),
+    default_allow: networkPolicy.checkDomain({ url: "https://any.test/v1", allowedDomains: [], defaultAllow: true }),
   };
   const boundaryRoot = mkdtempSync(join(tmpdir(), "ish-conformance-sandbox-"));
-  const boundarySandbox = new Sandbox(sandboxClient, boundaryRoot);
-  boundarySandbox.writeFile("bounds.txt", "first\nsecond\n");
-  const zeroLimitOutput = boundarySandbox.readFile("bounds.txt", 1, 0);
-  const offsetOnlyOutput = boundarySandbox.readFile("bounds.txt", 2);
-  const limitOnlyOutput = boundarySandbox.readFile("bounds.txt", 1, 1);
-  boundarySandbox.writeFile("nonempty/child.txt", "payload\n");
-  const nonrecursiveDeleteOutput = boundarySandbox.delete("nonempty");
-  const recursiveDeleteOutput = boundarySandbox.delete("nonempty", true);
+  const boundarySandbox = new Sandbox(sandboxClient, { rootDir: boundaryRoot });
+  boundarySandbox.writeFile({ path: "bounds.txt", content: "first\nsecond\n" });
+  const zeroLimitOutput = boundarySandbox.readFile({ path: "bounds.txt", offset: 1, limit: 0 });
+  const offsetOnlyOutput = boundarySandbox.readFile({ path: "bounds.txt", offset: 2 });
+  const limitOnlyOutput = boundarySandbox.readFile({ path: "bounds.txt", offset: 1, limit: 1 });
+  boundarySandbox.writeFile({ path: "nonempty/child.txt", content: "payload\n" });
+  const nonrecursiveDeleteOutput = boundarySandbox.delete({ path: "nonempty" });
+  const recursiveDeleteOutput = boundarySandbox.delete({ path: "nonempty", recursive: true });
   const deleteDescriptor = sandbox.agentTools().find((item) => item.name === "delete");
-  boundarySandbox.writeFile("tool-default-delete/child.txt", "payload\n");
+  boundarySandbox.writeFile({ path: "tool-default-delete/child.txt", content: "payload\n" });
   const toolRecursiveDefault = deleteDescriptor?.base_payload?.recursive === true;
-  const toolDefaultDeleteOutput = boundarySandbox.delete("tool-default-delete", toolRecursiveDefault);
+  const toolDefaultDeleteOutput = boundarySandbox.delete({ path: "tool-default-delete", recursive: toolRecursiveDefault });
   let negativeReadLimitRejected = false;
-  try { boundarySandbox.readFile("bounds.txt", 1, -1); } catch { negativeReadLimitRejected = true; }
+  try { boundarySandbox.readFile({ path: "bounds.txt", offset: 1, limit: -1 }); } catch { negativeReadLimitRejected = true; }
   let zeroTimeoutRejected = false;
-  try { boundarySandbox.executeProcess("true", { timeoutMs: 0 }); }
-  catch (error) { zeroTimeoutRejected = String(error).toLowerCase().includes("timeout must be greater than zero"); }
+  try { boundarySandbox.execute({ command: "true", timeout: 0 }); }
+  catch (error) { zeroTimeoutRejected = String(error).toLowerCase().includes("timeout must be a positive"); }
   let invalidProcessOptionRejected = false;
-  try { boundarySandbox.executeProcess("true", { cpuTimeSeconds: -1 }); }
+  try { boundarySandbox.executeProcess({ command: "true", cpuTimeSeconds: -1 }); }
   catch { invalidProcessOptionRejected = true; }
   sandboxWebResults.filesystem_boundaries = {
     zero_limit_empty: zeroLimitOutput === "(empty file)",
@@ -1078,21 +1182,14 @@ if (testCase.sandbox_web) {
     zero_timeout_rejected: zeroTimeoutRejected,
     invalid_process_option_rejected: invalidProcessOptionRejected,
   };
-  const writeOutput = boundarySandbox.writeFile(
-    "operations/docs/readme.txt",
-    "alpha beta\nsecond line\n",
-  );
-  const editOutput = boundarySandbox.editFile(
-    "operations/docs/readme.txt",
-    "alpha",
-    "gamma",
-  );
-  const editedContent = boundarySandbox.readFile("operations/docs/readme.txt");
-  const listing = boundarySandbox.list("operations/docs");
-  const globResults = boundarySandbox.glob("*.txt", "operations/docs");
-  const grepResults = boundarySandbox.grep("gamma", "operations/docs");
-  const processResult = boundarySandbox.executeProcess("printf sandbox-process-ok", { timeoutMs: 5_000 });
-  const processSandboxResult = boundarySandbox.executeProcessSandbox("printf sandbox-mode-parity-ok", { timeoutMs: 5_000 });
+  const writeOutput = boundarySandbox.writeFile({ path: "operations/docs/readme.txt", content: "alpha beta\nsecond line\n" });
+  const editOutput = boundarySandbox.editFile({ path: "operations/docs/readme.txt", target: "alpha", replacement: "gamma" });
+  const editedContent = boundarySandbox.readFile({ path: "operations/docs/readme.txt" });
+  const listing = boundarySandbox.list({ path: "operations/docs" });
+  const globResults = boundarySandbox.glob({ pattern: "*.txt", path: "operations/docs" });
+  const grepResults = boundarySandbox.grep({ query: "gamma", path: "operations/docs" });
+  const processResult = boundarySandbox.executeProcess({ command: "printf sandbox-process-ok", timeoutMs: 5_000 });
+  const processSandboxResult = boundarySandbox.executeProcess({ command: "printf sandbox-mode-parity-ok", processSandbox: true, timeoutMs: 5_000 });
   sandboxWebResults.filesystem_operations = {
     write_success: writeOutput.startsWith("Successfully wrote"),
     edit_success: editOutput.startsWith("Successfully edited"),
@@ -1110,17 +1207,17 @@ if (testCase.sandbox_web) {
 }
 
 if (testCase.skill_catalog) {
-  const skillClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
+  const skillClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
   const skills = new SkillCatalog(skillClient);
-  skills.register("incident-review", "Review incident evidence", "Check the timeline and preserve supporting evidence.");
-  skills.register("deployment", "Deploy changes safely", "Confirm rollback steps before deployment.");
-  const catalogPrompt = skills.catalogPrompt(10);
-  const catalogCompactPrompt = skills.catalogPrompt(10, "compact");
+  skills.register({ name: "incident-review", description: "Review incident evidence", content: "Check the timeline and preserve supporting evidence." });
+  skills.register({ name: "deployment", description: "Deploy changes safely", content: "Confirm rollback steps before deployment." });
+  const catalogPrompt = skills.getCatalogPrompt({ maxItems: 10 });
+  const catalogCompactPrompt = skills.getCatalogPrompt({ maxItems: 10, catalogFormat: "compact" });
   let invalidCatalogFormatRejected = false;
-  try { skills.catalogPrompt(10, "unsupported"); } catch { invalidCatalogFormatRejected = true; }
-  const searchNames = skills.search("incident", 5);
-  const activation = skills.activateCurrent("incident-review", 1);
-  const secondActivation = skills.activateCurrent("deployment", 1);
+  try { skills.getCatalogPrompt({ maxItems: 10, catalogFormat: "unsupported" }); } catch { invalidCatalogFormatRejected = true; }
+  const searchNames = skills.search({ query: "incident", limit: 5 });
+  const activation = skills.activate({ name: "incident-review", maxActive: 1 });
+  const secondActivation = skills.activate({ name: "deployment", maxActive: 1 });
   const skillRoot = mkdtempSync(join(tmpdir(), "ish-conformance-skill-"));
   const skillDir = join(skillRoot, "field-guide");
   const referenceDir = join(skillDir, "references");
@@ -1128,12 +1225,12 @@ if (testCase.skill_catalog) {
   const referenceMarkdown = "---\nname: field-guide\ndescription: Read trace detail\n---\n# Field Guide\nUse trace ids.\n";
   writeFileSync(join(skillDir, "SKILL.md"), referenceMarkdown, "utf8");
   writeFileSync(join(referenceDir, "trace.md"), "trace-id: span-7\n", "utf8");
-  const loadResult = skills.addSearchPath(skillRoot);
-  const duplicateLoadResult = skills.addSearchPath(skillRoot);
-  const referenceParsed = skills.parseMarkdown(referenceMarkdown);
-  skills.register("retire-me", "Temporary", "Remove this skill");
-  const removed = skills.remove("retire-me");
-  const removedAgain = skills.remove("retire-me");
+  const loadResult = skills.addSearchPath({ path: skillRoot });
+  const duplicateLoadResult = skills.addSearchPath({ path: skillRoot });
+  const referenceParsed = skills.parseMarkdown({ content: referenceMarkdown });
+  skills.register({ name: "retire-me", description: "Temporary", content: "Remove this skill" });
+  const removed = skills.remove({ name: "retire-me" });
+  const removedAgain = skills.remove({ name: "retire-me" });
   skillResults = {
     catalog_prompt: catalogPrompt,
     catalog_compact_prompt: catalogCompactPrompt,
@@ -1143,8 +1240,8 @@ if (testCase.skill_catalog) {
     second_activation_content: secondActivation.content,
     active_skills: skills.activeSkills(),
     evicted: secondActivation.evicted,
-    reference_files: skills.listFiles(skillDir),
-    reference_text: skills.readReference(skillDir, "field-guide", "references/trace.md"),
+    reference_files: skills.listFiles({ skillDir }),
+    reference_text: skills.readReference({ skillDir, skillName: "field-guide", relativePath: "references/trace.md" }),
     reference_frontmatter: referenceParsed.frontmatter,
     reference_body: referenceParsed.body,
     loaded_skills: loadResult.loaded,
@@ -1152,29 +1249,29 @@ if (testCase.skill_catalog) {
     duplicate_loaded_skills: duplicateLoadResult.loaded,
     removed,
     removed_again: removedAgain,
-    removed_skill_is_missing: skills.get("retire-me") === undefined,
+    removed_skill_is_missing: (skills.get({ name: "retire-me" }) ?? undefined) === undefined,
   };
   rmSync(skillRoot, { recursive: true, force: true });
   skills.close();
 }
 
 if (testCase.skill_catalog_limits) {
-  const limitClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
+  const limitClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
   const skills = new SkillCatalog(limitClient);
   for (let index = 0; index < 41; index += 1) {
     const suffix = String(index).padStart(2, "0");
-    skills.register(`limit-probe-${suffix}`, `Description ${index}`, `Skill content ${index}`);
+    skills.register({ name: `limit-probe-${suffix}`, description: `Description ${index}`, content: `Skill content ${index}` });
   }
   let negativeSearchError = "";
-  try { skills.search("limit-probe", -1); } catch (error) { negativeSearchError = error.message; }
+  try { skills.search({ query: "limit-probe", limit: -1 }); } catch (error) { negativeSearchError = error.message; }
   let negativePromptError = "";
-  try { skills.catalogPrompt(-1); } catch (error) { negativePromptError = error.message; }
+  try { skills.getCatalogPrompt({ maxItems: -1 }); } catch (error) { negativePromptError = error.message; }
   skillLimitResults = {
-    default_search_names: skills.search("limit-probe"),
-    zero_search_names: skills.search("limit-probe", 0),
-    default_prompt: skills.catalogPrompt(),
-    zero_prompt: skills.catalogPrompt(0),
-    explicit_prompt_contains_last_skill: skills.catalogPrompt(41).includes("- **limit-probe-40**: Description 40"),
+    default_search_names: skills.search({ query: "limit-probe" }),
+    zero_search_names: skills.search({ query: "limit-probe", limit: 0 }),
+    default_prompt: skills.getCatalogPrompt(),
+    zero_prompt: skills.getCatalogPrompt({ maxItems: 0 }),
+    explicit_prompt_contains_last_skill: skills.getCatalogPrompt({ maxItems: 41 }).includes("- **limit-probe-40**: Description 40"),
     negative_search_error: negativeSearchError,
     negative_prompt_error: negativePromptError,
   };
@@ -1183,23 +1280,23 @@ if (testCase.skill_catalog_limits) {
 }
 
 if (testCase.prompt_helpers) {
-  const promptClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
+  const promptClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
   promptResults = {
-    assembled_prompt: new PromptAssembler(promptClient).assemble(
-      "Base rules", [{ name: "researcher", description: "Find sources" }],
-      [{ key: "ticket", value: "T-42" }], "Context tools available",
-    ),
+    assembled_prompt: new PromptAssembler(promptClient).assemble({
+      baseInstructions: "Base rules", subagents: [{ name: "researcher", description: "Find sources" }],
+      contextProjections: [{ key: "ticket", value: "T-42" }], contextBlock: "Context tools available",
+    }),
     cacheable_block: markPromptCacheable(promptClient, "stable instructions"),
   };
 }
 
 if (testCase.plan_state) {
-  const planClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
+  const planClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
   const plan = new Plan(planClient);
-  plan.update([
+  plan.updateSteps({ steps: [
     { title: "Inspect", status: "completed", notes: "evidence collected" },
     { id: "custom", title: "Implement", status: "in_progress", notes: "patch pending" },
-  ]);
+  ] });
   planResults = { steps: plan.steps(), markdown: plan.toMarkdown() };
   plan.close();
 }
@@ -1208,11 +1305,11 @@ if (testCase.agents_md_memory) {
   const directory = mkdtempSync(join(tmpdir(), "ish-conformance-agents-md-"));
   const path = join(directory, "AGENTS.md");
   writeFileSync(path, "# Project Notes\nExisting guidance.\n", "utf8");
-  const memoryClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
-  const memory = new AgentsMdMemory(memoryClient, path);
+  const memoryClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
+  const memory = new AgentsMdMemory(memoryClient, { path });
   const initial = memory.load();
-  memory.append("Use the shared API.");
-  memory.appendPitfall("Avoid stale state", "cross-SDK");
+  memory.append({ content: "Use the shared API." });
+  memory.appendPitfall({ pitfall: "Avoid stale state", context: "cross-SDK" });
   memoryResults = { initial, final: memory.load() };
   memory.close();
   rmSync(directory, { recursive: true, force: true });
@@ -1221,35 +1318,35 @@ if (testCase.agents_md_memory) {
 
 
 if (testCase.event_bus) {
-  const eventClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
+  const eventClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
   const bus = new EventBus(eventClient);
   const mailbox = new BoundedMailbox(eventClient);
-  const subscription = bus.subscribe("tasks.ready");
-  bus.publish("tasks.ready", { task: "inspect", attempt: 2 }, "conformance");
-  const poll = bus.poll(subscription);
+  const subscription = bus.subscribe({ pattern: "tasks.ready" });
+  bus.publish({ topic: "tasks.ready", payload: { task: "inspect", attempt: 2 }, source: "conformance" });
+  const poll = bus.poll({ subscription });
   const event = bus.history()[0];
-  const defaultLimitSubscription = bus.subscribe("limit.default");
-  for (let index = 0; index < 102; index++) bus.publish("limit.default", { sequence: index }, "conformance");
-  const defaultLimitPoll = bus.poll(defaultLimitSubscription);
-  const zeroLimitSubscription = bus.subscribe("limit.zero");
-  for (let index = 0; index < 2; index++) bus.publish("limit.zero", { sequence: index }, "conformance");
-  const zeroLimitPoll = bus.poll(zeroLimitSubscription, 0);
+  const defaultLimitSubscription = bus.subscribe({ pattern: "limit.default" });
+  for (let index = 0; index < 102; index++) bus.publish({ topic: "limit.default", payload: { sequence: index }, source: "conformance" });
+  const defaultLimitPoll = bus.poll({ subscription: defaultLimitSubscription });
+  const zeroLimitSubscription = bus.subscribe({ pattern: "limit.zero" });
+  for (let index = 0; index < 2; index++) bus.publish({ topic: "limit.zero", payload: { sequence: index }, source: "conformance" });
+  const zeroLimitPoll = bus.poll({ subscription: zeroLimitSubscription, limit: 0 });
   let negativeLimitError = null;
-  try { bus.poll(zeroLimitSubscription, -1); }
+  try { bus.poll({ subscription: zeroLimitSubscription, limit: -1 }); }
   catch (error) { negativeLimitError = error.message; }
-  bus.publish("inbox.worker", { message: "timestamp probe" }, "conformance");
-  const inboxSinceZero = bus.inbox("worker", undefined, 0);
-  const inboxSinceFuture = bus.inbox("worker", undefined, 4102444800);
-  mailbox.send("stats.probe", { sequence: 1 });
+  bus.publish({ topic: "inbox.worker", payload: { message: "timestamp probe" }, source: "conformance" });
+  const inboxSinceZero = bus.inbox({ agent: "worker", sinceTimestamp: 0 });
+  const inboxSinceFuture = bus.inbox({ agent: "worker", sinceTimestamp: 4102444800 });
+  mailbox.send({ topic: "stats.probe", payload: { sequence: 1 } });
   const mailboxStats = mailbox.stats();
   const overrideMailbox = new BoundedMailbox(eventClient, { maxQueueMessages: 1 });
-  overrideMailbox.send("override.probe", { sequence: 1 });
-  overrideMailbox.send("override.probe", { sequence: 2 });
+  overrideMailbox.send({ topic: "override.probe", payload: { sequence: 1 } });
+  overrideMailbox.send({ topic: "override.probe", payload: { sequence: 2 } });
   const overrideStats = overrideMailbox.stats();
   eventResults = { topic: event.topic, source: event.source, payload: JSON.parse(poll.messages[0]), lagged: poll.lagged, count: poll.messages.length,
     default_limit_count: defaultLimitPoll.messages.length, zero_limit_count: zeroLimitPoll.messages.length,
     negative_limit_error: negativeLimitError,
-    telemetry_tags: mailbox.staticTelemetryTags("WorkflowStateTransitions", "success"),
+    telemetry_tags: mailbox.staticTelemetryTags({ messageClass: "WorkflowStateTransitions", status: "success" }),
     inbox_since_zero_count: inboxSinceZero.length, inbox_since_future_count: inboxSinceFuture.length,
     mailbox_stats_len: mailboxStats.len, mailbox_stats_has_bytes: mailboxStats.current_bytes > 0,
     single_quota_override_len: overrideStats.len };
@@ -1262,7 +1359,7 @@ if (testCase.event_bus) {
 }
 
 if (testCase.mailbox_a2a_limit_probes) {
-  const limitClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
+  const limitClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
   const captureError = (call) => {
     try { call(); return "accepted"; }
     catch (error) { return error.message; }
@@ -1307,7 +1404,7 @@ if (testCase.mailbox_a2a_limit_probes) {
 }
 
 if (["fractional_model_options", "model_option_probes"].includes(testCase.kind)) {
-  const configClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
+  const configClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
   modelConfigErrors = {};
   const probes = testCase.model_option_probes ?? { retry_attempts: [1.5], max_output_tokens: [1.5] };
   for (const [field, values] of Object.entries(probes)) {
@@ -1325,7 +1422,7 @@ if (["fractional_model_options", "model_option_probes"].includes(testCase.kind))
     modelConfigErrors[field] = testCase.kind === "fractional_model_options" ? errors[0] : errors;
   }
 } else if (["provider_model_name_default", "provider_inference"].includes(testCase.kind)) {
-  const configClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
+  const configClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
   let modelConfig = testCase.model_config ?? {};
   if (testCase.kind === "provider_model_name_default") {
     modelConfig = { provider: "openai_chat", base_url: process.env.ISH_CONFORMANCE_MOCK_URL, api_key: "conformance-test-key" };
@@ -1347,7 +1444,7 @@ if (["fractional_model_options", "model_option_probes"].includes(testCase.kind))
     failed = true;
     errorMessage = error instanceof Error ? error.message : String(error);
   }
-  const before = agentCheckpointStore.get(runId);
+  const before = agentCheckpointStore.get({ runId });
   if (!before) throw new Error("provider failure did not persist a runner checkpoint");
   const sequence = before.sequence + 1;
   const state = {
@@ -1356,7 +1453,7 @@ if (["fractional_model_options", "model_option_probes"].includes(testCase.kind))
     conformance: "verified",
     details: { mode: "explicit-reconciliation" },
   };
-  const after = agentCheckpointStore.reconcile(runId, before.revision, sequence, state);
+  const after = agentCheckpointStore.reconcile({ runId, expectedRevision: before.revision, sequence, state });
   agentCheckpointStore.flush();
   checkpointResults = {
     checkpoint_status_before: before.status,
@@ -1385,12 +1482,12 @@ if (["fractional_model_options", "model_option_probes"].includes(testCase.kind))
     firstContent = firstResult.content;
     resumedContent = result.content;
   }
-  const checkpoint = agentCheckpointStore.get(options.checkpoint_run_id);
+  const checkpoint = agentCheckpointStore.get({ runId: options.checkpoint_run_id });
   agentCheckpointStore.flush();
-  const missingGetIsNull = agentCheckpointStore.get("missing-conformance-run") === undefined;
+  const missingGetIsNull = (agentCheckpointStore.get({ runId: "missing-conformance-run" }) ?? undefined) === undefined;
   let missingReconcileError = "";
   try {
-    agentCheckpointStore.reconcile("missing-conformance-run", 1, 0, { checkpoint_version: 1 });
+    agentCheckpointStore.reconcile({ runId: "missing-conformance-run", expectedRevision: 1, sequence: 0, state: { checkpoint_version: 1 } });
   } catch (error) {
     missingReconcileError = error instanceof Error ? error.message : String(error);
   }
@@ -1407,7 +1504,7 @@ if (["fractional_model_options", "model_option_probes"].includes(testCase.kind))
 } else {
 try {
   if (testCase.kind === "otel_exporter_preset_resolution") {
-    const otelClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
+    const otelClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
     try {
       otelResolution = testCase.otel_requests.map((request) =>
         otelClient.invoke("otel.resolve_exporter", request));
@@ -1417,37 +1514,38 @@ try {
       const host = interceptor;
       otelWrapperResolution = {
         endpoint: host.endpoint,
-        headers: Object.fromEntries(Object.entries(host.headers).filter(([key]) => key.toLowerCase() !== "content-type")),
+        headers: Object.fromEntries(Object.entries(host.headers()).filter(([key]) => key.toLowerCase() !== "content-type")),
       };
       const standard = new OTelInterceptor(otelClient, {
         serviceName: "conformance-otel",
         traceExportData: "full",
         exportToMemory: true,
       });
-      const genai = new OTelGenAIInterceptor(otelClient, {
+      const genai = new OTelInterceptor(otelClient, {
+        genai: true,
         serviceName: "conformance-otel",
         traceExportData: "full",
         exportToMemory: true,
       });
       const firstContext = testCase.otel_lifecycle_contexts[0].context;
-      standard.onLifecycle({ event: "before_model", context: firstContext });
-      standard.onLifecycle({ event: "model_chunk", context: firstContext, chunk: "ignored-stream-chunk" });
-      genai.onLifecycle({ event: "before_tool", context: firstContext });
-      genai.onLifecycle({ event: "model_chunk", context: firstContext, chunk: "ignored-stream-chunk" });
+      standard.onLifecycle({ request: { event: "before_model", context: firstContext } });
+      standard.onLifecycle({ request: { event: "model_chunk", context: firstContext, chunk: "ignored-stream-chunk" } });
+      genai.onLifecycle({ request: { event: "before_tool", context: firstContext } });
+      genai.onLifecycle({ request: { event: "model_chunk", context: firstContext, chunk: "ignored-stream-chunk" } });
       for (const entry of testCase.otel_lifecycle_contexts) {
-        standard.onLifecycle(entry);
-        genai.onLifecycle(entry);
+        standard.onLifecycle({ request: entry });
+        genai.onLifecycle({ request: entry });
       }
       otelLifecycleSpans = {
-        standard: standard.exportedSpans,
-        genai: genai.exportedSpans,
+        standard: standard.exportedSpans(),
+        genai: genai.exportedSpans(),
       };
       const networked = new OTelInterceptor(otelClient, {
         endpoint: `${process.env.ISH_CONFORMANCE_MOCK_URL}/traces`,
         serviceName: "conformance-otel-network",
         headers: { "x-conformance-export": "kept" },
       });
-      networked.onLifecycle({ event: "after_model", context: firstContext });
+      networked.onLifecycle({ request: { event: "after_model", context: firstContext } });
       const barrier = await fetch(`${process.env.ISH_CONFORMANCE_MOCK_URL}/__wait_for_otel`).then((response) => response.json());
       const captured = barrier.requests[0];
       const payload = captured?.body ?? {};
@@ -1464,15 +1562,15 @@ try {
         span_name: spans[0]?.name ?? null,
       };
       const metrics = new MetricsInterceptor(otelClient);
-      metrics.onLifecycle({ event: "before_model", context: firstContext });
+      metrics.onLifecycle({ request: { event: "before_model", context: firstContext } });
       for (const entry of testCase.otel_lifecycle_contexts) {
-        metrics.onLifecycle({ phase: entry.metrics_phase, context: entry.context });
+        metrics.onLifecycle({ request: { event: entry.event, context: entry.context } });
       }
       otelMetricsSnapshot = metrics.snapshot();
       metrics.close();
-      const directMetrics = new Metrics(otelClient);
-      directMetrics.recordCall("model", 125);
-      directMetrics.recordCall("tool", 21);
+      const directMetrics = new MetricsInterceptor(otelClient);
+      directMetrics.recordCall({ entityType: "model", durationMs: 125 });
+      directMetrics.recordCall({ entityType: "tool", durationMs: 21 });
       directMetrics.recordError();
       otelDirectMetricsSnapshot = directMetrics.snapshot();
       directMetrics.close();
@@ -1486,13 +1584,13 @@ try {
       otelClient.close();
     }
   } else if (testCase.kind === "model_decisions_api") {
-    const decisionClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
+    const decisionClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
     const response = new DecisionsClient(decisionClient).decide({
       provider: testCase.provider, model: testCase.model,
-      base_url: process.env.ISH_CONFORMANCE_MOCK_URL, api_key: "conformance-test-key",
+      baseUrl: process.env.ISH_CONFORMANCE_MOCK_URL, apiKey: "conformance-test-key",
       input: testCase.input, questions: testCase.questions,
       ...(testCase.timeout == null ? {} : { timeout: testCase.timeout }),
-      ...(testCase.retry_attempts == null ? {} : { retry_attempts: testCase.retry_attempts }),
+      ...(testCase.retry_attempts == null ? {} : { retryAttempts: testCase.retry_attempts }),
     });
     decisionResults = {
       model: response.model,
@@ -1526,13 +1624,15 @@ try {
       first_tool_calls: firstRun.tool_calls_count,
       second_tool_calls: secondRun.tool_calls_count,
     };
+} else if (testCase.kind === "http_server_socket") {
+  httpSocketResults = await httpServerSocketResults(testCase.socket);
 } else {
   const runOptions = { ...(testCase.agent_options ?? {}) };
   if (testCase.kind === "agent_trace_context") runOptions.trace_context = testCase.trace_context;
   result = await runAgent(testCase.user_prompt ?? "Return the expected response.", runOptions);
   if (testCase.kind === "agent_trace_context") {
     const traceId = testCase.trace_context.traceparent.split("-")[1];
-    const spans = agentTraceStore.listSpans(traceId);
+    const spans = agentTraceStore.listSpans({ traceId });
     const roots = spans.filter((span) => span.entity_type === "agent_run");
     traceContextResults = {
       trace_id: traceId,
@@ -1543,18 +1643,18 @@ try {
     let sessionMessages = [];
     const sessionId = testCase.agent_options?.session_id;
     if (sessionId) {
-      sessionMessages = agentTraceStore.getSessionMessages(sessionId);
+      sessionMessages = agentTraceStore.getSessionMessages({ sessionId });
       traceContextResults.session_message_roles = sessionMessages.map((message) => message.role);
       traceContextResults.session_user_content = sessionMessages.find((message) => message.role === "user")?.content ?? null;
       traceContextResults.session_assistant_content = sessionMessages.find((message) => message.role === "assistant")?.content ?? null;
     }
     if (testCase.storage_connector_test) {
-      agentTraceStore.saveSnapshot("connector-cas", { value: 1 }, 1);
-      const approvalClaimed = agentTraceStore.claimResume("connector-cas", 1, "connector-owner");
-      const firstClaim = agentTraceStore.saveSnapshotClaimed("connector-cas", 1, "connector-owner", { value: 2 }, 2);
-      const staleClaim = agentTraceStore.saveSnapshotClaimed("connector-cas", 1, "stale-owner", { value: 3 }, 3);
-      const approvalDuplicate = agentTraceStore.claimResume("connector-cas", 2, "approval-duplicate");
-      const approvalFinished = agentTraceStore.finishResume("connector-cas", "connector-owner", "completed");
+      agentTraceStore.saveSnapshot({ snapshotId: "connector-cas", payload: { value: 1 }, updatedAt: 1 });
+      const approvalClaimed = agentTraceStore.claimResume({ snapshotId: "connector-cas", expectedRevision: 1, claimToken: "connector-owner" });
+      const firstClaim = agentTraceStore.saveSnapshotClaimed({ snapshotId: "connector-cas", expectedRevision: 1, claimToken: "connector-owner", payload: { value: 2 }, updatedAt: 2 });
+      const staleClaim = agentTraceStore.saveSnapshotClaimed({ snapshotId: "connector-cas", expectedRevision: 1, claimToken: "stale-owner", payload: { value: 3 }, updatedAt: 3 });
+      const approvalDuplicate = agentTraceStore.claimResume({ snapshotId: "connector-cas", expectedRevision: 2, claimToken: "approval-duplicate" });
+      const approvalFinished = agentTraceStore.finishResume({ snapshotId: "connector-cas", claimToken: "connector-owner", status: "completed" });
       storageConnectorResults = {
         trace_count: agentTraceStore.listTraces().length,
         span_count: spans.length,
@@ -1588,68 +1688,65 @@ try {
 catch (error) {
   failed = true;
   errorMessage = String(error);
+  raisedError = error;
   if (testCase.kind === "provider_streaming" && streamSummary?.length === 0) streamSummary = null;
 }
 }
 if (testCase.memory_store) {
   const factoryScopeProbe = new MemoryStore(portableMemoryClient);
-  factoryScopeProbe.store("default-scope-probe", "Default scope is Rust-owned.");
-  const factoryScopeEntry = factoryScopeProbe.search("Default scope is Rust-owned.").entries[0];
-  const emptyDefaultScopeProbe = new MemoryStore(portableMemoryClient, "");
-  emptyDefaultScopeProbe.store("empty-default-scope-probe", "Empty default scope is Rust-owned.");
-  const emptyDefaultScopeEntry = emptyDefaultScopeProbe.search("Empty default scope is Rust-owned.").entries[0];
-  const search = portableMemory.search("quartz ledger invoice", "project");
-  const defaultScopeEntry = portableMemory.search("Remember the shared API.").entries[0];
-  const emptyScopeEntry = portableMemory.search("A deliberate empty scope.").entries[0];
+  factoryScopeProbe.store({ key: "default-scope-probe", content: "Default scope is Rust-owned." });
+  const factoryScopeEntry = factoryScopeProbe.search({ query: "Default scope is Rust-owned." }).results[0];
+  const emptyDefaultScopeProbe = new MemoryStore(portableMemoryClient, { defaultScope: "" });
+  emptyDefaultScopeProbe.store({ key: "empty-default-scope-probe", content: "Empty default scope is Rust-owned." });
+  const emptyDefaultScopeEntry = emptyDefaultScopeProbe.search({ query: "Empty default scope is Rust-owned." }).results[0];
+  const search = portableMemory.search({ query: "quartz ledger invoice", scope: "project" });
+  const defaultScopeEntry = portableMemory.search({ query: "Remember the shared API." }).results[0];
+  const emptyScopeEntry = portableMemory.search({ query: "A deliberate empty scope." }).results[0];
   memoryResults = {
     default_scope_name: defaultScopeEntry.scope,
     factory_default_scope_name: factoryScopeEntry.scope,
     empty_default_scope_name: emptyDefaultScopeEntry.scope,
     empty_scope_name: emptyScopeEntry.scope,
-    default_scope_value: portableMemory.get("default-note"),
-    override_scope_value: portableMemory.get("invoice", "project"),
-    search_entries: search.entries,
-    recall_contains: portableMemory.recallFormatted("quartz ledger invoice", "project"),
-    prompt_contains: portableMemory.systemPromptBlock(),
+    default_scope_value: portableMemory.get({ key: "default-note" }),
+    override_scope_value: portableMemory.get({ key: "invoice", scope: "project" }),
+    search_entries: search.results,
+    recall_contains: portableMemory.recallFormatted({ query: "quartz ledger invoice", scope: "project" }),
+    prompt_contains: portableMemory.getSystemPromptBlock(),
     tool_names: portableMemory.agentTools().map((item) => item.name),
-    persisted_value: portableMemory.get("model-note"),
+    persisted_value: portableMemory.get({ key: "model-note" }),
   };
   factoryScopeProbe.close();
   emptyDefaultScopeProbe.close();
   if (testCase.durable_memory) {
-    portableMemory.store("durable-pref", "reusable preference", "user");
-    const reopened = new MemoryStore(portableMemoryClient, "team", {
-      persistence: durableMemoryPersistence, namespace: "conformance-memory-user-a",
-    });
-    const isolated = new MemoryStore(portableMemoryClient, "team", {
-      persistence: durableMemoryPersistence, namespace: "conformance-memory-user-b",
-    });
-    memoryResults.durable_reopened_value = reopened.get("durable-pref", "user") ?? null;
-    memoryResults.durable_search_count = reopened.search("reusable preference", "user").entries.length;
-    memoryResults.durable_namespace_isolated = isolated.get("durable-pref", "user") === undefined;
+    portableMemory.store({ key: "durable-pref", content: "reusable preference", scope: "user" });
+    const reopened = new MemoryStore(portableMemoryClient, { defaultScope: "team", namespace: "conformance-memory-user-a" }, durableMemoryPersistence);
+    const isolated = new MemoryStore(portableMemoryClient, { defaultScope: "team", namespace: "conformance-memory-user-b" }, durableMemoryPersistence);
+    memoryResults.durable_reopened_value = reopened.get({ key: "durable-pref", scope: "user" }) ?? null;
+    memoryResults.durable_search_count = reopened.search({ query: "reusable preference", scope: "user" }).results.length;
+    memoryResults.durable_namespace_isolated = (isolated.get({ key: "durable-pref", scope: "user" }) ?? undefined) === undefined;
     reopened.close(); isolated.close();
   }
-  portableMemory.store("async-adapter-probe", "Stored through async API", "async");
-  const asyncAdapterMatches = portableMemory.search("Stored through async API", "async").entries;
-  const asyncAdapterValue = portableMemory.get("async-adapter-probe", "async");
+  portableMemory.store({ key: "async-adapter-probe", content: "Stored through async API", scope: "async" });
+  const asyncAdapterMatches = portableMemory.search({ query: "Stored through async API", scope: "async" }).results;
+  const asyncAdapterValue = portableMemory.get({ key: "async-adapter-probe", scope: "async" });
   memoryResults.store_get_search_roundtrip = asyncAdapterValue === "Stored through async API"
     && asyncAdapterMatches.length === 1
     && asyncAdapterMatches[0].scope === "async"
     && asyncAdapterMatches[0].key === "async-adapter-probe"
     && asyncAdapterMatches[0].content === "Stored through async API";
-  portableMemory.store("shared-config", "Alpha deployment target", "team");
-  portableMemory.store("shared-config", "Beta deployment target", "project");
-  portableMemory.store("shared-config", "Gamma deployment target", "team");
-  memoryResults.duplicate_scope_project_value = portableMemory.get("shared-config", "project");
-  memoryResults.duplicate_scope_unscoped_value = portableMemory.get("shared-config");
-  memoryResults.old_terms_removed_after_overwrite = portableMemory.search("Alpha deployment target").entries.length === 0;
-  const updatedSearch = portableMemory.search("Gamma deployment target").entries;
+  portableMemory.store({ key: "shared-config", content: "Alpha deployment target", scope: "team" });
+  portableMemory.store({ key: "shared-config", content: "Beta deployment target", scope: "project" });
+  portableMemory.store({ key: "shared-config", content: "Gamma deployment target", scope: "team" });
+  memoryResults.duplicate_scope_project_value = portableMemory.get({ key: "shared-config", scope: "project" });
+  memoryResults.duplicate_scope_unscoped_value = portableMemory.get({ key: "shared-config" });
+  memoryResults.old_terms_removed_after_overwrite = portableMemory.search({ query: "Alpha deployment target" }).results.length === 0;
+  const updatedSearch = portableMemory.search({ query: "Gamma deployment target" }).results;
   memoryResults.new_terms_searchable_after_overwrite = updatedSearch.length === 1
     && updatedSearch[0].scope === "team"
     && updatedSearch[0].key === "shared-config"
     && updatedSearch[0].content === "Gamma deployment target";
   portableMemory.clear();
-  memoryResults.cleared_value = portableMemory.get("invoice", "project") ?? null;
+  memoryResults.cleared_value = portableMemory.get({ key: "invoice", scope: "project" }) ?? null;
   portableMemory.close();
   durableMemoryPersistence?.close();
   if (durableMemoryRoot) rmSync(durableMemoryRoot, { recursive: true, force: true });
@@ -1658,10 +1755,9 @@ if (testCase.memory_store) {
 }
 
 if (testCase.security_policy) {
-  const securityClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
+  const securityClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
   const defaultPermissions = new PermissionsManager(securityClient);
-  const permissions = new PermissionsManager(securityClient,
-    [{ paths: ["/safe/*"], operations: ["read"], mode: "allow" }], "deny");
+  const permissions = new PermissionsManager(securityClient, { rules: [{ paths: ["/safe/*"], operations: ["read"], mode: "allow" }], defaultMode: "deny" });
   const policy = new DataPlanePolicy(securityClient, {
     rules: [{ agent_pattern: "worker", source_tool_pattern: "fetch", target_tool_pattern: "summarize", mode: "allow" }],
     defaultMode: "deny", maskSecrets: true, maskPii: true,
@@ -1677,75 +1773,75 @@ if (testCase.security_policy) {
   const callbackSanitized = securityClient.invoke("data_policy.normalize_callback_result", {
     action: "sanitize", result: { allowed: true, sanitized_payload: "sanitized" },
   }).sanitized_payload;
-  const decision = permissions.explain("read", "/safe/config");
-  const masker = new SecretMasker(securityClient, [], { sessionId: "session-a", tenantId: "tenant-a", defaultTtlSecs: 60 });
-  const secretReference = masker.register("secret-value", "conformance");
+  const decision = permissions.explain({ operation: "read", path: "/safe/config" });
+  const masker = new SecretMasker(securityClient, { knownSecrets: [], sessionId: "session-a", tenantId: "tenant-a", defaultTtlSecs: 60 });
+  const secretReference = masker.register({ secret: "secret-value", provenance: "conformance" });
   securityResults = {
-    permissions_default_allow: defaultPermissions.check("read", "/unmatched"),
-    permissions_explicit_allow: permissions.check("read", "/safe/config"),
-    permissions_default_deny: permissions.check("write", "/unmatched"),
+    permissions_default_allow: defaultPermissions.check({ operation: "read", path: "/unmatched" }),
+    permissions_explicit_allow: permissions.check({ operation: "read", path: "/safe/config" }),
+    permissions_default_deny: permissions.check({ operation: "write", path: "/unmatched" }),
     permissions_explain_source: decision.source,
     permissions_matched_pattern: decision.matched_pattern,
-    policy_explicit_allow: policy.check("worker", "fetch", "summarize"),
-    policy_default_deny: policy.check("worker", "other", "summarize"),
-    policy_omitted_default_allow: defaultPolicy.check("worker", "source", "target"),
+    policy_explicit_allow: policy.check({ agentName: "worker", sourceTool: "fetch", targetTool: "summarize" }),
+    policy_default_deny: policy.check({ agentName: "worker", sourceTool: "other", targetTool: "summarize" }),
+    policy_omitted_default_allow: defaultPolicy.check({ agentName: "worker", sourceTool: "source", targetTool: "target" }),
     policy_callback_payload_allowed: callbackAllowed,
     policy_callback_payload_denied: callbackDenied,
     policy_callback_payload_length_utf8: callbackPayloadLength,
     policy_callback_sanitized: callbackSanitized,
     policy_callback_missing_context_is_null: true,
-    sanitized: policy.sanitize("password=hunter2 alice@example.com"),
-    masker_session_id: masker.sessionId,
-    masker_tenant_id: masker.tenantId,
-    masker_default_ttl_secs: masker.defaultTtlSecs,
-    masker_token_present: masker.hasToken(secretReference),
-    masker_token_valid: masker.isValidToken(secretReference),
-    masker_resolved_secret: masker.resolveSecretReference(secretReference),
+    sanitized: policy.sanitize({ payload: "password=hunter2 alice@example.com" }),
+    masker_session_id: masker.sessionId(),
+    masker_tenant_id: masker.tenantId(),
+    masker_default_ttl_secs: masker.defaultTtlSecs(),
+    masker_token_present: masker.hasToken({ token: secretReference }),
+    masker_token_valid: masker.isValidToken({ token: secretReference }),
+    masker_resolved_secret: masker.resolveSecretReference({ token: secretReference }),
   };
   defaultPermissions.close(); permissions.close(); policy.close(); defaultPolicy.close(); masker.close();
   securityClient.close();
 }
 
 if (testCase.data_plane_tables) {
-  const dataClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
+  const dataClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
   const objects = new ObjectTable(dataClient);
-  const objectReference = objects.store("portable object payload");
-  const objectText = objects.getString(objectReference);
-  const objectMissingIsNull = objects.get("missing-object-reference") === null;
-  const objectContains = objects.contains(objectReference);
-  const objectCountBeforeDelete = objects.size;
-  const binaryObjectReference = objects.store(new Uint8Array([255, 0]));
-  const binaryObjectIsNotText = objects.getString(binaryObjectReference) === null;
-  const objectBinaryDeleted = objects.delete(binaryObjectReference);
-  const objectCountAfterDelete = objects.size;
+  const objectReference = objects.store({ text: "portable object payload" });
+  const objectText = objects.getString({ reference: objectReference });
+  const objectMissingIsNull = objects.get({ reference: "missing-object-reference" }) == null;
+  const objectContains = objects.contains({ reference: objectReference });
+  const objectCountBeforeDelete = objects.len();
+  const binaryObjectReference = objects.store({ bytes: [255, 0] });
+  const binaryObjectIsNotText = objects.getString({ reference: binaryObjectReference }) === null;
+  const objectBinaryDeleted = objects.delete({ reference: binaryObjectReference });
+  const objectCountAfterDelete = objects.len();
   objects.clear();
-  const objectCountAfterClear = objects.size;
+  const objectCountAfterClear = objects.len();
   const blobDirectory = mkdtempSync(join(tmpdir(), "ish-conformance-blob-"));
-  const blobs = new BlobTable(dataClient, blobDirectory);
-  const blob = blobs.store("portable blob payload", { mime_type: "text/plain", filename: "conformance.txt" });
+  const blobs = new BlobTable(dataClient, { directory: blobDirectory });
+  const blob = blobs.store({ text: "portable blob payload", mimeType: "text/plain", filename: "conformance.txt" });
   const cacheBefore = blobs.cacheStats();
-  const defaultMimeBlob = blobs.store("default mime payload");
-  const blobMetadata = blobs.metadata(blob.reference);
-  const pathMatches = blobs.getPath(blob.reference) === blobMetadata.path && existsSync(blobMetadata.path);
-  const blobContains = blobs.contains(blob.reference);
+  const defaultMimeBlob = blobs.store({ text: "default mime payload" });
+  const blobMetadata = blobs.metadata({ reference: blob.reference });
+  const pathMatches = blobs.getPath({ reference: blob.reference }) === blobMetadata.path && existsSync(blobMetadata.path);
+  const blobContains = blobs.contains({ reference: blob.reference });
   blobs.clear();
   const cacheAfterClear = blobs.cacheStats();
-  const containsAfterClear = blobs.contains(blob.reference);
-  const uncached = new BlobTable(dataClient, join(blobDirectory, "zero-cache"), 0);
-  const uncachedBlob = uncached.store("uncached blob", { mime_type: "text/plain" });
+  const containsAfterClear = blobs.contains({ reference: blob.reference });
+  const uncached = new BlobTable(dataClient, { directory: join(blobDirectory, "zero-cache"), cacheCapacityBytes: 0 });
+  const uncachedBlob = uncached.store({ text: "uncached blob", mimeType: "text/plain" });
   const overrideStats = uncached.cacheStats();
-  const overrideText = new TextDecoder().decode(uncached.get(uncachedBlob.reference));
-  const maxCapacityTable = new BlobTable(dataClient, join(blobDirectory, "max-cache"), Number.MAX_SAFE_INTEGER);
+  const overrideText = Buffer.from(uncached.get({ reference: uncachedBlob.reference }).bytes).toString("utf8");
+  const maxCapacityTable = new BlobTable(dataClient, { directory: join(blobDirectory, "max-cache"), cacheCapacityBytes: Number.MAX_SAFE_INTEGER });
   const maxCapacity = maxCapacityTable.cacheStats().cache_capacity_bytes;
   let rejectsNegativeCapacity = false;
-  try { new BlobTable(dataClient, join(blobDirectory, "negative-cache"), -1); } catch { rejectsNegativeCapacity = true; }
+  try { new BlobTable(dataClient, { directory: join(blobDirectory, "negative-cache"), cacheCapacityBytes: -1 }); } catch { rejectsNegativeCapacity = true; }
   let rejectsUnsafeCapacity = false;
-  try { new BlobTable(dataClient, join(blobDirectory, "unsafe-cache"), Number.MAX_SAFE_INTEGER + 1); } catch { rejectsUnsafeCapacity = true; }
-  const scratchpad = new LwwScratchpad(dataClient, "node-a");
-  scratchpad.set("task", { phase: 1 }, 10);
-  scratchpad.merge({ task: { value: { phase: 0 }, timestamp: 9, node_id: "node-b" } });
-  scratchpad.merge({ task: { value: { phase: 2 }, timestamp: 10, node_id: "node-z" } });
-  scratchpad.merge({ task: { value: { phase: 3 }, timestamp: 10, node_id: "node-y" } });
+  try { new BlobTable(dataClient, { directory: join(blobDirectory, "unsafe-cache"), cacheCapacityBytes: Number.MAX_SAFE_INTEGER + 1 }); } catch { rejectsUnsafeCapacity = true; }
+  const scratchpad = new Scratchpad(dataClient, { nodeId: "node-a" });
+  scratchpad.set({ key: "task", value: { phase: 1 }, timestamp: 10 });
+  scratchpad.merge({ entries: { task: { value: { phase: 0 }, timestamp: 9, node_id: "node-b" } } });
+  scratchpad.merge({ entries: { task: { value: { phase: 2 }, timestamp: 10, node_id: "node-z" } } });
+  scratchpad.merge({ entries: { task: { value: { phase: 3 }, timestamp: 10, node_id: "node-y" } } });
   const entry = scratchpad.export().task;
   dataPlaneResults = {
     object_text: objectText,
@@ -1756,9 +1852,9 @@ if (testCase.data_plane_tables) {
     object_binary_deleted: objectBinaryDeleted,
     object_count_after_delete: objectCountAfterDelete,
     object_count_after_clear: objectCountAfterClear,
-    blob_text: new TextDecoder().decode(blobs.get(blob.reference)),
+    blob_text: Buffer.from(blobs.get({ reference: blob.reference }).bytes).toString("utf8"),
     blob_mime_type: blobMetadata.mime_type,
-    blob_default_mime_type: blobs.metadata(defaultMimeBlob.reference).mime_type,
+    blob_default_mime_type: blobs.metadata({ reference: defaultMimeBlob.reference }).mime_type,
     blob_cache_capacity_bytes: cacheBefore.cache_capacity_bytes,
     blob_cached_bytes_before_clear: cacheBefore.cached_bytes,
     blob_path_matches_metadata: pathMatches,
@@ -1771,7 +1867,7 @@ if (testCase.data_plane_tables) {
     blob_max_capacity_bytes: maxCapacity,
     blob_rejects_negative_capacity: rejectsNegativeCapacity,
     blob_rejects_unsafe_capacity: rejectsUnsafeCapacity,
-    scratchpad_value: scratchpad.get("task"),
+    scratchpad_value: scratchpad.get({ key: "task" }),
     scratchpad_timestamp: entry.timestamp,
     scratchpad_node_id: entry.node_id,
   };
@@ -1785,7 +1881,7 @@ if (testCase.data_plane_tables) {
 }
 
 if (testCase.id === "protocol_event_wire_state_boundaries" || testCase.protocol_event_wire_state_probes) {
-  const probeClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
+  const probeClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
   const rejected = (operation, payload) => {
     try { probeClient.invoke(operation, payload); return false; }
     catch { return true; }
@@ -1828,7 +1924,7 @@ if (testCase.id === "protocol_event_wire_state_boundaries" || testCase.protocol_
   }
   const a2aHistory = probeClient.invoke("a2a.history", { handle: a2aHandle, correlation_id: "group" }).messages;
   const aguiSse = probeClient.invoke("agui.event.sse", { event_type: "token", data: { text: "λ" }, timestamp: 1.5 }).sse;
-  const aguiDefaultTimestamp = new AGUIEvent(probeClient, "token", "default timestamp").timestamp;
+  const aguiDefaultTimestamp = new AGUIEvent(probeClient, "token", "default timestamp").validate().timestamp;
   const unicodeRequest = probeClient.invoke("mcp.client.request", {
     id: 1, method: "tools/call", params: { value: "λ/雪", nested: { ok: true } },
   });
@@ -1863,7 +1959,7 @@ if (planningPlan) {
 }
 
 if (testCase.kind === "context_result_publication" && sharedContext && !failed) {
-  const entry = sharedContext.get("echo");
+  const entry = sharedContext.get({ key: "echo" });
   contextResultPublication = { value: entry?.value ?? null, author: entry?.author ?? null };
 }
 if (skillReferenceRoot) rmSync(skillReferenceRoot, { recursive: true, force: true });
@@ -1871,10 +1967,10 @@ sharedContext?.close();
 if (testCase.kind === "implicit_context") agent.close();
 let workflowResults = null;
 if (testCase.kind === "workflow_adapter") {
-  const client = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
+  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
   const rows = new Map();
   const key = (request) => `${request.workflow_id}/${request.step_name}/${request.step_key}`;
-  const store = PersistenceStore.fromWorkflowAdapter(client, {
+  const store = openWorkflowAdapter(client, {
     getStepResult(request) { return rows.get(key(request)) ?? null; },
     claimWorkflowStep(request) {
       const id = key(request);
@@ -1885,19 +1981,19 @@ if (testCase.kind === "workflow_adapter") {
     saveStepResult(request) { rows.set(key(request), { snapshot_id: request.snapshot_id,
       status: request.status, input: request.input_payload, output: request.output_payload }); },
   });
-  const wf = new DurableWorkflow(client, "adapter-workflow", store);
+  const wf = DurableWorkflow.withPersistenceStore(store, "adapter-workflow");
   let callbackCount = 0;
   const execute = () => { callbackCount += 1; return { answer: 42 }; };
   try {
-    const first = await wf.runHostStep("work", { value: 1 }, execute, { stepKey: "fixed" });
-    const replay = await wf.runHostStep("work", { value: 1 }, execute, { stepKey: "fixed" });
+    const first = await wf.runHostStepAsync({ stepName: "work", input: { value: 1 }, stepKey: "fixed" }, execute);
+    const replay = await wf.runHostStepAsync({ stepName: "work", input: { value: 1 }, stepKey: "fixed" }, execute);
     workflowResults = { first: first.output, replay: replay.output, callback_count: callbackCount };
   } finally { wf.close(); store.close(); client.close(); }
 }
 if (testCase.kind === "workflow_callback_step_lifecycle") {
-  const callbackClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
+  const callbackClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
   const store = new PersistenceStore(callbackClient);
-  const workflow = new DurableWorkflow(callbackClient, "conformance-callback-lifecycle", store);
+  const workflow = DurableWorkflow.withPersistenceStore(store, "conformance-callback-lifecycle");
   const input = { value: 1 };
   const options = { stepKey: "callback-lifecycle-key", requiresApproval: true, retries: 1, backoffSeconds: 0 };
   let callbackCount = 0;
@@ -1908,14 +2004,14 @@ if (testCase.kind === "workflow_callback_step_lifecycle") {
   };
   let approval;
   try {
-    approval = await workflow.runHostStep("callback_lifecycle", input, execute, options);
+    approval = await workflow.runHostStepAsync({ stepName: "callback_lifecycle", input, ...options }, execute, options);
   } catch (error) { throw error; }
   if (approval.status !== "pending_approval") throw new Error("callback step did not pause for approval");
   const pausedCount = callbackCount;
   try {
-    workflow.approve(approval.snapshot_id);
-    const resumed = (await workflow.runHostStep("callback_lifecycle", input, execute, options)).output;
-    const replay = (await workflow.runHostStep("callback_lifecycle", input, execute, options)).output;
+    workflow.approve({ snapshotId: approval.snapshot_id });
+    const resumed = (await workflow.runHostStepAsync({ stepName: "callback_lifecycle", input, ...options }, execute, options)).output;
+    const replay = (await workflow.runHostStepAsync({ stepName: "callback_lifecycle", input, ...options }, execute, options)).output;
     workflowResults = {
       pending_status: "pending_approval",
       callback_count_at_pause: pausedCount,
@@ -1931,7 +2027,7 @@ if (testCase.kind === "workflow_callback_step_lifecycle") {
   }
 }
 if (testCase.kind === "approval_resume_rust_helpers") {
-  const helperClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
+  const helperClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
   const invoke = (operation, payload) => helperClient.invoke(operation, payload);
   const storeHandle = invoke("persistence.create", {}).handle;
   try {
@@ -2003,7 +2099,7 @@ if (testCase.kind === "approval_resume_rust_helpers") {
   }
 }
 if (testCase.kind === "workflow_approval_resume") {
-  const workflowClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
+  const workflowClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
   const workflow = new DurableWorkflow(workflowClient, "conformance-approval-workflow");
   let callbackCount = 0;
   const input = { invoice: "INV-42" };
@@ -2011,14 +2107,14 @@ if (testCase.kind === "workflow_approval_resume") {
     callbackCount += 1;
     return { invoice: state.invoice, decision: "approved" };
   };
-  const pending = await workflow.runHostStep("approve_invoice", input, execute, { requiresApproval: true, stepKey: "conformance-approval-step" });
+  const pending = await workflow.runHostStepAsync({ stepName: "approve_invoice", input, requiresApproval: true, stepKey: "conformance-approval-step" }, execute);
   if (pending.status !== "pending_approval") throw new Error("workflow step did not pause for approval");
   const snapshotId = pending.snapshot_id;
   const pendingStep = workflow.steps().find((step) => step.snapshot_id === snapshotId);
   const pausedCount = callbackCount;
-  workflow.approve(snapshotId);
-  const resumed = (await workflow.runHostStep("approve_invoice", input, execute, { requiresApproval: true, stepKey: "conformance-approval-step" })).output;
-  const replayed = (await workflow.runHostStep("approve_invoice", input, execute, { requiresApproval: true, stepKey: "conformance-approval-step" })).output;
+  workflow.approve({ snapshotId });
+  const resumed = (await workflow.runHostStepAsync({ stepName: "approve_invoice", input, requiresApproval: true, stepKey: "conformance-approval-step" }, execute)).output;
+  const replayed = (await workflow.runHostStepAsync({ stepName: "approve_invoice", input, requiresApproval: true, stepKey: "conformance-approval-step" }, execute)).output;
   const final = workflow.steps().filter((step) => step.step_name === "approve_invoice").at(-1);
   workflowResults = {
     pending_status: pendingStep?.status,
@@ -2032,7 +2128,7 @@ if (testCase.kind === "workflow_approval_resume") {
   workflowClient.close();
 }
 if (testCase.kind === "workflow_implicit_positions") {
-  const client = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
+  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
   const store = new PersistenceStore(client, { mode: "Memory" });
   const input = { args: [{ value: "same" }], kwargs: {} };
   let calls = 0;
@@ -2042,11 +2138,11 @@ if (testCase.kind === "workflow_implicit_positions") {
   };
   try {
     for (let run = 0; run < 2; run++) {
-      const workflow = new DurableWorkflow(client, "implicit-position-workflow", store);
+      const workflow = DurableWorkflow.withPersistenceStore(store, "implicit-position-workflow");
       try {
-        await workflow.runHostStep("repeat_same", input, execute);
-        await workflow.runHostStep("repeat_same", input, execute, { stepKey: "explicit-key" });
-        await workflow.runHostStep("repeat_same", input, execute);
+        await workflow.runHostStepAsync({ stepName: "repeat_same", input }, execute);
+        await workflow.runHostStepAsync({ stepName: "repeat_same", input, stepKey: "explicit-key" }, execute);
+        await workflow.runHostStepAsync({ stepName: "repeat_same", input }, execute);
         workflowResults = {
           step_keys: [...new Set(workflow.steps().map((step) => step.step_key))].sort(),
           callback_count: calls,
@@ -2061,17 +2157,17 @@ if (testCase.kind === "workflow_implicit_positions") {
   }
 }
 if (testCase.kind === "workflow_approval_reject") {
-  const workflowClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
+  const workflowClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
   const workflow = new DurableWorkflow(workflowClient, "conformance-reject-workflow");
   let callbackCount = 0;
-  const pending = await workflow.runHostStep("reject_publish", { draft: "hello" }, (state) => {
+  const pending = await workflow.runHostStepAsync({ stepName: "reject_publish", input: { draft: "hello" }, requiresApproval: true, stepKey: "conformance-reject-step" }, (state) => {
     callbackCount += 1;
     return state;
-  }, { requiresApproval: true, stepKey: "conformance-reject-step" });
+  });
   if (pending.status !== "pending_approval") throw new Error("workflow step did not pause for approval");
   const snapshotId = pending.snapshot_id;
   const pendingStep = workflow.steps().find((step) => step.snapshot_id === snapshotId);
-  workflow.reject(snapshotId, "policy denied");
+  workflow.reject({ snapshotId, feedback: "policy denied" });
   const final = workflow.steps().find((step) => step.snapshot_id === snapshotId);
   workflowResults = {
     pending_status: pendingStep?.status,
@@ -2083,7 +2179,7 @@ if (testCase.kind === "workflow_approval_reject") {
   workflowClient.close();
 }
 if (testCase.kind === "workflow_subagent_portable_ops") {
-  const operationClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
+  const operationClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
   const invoke = (operation, payload) => operationClient.invoke(operation, payload);
   const canonical = invoke("subagent.task.normalize", { arguments: {
     subagent_name: "reviewer", prompt: "Review invoice_data", context: "source note",
@@ -2139,8 +2235,661 @@ if (testCase.kind === "workflow_subagent_portable_ops") {
   };
   operationClient.close();
 }
+if (testCase.kind.startsWith("facade_surface_")) {
+  // Generated facades (sdks/c/abi/facades.json) answering from Rust; the same calls as every other SDK's runner.
+  const facadeClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
+  const facadeTmp = mkdtempSync(join(tmpdir(), "ish-facade-"));
+  const codeOf = (fn) => { try { fn(); return null; } catch (error) { return error.code ?? null; } };
+  try {
+    switch (testCase.kind) {
+      case "facade_surface_guardrail_cycle": {
+        const guard = new GuardrailChecker(facadeClient, { deniedCommands: ["rm -rf"], blockedKeywords: ["forbidden"] });
+        const detector = new CycleDetector(facadeClient, { maxRepeatedCalls: 2, windowSize: 4 });
+        const recorded = [0, 1, 2].map(() => detector.record({ toolName: "search", payloadHash: "h1" }).cycle);
+        for (let i = 0; i < 3; i += 1) detector.recordEvent({ toolName: "search", payloadJson: '{"a": 1}' });
+        const history = detector.history();
+        const first = guard.check({ payload: "please run rm -rf /" });
+        const both = guard.checkAll({ handles: [guard.handle], stage: "tool_input", payload: "a forbidden word" });
+        workflowResults = {
+          clean_violation: guard.check({ payload: "hello" }),
+          record_cycles: recorded,
+          denied_violation_type: first.type,
+          check_all_stage: both.stage,
+          check_all_violation_type: both.violation_type,
+          cycle_tools: history.map((entry) => entry.tool_name),
+          cycle_counts: history.map((entry) => entry.count),
+        };
+        guard.close();
+        detector.close();
+        break;
+      }
+      case "facade_surface_tables": {
+        const objects = new ObjectTable(facadeClient);
+        const blobs = new BlobTable(facadeClient, { directory: join(facadeTmp, "blobs") });
+        const ref = objects.store({ text: "object payload" });
+        const blobRef = blobs.store({ text: "blob payload", mimeType: "text/plain", filename: "b.txt" }).reference;
+        workflowResults = {
+          object_text: objects.getString({ reference: ref }),
+          object_len: objects.len(),
+          object_contains: objects.contains({ reference: ref }),
+          object_deleted: objects.delete({ reference: ref }),
+          object_len_after_delete: objects.len(),
+          blob_mime_type: blobs.metadata({ reference: blobRef }).mime_type,
+          blob_len: blobs.len(),
+          blob_is_empty: blobs.isEmpty(),
+          blob_contains: blobs.contains({ reference: blobRef }),
+          blob_path_exists: existsSync(blobs.getPath({ reference: blobRef })),
+        };
+        blobs.clear();
+        workflowResults.blob_is_empty_after_clear = blobs.isEmpty();
+        objects.close();
+        blobs.close();
+        break;
+      }
+      case "facade_surface_scratchpad": {
+        const pad = new Scratchpad(facadeClient, { nodeId: "node-a" });
+        pad.set({ key: "k", value: "local", timestamp: 1.0 });
+        const merged = pad.merge({ entries: { k: { value: "remote", timestamp: 2.0 }, j: { value: "new", timestamp: 1.0 } } });
+        const exported = pad.export();
+        workflowResults = { merged: merged.merged, k: pad.get({ key: "k" }), j: pad.get({ key: "j" }), j_node_id: exported.j.node_id };
+        pad.close();
+        break;
+      }
+      case "facade_surface_security": {
+        const masker = new SecretMasker(facadeClient, { knownSecrets: ["sk-live-12345"], sessionId: "s1", tenantId: "t1", defaultTtlSecs: 60.0 });
+        const security = new SecurityClient(facadeClient);
+        const masked = masker.mask({ text: "key sk-live-12345" });
+        workflowResults = {
+          masked_hides_secret: !masked.includes("sk-live-12345"),
+          session_id: masker.sessionId(),
+          tenant_id: masker.tenantId(),
+          resolve_refusal_code: codeOf(() => masker.resolveSecretReference({ token: "[SECRET:forged]", principal: "p", targetTool: "t", argumentPath: "$.k" })),
+          sanitized: security.sanitize({ payload: "email bob@example.com key AKIAIOSFODNN7EXAMPLE" }),
+          domain_allowed: security.checkDomain({ url: "https://api.example.com/x", allowedDomains: ["api.example.com"] }),
+          domain_refused: security.checkDomain({ url: "https://evil.test/x", allowedDomains: ["api.example.com"] }),
+        };
+        masker.close();
+        break;
+      }
+      case "facade_surface_event_bus": {
+        const bus = new EventBus(facadeClient, { grammar: "mqtt", diagnosticCapacity: 2 });
+        const subscription = bus.subscribe({ pattern: "tasks.+" });
+        const empty = bus.poll({ subscription, limit: 10, waitMs: 20 });
+        bus.publish({ topic: "tasks.ready", payload: { n: 1 }, source: "conformance" });
+        bus.publish({ topic: "other.ready", payload: { n: 2 }, source: "conformance" });
+        const polled = bus.poll({ subscription, limit: 10, waitMs: 1000 });
+        workflowResults = {
+          topic_grammar: bus.topicGrammar,
+          empty_poll_count: empty.messages.length,
+          polled_messages: polled.messages,
+          polled_lagged: polled.lagged,
+          matches_mqtt_wildcard: bus.matchesTopic({ topic: "tasks.ready.now", pattern: "tasks.#" }),
+          history_topics: bus.history().map((event) => event.topic),
+          agent_tool_names: bus.agentTools({ agentName: "a1" }).map((tool) => tool.name).sort(),
+        };
+        bus.close();
+        break;
+      }
+      case "facade_surface_durable_mailbox": {
+        const mailbox = new DurableMailbox(facadeClient, { path: join(facadeTmp, "mailbox.sqlite"), maxQueueMessages: 5 });
+        const emptyBeforeSend = mailbox.isEmpty();
+        mailbox.send({ topic: "jobs", payload: { n: 1 } });
+        const stats = mailbox.stats();
+        workflowResults = {
+          empty_before_send: emptyBeforeSend,
+          len: mailbox.len(),
+          stats_is_empty: stats.is_empty,
+          stats_len: stats.len,
+          quota_max_queue_messages: mailbox.quota().max_queue_messages,
+        };
+        mailbox.close();
+        break;
+      }
+      case "facade_surface_agui": {
+        const event = new AGUIEvent(facadeClient, "token", { delta: "hi" }, 1.5);
+        const stream = new AGUIStream(facadeClient);
+        stream.emit({ eventType: "status", data: { run_id: "r1" }, timestamp: 2.0 });
+        const received = stream.receive({ timeoutMs: 1000 });
+        stream.closeStream();
+        workflowResults = {
+          validated: event.validate(),
+          sse: event.toSse(),
+          received_status: received.status,
+          received_event: received.event,
+          after_close_status: stream.receive({ timeoutMs: 50 }).status,
+        };
+        stream.close();
+        break;
+      }
+      case "facade_surface_search_plan": {
+        const index = new BM25Index(facadeClient, { k1: 1.2, b: 0.75 });
+        const plan = new Plan(facadeClient);
+        index.addDocument({ text: "rust ownership and borrowing" });
+        index.addDocument({ text: "python asyncio event loop" });
+        const hits = index.search({ query: "rust borrowing", topK: 1 });
+        plan.updateSteps({ steps: [{ id: "1", title: "Inspect", status: "completed" }] });
+        workflowResults = {
+          num_docs: index.numDocs(),
+          top_hit_doc_id: hits[0].doc_id,
+          tokens: index.tokenize({ text: "Rust Ownership" }),
+          plan_markdown: plan.toMarkdown(),
+          plan_tool_names: plan.agentTools().map((tool) => tool.name).sort(),
+        };
+        index.close();
+        plan.close();
+        break;
+      }
+      case "facade_surface_prompt_context_subagent": {
+        const messages = Array.from({ length: 6 }, (_, i) => ({ role: "user", content: `m${i}` }));
+        // ContextCompactor.compact is typed JsonObject but Rust returns the compacted message array.
+        const compacted = new ContextCompactor(facadeClient).compact({ messages, maxMessages: 3, keepFirst: 1, keepLast: 2 });
+        const support = new SubagentSupport(facadeClient);
+        workflowResults = {
+          compacted_contents: compacted.map((message) => message.content),
+          prompt: new PromptAssembler(facadeClient).assemble({ baseInstructions: "Be brief." }),
+          depth_check: support.checkRecursion({ targetAgent: "child", depth: 3, chain: ["root", "a", "b"], maxDepth: 2 }),
+          cycle_check: support.checkRecursion({ targetAgent: "a", depth: 1, chain: ["root", "a"], maxDepth: 5 }),
+          normalized_task: support.normalizeTask({ arguments: { task: "do x" }, standalone: true }),
+        };
+        break;
+      }
+      case "facade_surface_async_jobs": {
+        const dbPath = join(facadeTmp, "jobs.sqlite");
+        let store = new AsyncJobStore(facadeClient, { dbPath });
+        const job = store.launch({ subagentName: "worker", prompt: "p" });
+        const claimed = store.claim({ workerId: "w1", leaseSeconds: 30.0 });
+        const released = store.releaseClaim({ jobId: job.job_id, workerId: "w1", claimToken: claimed.claim.token });
+        store.close();
+        store = new AsyncJobStore(facadeClient, { dbPath }); // reopening interrupts the running job
+        const interrupted = store.get({ jobId: job.job_id });
+        const reconciled = store.reconcile({ jobId: job.job_id, outcome: "completed", detail: "settled out of band" });
+        workflowResults = {
+          launched_status: job.status,
+          claimed_job_matches: claimed.job_id === job.job_id,
+          released,
+          reopened_status: interrupted.status,
+          reconciled_status: reconciled.status,
+          reconciled_is_job: reconciled.job_id === job.job_id,
+        };
+        store.close();
+        break;
+      }
+      case "facade_surface_web_code_tools": {
+        const evaluator = new CodeEvaluator(facadeClient);
+        workflowResults = {
+          web_tool_names: new WebTools(facadeClient).agentTools().map((tool) => tool.name).sort(),
+          code_tool_names: evaluator.agentTools().map((tool) => tool.name).sort(),
+          eval_output: evaluator.evalCode({ code: "1 + 2 * 3" }),
+        };
+        break;
+      }
+      case "facade_surface_side_effect": {
+        const store = new PersistenceStore(facadeClient);
+        const effects = new TransactionalSideEffect(store);
+        const executed = [];
+        const lookedUp = [];
+        const execute = (value) => { executed.push(value); return { charged: "fresh" }; };
+        const run = async (intentId, key, tier, statusLookup) => {
+          try {
+            return await effects.executeAsync({ intentId, stepId: "s1", idempotencyKey: key, toolName: "charge", capabilityTier: tier, arguments: { amount: 5 } },
+              execute, statusLookup ? { statusLookup } : {});
+          } catch (error) {
+            return { error_code: error.code ?? null };
+          }
+        };
+        const pending = (intentId, key) => store.saveIntent({ intent: {
+          intent_id: intentId, step_id: "s1", idempotency_key: key, tool_name: "charge", arguments_json: '{"amount":5}',
+          capability_tier: "StatusLookup", status: "PendingIntent", created_at: 1, updated_at: 1,
+        } });
+        const first = await run("i1", "k1", "StableIdempotency", null);
+        const replay = await run("i1", "k1", "StableIdempotency", null);
+        pending("i2", "k2");
+        const found = await run("i2-retry", "k2", "StatusLookup", (value) => { lookedUp.push(value); return { charged: "found" }; });
+        pending("i3", "k3");
+        const missed = await run("i3-retry", "k3", "StatusLookup", (value) => { lookedUp.push(value); return null; });
+        pending("i4", "k4");
+        const unregistered = await run("i4-retry", "k4", "StatusLookup", null);
+        workflowResults = {
+          first, replay, lookup_found: found, lookup_missed: missed, lookup_unregistered: unregistered,
+          execute_inputs: executed, lookup_inputs: lookedUp,
+        };
+        effects.close();
+        store.close();
+        break;
+      }
+      case "facade_surface_graph_builder": {
+        const graph = new WorkflowGraphBuilder().entry("fetch").maxSteps(5)
+          .addStep("fetch", "fetch", { outputKey: "page" })
+          .addStep("summarize", "summarize", { requiresApproval: true })
+          .addEdge("fetch", "summarize").addEdge("summarize", "END").build();
+        const validated = facadeClient.invoke("workflow.graph.validate", { graph, registered_handlers: ["fetch", "summarize"] });
+        workflowResults = { graph, valid: validated.valid, node_count: validated.node_count };
+        break;
+      }
+      case "facade_surface_delegation": {
+        const outside = delegationFromContext() ?? null;
+        const inside = withDelegation({ agent: "child", depth: 1 }, () => delegationFromContext() ?? null);
+        workflowResults = { outside, inside, after: delegationFromContext() ?? null };
+        break;
+      }
+      default:
+        throw new Error(`unknown facade case kind ${testCase.kind}`);
+    }
+  } finally {
+    rmSync(facadeTmp, { recursive: true, force: true });
+    facadeClient.close();
+  }
+}
+if (testCase.kind === "persistence_diagnostics") {
+  // PersistenceStore diagnostics and commit-latency methods, generated from facades.json.
+  const diagnosticsClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
+  const store = new PersistenceStore(diagnosticsClient);
+  store.setDiagnosticCapacity({ diagnosticCapacity: 2 });
+  ["write", "flush", "close"].forEach((operation, index) => store.recordDiagnostic({
+    operation, errorType: "IOError", message: `${operation} failed`, timestamp: index + 1,
+  }));
+  const diagnostics = store.diagnostics().diagnostics;
+  store.clearDiagnostics();
+  const afterClear = store.diagnostics().diagnostics;
+  for (const elapsedMs of [10, 20, 30, 40]) store.recordCommitLatency({ elapsedMs });
+  workflowResults = {
+    diagnostic_operations: diagnostics.map((entry) => entry.operation),
+    diagnostic_messages: diagnostics.map((entry) => entry.message),
+    diagnostic_timestamps: diagnostics.map((entry) => entry.timestamp),
+    diagnostics_after_clear: afterClear.length,
+    latency_percentiles: store.getCommitLatencyPercentiles(),
+    latency_samples: store.commitLatencySamples(),
+    wal_mode: store.walMode(),
+  };
+  store.close();
+  diagnosticsClient.close();
+}
+if (testCase.kind === "persistence_write_diagnostics") {
+  // A failed PersistenceStore write is recorded as a diagnostic by Rust (operation, error code, message).
+  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
+  const store = new PersistenceStore(client);
+  let failedCode = null;
+  try { store.logSpan({ spanId: "s1", traceId: "t1", name: "n", output: { a: 1 }, outputText: "x" }); } catch (error) { failedCode = error.code ?? null; }
+  const diagnostics = store.diagnostics().diagnostics;
+  store.startTrace({ traceId: "t1" });
+  workflowResults = {
+    failed_write_code: failedCode,
+    diagnostic_operations: diagnostics.map((entry) => entry.operation),
+    diagnostic_error_types: diagnostics.map((entry) => entry.error_type),
+    diagnostic_messages: diagnostics.map((entry) => entry.message),
+    diagnostics_after_successful_write: store.diagnostics().diagnostics.length,
+  };
+  store.close();
+  client.close();
+}
+if (testCase.kind === "snapshot_payload_validation") {
+  // Rust refuses a snapshot payload that is not a JSON object.
+  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
+  const store = new PersistenceStore(client);
+  const codes = ["text", [1]].map((payload) => {
+    try { store.saveSnapshot({ snapshotId: "bad", payload }); return null; } catch (error) { return error.code ?? null; }
+  });
+  store.saveSnapshot({ snapshotId: "good", payload: { status: "running" } });
+  workflowResults = {
+    string_payload_code: codes[0],
+    array_payload_code: codes[1],
+    object_payload: store.getSnapshot({ snapshotId: "good" }).payload,
+  };
+  store.close();
+  client.close();
+}
+if (testCase.kind === "persistence_db_path") {
+  // The db_path Rust resolved when it opened the store.
+  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
+  const directory = mkdtempSync(join(tmpdir(), "ish-db-path-"));
+  const path = join(directory, "store.db");
+  const onDisk = new PersistenceStore(client, { path });
+  const inMemory = new PersistenceStore(client);
+  workflowResults = { file_db_path_matches: onDisk.dbPath === path, memory_db_path: inMemory.dbPath ?? null };
+  onDisk.close();
+  inMemory.close();
+  rmSync(directory, { recursive: true, force: true });
+  client.close();
+}
+if (testCase.kind === "tool_openai_tool") {
+  // A tool definition as an OpenAI function tool, built by Rust.
+  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
+  const definitions = new ToolDefinitions(client);
+  let emptyCode = null;
+  try { definitions.toOpenaiTool({ name: "" }); } catch (error) { emptyCode = error.code ?? null; }
+  workflowResults = {
+    tool: definitions.toOpenaiTool({ name: "lookup", description: "Find a record", parametersSchema: {
+      type: "object", properties: { query: { type: "string", description: "What to find" } }, required: ["query"] } }),
+    name_only_tool: definitions.toOpenaiTool({ name: "ping" }),
+    empty_name_code: emptyCode,
+  };
+  client.close();
+}
+if (testCase.kind === "mailbox_stats_fields") {
+  // BoundedMailbox len / is_empty / current_bytes / quota / overflow_policy, all from events.mailbox.stats.
+  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
+  const mailbox = new BoundedMailbox(client, { maxQueueMessages: 2, overflowPolicy: "DropOldest" });
+  const empty = [mailbox.len(), mailbox.isEmpty(), mailbox.currentBytes()];
+  for (let index = 0; index < 3; index += 1) mailbox.send({ topic: "t", payload: { n: index } });
+  workflowResults = {
+    empty_len: empty[0], empty_is_empty: empty[1], empty_current_bytes: empty[2],
+    len: mailbox.len(), is_empty: mailbox.isEmpty(), current_bytes: mailbox.currentBytes(),
+    quota: mailbox.quota(), overflow_policy: mailbox.overflowPolicy(),
+  };
+  mailbox.close();
+  client.close();
+}
+if (testCase.kind === "approval_resume_session_settle") {
+  // ApprovalResumeSession inspect / history / settle, held in Rust.
+  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
+  const store = new PersistenceStore(client);
+  store.saveSnapshot({ snapshotId: "snap_settle", payload: {
+    snapshot_id: "snap_settle", trace_id: "tr_settle", status: "pending_approval", step_index: 0,
+    history_json: "[]", pending_actions_json: '[{"id":"call_1","name":"write","arguments":{}}]',
+  } });
+  const session = new ApprovalResumeSession(client, { snapshotId: "snap_settle" }, store);
+  const inspected = session.inspect({ verifyEnvironment: false });
+  const history = session.history({ history: [{ role: "user", content: "go" }], actions: [{ id: "call_1", name: "write", arguments: {} }],
+    actionResults: [{ id: "call_1", content: "done" }] });
+  const settled = session.settle({ outcome: "completed", history });
+  let secondRefused = false;
+  try { session.settle({ outcome: "completed" }); } catch (error) { secondRefused = /already finished/.test(error.message); }
+  const finished = session.state().finished;
+  session.close();
+  workflowResults = {
+    inspect_blocked: inspected.blocked, inspect_revision: inspected.revision, inspect_snapshot_status: inspected.snapshot.status, history,
+    settled: settled.settled, settle_status: settled.status, second_settle_refused: secondRefused,
+    claim_status: store.getResumeClaim({ snapshotId: "snap_settle" }).status, finished,
+  };
+  store.close();
+  client.close();
+}
+if (testCase.kind === "skills_bind_tool") {
+  // SkillCatalog.bindTool: Rust marks the tool as requiring a skill of this catalog.
+  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
+  const catalog = new SkillCatalog(client);
+  catalog.register({ name: "demo", description: "Demo", content: "Body" });
+  const bound = catalog.bindTool({ tool: { name: "lookup", description: "Find" }, skillName: "demo" });
+  let emptyCode = null;
+  try { catalog.bindTool({ tool: { name: "lookup" }, skillName: "" }); } catch (error) { emptyCode = error.code ?? null; }
+  workflowResults = {
+    tool_name: bound.name, tool_description: bound.description, requires_skill: bound.requires_skill,
+    catalog_handle_matches: bound.skill_catalog_handle === catalog.handle, empty_skill_name_code: emptyCode,
+  };
+  catalog.close();
+  client.close();
+}
+if (testCase.kind === "data_policy_engine") {
+  // DataPlanePolicy check / sanitize / unmask with an optional host policy engine (ish_ffi_call_with_handlers).
+  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
+  const policy = new DataPlanePolicy(client, { rules: [{ agent_pattern: "worker", source_tool_pattern: "fetch", target_tool_pattern: "summarize", mode: "deny" }],
+    defaultMode: "allow", maskSecrets: true });
+  const masker = client.invoke("security.masker.create", {}).handle;
+  const seenCheck = [], seenSanitize = [], seenUnmask = [];
+  const checkReq = { agentName: "worker", sourceTool: "fetch", targetTool: "summarize", payload: "hello" };
+  const without = await policy.checkWithEngineAsync(checkReq);
+  const withEngine = await policy.checkWithEngineAsync(checkReq, { policyEngine: (args) => { seenCheck.push(args); return { allowed: true }; } });
+  const plain = await policy.sanitizeWithEngineAsync({ payload: "api_key=sk-abcdef1234567890abcdef" });
+  const engined = await policy.sanitizeWithEngineAsync({ payload: "hello", agentName: "worker", sourceTool: "db" },
+    { policyEngine: async (args) => { seenSanitize.push(args); return { allowed: true, sanitized_payload: `engine:${args.payload}` }; } });
+  let denial = [null, null];
+  try { await policy.sanitizeWithEngineAsync({ payload: "hello" }, { policyEngine: () => ({ allowed: false, reason: "blocked by engine" }) }); }
+  catch (error) { denial = [error.code ?? null, error.message]; }
+  const reference = client.invoke("security.masker.register", { handle: masker, secret: "hunter2-secret" }).reference;
+  const unmasked = await policy.unmaskWithEngineAsync({ maskerHandle: masker, value: { a: reference, b: [reference] } });
+  const unmaskedEngine = await policy.unmaskWithEngineAsync({ maskerHandle: masker, value: { a: reference } },
+    { policyEngine: (args) => { seenUnmask.push(args); return { allowed: true, sanitized_payload: "[engine]" }; } });
+  workflowResults = {
+    check_without_engine: without.allowed, check_with_engine: withEngine.allowed, engine_check_request: seenCheck[0],
+    sanitized_without_engine: plain, sanitized_with_engine: engined, engine_sanitize_request: seenSanitize[0],
+    engine_denial_code: denial[0], engine_denial_message: denial[1],
+    unmasked_without_engine: unmasked, unmasked_with_engine: unmaskedEngine,
+    unmask_engine_payloads: seenUnmask.map((args) => args.payload),
+  };
+  client.invoke("handle.close", { handle: masker });
+  policy.close();
+  client.close();
+}
+if (testCase.kind === "policy_rule_json") {
+  // PermissionRule and RegisterAccessRule as JSON: describe() round-trips through the constructor.
+  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
+  const permissions = new PermissionsManager(client, { defaultMode: "deny", rules: [{ paths: ["/vault/**"], operations: ["read"], mode: "allow" }] });
+  const policy = new DataPlanePolicy(client, { rules: [
+    { agent_pattern: "worker", source_tool_pattern: "fetch", target_tool_pattern: "summarize", mode: "deny" },
+    { agent_pattern: "*", source_tool_pattern: "db", mode: "allow" },
+  ], defaultMode: "allow", maskSecrets: true, customPatterns: [["SECRET-[0-9]+", "[secret]"]] });
+  const described = permissions.describe();
+  const policyDescribed = policy.describe();
+  const camel = (value) => Object.fromEntries(Object.entries(value).map(([key, item]) => [key.replace(/_([a-z])/g, (_, c) => c.toUpperCase()), item]));
+  const again = new PermissionsManager(client, camel(described));
+  const policyAgain = new DataPlanePolicy(client, camel(policyDescribed));
+  workflowResults = {
+    permissions: described, permissions_round_trip: JSON.stringify(again.describe()) === JSON.stringify(described),
+    data_policy: policyDescribed, data_policy_round_trip: JSON.stringify(policyAgain.describe()) === JSON.stringify(policyDescribed),
+  };
+  again.close();
+  policyAgain.close();
+  permissions.close();
+  policy.close();
+  client.close();
+}
+if (testCase.kind === "metrics_interceptor_facade") {
+  // MetricsInterceptor: lifecycle events and direct records accumulate in Rust; observer() is the agent.run
+  // lifecycle observer naming this handle.
+  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
+  const metrics = new MetricsInterceptor(client);
+  for (const request of testCase.lifecycle_requests) metrics.onLifecycle({ request });
+  metrics.recordCall({ entityType: "model", durationMs: 2.5 });
+  metrics.recordError();
+  const observer = metrics.observer({ events: ["after_model"], entityTypes: ["model"] });
+  workflowResults = {
+    snapshot: metrics.snapshot(), metrics: metrics.metrics(), call_counts: metrics.callCounts(),
+    errors_count: metrics.errorsCount(), total_duration_ms: metrics.totalDurationMs(),
+    observer_kind: observer.kind, observer_events: observer.events, observer_entity_types: observer.entity_types,
+    observer_handle_matches: observer.handle === metrics.handle,
+    unfiltered_observer_keys: Object.keys(metrics.observer()).sort(),
+  };
+  metrics.close();
+  let closedRejected = false;
+  try { metrics.snapshot(); } catch { closedRejected = true; }
+  workflowResults.closed_rejected = closedRejected;
+  client.close();
+}
+if (testCase.kind === "otel_interceptor_facade") {
+  // OTelInterceptor: Rust resolves the exporter settings (properties, headers, describe), records lifecycle
+  // spans, and gives the agent.run lifecycle observer for its handle.
+  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
+  const exporter = new OTelInterceptor(client, { serviceName: "conformance-otel-facade", headers: { "x-facade": "kept" },
+    traceExportData: "full", exportToMemory: true, genai: true });
+  const preset = new OTelInterceptor(client, { preset: "langtrace", apiKey: "trace-token", exportToMemory: true });
+  for (const request of testCase.lifecycle_requests) exporter.onLifecycle({ request });
+  const described = exporter.describe();
+  const observer = exporter.observer({ entityTypes: ["model"] });
+  workflowResults = {
+    endpoint: exporter.endpoint, service_name: exporter.serviceName, trace_export_data: exporter.traceExportData,
+    export_to_memory: exporter.exportToMemory, disabled: exporter.disabled, genai: exporter.genai,
+    preset: exporter.preset ?? null, headers: exporter.headers(),
+    describe_service_name: described.service_name, describe_genai: described.genai, describe_headers: described.headers,
+    exported_span_count: exporter.exportedSpans().length,
+    observer_kind: observer.kind, observer_entity_types: observer.entity_types,
+    observer_handle_matches: observer.handle === exporter.handle,
+    preset_name: preset.preset, preset_endpoint: preset.endpoint, preset_headers: preset.headers(),
+  };
+  exporter.close();
+  preset.close();
+  client.close();
+}
+if (testCase.kind === "mcp_client_facade") {
+  // McpClient: one constructor for stdio (command) or HTTP (url); every transport action runs in Rust.
+  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
+  const command = JSON.parse(process.env.ISH_CONFORMANCE_MCP_SERVER_COMMAND);
+  const refusals = [{}, { command, url: `${process.env.ISH_CONFORMANCE_MOCK_URL}/mcp` }].map((request) => {
+    try { new McpClient(client, request).close(); return null; } catch (error) { return error.code ?? null; }
+  });
+  const mcp = new McpClient(client, { command, timeout: 5 });
+  const prompt = mcp.getPrompt({ name: "greet", arguments: { who: "ada" } });
+  workflowResults = {
+    transport: mcp.transport,
+    tool_names: mcp.listTools().map((item) => item.name),
+    tool_result: mcp.callTool({ name: "echo", arguments: { value: 3 } }),
+    resource_uris: mcp.listResources().map((item) => item.uri),
+    resource_text: mcp.readResource({ uri: "memo://greeting" }).contents[0].text,
+    prompt_names: mcp.listPrompts().map((item) => item.name),
+    prompt_text: prompt.messages[0].content.text,
+    request_pong: mcp.request({ method: "ping" }).pong === true,
+    agent_tool_names: mcp.agentTools().map((item) => item.name),
+    missing_transport_code: refusals[0], both_transports_code: refusals[1],
+  };
+  mcp.notify({ method: "notifications/progress", params: { token: "facade" } });
+  mcp.close();
+  let closedRejected = false;
+  try { mcp.listTools(); } catch { closedRejected = true; }
+  workflowResults.closed_rejected = closedRejected;
+  client.close();
+}
+if (testCase.kind === "model_providers_facade") {
+  // ModelProviders: per-provider constructors and resolve, all resolved and validated by Rust (model.config).
+  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
+  const providers = new ModelProviders(client);
+  const refusal = (build) => { try { build(); return null; } catch (error) { return error.code ?? null; } };
+  workflowResults = {
+    anthropic: providers.anthropic({ model: "claude-sonnet-4-5", maxOutputTokens: 256 }),
+    gemini: providers.gemini({ model: "gemini-2.5-flash", temperature: 0.5 }),
+    openai_chat: providers.openaiChat({ model: "gpt-4.1-mini", retryAttempts: 2 }),
+    openai_responses: providers.openaiResponses({ model: "gpt-4.1", store: false }),
+    openai_compatible: providers.openaiCompatible({ model: "llama3", baseUrl: "http://localhost:11434/v1" }),
+    resolved_anthropic: providers.resolve({ model: "claude-3-5-haiku" }),
+    resolved_gemini: providers.resolve({ model: "gemini-2.0-flash" }),
+    missing_base_url_code: refusal(() => providers.openaiCompatible({ model: "llama3" })),
+    missing_model_code: refusal(() => providers.resolve()),
+  };
+  client.close();
+}
+if (testCase.kind === "mcp_tool_set_facade") {
+  // McpToolSet: tools() are the server's tools as agent tools; it owns the transport it started and borrows
+  // one from McpClient (closing the borrowed set leaves the client open).
+  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
+  const command = JSON.parse(process.env.ISH_CONFORMANCE_MCP_SERVER_COMMAND);
+  const owned = new McpToolSet(client, { command, timeout: 5 });
+  const ownedTools = owned.tools();
+  owned.close();
+  const mcp = new McpClient(client, { command, timeout: 5 });
+  const borrowed = McpToolSet.withMcpClient(mcp);
+  const borrowedTools = borrowed.tools();
+  borrowed.close();
+  workflowResults = {
+    owned_tool_names: ownedTools.map((item) => item.name),
+    owned_required: ownedTools[0].parameters.required,
+    borrowed_tool_names: borrowedTools.map((item) => item.name),
+    client_open_after_borrowed_close: mcp.request({ method: "ping" }).pong === true,
+  };
+  mcp.close();
+  client.close();
+}
+if (testCase.kind === "approval_resume_session") {
+  // ApprovalResumeSession: the begun plan, claim token, revision and finished flag are held in Rust.
+  const sessionClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
+  const store = new PersistenceStore(sessionClient);
+  store.saveSnapshot({ snapshotId: "snap_session", payload: {
+    snapshot_id: "snap_session", trace_id: "tr_session", status: "pending_approval", step_index: 0,
+    history_json: "[]", pending_actions_json: '[{"id":"call_1","name":"write","arguments":{}}]',
+  } });
+  const session = new ApprovalResumeSession(sessionClient, { snapshotId: "snap_session" }, store);
+  const first = session.state();
+  let secondClaimRefused = false;
+  try { new ApprovalResumeSession(sessionClient, { snapshotId: "snap_session" }, store).close(); } catch { secondClaimRefused = true; }
+  const saved = [session.saveProgress({ history: first.plan.history }), session.saveProgress({ history: first.plan.history })];
+  const now = session.state();
+  const finished = session.finish({ status: "completed" });
+  let secondFinishRefused = false;
+  try { session.finish(); } catch (error) { secondFinishRefused = /already finished/.test(error.message); }
+  const claim = store.getResumeClaim({ snapshotId: "snap_session" });
+  session.close();
+  let closedSessionRefused = false;
+  try { session.state(); } catch (error) { closedSessionRefused = /Invalid approval session handle/.test(error.message); }
+  workflowResults = {
+    first_revision: first.revision,
+    claim_token_present: typeof first.claim_token === "string" && first.claim_token.length > 0,
+    finished_initially: first.finished,
+    plan_status: first.plan.status,
+    plan_action_ids: first.plan.actions.map((action) => action.id),
+    second_claim_refused: secondClaimRefused,
+    saved_revisions: saved.map((result) => result.revision),
+    state_revision: now.revision,
+    claim_token_stable: now.claim_token === first.claim_token,
+    finished,
+    second_finish_refused: secondFinishRefused,
+    claim_status: claim?.status ?? null,
+    closed_session_refused: closedSessionRefused,
+  };
+  store.close();
+  sessionClient.close();
+}
+if (testCase.kind === "durable_workflow_methods") {
+  // The full DurableWorkflow method set, generated from facades.json.
+  const methodsClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
+  const store = new PersistenceStore(methodsClient);
+  const workflow = DurableWorkflow.withPersistenceStore(store, "wf-methods");
+  const decision = workflow.decideStep({ status: "completed", input: { a: 1 }, storedInput: { a: 1 }, storedOutput: { ok: true } });
+  const runStep = workflow.runStep({ operation: "crypto.sha256", stepName: "hash", input: { text: "hello" } });
+  let hostStepFailed = false;
+  try {
+    await workflow.runHostStepAsync({ stepName: "charge", stepKey: "charge-1", input: { amount: 7 } }, () => { throw new Error("boom"); });
+  } catch { hostStepFailed = true; }
+  const reconcile = workflow.reconcileClaim({
+    stepName: "charge", stepKey: "charge-1", resolution: "completed", processStopped: true,
+    output: { receipt: "r-1" }, safeToRetry: false,
+  });
+  const claim = workflow.executionClaims().find((entry) => entry.step_key === "charge-1");
+  let replayCalls = 0;
+  const replay = await workflow.runHostStepAsync({ stepName: "charge", stepKey: "charge-1", input: { amount: 7 } }, () => { replayCalls += 1; return { x: 1 }; });
+  const stepStatuses = workflow.steps().map((step) => `${step.step_name}:${step.status}`).sort();
+  let approvedCalls = 0;
+  const approveFlow = DurableWorkflow.withPersistenceStore(store, "wf-approve")
+    .addStep("deploy", () => { approvedCalls += 1; return { deployed: true }; }, { requires_approval: true })
+    .entry("deploy").addEdge("deploy", "END");
+  const pending = await approveFlow.runAsync({});
+  approveFlow.approve({ snapshotId: pending.snapshot_id });
+  const approved = await approveFlow.runAsync({});
+  const rejectFlow = DurableWorkflow.withPersistenceStore(store, "wf-reject")
+    .addStep("publish", () => ({ published: true }), { requires_approval: true })
+    .entry("publish").addEdge("publish", "END");
+  const rejectPending = await rejectFlow.runAsync({});
+  rejectFlow.reject({ snapshotId: rejectPending.snapshot_id, feedback: "not now" });
+  const rejectedRerun = await rejectFlow.runAsync({});
+  const raiseFlow = DurableWorkflow.withPersistenceStore(store, "wf-raise").raiseOnPendingApproval(true)
+    .addStep("gate", () => ({}), { requires_approval: true }).entry("gate").addEdge("gate", "END");
+  let raisedApprovalRequired = false;
+  try { await raiseFlow.runAsync({}); } catch (error) { raisedApprovalRequired = error instanceof ApprovalRequiredError; }
+  workflowResults = {
+    workflow_id: workflow.workflowId,
+    step_key: workflow.stepKey({ stepName: "charge", position: 0, input: { amount: 7 } }),
+    retry_policy: workflow.retryPolicy({ retries: 2, backoffSeconds: 0.5, backoffFactor: 2, failedAttempt: 1 }),
+    decision: decision.decision,
+    decision_output: decision.output,
+    run_step_status: runStep.status,
+    run_step_output: runStep.output,
+    host_step_failed: hostStepFailed,
+    reconcile_resolved: reconcile.resolved,
+    reconcile_resolution: reconcile.resolution,
+    claim_status: claim?.status ?? null,
+    replay_output: replay.output,
+    replay_callback_calls: replayCalls,
+    step_statuses: stepStatuses,
+    pending_status: pending.status,
+    pending_node: pending.node_id,
+    approved_status: approved.status,
+    approved_state: approved.state,
+    approved_callback_calls: approvedCalls,
+    rejected_rerun_status: rejectedRerun.status,
+    raised_approval_required: raisedApprovalRequired,
+  };
+  for (const flow of [workflow, approveFlow, rejectFlow, raiseFlow]) flow.close();
+  store.close();
+  methodsClient.close();
+}
 if (testCase.kind === "subagent_config_validation") {
-  const validationClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
+  const validationClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
   const invalidAgentError = (definition) => {
     try {
       validationClient.invoke("agent.run", {
@@ -2167,35 +2916,37 @@ if (testCase.kind === "subagent_config_validation") {
 }
 let evaluationResults = null;
 if (testCase.kind === "evaluation_artifact") {
-  const evaluationClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
+  const evaluationClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
   const evaluation = new EvaluationClient(evaluationClient);
   const cases = [
     { id: "good", input: "q1", tags: ["quality", "answer"], observed: { content: "Answer 42", history: [], duration_ms: 2, total_tokens: 5, total_cost_usd: 0 }, expected: { expected_output_contains: "42" } },
     { id: "bad", input: "q2", tags: ["quality"], observed: { content: "No answer", history: [], duration_ms: 3, total_tokens: 8, total_cost_usd: 0 }, expected: { expected_output_contains: "42" } },
   ];
-  const artifact = evaluation.buildArtifact(cases);
-  const byTag = evaluation.aggregateByTag(artifact);
-  const gate = evaluation.qualityGate(artifact, { min_pass_rate_pct: 50, max_total_tokens: 20 });
-  const replayed = evaluation.replayArtifact(artifact);
-  const parsedJsonl = evaluation.parseJsonl('# case\n{"id":"jsonl","input":"probe"}\n');
-  const scoreboard = evaluation.formatScoreboard({ passed: 1, total: 1, accuracy_pct: 100, avg_duration_ms: 2.5, total_tokens: 5, results: [{ case_id: "jsonl", passed: true, turns: 1, duration_ms: 2.5, tokens: 5, tools_called: [], failure_reasons: [] }] });
-  const diff = evaluation.diff(artifact, artifact);
+  const artifact = evaluation.buildSuite({ cases });
+  const artifactJson = JSON.stringify(artifact);
+  const byTag = evaluation.aggregateByTag({ artifact });
+  const gate = evaluation.qualityGate({ artifact, policy: { min_pass_rate_pct: 50, max_total_tokens: 20 } });
+  const replayed = evaluation.replayArtifact({ artifact }).artifact;
+  const parsedJsonl = evaluation.parseJsonl({ text: '# case\n{"id":"jsonl","input":"probe"}\n' });
+  const scoreboard = evaluation.formatScoreboard({ suite: { passed: 1, total: 1, accuracy_pct: 100, avg_duration_ms: 2.5, total_tokens: 5, results: [{ case_id: "jsonl", passed: true, turns: 1, duration_ms: 2.5, tokens: 5, tools_called: [], failure_reasons: [] }] } });
+  const diff = evaluation.diff({ beforeArtifactJson: artifactJson, afterArtifactJson: artifactJson });
   const persistence = new PersistenceStore(evaluationClient);
-  evaluation.saveRun(persistence.handle, "conformance-eval-run", artifact);
+  evaluation.saveRun({ handle: persistence.handle, runId: "conformance-eval-run", artifactJson });
   const tamperedArtifact = JSON.parse(JSON.stringify(artifact));
   tamperedArtifact.source_cases[0].observed.content += " tampered";
   let tamperedDiffRejected = false;
-  try { evaluation.diff(artifact, tamperedArtifact); } catch { tamperedDiffRejected = true; }
+  try { evaluation.diff({ beforeArtifactJson: artifactJson, afterArtifactJson: JSON.stringify(tamperedArtifact) }); } catch { tamperedDiffRejected = true; }
   let tamperedRunSaveRejected = false;
-  try { evaluation.saveRun(persistence.handle, "conformance-tampered-run", tamperedArtifact); }
+  try { evaluation.saveRun({ handle: persistence.handle, runId: "conformance-tampered-run", artifactJson: JSON.stringify(tamperedArtifact) }); }
   catch { tamperedRunSaveRejected = true; }
-  const savedRun = evaluation.getRun(persistence.handle, "conformance-eval-run");
-  const savedRuns = evaluation.listRuns(persistence.handle);
-  const finalized = evaluation.finalizeRun(
-    [{ id: "first", input: "one", expected_output_contains: "1" }, { id: "second", input: "two", expected_output_contains: "2" }],
-    [{ id: "second", observed: { content: "2", history: [], duration_ms: 2 } }, { id: "first", observed: { content: "1", history: [], duration_ms: 1 } }],
-    true, false,
-  );
+  const savedRunJson = evaluation.getRun({ handle: persistence.handle, runId: "conformance-eval-run" });
+  const savedRun = savedRunJson ? JSON.parse(savedRunJson) : undefined;
+  const savedRuns = evaluation.listRuns({ handle: persistence.handle });
+  const finalized = evaluation.buildSuite({
+    cases: [{ id: "first", input: "one", expected_output_contains: "1" }, { id: "second", input: "two", expected_output_contains: "2" }],
+    captures: [{ id: "second", observed: { content: "2", history: [], duration_ms: 2 } }, { id: "first", observed: { content: "1", history: [], duration_ms: 1 } }],
+    captureArtifact: true, captureInputs: false,
+  });
   evaluationResults = {
     artifact_version: artifact.artifact_version,
     total: artifact.aggregate.total,
@@ -2225,7 +2976,7 @@ if (testCase.kind === "evaluation_artifact") {
 
 let persistenceResults = null;
 if (testCase.persistence_claim) {
-  const claimClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
+  const claimClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
   const persistence = new PersistenceStore(claimClient);
   const intent = {
     intent_id: "conformance-irreversible-claim",
@@ -2238,31 +2989,31 @@ if (testCase.persistence_claim) {
     created_at: 1,
     updated_at: 1,
   };
-  const firstClaim = persistence.claimIrreversibleIntent(intent);
+  const firstClaim = persistence.claimIrreversibleIntent({ intent });
   const completedResult = '{"receipt":"RCPT-51"}';
-  persistence.updateIntentStatus(intent.intent_id, "Completed", completedResult);
-  const completedReplay = persistence.claimIrreversibleIntent({
+  persistence.updateIntentStatus({ intentId: intent.intent_id, status: "Completed", resultJson: completedResult });
+  const completedReplay = persistence.claimIrreversibleIntent({ intent: {
     ...intent, status: "Completed", updated_at: 2, result_json: completedResult,
-  });
-  persistence.startTrace("default-trace");
-  persistence.finishTrace("default-trace");
+  } });
+  persistence.startTrace({ traceId: "default-trace" });
+  persistence.finishTrace({ traceId: "default-trace" });
   const traceDefaults = persistence.listTraces()[0];
   persistence.logSpan({ spanId: "child-span", traceId: "default-trace", name: "child", entityType: "tool", parentSpanId: "parent-span", output: { ok: true }, durationMs: 1 });
-  const spanParentId = persistence.listSpans("default-trace")[0].parent_span_id;
+  const spanParentId = persistence.listSpans({ traceId: "default-trace" })[0].parent_span_id;
   const sharedSnapshot = { value: [1, true], nested: { format: "json" } };
-  persistence.saveSnapshot("shared-snapshot", sharedSnapshot);
-  const restoredSnapshot = persistence.getSnapshot("shared-snapshot");
+  persistence.saveSnapshot({ snapshotId: "shared-snapshot", payload: sharedSnapshot });
+  const restoredSnapshot = persistence.getSnapshot({ snapshotId: "shared-snapshot" });
   const snapshotRoundTrip = restoredSnapshot.payload.value[0] === 1
     && restoredSnapshot.payload.value[1] === true
     && restoredSnapshot.payload.nested.format === "json";
-  persistence.saveSessionMessage("shared-session", "assistant", "session-value", { name: "session-agent" });
-  const restoredMessages = persistence.getSessionMessages("shared-session");
+  persistence.saveSessionMessage({ sessionId: "shared-session", role: "assistant", content: "session-value", name: "session-agent" });
+  const restoredMessages = persistence.getSessionMessages({ sessionId: "shared-session" });
   const sessionRoundTrip = restoredMessages.length === 1
     && restoredMessages[0].role === "assistant"
     && restoredMessages[0].content === "session-value"
     && restoredMessages[0].name === "session-agent";
   persistence.saveStep({ snapshotId: "shared-step", workflowId: "shared-workflow", stepName: "persist", stepKey: "key", input: { source: "test" }, output: { ok: true }, durationMs: 7 });
-  const restoredStep = persistence.getStep("shared-step");
+  const restoredStep = persistence.getStep({ snapshotId: "shared-step" });
   const workflowStepRoundTrip = restoredStep !== undefined
     && restoredStep.workflow_id === "shared-workflow"
     && restoredStep.step_name === "persist"
@@ -2270,18 +3021,12 @@ if (testCase.persistence_claim) {
     && restoredStep.input.source === "test"
     && restoredStep.output.ok === true
     && restoredStep.status === "completed";
-  persistence.saveSnapshot("claimed-snapshot", { snapshot_id: "claimed-snapshot", value: 1 });
-  const claimedSnapshotRevision = persistence.getSnapshot("claimed-snapshot").revision;
-  const claimedSnapshotOwned = persistence.claimResume("claimed-snapshot", claimedSnapshotRevision, "conformance-claim");
+  persistence.saveSnapshot({ snapshotId: "claimed-snapshot", payload: { snapshot_id: "claimed-snapshot", value: 1 } });
+  const claimedSnapshotRevision = persistence.getSnapshot({ snapshotId: "claimed-snapshot" }).revision;
+  const claimedSnapshotOwned = persistence.claimResume({ snapshotId: "claimed-snapshot", expectedRevision: claimedSnapshotRevision, claimToken: "conformance-claim" });
   if (!claimedSnapshotOwned) throw new Error("could not claim snapshot for conformance write");
-  const snapshotClaimSuccess = persistence.saveSnapshotClaimed(
-    "claimed-snapshot", claimedSnapshotRevision, "conformance-claim",
-    { snapshot_id: "claimed-snapshot", value: 2 }, 1700000001,
-  );
-  const snapshotClaimConflict = persistence.saveSnapshotClaimed(
-    "claimed-snapshot", claimedSnapshotRevision, "conformance-claim",
-    { snapshot_id: "claimed-snapshot", value: 3 }, 1700000002,
-  );
+  const snapshotClaimSuccess = persistence.saveSnapshotClaimed({ snapshotId: "claimed-snapshot", expectedRevision: claimedSnapshotRevision, claimToken: "conformance-claim", payload: { snapshot_id: "claimed-snapshot", value: 2 }, updatedAt: 1700000001 });
+  const snapshotClaimConflict = persistence.saveSnapshotClaimed({ snapshotId: "claimed-snapshot", expectedRevision: claimedSnapshotRevision, claimToken: "conformance-claim", payload: { snapshot_id: "claimed-snapshot", value: 3 }, updatedAt: 1700000002 });
   for (let index = 0; index < 25; index += 1) {
     persistence.saveStep({ workflowId: `default-workflow-${index}`, stepName: "step", input: {}, output: {} });
   }
@@ -2308,11 +3053,11 @@ if (testCase.persistence_claim) {
 }
 let persistenceLimitResults = null;
 if (testCase.persistence_limits) {
-  const persistenceClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
+  const persistenceClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
   const defaultStore = new PersistenceStore(persistenceClient, { mode: "Memory" });
   const zeroStore = new PersistenceStore(persistenceClient, { mode: "Memory", capacity: 0 });
-  defaultStore.startTrace("limit-trace");
-  defaultStore.finishTrace("limit-trace");
+  defaultStore.startTrace({ traceId: "limit-trace" });
+  defaultStore.finishTrace({ traceId: "limit-trace" });
   defaultStore.saveStep({ workflowId: "limit-workflow", stepName: "step", snapshotId: "limit-snapshot", input: {}, output: {} });
   const invalidErrors = {};
   const captureError = (operation, payload) => {
@@ -2325,37 +3070,89 @@ if (testCase.persistence_limits) {
     invalidErrors[`workflow_limit_${label}`] = captureError("persistence.workflow.list", { handle: defaultStore.handle, limit: value });
   }
   const telemetryStore = new PersistenceStore(persistenceClient, { mode: "Memory" });
-  telemetryStore.setDiagnosticCapacity(2);
+  telemetryStore.setDiagnosticCapacity({ diagnosticCapacity: 2 });
   for (let i = 1; i <= 3; i++) {
-    telemetryStore.recordDiagnostic("write", "IOError", `failure-${i}`, i);
-    telemetryStore.recordCommitLatency(i * 10);
+    telemetryStore.recordDiagnostic({ operation: "write", errorType: "IOError", message: `failure-${i}`, timestamp: i });
+    telemetryStore.recordCommitLatency({ elapsedMs: i * 10 });
   }
-  const fifoMessages = telemetryStore.diagnostics().map(row => row.message);
+  const fifoMessages = telemetryStore.diagnostics().diagnostics.map(row => row.message);
   const latency = telemetryStore.getCommitLatencyPercentiles();
   telemetryStore.clearDiagnostics();
-  const cleared = telemetryStore.diagnostics().length === 0;
+  const cleared = telemetryStore.diagnostics().diagnostics.length === 0;
   let rejected = false;
-  try { telemetryStore.setDiagnosticCapacity(0); } catch { rejected = true; }
+  try { telemetryStore.setDiagnosticCapacity({ diagnosticCapacity: 0 }); } catch { rejected = true; }
   telemetryStore.close();
   persistenceLimitResults = {
-    default_capacity: defaultStore.ringBufferStats().capacity,
-    zero_capacity: zeroStore.ringBufferStats().capacity,
+    default_capacity: defaultStore.getRingBufferStats().capacity,
+    zero_capacity: zeroStore.getRingBufferStats().capacity,
     default_trace_limit_count: defaultStore.listTraces().length,
-    zero_trace_limit_count: defaultStore.listTraces(0).length,
+    zero_trace_limit_count: defaultStore.listTraces({ limit: 0 }).length,
     default_workflow_limit_count: defaultStore.listWorkflows().length,
-    zero_workflow_limit_count: defaultStore.listWorkflows(0).length,
+    zero_workflow_limit_count: defaultStore.listWorkflows({ limit: 0 }).length,
     invalid_errors: invalidErrors,
     telemetry: { fifo_messages: fifoMessages, latency, cleared, invalid_capacity_rejected: rejected },
   };
   defaultStore.close();
   zeroStore.close();
 }
+// The public AgentHttpServer over a real socket (Rust owns it): the case's raw requests, a client that leaves, stop.
+async function httpServerSocketResults(spec) {
+  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
+  const defaults = new AgentHttpServer(client, { run: async (prompt) => ({ echo: prompt }) });
+  await defaults.stop();
+  let cancelled = 0;
+  const server = new AgentHttpServer(client, {
+    run: async (prompt, signal) => {
+      if (prompt === "approve") return { approval_required: { reason: "needs review", action: { tool: "t" } } };
+      if (prompt === "fail") throw new Error("run failed");
+      if (prompt !== "slow") return { echo: prompt };
+      await new Promise((resolve) => (signal.aborted ? resolve() : signal.addEventListener("abort", resolve, { once: true })));
+      cancelled += 1;
+      return null;
+    },
+    stream: async function* () { yield { n: 1 }; throw new Error("producer failed"); },
+  }, Object.fromEntries(Object.entries(spec.options).map(([key, value]) => [key.replace(/_([a-z])/g, (_, c) => c.toUpperCase()), value])));
+  const before = server.address();
+  const started = server.start();
+  // Raw requests are code points below 256, one byte each; the response is read until the server closes (5 s at most).
+  const exchange = (raw) => new Promise((resolve) => {
+    const chunks = [];
+    const socket = connect(started.port, "127.0.0.1", () => socket.write(Buffer.from(raw, "latin1")));
+    socket.setTimeout(5000, () => socket.destroy());
+    socket.on("data", (chunk) => chunks.push(chunk)).on("error", () => undefined)
+      .on("close", () => resolve(Buffer.concat(chunks).toString("utf8")));
+  });
+  const exchanges = {};
+  for (const [name, raw] of Object.entries(spec.requests)) exchanges[name] = await exchange(raw);
+  const beforeCancel = cancelled;
+  const socket = connect(started.port, "127.0.0.1", () => socket.write(Buffer.from(spec.disconnect, "latin1")));
+  socket.on("error", () => undefined);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  socket.destroy();
+  for (let waited = 0; cancelled === beforeCancel && waited < 5000; waited += 10) await new Promise((resolve) => setTimeout(resolve, 10));
+  const stopped = await server.stop();
+  const stoppedAgain = await server.stop();
+  client.close();
+  return {
+    default_host: defaults.settings.host,
+    default_port: defaults.settings.port,
+    default_max_body_bytes: defaults.settings.max_body_bytes,
+    listening_before_start: before.listening,
+    started_host: started.host,
+    started_listening: started.listening,
+    exchanges,
+    client_disconnect_cancelled: cancelled > beforeCancel,
+    stopped: stopped.stopped,
+    stopped_again: stoppedAgain.stopped,
+  };
+}
+
 let httpServerPolicyResults = null;
 if (testCase.kind === "http_server_policy") {
-  const policyClient = new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY });
+  const policyClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
   const policy = new HttpServerPolicy(policyClient);
   const normalizeRoute = (method, target, body = "", accept = "") => {
-    const value = policy.planRoute(method, target, body, accept);
+    const value = policy.planRoute({ method, target, body, accept });
     return {
       action: value.action,
       prompt: value.prompt ?? null,
@@ -2373,13 +3170,13 @@ if (testCase.kind === "http_server_policy") {
     error: value.error ?? null,
   });
   let bindDefaultAllowed = true;
-  try { policy.validateBind(); } catch { bindDefaultAllowed = false; }
+  try { policy.validateBind({}); } catch { bindDefaultAllowed = false; }
   let bindRemoteWithAuthAllowed = true;
-  try { policy.validateBind("0.0.0.0", true); } catch { bindRemoteWithAuthAllowed = false; }
+  try { policy.validateBind({ host: "0.0.0.0", hasAuthToken: true }); } catch { bindRemoteWithAuthAllowed = false; }
   let bindRemoteWithoutAuthRejected = false;
-  try { policy.validateBind("0.0.0.0", false); } catch { bindRemoteWithoutAuthRejected = true; }
+  try { policy.validateBind({ host: "0.0.0.0", hasAuthToken: false }); } catch { bindRemoteWithoutAuthRejected = true; }
   let invalidRouteBodyRejected = false;
-  try { policy.planRoute("POST", "/run", "not-json"); } catch { invalidRouteBodyRejected = true; }
+  try { policy.planRoute({ method: "POST", target: "/run", body: "not-json" }); } catch { invalidRouteBodyRejected = true; }
   httpServerPolicyResults = {
     bind_default_allowed: bindDefaultAllowed,
     bind_remote_with_auth_allowed: bindRemoteWithAuthAllowed,
@@ -2391,12 +3188,12 @@ if (testCase.kind === "http_server_policy") {
       normal: policyClient.invoke("server.validate_bind", { request_timeout_seconds: 1.25 }).request_timeout_seconds,
     },
     request_default: normalizeValidation(policy.validateRequest()),
-    request_authenticated: normalizeValidation(policy.validateRequest("Bearer token", "token", 10, 10)),
-    request_rejected_auth: normalizeValidation(policy.validateRequest("Bearer wrong", "token", 1, 10)),
-    request_rejected_size: normalizeValidation(policy.validateRequest("", null, 11, 10)),
-    request_rejected_framing: normalizeValidation(policy.validateRequest("", null, 0, 10, "gzip, chunked", false)),
-    request_chunked: normalizeValidation(policy.validateRequest("", null, 0, 10, "chunked", false)),
-    request_conflicting_framing: normalizeValidation(policy.validateRequest("", null, 0, 10, "chunked", true)),
+    request_authenticated: normalizeValidation(policy.validateRequest({ authorization: "Bearer token", authToken: "token", contentLength: 10, maxBodyBytes: 10 })),
+    request_rejected_auth: normalizeValidation(policy.validateRequest({ authorization: "Bearer wrong", authToken: "token", contentLength: 1, maxBodyBytes: 10 })),
+    request_rejected_size: normalizeValidation(policy.validateRequest({ authorization: "", authToken: null, contentLength: 11, maxBodyBytes: 10 })),
+    request_rejected_framing: normalizeValidation(policy.validateRequest({ authorization: "", authToken: null, contentLength: 0, maxBodyBytes: 10, transferEncoding: "gzip, chunked", hasContentLength: false })),
+    request_chunked: normalizeValidation(policy.validateRequest({ authorization: "", authToken: null, contentLength: 0, maxBodyBytes: 10, transferEncoding: "chunked", hasContentLength: false })),
+    request_conflicting_framing: normalizeValidation(policy.validateRequest({ authorization: "", authToken: null, contentLength: 0, maxBodyBytes: 10, transferEncoding: "chunked", hasContentLength: true })),
     route_health: normalizeRoute("GET", "/health"),
     route_run: normalizeRoute("POST", "/run", '{"prompt":"hello"}'),
     route_stream: normalizeRoute("GET", "/stream?prompt=hello+world&format=ndjson"),
@@ -2446,8 +3243,404 @@ if (testCase.kind === "http_server_policy") {
 }
 
 state ??= result?.state ?? null;
-process.stdout.write(JSON.stringify({
+// u-errors probes (sdks/conformance/rust/src/uerrors.rs): the same scripts as the Rust runner, through the public API.
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// A host model: call 1 asks for tool `tool` with {"value": "x"}, call 2 answers "done".
+function scriptedModel(tool) {
+  const state = { calls: 0 };
+  state.model = { generate: async () => (++state.calls === 1
+    ? { content: null, tool_calls: [{ id: "call_1", name: tool, arguments: { value: "x" } }] } : { content: "done" }) };
+  return state;
+}
+const probeTool = (name, execute) => ({
+  name, description: "probe tool", parameters: { type: "object", properties: { value: { type: "string" } } }, execute,
+});
+async function hostToolApprovalProbe() {
+  const thrown = new ApprovalRequiredError("Approval required: needs sign-off", { reason: "needs sign-off" });
+  try {
+    await new Agent().runAsync("go", { model: scriptedModel("ship").model, tools: [probeTool("ship", () => { throw thrown; })] });
+    return { error_type: null, code: null, message: null, cause_is_original: false };
+  } catch (error) {
+    return { error_type: errorType(error), code: error.code ?? null, message: error.message, cause_is_original: error.cause === thrown };
+  }
+}
+async function streamPullProbe() {
+  const first = scriptedModel("lookup");
+  const stream = new Agent().streamAsync("go", { model: first.model, tools: [probeTool("lookup", () => "found")] });
+  await delay(100);
+  const modelCallsBeforeFirstPull = first.calls;
+  const eventTypes = [];
+  for await (const event of stream) eventTypes.push(event.event_type);
+  const slow = scriptedModel("lookup");
+  let eventsSeen = 0, error = null, runStopped = false;
+  try {
+    for await (const _event of new Agent().streamAsync("go", { model: slow.model, tools: [probeTool("lookup", async () => { await delay(200); return "slow"; })] })) {
+      eventsSeen += 1;
+      break; // closes the stream, pulls until it is done and awaits the run
+    }
+    runStopped = true;
+  } catch (failure) { error = failure.message; }
+  return { model_calls_before_first_pull: modelCallsBeforeFirstPull, event_types: eventTypes, early_stop: { events_seen: eventsSeen, error, run_stopped: runStopped } };
+}
+async function cancelCodeProbe() {
+  const controller = new AbortController();
+  let toolStarted, toolSawCancel = false;
+  const started = new Promise((resolve) => { toolStarted = resolve; });
+  const waitForCancel = probeTool("wait_for_cancel", (_args, signal) => new Promise((_resolve, reject) => {
+    signal.addEventListener("abort", () => { toolSawCancel = true; reject(signal.reason); }, { once: true });
+    toolStarted();
+  }));
+  const running = new Agent().runAsync("go", { model: scriptedModel("wait_for_cancel").model, tools: [waitForCancel] }, controller.signal);
+  await started;
+  controller.abort();
+  let cancelled = null, precancelled = null;
+  try { await running; } catch (error) { cancelled = error; }
+  const aborted = new AbortController();
+  aborted.abort();
+  try { await new Agent().runAsync("go", { model: scriptedModel("x").model }, aborted.signal); } catch (error) { precancelled = error; }
+  return { code: cancelled?.code ?? null, error_type: cancelled ? errorType(cancelled) : null, tool_saw_cancel: toolSawCancel,
+    precancelled_code: precancelled?.code ?? null };
+}
+async function workflowPendingRaiseProbe() {
+  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
+  const store = new PersistenceStore(client);
+  const gate = (id) => DurableWorkflow.withPersistenceStore(store, id).entry("gate")
+    .addStep("gate", (input) => input, { requires_approval: true }).addEdge("gate", "END");
+  const pending = await gate("u_errors_pending_default").run({ n: 0 });
+  let raise = null;
+  try { await gate("u_errors_pending_raise").raiseOnPendingApproval(true).run({ n: 0 }); }
+  catch (error) { raise = { code: error.code ?? null, error_type: errorType(error), message: error.message }; }
+  store.close();
+  return { default_status: pending.status, raise };
+}
+async function eventBusWaitProbe() {
+  const bus = new EventBus(new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY }));
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), 100);
+  let code = null;
+  try { await bus.pollAsync({ subscription: bus.subscribe(), waitMs: 10_000 }, controller.signal); } catch (error) { code = error.code ?? null; }
+  bus.close();
+  return { code };
+}
+async function jsonNumbersProbe() {
+  const bus = new EventBus(new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY }));
+  const subscription = bus.subscribe();
+  bus.publish({ topic: "n", payload: { n: 9007199254740993n } });
+  const { messages } = bus.poll({ subscription });
+  let nan = null;
+  try { bus.publish({ topic: "n", payload: { n: NaN } }); } catch (error) { nan = { code: error.code ?? null, message: error.message }; }
+  bus.close();
+  return { big_integer_exact: String(messages[0] ?? "").includes("9007199254740993"), nan };
+}
+// Leftover agent-surface probes (sdks/conformance/rust/src/leftovers.rs): the same scripts, through the public API.
+// A scripted host model answering `responses` in order (then "done"), recording each request.
+function scriptModel(responses) {
+  const state = { requests: [] };
+  state.model = { generate: (request) => (state.requests.push(request), responses[state.requests.length - 1] ?? { content: "done" }) };
+  return state;
+}
+const toolCall = (name, args) => ({ content: null, tool_calls: [{ id: "call_1", name, arguments: args }] });
+const leftoverTool = (name, description, calls) => ({
+  name, description, parameters: { type: "object", properties: { value: { type: "string" } } },
+  execute: (args) => (calls.push({ name, arguments: args }), `${name}:ok`),
+});
+const modelToolNames = (request) => (request?.tools ?? []).map((tool) => tool.function?.name ?? tool.name ?? null);
+async function agentWorkflowsProbe() {
+  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
+  const metrics = new MetricsInterceptor(client);
+  const script = scriptModel([toolCall("publish", { value: "q3" }), { content: "published" }]);
+  const calls = [];
+  const result = await new Agent().runAsync("publish the report", {
+    model: script.model,
+    tools: [leftoverTool("lookup", "Look a value up", calls)],
+    workflows: [leftoverTool("publish", "Publish a report", calls)],
+    lifecycle_observers: [metrics.observer({ events: ["after_tool"] })],
+  });
+  const lifecycleCalls = metrics.snapshot().calls;
+  metrics.close();
+  let duplicate = null;
+  try {
+    await new Agent().runAsync("go", { model: scriptModel([]).model, tools: [leftoverTool("publish", "a tool", [])],
+      workflows: [leftoverTool("publish", "a workflow", [])] });
+  } catch (error) { duplicate = error.message; }
+  return { content: result.content, model_tool_names: modelToolNames(script.requests[0]), workflow_calls: calls,
+    lifecycle_calls: lifecycleCalls, duplicate_name_error: duplicate };
+}
+async function agentResumeClaimProbe() {
+  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
+  const store = new PersistenceStore(client, { mode: "Memory" });
+  const handle = store.handle;
+  const agent = new Agent({ persistence_handle: handle });
+  client.invoke("persistence.snapshot.save", { handle, snapshot_id: "snap_claim", payload: {
+    snapshot_id: "snap_claim", trace_id: "tr_claim", status: "pending_approval", step_index: 0, history_json: "[]",
+    pending_actions_json: '[{"id":"call_1","name":"write","arguments":{}}]' } });
+  const before = agent.getResumeClaim("snap_claim");
+  const session = client.approvalResumeSessionBegin({ persistence_handle: handle, snapshot_id: "snap_claim" });
+  client.invoke("handle.close", { handle: session.handle });
+  const during = agent.getResumeClaim("snap_claim");
+  const reconciled = agent.reconcileResume("snap_claim", "retry", true, true);
+  const after = agent.getResumeClaim("snap_claim");
+  const missing = agent.reconcileResume("snap_missing", "completed", true);
+  let unknownResolutionCode = null;
+  try { agent.reconcileResume("snap_claim", "bogus", true); } catch (error) { unknownResolutionCode = error.code ?? null; }
+  store.close();
+  return { claim_before: before, claim_during_status: during?.status ?? null, reconciled,
+    claim_after_status: after?.status ?? null, missing_reconciled: missing, unknown_resolution_code: unknownResolutionCode };
+}
+async function agentStreamPolicyProbe() {
+  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
+  const once = async (form) => {
+    const script = scriptModel([toolCall("echo", { value: "password=hunter2" }), { content: "done" }]);
+    const actions = new Set(), toolArguments = [], eventTypes = [];
+    const policy = (request) => {
+      actions.add(request.action);
+      return request.action === "sanitize"
+        ? { allowed: true, sanitized_payload: request.payload.replace("password=hunter2", "password=[REDACTED_PASSWORD]") } : true;
+    };
+    const request = { user_prompt: "go", sanitize_literal_arguments: true, model: script.model, tools: [{
+      name: "echo", description: "Echo a value", parameters: { type: "object", properties: { value: { type: "string" } } },
+      execute: (args) => (toolArguments.push(args.value), "echo:ok") }] };
+    const onEvent = (event) => eventTypes.push(event.event_type);
+    const result = form === "sync"
+      ? client.streamWithPolicy(request, onEvent, policy)
+      : await client.streamWithPolicyAsync(request, onEvent, async (entry) => policy(entry));
+    return { content: result.content ?? null, tool_arguments: toolArguments, policy_actions: [...actions].sort(), event_types: eventTypes };
+  };
+  const sync = await once("sync"), viaAsync = await once("async");
+  // The asynchronous form must give the same results: any difference is reported (and fails the case).
+  return JSON.stringify(canonicalJson(sync)) === JSON.stringify(canonicalJson(viaAsync)) ? sync : { sync, async: viaAsync };
+}
+// The event name of one SSE frame when it is well formed (the data's `event` repeats it and the data carries `data`).
+function frameEvent(frame) {
+  const match = /^event: ([^\n]*)\ndata: ([^\n]*)\n\n$/.exec(frame);
+  if (!match) return null;
+  try { const data = JSON.parse(match[2]); return data.event === match[1] && "data" in data ? match[1] : null; } catch { return null; }
+}
+async function agentSseProbe() {
+  // TypeScript has the asynchronous form only (a synchronous one would block the event loop): it runs twice.
+  const frames = async () => {
+    const script = scriptModel([toolCall("echo", { value: "x" }), { content: "done" }]);
+    const out = [];
+    for await (const frame of new Agent().streamSseAsync("go", { model: script.model, tools: [leftoverTool("echo", "Echo a value", [])] })) out.push(frame);
+    return out.map(frameEvent);
+  };
+  const first = await frames(), second = await frames();
+  return { frame_events: first.filter((name) => name !== null), frames_well_formed: first.every((name) => name !== null),
+    sync_equals_async: JSON.stringify(first) === JSON.stringify(second) };
+}
+async function agentSseFormsProbe() {
+  // TypeScript's agent streams are async only: stream pairs with streamSse, its one SSE form.
+  const agent = () => {
+    const script = scriptModel([toolCall("echo", { value: "x" }), { content: "done" }]);
+    return new Agent({ model: script.model, tools: [leftoverTool("echo", "Echo a value", [])] });
+  };
+  const streamEvents = [];
+  for await (const event of agent().streamAsync("go")) streamEvents.push(event.event_type);
+  const sse = [];
+  for await (const frame of agent().streamSseAsync("go")) sse.push(frameEvent(frame));
+  const forms = [sse], same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  return { frame_events: forms[0], every_stream_form_has_an_sse_form: forms.length === 1,
+    sse_forms_agree: forms.every((form) => same(form, forms[0])), sse_frames_match_stream_events: forms.every((form) => same(form, streamEvents)) };
+}
+async function agentHistoryProbe() {
+  const script = scriptModel([{ content: "continued" }]);
+  const result = await new Agent().runAsync("and now?", { model: script.model, history: [
+    { role: "user", content: "earlier question" }, { role: "assistant", content: "earlier answer" }] });
+  const seen = (script.requests[0]?.messages ?? []).filter((message) => message.role !== "system")
+    .map((message) => ({ role: message.role, content: message.content }));
+  return { content: result.content, model_saw: seen };
+}
+// Every agent call in its blocking form and its asynchronous form (bare name blocking, Async suffix asynchronous): the
+// same run in each, and Rust's rejection of an async host handler in a blocking call.
+const CALL_FORMS = ["run", "run_async", "stream", "stream_async", "stream_sse", "stream_sse_async", "run_with_policy",
+  "run_with_policy_async", "stream_with_policy", "stream_with_policy_async"];
+async function agentCallFormsProbe() {
+  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
+  const setup = () => {
+    const script = scriptModel([toolCall("echo", { value: "x" }), { content: "done" }]);
+    return { options: { model: script.model, tools: [leftoverTool("echo", "Echo a value", [])] }, request: { user_prompt: "go", model: script.model,
+      tools: [leftoverTool("echo", "Echo a value", [])] } };
+  };
+  const allow = () => true, types = (events) => events.map((event) => event.event_type);
+  const collect = async (items) => { const out = []; for await (const item of items) out.push(item); return out; };
+  const forms = {
+    run: ({ options }) => new Agent(options).run("go").content,
+    run_async: async ({ options }) => (await new Agent(options).runAsync("go")).content,
+    stream: ({ options }) => types([...new Agent(options).stream("go")]),
+    stream_async: async ({ options }) => types(await collect(new Agent(options).streamAsync("go"))),
+    stream_sse: ({ options }) => [...new Agent(options).streamSse("go")].map(frameEvent),
+    stream_sse_async: async ({ options }) => (await collect(new Agent(options).streamSseAsync("go"))).map(frameEvent),
+    run_with_policy: ({ request }) => client.runWithPolicy(request, allow).content,
+    run_with_policy_async: async ({ request }) => (await client.runWithPolicyAsync(request, async () => true)).content,
+    stream_with_policy: ({ request }) => { const events = []; client.streamWithPolicy(request, (e) => events.push(e), allow); return types(events); },
+    stream_with_policy_async: async ({ request }) => {
+      const events = []; await client.streamWithPolicyAsync(request, (e) => events.push(e), async () => true); return types(events);
+    },
+  };
+  const outcomes = [];
+  for (const form of CALL_FORMS) outcomes.push(await forms[form](setup()));
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const asyncTool = () => {
+    const script = scriptModel([toolCall("echo", { value: "x" }), { content: "done" }]);
+    return { model: script.model, tools: [{ ...leftoverTool("echo", "Echo a value", []), execute: async () => "echo:ok" }] };
+  };
+  let code = null;
+  try { new Agent(asyncTool()).run("go"); } catch (error) { code = error.code ?? null; }
+  const awaited = await new Agent(asyncTool()).runAsync("go");
+  return { forms: CALL_FORMS, content: outcomes[0], event_types: outcomes[2],
+    sync_equals_async: [0, 2, 4, 6, 8].every((i) => same(outcomes[i], outcomes[i + 1])),
+    async_handler_in_sync_call: { code, async_form_content: awaited.content } };
+}
+// Tools, workflows and subagents registered on an Agent and on an AgentRequest, one at a time and as lists.
+async function agentRegistrationFormsProbe() {
+  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
+  const tools = () => [leftoverTool("echo", "Echo a value", []), leftoverTool("lookup", "Look a value up", [])];
+  const workflows = () => [leftoverTool("publish", "Publish a report", [])];
+  const subagents = () => [{ name: "helper", description: "Helps", instructions: "Help." }];
+  const register = (target, form) => {
+    if (form === "list") return target.addTools(tools()).addWorkflows(workflows()).addSubagents(subagents());
+    for (const item of tools()) target.addTool(item);
+    for (const item of workflows()) target.addWorkflow(item);
+    for (const item of subagents()) target.addSubagent(item);
+    return target;
+  };
+  const names = {};
+  for (const object of ["agent", "request"]) {
+    for (const form of ["single", "list"]) {
+      const script = scriptModel([{ content: "done" }]);
+      if (object === "agent") await register(new Agent(), form).runAsync("go", { model: script.model });
+      else await client.runAsync(register(new AgentRequest({ user_prompt: "go", model: script.model }), form));
+      names[`${object}/${form}`] = modelToolNames(script.requests[0]).slice().sort();
+    }
+  }
+  const all = Object.values(names).map((list) => JSON.stringify(list));
+  return { objects: ["agent", "request"], forms: ["single", "list"], model_tool_names: names["agent/single"],
+    all_equal: all.every((list) => list === all[0]) };
+}
+const STREAM_FORMS = ["stream", "stream_async", "stream_to", "stream_to_async", "stream_sse", "stream_sse_async", "stream_sse_to",
+  "stream_sse_to_async"];
+// Every stream form on the Agent and on the client: the same events, frames and result.
+async function agentStreamFormsProbe() {
+  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
+  const types = (events) => events.map((event) => event.event_type);
+  const collect = async (items) => { const out = []; for await (const item of items) out.push(item); return out; };
+  const forms = {
+    stream: (t, a) => ({ events: types([...t.stream(a)]) }),
+    stream_async: async (t, a) => ({ events: types(await collect(t.streamAsync(a))) }),
+    stream_to: (t, a) => { const out = []; const r = t.streamTo(a, (e) => out.push(e)); return { events: types(out), content: r.content }; },
+    stream_to_async: async (t, a) => { const out = []; const r = await t.streamToAsync(a, (e) => out.push(e)); return { events: types(out), content: r.content }; },
+    stream_sse: (t, a) => ({ frames: [...t.streamSse(a)].map(frameEvent) }),
+    stream_sse_async: async (t, a) => ({ frames: (await collect(t.streamSseAsync(a))).map(frameEvent) }),
+    stream_sse_to: (t, a) => { const out = []; const r = t.streamSseTo(a, (f) => out.push(f)); return { frames: out.map(frameEvent), content: r.content }; },
+    stream_sse_to_async: async (t, a) => {
+      const out = []; const r = await t.streamSseToAsync(a, (f) => out.push(f)); return { frames: out.map(frameEvent), content: r.content };
+    },
+  };
+  const outcomes = [];
+  for (const object of ["agent", "client"]) {
+    for (const form of STREAM_FORMS) {
+      const script = scriptModel([toolCall("echo", { value: "x" }), { content: "done" }]);
+      const tool = leftoverTool("echo", "Echo a value", []);
+      const [target, first] = object === "agent" ? [new Agent({ model: script.model, tools: [tool] }), "go"]
+        : [client, new AgentRequest({ user_prompt: "go", model: script.model }).addTool(tool)];
+      outcomes.push(await forms[form](target, first));
+    }
+  }
+  const pick = (key) => outcomes.filter((o) => o[key]).map((o) => JSON.stringify(o[key]));
+  const events = pick("events"), frames = pick("frames"), contents = outcomes.filter((o) => "content" in o).map((o) => o.content);
+  return { objects: ["agent", "client"], forms: STREAM_FORMS, content: contents[0], event_types: JSON.parse(events[0]),
+    sse_event_types: JSON.parse(frames[0]), all_forms_equal: events.every((e) => e === events[0]) && frames.every((f) => f === frames[0])
+      && frames[0] === events[0] && contents.every((c) => c === contents[0]) };
+}
+const POLICY_FORMS = ["run_with_policy", "run_with_policy_async", "stream_with_policy", "stream_with_policy_async"];
+// Every policy form on the Agent and on the client, with a synchronous policy and (asynchronous forms) an asynchronous one.
+async function agentPolicyFormsProbe() {
+  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
+  const forms = {
+    run_with_policy: (t, a, p) => t.runWithPolicy(a, p).content,
+    run_with_policy_async: async (t, a, p) => (await t.runWithPolicyAsync(a, p)).content,
+    stream_with_policy: (t, a, p) => t.streamWithPolicy(a, () => {}, p).content,
+    stream_with_policy_async: async (t, a, p) => (await t.streamWithPolicyAsync(a, () => {}, p)).content,
+  };
+  const outcomes = [];
+  for (const object of ["agent", "client"]) {
+    for (const form of POLICY_FORMS) {
+      for (const kind of form.endsWith("_async") ? ["sync", "async"] : ["sync"]) {
+        let requests = 0;
+        const policy = kind === "sync" ? () => (requests += 1, true) : () => (requests += 1, new Promise((r) => setTimeout(() => r(true), 5)));
+        const script = scriptModel([toolCall("echo", { value: "x" }), { content: "done" }]);
+        const tool = leftoverTool("echo", "Echo a value", []);
+        // sanitize_literal_arguments: Rust asks the policy about the tool call's literal arguments.
+        const [target, first] = object === "agent" ? [new Agent({ model: script.model, tools: [tool], sanitize_literal_arguments: true }), "go"]
+          : [client, new AgentRequest({ user_prompt: "go", model: script.model, sanitize_literal_arguments: true }).addTool(tool)];
+        // The Agent forms take the policy after the prompt and the onEvent of a stream; the client forms the same.
+        const content = await forms[form](target, first, policy);
+        outcomes.push({ content, requests });
+      }
+    }
+  }
+  const all = outcomes.map((o) => JSON.stringify(o));
+  return { objects: ["agent", "client"], forms: POLICY_FORMS, content: outcomes[0].content, policy_requests: outcomes[0].requests,
+    all_forms_equal: all.every((o) => o === all[0]), lambda_kinds: ["sync", "async"] };
+}
+// Each host handler kind, synchronous and asynchronous, in a blocking run and an asynchronous one.
+async function hostHandlerFormsProbe() {
+  const later = (value) => new Promise((resolve) => setTimeout(() => resolve(value), 5));
+  const answer = (async, value) => (async ? later(value) : value);
+  const echo = (async) => ({ ...leftoverTool("echo", "Echo a value", []), execute: () => answer(async, "echo:ok") });
+  const twoTurns = (name, args) => scriptModel([toolCall(name, args), { content: "done" }]).model;
+  const kinds = {
+    tool: (async) => ({ model: twoTurns("echo", { value: "x" }), tools: [echo(async)] }),
+    workflow: (async) => ({ model: twoTurns("publish", { value: "x" }),
+      workflows: [{ ...leftoverTool("publish", "Publish a report", []), execute: () => answer(async, "published") }] }),
+    subagent: (async) => ({ model: twoTurns("task", { subagent_name: "helper", prompt: "x" }),
+      subagents: [new HostSubagent({ name: "helper", description: "Helps", execute: () => answer(async, "helped") })] }),
+    model: (async) => ({ model: { generate: () => answer(async, { content: "done" }) } }),
+    lifecycle: (async) => ({ model: twoTurns("echo", { value: "x" }), tools: [echo(false)], lifecycle: () => answer(async, undefined) }),
+    policy: (async) => ({ model: twoTurns("echo", { value: "x" }), tools: [echo(false)], sanitize_literal_arguments: true,
+      policy_engine: () => answer(async, true) }),
+  };
+  const outcome = async (run) => { try { return (await run()).content; } catch (error) { return error.code ?? String(error); } };
+  const result = { kinds: Object.keys(kinds) };
+  for (const [kind, options] of Object.entries(kinds)) {
+    result[kind] = {
+      sync_in_blocking: await outcome(() => new Agent(options(false)).run("go")),
+      sync_in_async: await outcome(() => new Agent(options(false)).runAsync("go")),
+      async_in_async: await outcome(() => new Agent(options(true)).runAsync("go")),
+      async_in_blocking: await outcome(() => new Agent(options(true)).run("go")),
+    };
+  }
+  return result;
+}
+// Rust's error for a blocking call made where it would block an event loop, through the typed operation method.
+async function blockingCallInAsyncContextProbe() {
+  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
+  try {
+    client.hostBlockingCallInAsyncContext({ call: "Agent.run" });
+    return null;
+  } catch (error) {
+    return { code: error.code, type: error.constructor.name.replace(/Error$/, ""), message: error.message, details: error.details };
+  }
+}
+const leftoverProbes = {
+  agent_workflows: agentWorkflowsProbe, agent_resume_claim: agentResumeClaimProbe, agent_stream_policy: agentStreamPolicyProbe,
+  agent_sse: agentSseProbe, agent_sse_forms: agentSseFormsProbe, agent_history: agentHistoryProbe,
+  agent_call_forms: agentCallFormsProbe, agent_registration_forms: agentRegistrationFormsProbe,
+  agent_stream_forms: agentStreamFormsProbe, agent_policy_forms: agentPolicyFormsProbe, host_handler_forms: hostHandlerFormsProbe,
+  blocking_call_in_async_context: blockingCallInAsyncContextProbe,
+};
+const leftoverResults = leftoverProbes[testCase.kind] ? await leftoverProbes[testCase.kind]() : null;
+const leftoverResult = (kind) => (testCase.kind === kind ? leftoverResults : null);
+const uErrorProbes = {
+  host_tool_approval: hostToolApprovalProbe, stream_pull: streamPullProbe, cancel_code: cancelCodeProbe,
+  workflow_pending_raise: workflowPendingRaiseProbe, event_bus_wait: eventBusWaitProbe, json_numbers: jsonNumbersProbe,
+};
+const uErrorResults = uErrorProbes[testCase.kind] ? await uErrorProbes[testCase.kind]() : null;
+const uErrorResult = (kind) => (testCase.kind === kind ? uErrorResults : null);
+
+process.stdout.write(stringifyJson({
   content: streamedContent ?? result?.content ?? null,
+  trace_id: result?.trace_id ?? null,
   stream_summary: streamSummary,
   error: failed,
   error_message: errorMessage,
@@ -2461,6 +3654,31 @@ process.stdout.write(JSON.stringify({
   storage_connector_results: storageConnectorResults,
   checkpoint_results: checkpointResults,
   tool_metadata_results: testCase.kind === "tool_metadata_batch" ? { max_active_calls: toolMetadataMaxActive } : null,
+  // The caller gets the typed error of the run's code, whose cause is the host error (never the host error itself).
+  tool_error_results: testCase.kind === "tool_errors" ? {
+    raised: raisedError !== null,
+    original: raisedError !== null && toolErrors.length > 0 && raisedError === toolErrors.at(-1),
+    cause_is_original: raisedError !== null && toolErrors.length > 0 && raisedError?.cause === toolErrors.at(-1),
+    error_type: raisedError === null ? null : errorType(raisedError),
+  } : null,
+  host_tool_approval_results: uErrorResult("host_tool_approval"),
+  stream_pull_results: uErrorResult("stream_pull"),
+  cancel_code_results: uErrorResult("cancel_code"),
+  workflow_pending_raise_results: uErrorResult("workflow_pending_raise"),
+  event_bus_wait_results: uErrorResult("event_bus_wait"),
+  json_numbers_results: uErrorResult("json_numbers"),
+  agent_workflows_results: leftoverResult("agent_workflows"),
+  agent_resume_claim_results: leftoverResult("agent_resume_claim"),
+  agent_stream_policy_results: leftoverResult("agent_stream_policy"),
+  agent_sse_results: leftoverResult("agent_sse"),
+  agent_sse_forms_results: leftoverResult("agent_sse_forms"),
+  agent_call_forms_results: leftoverResult("agent_call_forms"),
+  agent_registration_forms_results: leftoverResult("agent_registration_forms"),
+  agent_stream_forms_results: leftoverResult("agent_stream_forms"),
+  agent_policy_forms_results: leftoverResult("agent_policy_forms"),
+  host_handler_forms_results: leftoverResult("host_handler_forms"),
+  blocking_call_in_async_context_results: leftoverResult("blocking_call_in_async_context"),
+  agent_history_results: leftoverResult("agent_history"),
   prompt_tokens: streamMetrics?.prompt_tokens ?? result?.prompt_tokens ?? 0,
   completion_tokens: streamMetrics?.completion_tokens ?? result?.completion_tokens ?? 0,
   total_tokens: streamMetrics?.total_tokens ?? result?.total_tokens ?? 0,
@@ -2488,6 +3706,7 @@ process.stdout.write(JSON.stringify({
   prompt_results: promptResults,
   data_plane_results: dataPlaneResults,
   portable_helper_results: portableHelperResults,
+  operation_sequence_results: testCase.operation_sequence ? runOperationSequence(testCase.operation_sequence) : null,
   abi_validation_probe_results: abiValidationProbeResults,
   security_results: securityResults,
   plan_results: planResults,
@@ -2500,6 +3719,7 @@ process.stdout.write(JSON.stringify({
   persistence_results: persistenceResults,
   persistence_limit_results: persistenceLimitResults,
   http_server_policy_results: httpServerPolicyResults,
+  http_socket_results: httpSocketResults,
   host_model_results: testCase.kind === "host_model_callback" ? {
     callback_calls: hostModelRequests.length,
     first_message_role: hostModelRequests[0]?.messages.at(-1)?.role ?? null,
@@ -2511,7 +3731,7 @@ process.stdout.write(JSON.stringify({
   } : null,
   model_config_errors: modelConfigErrors,
   verification: streamMetrics?.verification ?? result?.verification ?? null,
-  abi: new IshClient({ libraryPath: process.env.ISH_CORE_LIBRARY }).invoke("abi.schema", {}),
+  abi: new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY }).invoke("abi.schema", {}),
 }));
 attachedSecretMasker?.close();
 attachedSecretMaskerClient?.close();

@@ -30,6 +30,9 @@ fn operation_data(operation: &str, payload: Value) -> Result<Value, String> {
         .ok_or_else(|| format!("{operation} returned no data"))
 }
 
+/// The `entity_type` of an agent-callable workflow tool (agent.run `workflows`).
+pub(crate) const WORKFLOW_ENTITY: &str = "workflow";
+
 fn name(tool: &Value) -> &str {
     tool.get("name").and_then(Value::as_str).unwrap_or("")
 }
@@ -69,7 +72,7 @@ pub(super) fn plan_agent_request(
         .get("agent_name")
         .and_then(Value::as_str)
         .filter(|value| !value.is_empty())
-        .unwrap_or("agent");
+        .unwrap_or(super::DEFAULT_AGENT_NAME);
     let context_handle = args
         .get("context_handle")
         .and_then(Value::as_str)
@@ -110,6 +113,34 @@ pub(super) fn plan_agent_request(
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
+    // A host may send every host primitive with its `entity_type`: an entry of type `subagent` is not a model
+    // tool (the `task` tool fronts it); `order_host_tools` still orders it among the host's callbacks. Any other
+    // entity type a host sends is dropped: only `workflows` entries become workflow tools.
+    let mut host_names: Vec<String> = tools.iter().map(|tool| name(tool).to_string()).collect();
+    tools.retain(|tool| tool.get("entity_type").and_then(Value::as_str) != Some("subagent"));
+    for tool in &mut tools {
+        if let Some(object) = tool.as_object_mut() {
+            object.remove("entity_type");
+        }
+    }
+    // `workflows`: agent-callable workflows, host tool descriptors of the same shape as `tools`
+    // entries. Each becomes a model tool after the tools, of entity type `workflow`: lifecycle
+    // observers see its calls as workflow events (entity_type `workflow`), not tool events.
+    match args.get("workflows") {
+        None | Some(Value::Null) => {}
+        Some(Value::Array(workflows)) => {
+            for workflow in workflows {
+                let mut workflow = workflow.clone();
+                let Some(object) = workflow.as_object_mut() else {
+                    return Err("Each agent workflow must be a tool descriptor object".into());
+                };
+                object.insert("entity_type".into(), json!(WORKFLOW_ENTITY));
+                host_names.push(name(&workflow).to_string());
+                tools.push(workflow);
+            }
+        }
+        Some(_) => return Err("workflows must be an array of tool descriptors or None".into()),
+    }
     let mut user_names = HashSet::new();
     for tool in &tools {
         let tool_name = name(tool);
@@ -132,7 +163,9 @@ pub(super) fn plan_agent_request(
         .cloned()
         .unwrap_or_default();
     if !native_subagents.is_empty() && user_names.contains("task") && host_subagents.is_empty() {
-        return Err("Portable subagents reserve the model-facing tool name 'task'".into());
+        return Err(super::invalid_argument(
+            "Portable subagents reserve the model-facing tool name 'task'",
+        ));
     }
 
     if !host_subagents.is_empty() {
@@ -144,6 +177,10 @@ pub(super) fn plan_agent_request(
             .get("tool")
             .cloned()
             .ok_or("Rust did not return a host subagent task descriptor")?;
+        // Host subagents own the model-facing `task` name: an application tool
+        // with that name is replaced (existing SDK behaviour, kept for
+        // compatibility), as is the Rust descriptor echoed back by a host that
+        // planned first and runs second.
         replace_or_append(&mut tools, task_tool);
     }
 
@@ -338,7 +375,8 @@ pub(super) fn plan_agent_request(
             "skills.prompt",
             json!({
                 "handle":handle,
-                "max_items":args.get("max_skill_prompt_items").cloned().unwrap_or(json!(40)),
+                // Unset (absent or null) keeps Rust's default of 40 listed skills.
+                "max_items":args.get("max_skill_prompt_items").filter(|value| !value.is_null()).cloned().unwrap_or(json!(40)),
                 "catalog_format":args.get("catalog_format").and_then(Value::as_str).unwrap_or("standard")
             }),
         )?;
@@ -361,13 +399,35 @@ pub(super) fn plan_agent_request(
         }
     }
     let _ = registry; // Handle lookup is performed by the operation dispatches above.
-    Ok(json!({
+                      // `order_host_tools: true`: Rust's precedence and order for the names the host sent, then the host's other
+                      // names in its own order (the order a host keeps its tool callbacks in).
+    let host_tool_order = (args.get("order_host_tools").and_then(Value::as_bool) == Some(true))
+        .then(|| {
+            let planned_names: Vec<&str> = tools.iter().map(name).collect();
+            planned_names
+                .iter()
+                .copied()
+                .filter(|planned| host_names.iter().any(|host| host == planned))
+                .chain(
+                    host_names
+                        .iter()
+                        .map(String::as_str)
+                        .filter(|host| !planned_names.contains(host)),
+                )
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        });
+    let mut planned = json!({
         "system_prompt": prompt,
         "tools": tools,
         "subagents": native_subagents,
         "host_subagent_names": host_subagents.iter().filter_map(|item| item.get("name").cloned()).collect::<Vec<_>>(),
         "context_tool_names": tools.iter().filter(|tool| tool.get("operation").and_then(Value::as_str).is_some_and(|op| op.starts_with("context."))).filter_map(|tool| tool.get("name").cloned()).chain(args.get("context_tools").and_then(Value::as_array).into_iter().flatten().filter_map(|tool| tool.get("name").cloned())).collect::<Vec<_>>(),
-    }))
+    });
+    if let Some(order) = host_tool_order {
+        planned["host_tool_order"] = json!(order);
+    }
+    Ok(planned)
 }
 
 #[cfg(test)]
@@ -376,6 +436,41 @@ mod tests {
 
     fn registry() -> UniversalHandleRegistry {
         UniversalHandleRegistry::default()
+    }
+
+    #[test]
+    fn workflows_are_planned_after_the_tools_as_workflow_entities() {
+        let registry = registry();
+        let planned = plan_agent_request(
+            &json!({
+                "tools": [{"name": "lookup", "entity_type": "tool"}],
+                "workflows": [{"name": "publish", "description": "Publish a report",
+                               "parameters": {"type": "object"}}]
+            }),
+            &registry,
+        )
+        .unwrap();
+        let tools = planned["tools"].as_array().unwrap();
+        assert_eq!(tools[0], json!({"name": "lookup"}));
+        assert_eq!(tools[1]["name"], "publish");
+        assert_eq!(tools[1]["entity_type"], WORKFLOW_ENTITY);
+        // Only `workflows` makes a workflow: a `tools` entry marked as one stays a plain tool.
+        let marked = plan_agent_request(
+            &json!({"tools": [{"name": "sneaky", "entity_type": WORKFLOW_ENTITY}]}),
+            &registry,
+        )
+        .unwrap();
+        assert_eq!(marked["tools"][0], json!({"name": "sneaky"}));
+        assert_eq!(
+            plan_agent_request(
+                &json!({"tools": [{"name": "publish"}], "workflows": [{"name": "publish"}]}),
+                &registry
+            )
+            .unwrap_err(),
+            "Duplicate tool name: publish"
+        );
+        assert!(plan_agent_request(&json!({"workflows": "publish"}), &registry).is_err());
+        assert!(plan_agent_request(&json!({"workflows": ["publish"]}), &registry).is_err());
     }
 
     #[test]
@@ -398,7 +493,9 @@ mod tests {
         });
         assert_eq!(
             plan_agent_request(&reserved, &registry).unwrap_err(),
-            "Portable subagents reserve the model-facing tool name 'task'"
+            super::super::invalid_argument(
+                "Portable subagents reserve the model-facing tool name 'task'"
+            )
         );
     }
 
@@ -421,6 +518,43 @@ mod tests {
         assert_eq!(planned["host_subagent_names"], json!(["alpha"]));
         assert_eq!(planned["subagents"], request["subagents"]);
         assert_eq!(planned["tools"][0]["name"], "task");
+    }
+
+    #[test]
+    fn host_subagents_replace_an_application_tool_named_task() {
+        let planned = plan_agent_request(
+            &json!({
+                "tools": [{"name": "task", "description": "My own task tool"}],
+                "host_subagents": [{"name": "alpha", "description": "A child"}]
+            }),
+            &registry(),
+        )
+        .unwrap();
+        let tools = planned["tools"].as_array().unwrap();
+        let task: Vec<_> = tools.iter().filter(|tool| tool["name"] == "task").collect();
+        assert_eq!(task.len(), 1);
+        assert_ne!(task[0]["description"], "My own task tool");
+        assert!(task[0]["description"].as_str().unwrap().contains("alpha"));
+    }
+
+    #[test]
+    fn planning_its_own_host_task_descriptor_again_is_idempotent() {
+        let request = json!({
+            "tools": [{"name": "lookup"}],
+            "host_subagents": [{"name": "alpha", "description": "A child", "return_direct": true}]
+        });
+        let planned = plan_agent_request(&request, &registry()).unwrap();
+        let mut echoed = request.clone();
+        echoed["tools"] = planned["tools"].clone();
+        echoed["system_prompt"] = planned["system_prompt"].clone();
+        assert_eq!(plan_agent_request(&echoed, &registry()).unwrap(), planned);
+        // A host that echoes only the name, description and parameters (Python).
+        echoed["tools"][1] = json!({
+            "name": "task",
+            "description": planned["tools"][1]["description"],
+            "parameters": planned["tools"][1]["parameters"]
+        });
+        assert_eq!(plan_agent_request(&echoed, &registry()).unwrap(), planned);
     }
 
     #[test]
@@ -450,6 +584,31 @@ mod tests {
     }
 
     #[test]
+    fn a_blackboard_only_context_handle_mounts_only_the_blackboard_tool() {
+        let registry = crate::ffi::global_registry();
+        let created = operation_data("context.create", json!({"blackboard_only": true})).unwrap();
+        let handle = created["handle"].as_str().unwrap();
+        let planned = plan_agent_request(&json!({"context_handle": handle}), registry).unwrap();
+        assert_eq!(planned["context_tool_names"], json!(["blackboard"]));
+        let names: Vec<&str> = planned["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|tool| tool["name"].as_str())
+            .collect();
+        assert_eq!(names, ["blackboard"], "planned={planned}");
+        // An explicit request still wins over the handle's default.
+        let full = operation_data(
+            "context.agent_tools",
+            json!({"handle": handle, "blackboard_only": false}),
+        )
+        .unwrap();
+        assert_eq!(full["tools"].as_array().unwrap().len(), 6);
+        operation_data("handle.close", json!({"handle": handle})).unwrap();
+        assert!(!registry.context_blackboard_only.contains_key(handle));
+    }
+
+    #[test]
     fn empty_instruction_uses_the_rust_owned_default_prompt() {
         let planned = plan_agent_request(
             &json!({"instructions":""}),
@@ -460,5 +619,139 @@ mod tests {
             planned["system_prompt"],
             crate::engine::DEFAULT_AGENT_SYSTEM_PROMPT
         );
+    }
+
+    #[test]
+    fn the_context_handle_alone_selects_its_storage_directory() {
+        let registry = crate::ffi::global_registry();
+        let directory = tempfile::tempdir().unwrap();
+        let with_storage = "context_agent_request_storage_test";
+        let without_storage = "context_agent_request_plain_test";
+        registry
+            .contexts
+            .insert(with_storage.into(), crate::context::ContextStore::new());
+        registry
+            .contexts
+            .insert(without_storage.into(), crate::context::ContextStore::new());
+        registry.context_storage_dirs.insert(
+            with_storage.into(),
+            directory.path().to_string_lossy().into_owned(),
+        );
+        std::fs::write(directory.path().join("notes.txt"), "x").unwrap();
+        let names = |handle: &str| {
+            let planned = plan_agent_request(&json!({"context_handle": handle}), registry).unwrap();
+            planned["context_tool_names"].to_string()
+        };
+        assert!(names(with_storage).contains("write_artifact"));
+        assert!(!names(without_storage).contains("write_artifact"));
+        // The handle's directory is what an explicit context_storage_dir would have supplied.
+        let explicit = plan_agent_request(
+            &json!({"context_handle": without_storage,
+                "context_storage_dir": directory.path().to_string_lossy()}),
+            registry,
+        )
+        .unwrap();
+        let by_handle =
+            plan_agent_request(&json!({"context_handle": with_storage}), registry).unwrap();
+        assert_eq!(
+            explicit["context_tool_names"],
+            by_handle["context_tool_names"]
+        );
+        assert!(by_handle["system_prompt"]
+            .as_str()
+            .unwrap()
+            .contains("notes.txt"));
+        registry.contexts.remove(with_storage);
+        registry.contexts.remove(without_storage);
+        registry.context_storage_dirs.remove(with_storage);
+    }
+
+    #[test]
+    fn host_subagent_descriptors_are_normalised_by_rust() {
+        // Raw descriptors as a caller wrote them: omitted, empty and blank descriptions and
+        // omitted flags plan the same way.
+        let plan = |descriptors: Value| {
+            plan_agent_request(
+                &json!({"instructions": "Base", "host_subagents": descriptors}),
+                &UniversalHandleRegistry::default(),
+            )
+            .unwrap()
+        };
+        let omitted = plan(json!([{"name": "alpha"}]));
+        assert_eq!(plan(json!([{"name": "alpha", "description": ""}])), omitted);
+        assert_eq!(
+            plan(
+                json!([{"name": "alpha", "description": "  ", "return_direct": false,
+                "requires_approval": false}])
+            ),
+            omitted
+        );
+        assert!(omitted["system_prompt"]
+            .as_str()
+            .unwrap()
+            .contains("- `alpha`: Subagent alpha"));
+        assert_eq!(omitted["tools"][0]["return_direct"], false);
+        assert_eq!(omitted["tools"][0]["requires_approval"], false);
+        let flagged = plan(json!([{"name": "alpha", "description": "Does work",
+            "return_direct": true, "requires_approval": true}]));
+        assert_eq!(flagged["tools"][0]["return_direct"], true);
+        assert_eq!(flagged["tools"][0]["requires_approval"], true);
+        assert!(flagged["system_prompt"]
+            .as_str()
+            .unwrap()
+            .contains("- `alpha`: Does work"));
+        assert!(plan_agent_request(
+            &json!({"host_subagents": [{"name": " "}]}),
+            &UniversalHandleRegistry::default()
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn duplicate_tool_names_are_rejected_by_the_planner() {
+        let error = plan_agent_request(
+            &json!({"tools": [{"name": "a"}, {"name": "a"}]}),
+            &UniversalHandleRegistry::default(),
+        )
+        .unwrap_err();
+        assert_eq!(error, "Duplicate tool name: a");
+    }
+
+    #[test]
+    fn subagent_entity_entries_are_not_model_tools_and_host_order_follows_the_plan() {
+        let planned = plan_agent_request(
+            &json!({
+                "tools": [
+                    {"name": "helper", "entity_type": "subagent"},
+                    {"name": "lookup", "description": "", "entity_type": "tool"},
+                    {"name": "task", "description": "", "entity_type": "tool"}
+                ],
+                "host_subagents": [{"name": "helper", "description": "Helps"}],
+                "order_host_tools": true
+            }),
+            &UniversalHandleRegistry::default(),
+        )
+        .unwrap();
+        let tools = planned["tools"].as_array().unwrap();
+        assert_eq!(tools.len(), 2);
+        assert!(tools.iter().all(|tool| tool.get("entity_type").is_none()));
+        assert_eq!(
+            planned["host_tool_order"],
+            json!(["lookup", "task", "helper"])
+        );
+        // A request without entity types keeps every tool.
+        let plain = plan_agent_request(
+            &json!({"tools": [{"name": "b"}, {"name": "a"}], "order_host_tools": true}),
+            &UniversalHandleRegistry::default(),
+        )
+        .unwrap();
+        assert_eq!(plain["host_tool_order"], json!(["b", "a"]));
+        // Without the flag the response is unchanged.
+        let unordered = plan_agent_request(
+            &json!({"tools": [{"name": "b"}]}),
+            &UniversalHandleRegistry::default(),
+        )
+        .unwrap();
+        assert!(unordered.get("host_tool_order").is_none());
     }
 }

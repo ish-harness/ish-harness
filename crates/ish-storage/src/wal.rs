@@ -486,6 +486,44 @@ impl Default for PersistenceDiagnostics {
     }
 }
 
+/// SQLite `synchronous` pragma of a file-backed persistence store when none is requested.
+pub const DEFAULT_WAL_SQLITE_SYNCHRONOUS: &str = "NORMAL";
+/// SQLite busy timeout, in milliseconds, of a file-backed persistence store when none is requested.
+pub const DEFAULT_WAL_SQLITE_BUSY_TIMEOUT_MS: u64 = 5000;
+
+/// SQLite connection settings of a file-backed persistence store. `None` keeps the Rust default
+/// ([`DEFAULT_WAL_SQLITE_SYNCHRONOUS`], [`DEFAULT_WAL_SQLITE_BUSY_TIMEOUT_MS`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WalSqliteSettings {
+    /// `OFF`, `NORMAL`, `FULL` or `EXTRA`.
+    pub synchronous: Option<&'static str>,
+    pub busy_timeout_ms: Option<u64>,
+}
+
+impl WalSqliteSettings {
+    pub fn synchronous(&self) -> &'static str {
+        self.synchronous.unwrap_or(DEFAULT_WAL_SQLITE_SYNCHRONOUS)
+    }
+
+    pub fn busy_timeout_ms(&self) -> i64 {
+        i64::try_from(
+            self.busy_timeout_ms
+                .unwrap_or(DEFAULT_WAL_SQLITE_BUSY_TIMEOUT_MS),
+        )
+        .unwrap_or(i64::MAX)
+    }
+}
+
+/// Name of a SQLite `PRAGMA synchronous` result.
+pub fn sqlite_synchronous_name(level: i64) -> &'static str {
+    match level {
+        0 => "OFF",
+        1 => "NORMAL",
+        2 => "FULL",
+        _ => "EXTRA",
+    }
+}
+
 #[derive(Clone)]
 enum WalBackend {
     Sqlite(Arc<Mutex<Connection>>),
@@ -565,6 +603,23 @@ impl SqliteWalLogger {
         capacity: usize,
         policy: OverflowPolicy,
     ) -> Result<(Self, Option<PathBuf>), String> {
+        Self::open_sqlite_path_with_settings(
+            path,
+            mode,
+            capacity,
+            policy,
+            WalSqliteSettings::default(),
+        )
+    }
+
+    /// [`Self::open_sqlite_path`] with explicit SQLite connection settings for a file store.
+    pub fn open_sqlite_path_with_settings(
+        path: Option<&str>,
+        mode: Option<WalMode>,
+        capacity: usize,
+        policy: OverflowPolicy,
+        settings: WalSqliteSettings,
+    ) -> Result<(Self, Option<PathBuf>), String> {
         let selected_mode = mode.unwrap_or_else(|| sqlite_path_mode(path));
         let Some(path) = path.filter(|path| *path != ":memory:") else {
             if selected_mode != WalMode::Memory {
@@ -576,7 +631,7 @@ impl SqliteWalLogger {
         };
         // SQLite handles file: URIs itself, including any query parameters.
         if path.starts_with("file:") {
-            return Self::new_with_mode(path, selected_mode, capacity, policy)
+            return Self::new_with_settings(path, selected_mode, capacity, policy, settings)
                 .map(|logger| (logger, Some(PathBuf::from(path))))
                 .map_err(|error| error.to_string());
         }
@@ -598,7 +653,7 @@ impl SqliteWalLogger {
                 )
             })?;
         }
-        Self::new_with_mode(&path, selected_mode, capacity, policy)
+        Self::new_with_settings(&path, selected_mode, capacity, policy, settings)
             .map(|logger| (logger, Some(path)))
             .map_err(|error| error.to_string())
     }
@@ -623,10 +678,21 @@ impl SqliteWalLogger {
         capacity: usize,
         policy: OverflowPolicy,
     ) -> Result<Self, rusqlite::Error> {
+        Self::new_with_settings(path, mode, capacity, policy, WalSqliteSettings::default())
+    }
+
+    /// [`Self::new_with_mode`] with explicit SQLite connection settings.
+    pub fn new_with_settings<P: AsRef<Path>>(
+        path: P,
+        mode: WalMode,
+        capacity: usize,
+        policy: OverflowPolicy,
+        settings: WalSqliteSettings,
+    ) -> Result<Self, rusqlite::Error> {
         let mut conn = Connection::open(path)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
-        conn.pragma_update(None, "synchronous", "NORMAL")?;
-        conn.pragma_update(None, "busy_timeout", 5000)?;
+        conn.pragma_update(None, "synchronous", settings.synchronous())?;
+        conn.pragma_update(None, "busy_timeout", settings.busy_timeout_ms())?;
         conn.execute_batch(INIT_SCHEMA)?;
         snapshots::ensure_snapshot_revision(&mut conn)?;
         snapshots::ensure_approval_resume_claim_revision(&mut conn)?;
@@ -773,6 +839,25 @@ impl SqliteWalLogger {
 
     pub fn wal_mode(&self) -> WalMode {
         self.wal_mode
+    }
+
+    /// The SQLite `synchronous` setting and busy timeout (ms) the store's connection uses, read
+    /// back from SQLite; `None` for a connector-backed store.
+    pub fn sqlite_settings(&self) -> Option<(&'static str, u64)> {
+        let WalBackend::Sqlite(connection) = &self.backend else {
+            return None;
+        };
+        let connection = connection.lock();
+        let synchronous = connection
+            .query_row("PRAGMA synchronous", [], |row| row.get::<_, i64>(0))
+            .ok()?;
+        let busy_timeout = connection
+            .query_row("PRAGMA busy_timeout", [], |row| row.get::<_, i64>(0))
+            .ok()?;
+        Some((
+            sqlite_synchronous_name(synchronous),
+            u64::try_from(busy_timeout).unwrap_or(0),
+        ))
     }
 
     /// Create or compare-and-swap the latest checkpoint for one runner.

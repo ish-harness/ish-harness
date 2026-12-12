@@ -9,9 +9,11 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::convert::Infallible;
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 
@@ -107,15 +109,144 @@ pub struct AppState {
     pub api_keys: RwLock<HashMap<String, (String, UserRole)>>,
     pub tenant_quotas: RwLock<HashMap<String, usize>>,
     pub rate_limiter: RwLock<RateLimiter>,
+    /// The ISH core the control plane calls for ABI operations (`crypto.info`, `model.decide`).
+    pub core: Arc<dyn CoreHost>,
+    /// CORS, rate limits, blob directory and provider keys, resolved once at start.
+    pub settings: ResolvedSettings,
+}
+
+/// Default per-tenant request limit per minute when rate limiting is on.
+pub const DEFAULT_RATE_LIMIT: usize = 10_000;
+/// Default `/api/decisions` request limit per tenant per minute.
+pub const DEFAULT_DECISIONS_RATE_LIMIT: usize = 60;
+/// Default request body limit of the control plane API, in bytes (1 MiB).
+pub const DEFAULT_MAX_BODY_BYTES: usize = 1024 * 1024;
+
+/// Control-plane settings a caller passes in. Every field left unset falls back to its
+/// documented environment variable, read once by [`ControlPlaneSettings::resolve`]:
+///
+/// | field | environment fallback | default |
+/// |---|---|---|
+/// | `cors_origin` | `ISH_CORS_ORIGIN` | none (no CORS header) |
+/// | `rate_limit_enabled` | `ISH_ENABLE_RATE_LIMIT` (`1` or `true`) | off |
+/// | `default_rate_limit` | `ISH_DEFAULT_RATE_LIMIT` | [`DEFAULT_RATE_LIMIT`] |
+/// | `decisions_rate_limit` | `ISH_DECISIONS_RATE_LIMIT` | [`DEFAULT_DECISIONS_RATE_LIMIT`] |
+/// | `blob_dir` | `ISH_BLOB_DIR` | none |
+/// | `provider_api_keys[provider]` | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` then `GOOGLE_API_KEY`, `TYPESAFE_API_KEY` then `JEV_API_KEY` | none |
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ControlPlaneSettings {
+    pub cors_origin: Option<String>,
+    pub rate_limit_enabled: Option<bool>,
+    pub default_rate_limit: Option<usize>,
+    pub decisions_rate_limit: Option<usize>,
+    pub blob_dir: Option<PathBuf>,
+    /// Server-side provider keys by provider (`openai`, `anthropic`, `gemini`, `typesafe`).
+    pub provider_api_keys: HashMap<String, String>,
+    /// Request body limit in bytes; None: [`DEFAULT_MAX_BODY_BYTES`].
+    pub max_body_bytes: Option<usize>,
+}
+
+/// [`ControlPlaneSettings`] with the environment fallbacks and defaults applied.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ResolvedSettings {
+    pub cors_origin: Option<String>,
+    pub rate_limit_enabled: bool,
+    pub default_rate_limit: usize,
+    pub decisions_rate_limit: usize,
+    pub blob_dir: Option<PathBuf>,
+    /// Keys by canonical provider name.
+    pub provider_api_keys: HashMap<String, String>,
+    /// Request body limit in bytes.
+    pub max_body_bytes: usize,
+}
+
+/// The canonical provider of a provider name, or None for one with no server-side key.
+pub fn canonical_provider(provider: &str) -> &'static str {
+    match provider {
+        "anthropic" | "claude" => "anthropic",
+        "gemini" | "google" => "gemini",
+        "jev" | "typesafe" => "typesafe",
+        _ => "openai",
+    }
+}
+
+impl ControlPlaneSettings {
+    /// Apply the environment fallbacks (read once, here) and the defaults.
+    pub fn resolve(self) -> ResolvedSettings {
+        self.resolve_with(|name| std::env::var(name).ok())
+    }
+
+    /// [`ControlPlaneSettings::resolve`] with `env` as the environment.
+    pub fn resolve_with(self, env: impl Fn(&str) -> Option<String>) -> ResolvedSettings {
+        let text = |name: &str| env(name).filter(|value| !value.trim().is_empty());
+        let limit = |name: &str| {
+            text(name)
+                .and_then(|value| value.trim().parse::<usize>().ok())
+                .filter(|value| *value > 0)
+        };
+        let mut provider_api_keys = HashMap::new();
+        for (provider, names) in [
+            ("openai", &["OPENAI_API_KEY"][..]),
+            ("anthropic", &["ANTHROPIC_API_KEY"][..]),
+            ("gemini", &["GEMINI_API_KEY", "GOOGLE_API_KEY"][..]),
+            ("typesafe", &["TYPESAFE_API_KEY", "JEV_API_KEY"][..]),
+        ] {
+            if let Some(key) = names.iter().find_map(|name| text(name)) {
+                provider_api_keys.insert(provider.to_string(), key);
+            }
+        }
+        for (provider, key) in self.provider_api_keys {
+            if !key.trim().is_empty() {
+                provider_api_keys.insert(canonical_provider(&provider).to_string(), key);
+            }
+        }
+        ResolvedSettings {
+            cors_origin: self
+                .cors_origin
+                .filter(|value| !value.trim().is_empty())
+                .or_else(|| text("ISH_CORS_ORIGIN"))
+                .map(|value| value.trim().to_string()),
+            rate_limit_enabled: self.rate_limit_enabled.unwrap_or_else(|| {
+                text("ISH_ENABLE_RATE_LIMIT")
+                    .is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true"))
+            }),
+            default_rate_limit: self
+                .default_rate_limit
+                .filter(|value| *value > 0)
+                .or_else(|| limit("ISH_DEFAULT_RATE_LIMIT"))
+                .unwrap_or(DEFAULT_RATE_LIMIT),
+            decisions_rate_limit: self
+                .decisions_rate_limit
+                .filter(|value| *value > 0)
+                .or_else(|| limit("ISH_DECISIONS_RATE_LIMIT"))
+                .unwrap_or(DEFAULT_DECISIONS_RATE_LIMIT),
+            blob_dir: self.blob_dir.or_else(|| {
+                env("ISH_BLOB_DIR")
+                    .filter(|value| !value.is_empty())
+                    .map(PathBuf::from)
+            }),
+            provider_api_keys,
+            max_body_bytes: self.max_body_bytes.unwrap_or(DEFAULT_MAX_BODY_BYTES),
+        }
+    }
+}
+
+impl ResolvedSettings {
+    /// The server-side key of `provider` (any alias), if one is configured.
+    pub fn provider_api_key(&self, provider: &str) -> Option<String> {
+        self.provider_api_keys
+            .get(canonical_provider(provider))
+            .cloned()
+    }
 }
 
 struct WorkspaceTool {
     name: &'static str,
-    sandbox: ish_core::LocalSandbox,
+    sandbox: ish_caps::os_sandbox::LocalSandbox,
 }
 
 #[async_trait::async_trait]
-impl ish_core::engine::ToolBackend for WorkspaceTool {
+impl ish_engine::ToolBackend for WorkspaceTool {
     fn name(&self) -> &str {
         self.name
     }
@@ -174,7 +305,7 @@ fn json_response(
     status: StatusCode,
     data: Value,
 ) -> Response<http_body_util::combinators::BoxBody<hyper::body::Bytes, Infallible>> {
-    let body = ish_core::http_server::format_json_response_body(&data)
+    let body = ish_data_plane::http_wire::format_json_response_body(&data)
         .unwrap_or_default()
         .into_bytes();
     Response::builder()
@@ -358,11 +489,9 @@ fn decoded_path_segment(path: &str, prefix: &str, suffix: &str) -> String {
 fn apply_configured_cors(
     response: &mut Response<http_body_util::combinators::BoxBody<hyper::body::Bytes, Infallible>>,
     origin: Option<&hyper::header::HeaderValue>,
+    configured: Option<&str>,
 ) {
-    let Some(configured) = std::env::var("ISH_CORS_ORIGIN")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-    else {
+    let Some(configured) = configured else {
         return;
     };
     if origin.and_then(|value| value.to_str().ok()) == Some(configured.trim()) {
@@ -420,10 +549,21 @@ fn otlp_attribute(attributes: &Value, key: &str) -> Option<Value> {
         .find_map(|field| value.get(*field).cloned())
 }
 
-async fn invoke_core_async(operation: &'static str, payload: String) -> Result<String, String> {
-    tokio::task::spawn_blocking(move || ish_core::ish_invoke_json(operation, &payload))
-        .await
-        .map_err(|error| format!("Core operation task failed: {error}"))
+async fn invoke_core_async(
+    state: &AppState,
+    operation: &'static str,
+    payload: String,
+) -> Result<String, String> {
+    let core = Arc::clone(&state.core);
+    tokio::task::spawn_blocking(move || {
+        core.invoke(operation, payload.as_bytes())
+            .map_err(|error| error.to_string())
+            .and_then(|bytes| {
+                String::from_utf8(bytes).map_err(|_| "Core returned invalid UTF-8".to_string())
+            })
+    })
+    .await
+    .map_err(|error| format!("Core operation task failed: {error}"))?
 }
 
 fn get_db_conn(state: &AppState) -> Option<Connection> {
@@ -897,17 +1037,10 @@ pub async fn handle_request(
     };
 
     let tenant_key = auth.tenant.as_str();
-    let rate_limit_enabled = std::env::var("ISH_ENABLE_RATE_LIMIT")
-        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
-        .unwrap_or(false);
+    let rate_limit_enabled = state.settings.rate_limit_enabled;
     let custom_limit = state.tenant_quotas.read().get(tenant_key).copied();
     if custom_limit.is_some() || rate_limit_enabled {
-        let limit = custom_limit.unwrap_or_else(|| {
-            std::env::var("ISH_DEFAULT_RATE_LIMIT")
-                .ok()
-                .and_then(|v| v.parse::<usize>().ok())
-                .unwrap_or(10_000)
-        });
+        let limit = custom_limit.unwrap_or(state.settings.default_rate_limit);
         if !state
             .rate_limiter
             .write()
@@ -919,7 +1052,7 @@ pub async fn handle_request(
             ));
         }
     }
-    const MAX_REQUEST_BODY_BYTES: usize = 1024 * 1024;
+    let max_body_bytes = state.settings.max_body_bytes;
     let mut incoming = req.into_body();
     let mut body_bytes = Vec::new();
     while let Some(frame) = incoming.frame().await {
@@ -933,10 +1066,10 @@ pub async fn handle_request(
             }
         };
         if let Some(data) = frame.data_ref() {
-            if body_bytes.len().saturating_add(data.len()) > MAX_REQUEST_BODY_BYTES {
+            if body_bytes.len().saturating_add(data.len()) > max_body_bytes {
                 return Ok(json_response(
                     StatusCode::PAYLOAD_TOO_LARGE,
-                    json!({"ok": false, "error": "Request body exceeds 1 MiB limit"}),
+                    json!({"ok": false, "error": format!("Request body exceeds the {max_body_bytes} byte limit"), "max_body_bytes": max_body_bytes}),
                 ));
             }
             body_bytes.extend_from_slice(data);
@@ -963,7 +1096,7 @@ pub async fn handle_request(
             (0, 0)
         };
 
-        let crypto_info_str = invoke_core_async("crypto.info", "{}".into())
+        let crypto_info_str = invoke_core_async(&state, "crypto.info", "{}".into())
             .await
             .unwrap_or_default();
         let crypto_val: Value = serde_json::from_str(&crypto_info_str).unwrap_or(json!({}));
@@ -974,7 +1107,7 @@ pub async fn handle_request(
                 "ok": true,
                 "status": "online",
                 "version": env!("CARGO_PKG_VERSION"),
-                "abi_version": ish_core::ish_ffi_abi_version(),
+                "abi_version": state.core.abi_version(),
                 "workspace": state.workspace.to_string_lossy(),
                 "db_active": db_active,
                 "tier": "local_control_plane",
@@ -1462,10 +1595,7 @@ pub async fn handle_request(
             ));
         }
         let quotas_map = state.tenant_quotas.read().clone();
-        let default_limit = std::env::var("ISH_DEFAULT_RATE_LIMIT")
-            .ok()
-            .and_then(|v| v.parse::<usize>().ok())
-            .unwrap_or(10_000);
+        let default_limit = state.settings.default_rate_limit;
 
         let limiter = state.rate_limiter.read();
         let mut quotas = Vec::new();
@@ -2110,11 +2240,7 @@ pub async fn handle_request(
                 json!({"ok": false, "error": "Request body must be a JSON object"}),
             ));
         }
-        let decision_limit = std::env::var("ISH_DECISIONS_RATE_LIMIT")
-            .ok()
-            .and_then(|value| value.parse::<usize>().ok())
-            .filter(|value| *value > 0)
-            .unwrap_or(60);
+        let decision_limit = state.settings.decisions_rate_limit;
         let decision_bucket = format!("decisions:{}", auth.tenant);
         if !state
             .rate_limiter
@@ -2136,16 +2262,7 @@ pub async fn handle_request(
                 .get("provider")
                 .and_then(Value::as_str)
                 .unwrap_or("openai");
-            let key = match provider {
-                "gemini" => std::env::var("GEMINI_API_KEY")
-                    .or_else(|_| std::env::var("GOOGLE_API_KEY"))
-                    .ok(),
-                "anthropic" | "claude" => std::env::var("ANTHROPIC_API_KEY").ok(),
-                "jev" | "typesafe" => std::env::var("TYPESAFE_API_KEY")
-                    .or_else(|_| std::env::var("JEV_API_KEY"))
-                    .ok(),
-                _ => std::env::var("OPENAI_API_KEY").ok(),
-            };
+            let key = state.settings.provider_api_key(provider);
             if let Some(key) = key {
                 if !is_system_admin(&auth) {
                     return Ok(json_response(
@@ -2167,7 +2284,7 @@ pub async fn handle_request(
             ));
         }
         let req_str = decision_payload.to_string();
-        let invoke_res = match invoke_core_async("model.decide", req_str).await {
+        let invoke_res = match invoke_core_async(&state, "model.decide", req_str).await {
             Ok(response) => response,
             Err(error) => {
                 return Ok(json_response(
@@ -2214,7 +2331,7 @@ pub async fn handle_request(
             }
         };
         let text = val.get("text").and_then(Value::as_str).unwrap_or("");
-        let masker = ish_core::SecretMasker::new(Vec::new());
+        let masker = ish_data_plane::SecretMasker::new(Vec::new());
         let masked = masker.mask(text);
         return Ok(json_response(
             StatusCode::OK,
@@ -2328,15 +2445,15 @@ pub async fn handle_request(
             ));
         }
         let mut blob_dirs = Vec::new();
-        if let Some(directory) = std::env::var_os("ISH_BLOB_DIR") {
-            blob_dirs.push(PathBuf::from(directory));
+        if let Some(directory) = &state.settings.blob_dir {
+            blob_dirs.push(directory.clone());
         }
         blob_dirs.push(state.workspace.join(".ish").join("blobs"));
         if let Some(home) = std::env::var_os("HOME") {
             blob_dirs.push(PathBuf::from(home).join(".ish").join("blobs"));
         }
         for directory in blob_dirs {
-            let blobs = ish_core::BlobTable::new(Some(directory));
+            let blobs = ish_data_plane::BlobTable::new(Some(directory));
             if let Some(bytes) = blobs.get(&handle) {
                 let text = String::from_utf8(bytes.clone()).ok();
                 let preview = String::from_utf8_lossy(&bytes[..bytes.len().min(512)]).into_owned();
@@ -2764,19 +2881,13 @@ pub async fn handle_request(
             .map(str::to_string)
             .or_else(|| {
                 if is_system_admin(&auth) {
-                    std::env::var(match provider {
-                        "anthropic" => "ANTHROPIC_API_KEY",
-                        "gemini" => "GEMINI_API_KEY",
-                        "openai" | "openai-compatible" => "OPENAI_API_KEY",
-                        _ => "OPENAI_API_KEY",
-                    })
-                    .ok()
+                    state.settings.provider_api_key(provider)
                 } else {
                     None
                 }
             });
-        let model: Arc<dyn ish_core::engine::ModelBackend> = if provider == "mock" {
-            Arc::new(ish_core::MockModel::new(vec![]))
+        let model: Arc<dyn ish_engine::ModelBackend> = if provider == "mock" {
+            Arc::new(ish_models::MockModel::new(vec![]))
         } else {
             let Some(key) = api_key else {
                 return Ok(json_response(
@@ -2797,7 +2908,7 @@ pub async fn handle_request(
                 ));
             }
             let config = json!({"provider":normalized_provider,"model":model_name,"api_key":key,"base_url":val.get("base_url"),"temperature":temp,"max_output_tokens":val.get("max_output_tokens")});
-            match ish_core::models::model_backend_from_config(&config, None) {
+            match ish_models::model_backend_from_config(&config, None) {
                 Ok(backend) => backend,
                 Err(error) => {
                     return Ok(json_response(
@@ -2812,7 +2923,7 @@ pub async fn handle_request(
         } else {
             state.workspace.join(&state.db_path)
         };
-        let wal = match ish_core::SqliteWalLogger::new(&db) {
+        let wal = match ish_storage::wal::SqliteWalLogger::new(&db) {
             Ok(w) => w,
             Err(e) => {
                 return Ok(json_response(
@@ -2835,7 +2946,7 @@ pub async fn handle_request(
             )
             .ok();
         }
-        let config = ish_core::RunnerConfig {
+        let config = ish_engine::RunnerConfig {
             wal_logger: Some(wal),
             agent_name: "studio-chat".into(),
             max_turns: val
@@ -2854,7 +2965,7 @@ pub async fn handle_request(
                 .and_then(|v| v.get("max_cost_usd"))
                 .or_else(|| val.get("max_cost_usd"))
                 .and_then(Value::as_f64),
-            ..ish_core::RunnerConfig::default()
+            ..ish_engine::RunnerConfig::default()
         };
         let mut instructions = val
             .get("system_prompt")
@@ -2900,22 +3011,22 @@ pub async fn handle_request(
             instructions.push_str("\n\n## Blackboard context\n");
             instructions.push_str(&serde_json::to_string_pretty(&context).unwrap_or_default());
         }
-        let mut builder = ish_core::Agent::builder(model)
+        let mut builder = ish_engine::Agent::builder(model)
             .name("studio-chat")
             .instructions(instructions)
             .config(config);
         if val.get("workspace_tools").and_then(Value::as_bool) == Some(true) {
-            let sandbox = ish_core::LocalSandbox::new(&state.workspace.to_string_lossy());
-            let tools: Vec<Arc<dyn ish_core::engine::ToolBackend>> =
-                ["read_file", "list_dir", "grep"]
-                    .into_iter()
-                    .map(|name| {
-                        Arc::new(WorkspaceTool {
-                            name,
-                            sandbox: sandbox.clone(),
-                        }) as Arc<dyn ish_core::engine::ToolBackend>
-                    })
-                    .collect();
+            let sandbox =
+                ish_caps::os_sandbox::LocalSandbox::new(&state.workspace.to_string_lossy());
+            let tools: Vec<Arc<dyn ish_engine::ToolBackend>> = ["read_file", "list_dir", "grep"]
+                .into_iter()
+                .map(|name| {
+                    Arc::new(WorkspaceTool {
+                        name,
+                        sandbox: sandbox.clone(),
+                    }) as Arc<dyn ish_engine::ToolBackend>
+                })
+                .collect();
             builder = builder.tools(tools);
         }
         let agent = builder.build().map_err(|e| e.to_string());
@@ -2928,12 +3039,14 @@ pub async fn handle_request(
                 ))
             }
         };
-        let mut history: Vec<ish_core::ChatMessage> = if let Some(conn) = get_db_conn(&state) {
+        let mut history: Vec<ish_data_plane::types::ChatMessage> = if let Some(conn) =
+            get_db_conn(&state)
+        {
             let mut s=conn.prepare("SELECT role,content,tool_calls_json,tool_call_id,name FROM session_messages WHERE session_id=?1 ORDER BY created_at").ok();
             s.as_mut()
                 .and_then(|s| {
                     s.query_map([&session], |r| {
-                        Ok(ish_core::ChatMessage {
+                        Ok(ish_data_plane::types::ChatMessage {
                             role: r.get::<_, String>(0)?,
                             content: r.get(1)?,
                             tool_calls: r
@@ -2957,10 +3070,10 @@ pub async fn handle_request(
             let trace_id = trace.clone();
             let session_id = session.clone();
             tokio::spawn(async move {
-                let mut emit = |event: ish_core::StreamEvent| {
+                let mut emit = |event: ish_data_plane::types::StreamEvent| {
                     let data = serde_json::to_value(&event).unwrap_or_else(|_| json!({}));
                     let frame =
-                        ish_core::http_server::format_sse_frame(Some(&event.event_type), &data)
+                        ish_data_plane::http_wire::format_sse_frame(Some(&event.event_type), &data)
                             .unwrap_or_default();
                     let _ = tx.send(hyper::body::Bytes::from(frame));
                 };
@@ -2979,14 +3092,16 @@ pub async fn handle_request(
                 match result {
                     Ok(output) => {
                         let body = json!({"ok":true,"session_id":session_id,"trace_id":trace_id,"content":output.content,"usage":{"total_tokens":output.total_tokens,"total_cost_usd":output.total_cost_usd}});
-                        let frame = ish_core::http_server::format_sse_frame(Some("done"), &body)
-                            .unwrap_or_default();
+                        let frame =
+                            ish_data_plane::http_wire::format_sse_frame(Some("done"), &body)
+                                .unwrap_or_default();
                         let _ = tx.send(hyper::body::Bytes::from(frame));
                     }
                     Err(error) => {
                         let body = json!({"ok":false,"error":error,"session_id":session_id,"trace_id":trace_id});
-                        let frame = ish_core::http_server::format_sse_frame(Some("error"), &body)
-                            .unwrap_or_default();
+                        let frame =
+                            ish_data_plane::http_wire::format_sse_frame(Some("error"), &body)
+                                .unwrap_or_default();
                         let _ = tx.send(hyper::body::Bytes::from(frame));
                     }
                 }
@@ -3073,23 +3188,285 @@ pub async fn handle_request(
     ))
 }
 
+/// A running control plane. Dropping the handle stops the server without waiting.
 pub struct ServerHandle {
     pub port: u16,
-    shutdown_tx: Option<oneshot::Sender<()>>,
+    local_addr: SocketAddr,
+    started_at: Instant,
+    shutdown_tx: Option<oneshot::Sender<Duration>>,
+    finished_rx: Option<std::sync::mpsc::Receiver<bool>>,
     is_running: Arc<AtomicBool>,
 }
 
 impl ServerHandle {
+    /// Signal the server to stop without waiting; open connections are dropped.
     pub fn stop(&mut self) {
         if let Some(tx) = self.shutdown_tx.take() {
-            let _ = tx.send(());
+            let _ = tx.send(Duration::ZERO);
             self.is_running.store(false, Ordering::SeqCst);
         }
+    }
+
+    /// Stop accepting connections, let open connections finish for up to `timeout`, and wait
+    /// for the server thread. Returns true when every connection drained in time. A handle that
+    /// was already stopped returns false.
+    pub fn shutdown(&mut self, timeout: Duration) -> bool {
+        let Some(tx) = self.shutdown_tx.take() else {
+            return false;
+        };
+        let _ = tx.send(timeout);
+        let drained = self
+            .finished_rx
+            .take()
+            .and_then(|finished| finished.recv_timeout(timeout + Duration::from_secs(1)).ok())
+            .unwrap_or(false);
+        self.is_running.store(false, Ordering::SeqCst);
+        drained
     }
 
     pub fn is_alive(&self) -> bool {
         self.is_running.load(Ordering::SeqCst)
     }
+
+    /// The address the listener is bound to (the actual port when 0 was requested).
+    pub fn local_addr(&self) -> SocketAddr {
+        self.local_addr
+    }
+
+    /// `http://host:port` for the bound address.
+    pub fn url(&self) -> String {
+        format!("http://{}", self.local_addr)
+    }
+
+    /// Time since the server started.
+    pub fn uptime(&self) -> Duration {
+        self.started_at.elapsed()
+    }
+}
+
+/// Errors from starting the control plane or calling the ISH core.
+#[derive(Debug, thiserror::Error)]
+pub enum ControlPlaneError {
+    /// A start option is missing or invalid.
+    #[error("{0}")]
+    InvalidArgument(String),
+    /// The listener could not bind the requested address.
+    #[error("{0}")]
+    Bind(String),
+    /// The database, audit chain or runtime could not be prepared.
+    #[error("{0}")]
+    Startup(String),
+    /// The core host could not run an operation.
+    #[error("{0}")]
+    Core(String),
+}
+
+/// What the control plane needs from the ISH core. `ish-core` implements it over its C ABI
+/// dispatcher (`ish_invoke_json`, `ish_ffi_abi_version`) and passes it to [`start_control_plane`]
+/// from its `control_plane.start` operation, so this crate does not depend on ish-core.
+pub trait CoreHost: Send + Sync {
+    /// Run one ABI operation. `request` is the UTF-8 JSON request object; the result is the
+    /// JSON envelope `{"ok":true,"data":...}` or `{"ok":false,"error":...}`.
+    fn invoke(&self, operation: &str, request: &[u8]) -> Result<Vec<u8>, ControlPlaneError>;
+    /// The encoded C ABI version (major << 16 | minor).
+    fn abi_version(&self) -> u32;
+}
+
+/// The core host of the standalone `ish-server` binary, which cannot link ish-core (ish-core
+/// depends on this crate). It serves the operations the control plane calls (`crypto.info`,
+/// `model.decide`) from the same lower-crate functions ish-core's dispatcher uses.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct StandaloneCoreHost;
+
+impl CoreHost for StandaloneCoreHost {
+    fn invoke(&self, operation: &str, request: &[u8]) -> Result<Vec<u8>, ControlPlaneError> {
+        let args: Value = serde_json::from_slice(request)
+            .map_err(|error| ControlPlaneError::Core(format!("Invalid JSON payload: {error}")))?;
+        let result = match operation {
+            "crypto.info" => ish_data_plane::crypto::info_from_args(&args),
+            "model.decide" => ish_models::decide_from_args(&args),
+            _ => Err(format!("Unknown operation '{operation}'")),
+        };
+        let envelope = match result {
+            Ok(data) => json!({"ok": true, "data": data}),
+            Err(error) => json!({"ok": false, "error": error}),
+        };
+        Ok(envelope.to_string().into_bytes())
+    }
+
+    fn abi_version(&self) -> u32 {
+        ish_data_plane::abi::C_ABI_VERSION
+    }
+}
+
+/// Options for [`start_control_plane`].
+#[derive(Clone, Debug)]
+pub struct ControlPlaneConfig {
+    /// Interface to bind, such as `127.0.0.1`.
+    pub host: String,
+    /// Port to bind; 0 picks a free port.
+    pub port: u16,
+    /// SQLite control-state database (created when missing).
+    pub database_path: PathBuf,
+    /// Workspace the chat tools and skill discovery read.
+    pub workspace: PathBuf,
+    /// Optional static UI directory served at `/`.
+    pub ui_dir: Option<PathBuf>,
+    /// Admin API key (at least 32 non-whitespace characters).
+    pub admin_api_key: String,
+    /// CORS, rate limits, blob directory and provider keys (environment fallbacks per field).
+    pub settings: ControlPlaneSettings,
+}
+
+/// Start the control plane on a Rust-owned thread and runtime and return its handle.
+pub fn start_control_plane(
+    config: ControlPlaneConfig,
+    core: Arc<dyn CoreHost>,
+) -> Result<ServerHandle, ControlPlaneError> {
+    let state = Arc::new(AppState {
+        workspace: config.workspace,
+        db_path: config.database_path,
+        ui_dir: config.ui_dir,
+        blackboard: RwLock::new(HashMap::new()),
+        skills: RwLock::new(HashMap::new()),
+        api_keys: RwLock::new(HashMap::new()),
+        tenant_quotas: RwLock::new(HashMap::new()),
+        rate_limiter: RwLock::new(RateLimiter::default()),
+        core,
+        settings: config.settings.resolve(),
+    });
+
+    if get_db_conn(&state).is_none() {
+        return Err(ControlPlaneError::Startup(
+            "Unable to create or open the configured SQLite database".into(),
+        ));
+    }
+
+    // Load persisted tenant quotas from SQLite WAL
+    if let Some(conn) = get_db_conn(&state) {
+        init_sqlite_audit_table(&conn);
+        if let Ok(mut stmt) = conn.prepare("SELECT tenant, req_per_min FROM tenant_quotas") {
+            let rows = stmt.query_map([], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? as usize))
+            });
+            if let Ok(mapped) = rows {
+                let mut q = state.tenant_quotas.write();
+                for r in mapped.flatten() {
+                    q.insert(r.0, r.1);
+                }
+            }
+        }
+    }
+
+    discover_workspace_skills(&state);
+    load_persisted_control_state(&state);
+
+    let admin_key = config.admin_api_key;
+    if admin_key.trim().len() < 32 {
+        return Err(ControlPlaneError::InvalidArgument(
+            "ISH_ADMIN_API_KEY must contain at least 32 non-whitespace characters".into(),
+        ));
+    }
+    let mut hasher = Sha256::new();
+    hasher.update(admin_key.as_bytes());
+    state.api_keys.write().insert(
+        hex::encode(hasher.finalize()),
+        ("default".to_string(), UserRole::Admin),
+    );
+
+    let std_listener = std::net::TcpListener::bind((config.host.as_str(), config.port))
+        .map_err(|e| ControlPlaneError::Bind(format!("Bind error: {e}")))?;
+    std_listener
+        .set_nonblocking(true)
+        .map_err(|e| ControlPlaneError::Bind(format!("Nonblocking error: {e}")))?;
+    let local_addr = std_listener
+        .local_addr()
+        .map_err(|e| ControlPlaneError::Bind(format!("Local addr error: {e}")))?;
+
+    if !append_persistent_audit_event(
+        &state,
+        "CLUSTER_STARTUP",
+        json!({"status": "embedded_server_started", "abi_version": state.core.abi_version()}),
+    ) {
+        return Err(ControlPlaneError::Startup(
+            "Unable to verify the audit chain or record server startup".into(),
+        ));
+    }
+
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .thread_name("ish-control-plane")
+        .build()
+        .map_err(|e| ControlPlaneError::Startup(format!("Runtime error: {e}")))?;
+    let (shutdown_tx, shutdown_rx) = oneshot::channel();
+    let (finished_tx, finished_rx) = std::sync::mpsc::channel();
+    let is_running = Arc::new(AtomicBool::new(true));
+    let is_running_clone = Arc::clone(&is_running);
+
+    std::thread::Builder::new()
+        .name("ish-control-plane".into())
+        .spawn(move || {
+            let drained = rt.block_on(serve(std_listener, state, shutdown_rx));
+            is_running_clone.store(false, Ordering::SeqCst);
+            // Report before tearing the runtime down: dropping it waits for blocking core calls
+            // (a model.decide in flight), which must not hold up `shutdown`.
+            let _ = finished_tx.send(drained);
+            drop(rt);
+        })
+        .map_err(|e| ControlPlaneError::Startup(format!("Thread error: {e}")))?;
+
+    Ok(ServerHandle {
+        port: local_addr.port(),
+        local_addr,
+        started_at: Instant::now(),
+        shutdown_tx: Some(shutdown_tx),
+        finished_rx: Some(finished_rx),
+        is_running,
+    })
+}
+
+/// Accept connections until the shutdown signal, then drain open connections for the signalled
+/// timeout. Returns true when every connection finished in time.
+async fn serve(
+    std_listener: std::net::TcpListener,
+    state: Arc<AppState>,
+    mut shutdown_rx: oneshot::Receiver<Duration>,
+) -> bool {
+    let Ok(listener) = TcpListener::from_std(std_listener) else {
+        return false;
+    };
+    let graceful = hyper_util::server::graceful::GracefulShutdown::new();
+    let builder = auto::Builder::new(hyper_util::rt::TokioExecutor::new());
+    let drain_timeout = loop {
+        tokio::select! {
+            signal = &mut shutdown_rx => break signal.unwrap_or(Duration::ZERO),
+            accepted = listener.accept() => {
+                let Ok((stream, _)) = accepted else { continue };
+                let state = Arc::clone(&state);
+                let service = service_fn(move |req| {
+                    let state = Arc::clone(&state);
+                    async move {
+                        let origin = req.headers().get(hyper::header::ORIGIN).cloned();
+                        let cors = state.settings.cors_origin.clone();
+                        let mut response = handle_request(req, state).await?;
+                        apply_configured_cors(&mut response, origin.as_ref(), cors.as_deref());
+                        Ok::<_, Infallible>(response)
+                    }
+                });
+                let connection = builder
+                    .serve_connection_with_upgrades(TokioIo::new(stream), service)
+                    .into_owned();
+                let connection = graceful.watch(connection);
+                tokio::spawn(async move {
+                    let _ = connection.await;
+                });
+            }
+        }
+    };
+    drop(listener);
+    tokio::time::timeout(drain_timeout, graceful.shutdown())
+        .await
+        .is_ok()
 }
 
 pub fn spawn_studio_server(
@@ -3135,127 +3512,19 @@ fn spawn_studio_server_with_admin_key_and_ui(
     admin_key: &str,
     ui_dir: Option<&Path>,
 ) -> Result<ServerHandle, String> {
-    let host_owned = host.to_string();
-    let db_path_owned = PathBuf::from(db_path);
-    let workspace_owned = PathBuf::from(workspace);
-
-    let state = Arc::new(AppState {
-        workspace: workspace_owned,
-        db_path: db_path_owned,
-        ui_dir: ui_dir.map(Path::to_path_buf),
-        blackboard: RwLock::new(HashMap::new()),
-        skills: RwLock::new(HashMap::new()),
-        api_keys: RwLock::new(HashMap::new()),
-        tenant_quotas: RwLock::new(HashMap::new()),
-        rate_limiter: RwLock::new(RateLimiter::default()),
-    });
-
-    if get_db_conn(&state).is_none() {
-        return Err("Unable to create or open the configured SQLite database".into());
-    }
-
-    // Load persisted tenant quotas from SQLite WAL
-    if let Some(conn) = get_db_conn(&state) {
-        init_sqlite_audit_table(&conn);
-        if let Ok(mut stmt) = conn.prepare("SELECT tenant, req_per_min FROM tenant_quotas") {
-            let rows = stmt.query_map([], |r| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? as usize))
-            });
-            if let Ok(mapped) = rows {
-                let mut q = state.tenant_quotas.write();
-                for r in mapped.flatten() {
-                    q.insert(r.0, r.1);
-                }
-            }
-        }
-    }
-
-    discover_workspace_skills(&state);
-    load_persisted_control_state(&state);
-
-    if admin_key.trim().len() < 32 {
-        return Err("ISH_ADMIN_API_KEY must contain at least 32 non-whitespace characters".into());
-    }
-    let mut hasher = Sha256::new();
-    hasher.update(admin_key.as_bytes());
-    state.api_keys.write().insert(
-        hex::encode(hasher.finalize()),
-        ("default".to_string(), UserRole::Admin),
-    );
-
-    let (shutdown_tx, mut shutdown_rx) = oneshot::channel();
-    let is_running = Arc::new(AtomicBool::new(true));
-    let is_running_clone = Arc::clone(&is_running);
-
-    let std_listener = std::net::TcpListener::bind(format!("{}:{}", host_owned, port))
-        .map_err(|e| format!("Bind error: {e}"))?;
-    std_listener
-        .set_nonblocking(true)
-        .map_err(|e| format!("Nonblocking error: {e}"))?;
-    let bound_port = std_listener
-        .local_addr()
-        .map_err(|e| format!("Local addr error: {e}"))?
-        .port();
-
-    if !append_persistent_audit_event(
-        &state,
-        "CLUSTER_STARTUP",
-        json!({"status": "embedded_server_started", "abi_version": ish_core::ish_ffi_abi_version()}),
-    ) {
-        return Err("Unable to verify the audit chain or record server startup".into());
-    }
-
-    std::thread::spawn(move || {
-        let rt = match tokio::runtime::Builder::new_multi_thread()
-            .enable_all()
-            .build()
-        {
-            Ok(r) => r,
-            Err(_) => return,
-        };
-
-        rt.block_on(async move {
-            let listener = match TcpListener::from_std(std_listener) {
-                Ok(l) => l,
-                Err(_) => return,
-            };
-
-            loop {
-                tokio::select! {
-                        _ = &mut shutdown_rx => {
-                            break;
-                        }
-                        res = listener.accept() => {
-                            if let Ok((stream, _)) = res {
-                                let io = TokioIo::new(stream);
-                                let state_clone = Arc::clone(&state);
-                tokio::task::spawn(async move {
-                    let service = service_fn(move |req| {
-                                        let state_inner = Arc::clone(&state_clone);
-                        async move {
-                            let origin = req.headers().get(hyper::header::ORIGIN).cloned();
-                            let mut response = handle_request(req, state_inner).await?;
-                            apply_configured_cors(&mut response, origin.as_ref());
-                            Ok::<_, Infallible>(response)
-                        }
-                                    });
-                                    let _ = auto::Builder::new(hyper_util::rt::TokioExecutor::new())
-                                        .serve_connection_with_upgrades(io, service)
-                                        .await;
-                                });
-                            }
-                        }
-                    }
-            }
-            is_running_clone.store(false, Ordering::SeqCst);
-        });
-    });
-
-    Ok(ServerHandle {
-        port: bound_port,
-        shutdown_tx: Some(shutdown_tx),
-        is_running,
-    })
+    start_control_plane(
+        ControlPlaneConfig {
+            host: host.to_string(),
+            port,
+            database_path: PathBuf::from(db_path),
+            workspace: PathBuf::from(workspace),
+            ui_dir: ui_dir.map(Path::to_path_buf),
+            admin_api_key: admin_key.to_string(),
+            settings: ControlPlaneSettings::default(),
+        },
+        Arc::new(StandaloneCoreHost),
+    )
+    .map_err(|error| error.to_string())
 }
 
 #[cfg(test)]
@@ -3280,6 +3549,76 @@ mod rate_limiter_tests {
         limiter.requests.insert("stale-only".into(), vec![0.0]);
         assert!(!limiter.check_and_record("stale-only", 0));
         assert!(!limiter.requests.contains_key("stale-only"));
+    }
+}
+
+#[cfg(test)]
+mod settings_tests {
+    use super::*;
+
+    #[test]
+    fn request_settings_win_and_environment_variables_are_only_fallbacks() {
+        let env = |name: &str| {
+            match name {
+                "ISH_CORS_ORIGIN" => Some("https://env.example"),
+                "ISH_ENABLE_RATE_LIMIT" => Some("true"),
+                "ISH_DEFAULT_RATE_LIMIT" => Some("7"),
+                "ISH_DECISIONS_RATE_LIMIT" => Some("0"),
+                "ISH_BLOB_DIR" => Some("/env/blobs"),
+                "GOOGLE_API_KEY" => Some("google-env"),
+                "OPENAI_API_KEY" => Some("openai-env"),
+                _ => None,
+            }
+            .map(str::to_string)
+        };
+        let fallback = ControlPlaneSettings::default().resolve_with(env);
+        assert_eq!(fallback.cors_origin.as_deref(), Some("https://env.example"));
+        assert!(fallback.rate_limit_enabled);
+        assert_eq!(fallback.default_rate_limit, 7);
+        assert_eq!(fallback.decisions_rate_limit, DEFAULT_DECISIONS_RATE_LIMIT);
+        assert_eq!(fallback.blob_dir, Some(PathBuf::from("/env/blobs")));
+        assert_eq!(
+            fallback.provider_api_key("google").as_deref(),
+            Some("google-env")
+        );
+
+        let given = ControlPlaneSettings {
+            cors_origin: Some("https://app.example".into()),
+            rate_limit_enabled: Some(false),
+            default_rate_limit: Some(3),
+            decisions_rate_limit: Some(2),
+            blob_dir: Some(PathBuf::from("/given")),
+            provider_api_keys: HashMap::from([(
+                "claude".to_string(),
+                "anthropic-given".to_string(),
+            )]),
+            max_body_bytes: Some(64),
+        }
+        .resolve_with(env);
+        assert_eq!(given.max_body_bytes, 64);
+        assert_eq!(given.cors_origin.as_deref(), Some("https://app.example"));
+        assert!(!given.rate_limit_enabled);
+        assert_eq!(
+            (given.default_rate_limit, given.decisions_rate_limit),
+            (3, 2)
+        );
+        assert_eq!(given.blob_dir, Some(PathBuf::from("/given")));
+        assert_eq!(
+            given.provider_api_key("anthropic").as_deref(),
+            Some("anthropic-given")
+        );
+        assert_eq!(
+            given.provider_api_key("openai").as_deref(),
+            Some("openai-env")
+        );
+
+        let none = ControlPlaneSettings::default().resolve_with(|_| None);
+        assert_eq!(none.default_rate_limit, DEFAULT_RATE_LIMIT);
+        assert!(
+            !none.rate_limit_enabled
+                && none.cors_origin.is_none()
+                && none.provider_api_keys.is_empty()
+        );
     }
 }
 
@@ -3381,7 +3720,7 @@ mod audit_chain_tests {
         .unwrap();
         let base = format!("http://127.0.0.1:{}", server.port);
         let client = reqwest::Client::new();
-        let logger = ish_core::SqliteWalLogger::new(&database).unwrap();
+        let logger = ish_storage::wal::SqliteWalLogger::new(&database).unwrap();
         drop(logger);
         let conn = Connection::open(&database).unwrap();
         for i in 0..65 {
@@ -3536,7 +3875,7 @@ mod audit_chain_tests {
             .await
             .unwrap();
         assert_eq!(encoded_detail["trace"]["trace_id"], "trace with + plus");
-        let blobs = ish_core::BlobTable::new(Some(root.join(".ish").join("blobs")));
+        let blobs = ish_data_plane::BlobTable::new(Some(root.join(".ish").join("blobs")));
         let blob_handle = blobs.store(b"resolved workspace blob").unwrap();
         let resolved_blob: Value = client
             .get(format!("{base}/api/blobs?handle={blob_handle}"))
@@ -4012,6 +4351,8 @@ mod audit_chain_tests {
             api_keys: RwLock::new(HashMap::new()),
             tenant_quotas: RwLock::new(HashMap::new()),
             rate_limiter: RwLock::new(RateLimiter::default()),
+            core: Arc::new(StandaloneCoreHost),
+            settings: ResolvedSettings::default(),
         };
         assert!(append_persistent_audit_event(
             &state,
@@ -4050,6 +4391,8 @@ mod audit_chain_tests {
             api_keys: RwLock::new(HashMap::new()),
             tenant_quotas: RwLock::new(HashMap::new()),
             rate_limiter: RwLock::new(RateLimiter::default()),
+            core: Arc::new(StandaloneCoreHost),
+            settings: ResolvedSettings::default(),
         };
         assert!(append_persistent_audit_event(
             &state,
@@ -4067,5 +4410,119 @@ mod audit_chain_tests {
         ));
         drop(conn);
         let _ = std::fs::remove_file(db_path);
+    }
+}
+
+#[cfg(test)]
+mod control_plane_lifecycle_tests {
+    use super::*;
+
+    fn config(root: &Path) -> ControlPlaneConfig {
+        ControlPlaneConfig {
+            host: "127.0.0.1".into(),
+            port: 0,
+            database_path: root.join("control.sqlite3"),
+            workspace: root.to_path_buf(),
+            ui_dir: None,
+            admin_api_key: "lifecycle-test-admin-key-at-least-32-chars".into(),
+            settings: ControlPlaneSettings::default(),
+        }
+    }
+
+    struct FixedHost;
+
+    impl CoreHost for FixedHost {
+        fn invoke(&self, operation: &str, _request: &[u8]) -> Result<Vec<u8>, ControlPlaneError> {
+            Ok(
+                json!({"ok": true, "data": {"backend": format!("fixed:{operation}")}})
+                    .to_string()
+                    .into_bytes(),
+            )
+        }
+        fn abi_version(&self) -> u32 {
+            0x0007_0009
+        }
+    }
+
+    #[tokio::test]
+    async fn port_zero_binds_serves_and_shuts_down_gracefully() {
+        let root = std::env::temp_dir().join(format!("ish-lifecycle-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let mut server = start_control_plane(config(&root), Arc::new(FixedHost)).unwrap();
+        assert_ne!(server.port, 0);
+        assert_eq!(server.local_addr().port(), server.port);
+        assert_eq!(server.url(), format!("http://127.0.0.1:{}", server.port));
+        assert!(server.is_alive());
+        let health = reqwest::Client::new()
+            .get(format!("{}/", server.url()))
+            .header("accept", "application/json")
+            .send()
+            .await
+            .unwrap()
+            .json::<Value>()
+            .await
+            .unwrap();
+        assert_eq!(health["status"], "ok");
+        let status = reqwest::Client::new()
+            .get(format!("{}/api/status", server.url()))
+            .bearer_auth("lifecycle-test-admin-key-at-least-32-chars")
+            .send()
+            .await
+            .unwrap()
+            .json::<Value>()
+            .await
+            .unwrap();
+        // The status route reports the injected core host's ABI version and crypto info.
+        assert_eq!(status["abi_version"], 0x0007_0009);
+        assert!(server.uptime() < Duration::from_secs(60));
+        assert!(server.shutdown(Duration::from_secs(5)));
+        assert!(!server.is_alive());
+        // Double shutdown is a no-op that reports false.
+        assert!(!server.shutdown(Duration::from_secs(1)));
+        assert!(reqwest::Client::new()
+            .get(format!("http://127.0.0.1:{}/", server.port))
+            .send()
+            .await
+            .is_err());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn start_rejects_short_admin_key_and_busy_port() {
+        let root = std::env::temp_dir().join(format!("ish-lifecycle-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let mut short = config(&root);
+        short.admin_api_key = "short".into();
+        assert!(matches!(
+            start_control_plane(short, Arc::new(StandaloneCoreHost)),
+            Err(ControlPlaneError::InvalidArgument(_))
+        ));
+        let mut first = start_control_plane(config(&root), Arc::new(StandaloneCoreHost)).unwrap();
+        let mut busy = config(&root);
+        busy.port = first.port;
+        assert!(matches!(
+            start_control_plane(busy, Arc::new(StandaloneCoreHost)),
+            Err(ControlPlaneError::Bind(_))
+        ));
+        first.stop();
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn standalone_host_serves_crypto_info_and_rejects_other_operations() {
+        let host = StandaloneCoreHost;
+        let info: Value = serde_json::from_slice(
+            &host
+                .invoke("crypto.info", b"{\"payload_bytes\":3}")
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(info["ok"], true);
+        assert_eq!(info["data"]["payload_bytes"], 3);
+        let unknown: Value =
+            serde_json::from_slice(&host.invoke("agent.run", b"{}").unwrap()).unwrap();
+        assert_eq!(unknown["ok"], false);
+        assert!(host.invoke("crypto.info", b"not json").is_err());
+        assert_eq!(host.abi_version(), ish_data_plane::abi::C_ABI_VERSION);
     }
 }

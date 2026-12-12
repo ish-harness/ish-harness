@@ -1,9 +1,12 @@
 #![recursion_limit = "512"]
 
+mod leftovers;
+mod uerrors;
+
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use ish_core::ffi::{
-    ish_ffi_agent_run_callbacks_v3, ish_ffi_agent_stream_callbacks_v3, ish_ffi_free,
-    ish_ffi_workflow_callback_step_run, ish_invoke_json, IshLifecycleCallback,
+    ish_ffi_agent_run_callbacks_v3, ish_ffi_agent_stream_callbacks_v3, ish_ffi_call_with_handlers,
+    ish_ffi_free, ish_ffi_workflow_callback_step_run, ish_invoke_json, IshLifecycleCallback,
     IshLifecycleResultFreeCallback, IshModelCallCallback, IshModelResultFreeCallback,
     IshPolicyDecisionCallback, IshPolicyDecisionFreeCallback, IshStreamEventCallback,
     IshToolCallCallback, IshToolResultFreeCallback,
@@ -106,6 +109,1414 @@ unsafe extern "C" fn workflow_graph_probe_result_free(value: *const c_char, _: *
     }
 }
 
+/// Host step of the facade-method cases: counts its calls and answers `output`, or fails with "boom" when unset.
+#[derive(Default)]
+struct FacadeStepProbe {
+    calls: Mutex<usize>,
+    output: Option<Value>,
+}
+
+unsafe extern "C" fn facade_step_probe(
+    _name: *const c_char,
+    _input: *const c_char,
+    result: *mut *const c_char,
+    user_data: *mut c_void,
+) -> i32 {
+    let Some(state) = (unsafe { user_data.cast::<FacadeStepProbe>().as_ref() }) else {
+        return 1;
+    };
+    *state.calls.lock() += 1;
+    match &state.output {
+        Some(output) => {
+            unsafe {
+                *result = CString::new(output.to_string())
+                    .unwrap_or_default()
+                    .into_raw()
+            };
+            0
+        }
+        None => {
+            unsafe { *result = CString::new("boom").unwrap_or_default().into_raw() };
+            1
+        }
+    }
+}
+
+/// Run a host-callback entry point (graph or callback step) with `facade_step_probe`; the response data or the error.
+fn facade_entry(
+    graph: bool,
+    request: &Value,
+    probe: &FacadeStepProbe,
+) -> Result<Value, InvokeError> {
+    let request = CString::new(request.to_string()).map_err(|e| InvokeError::new(e.to_string()))?;
+    let user = (probe as *const FacadeStepProbe).cast_mut().cast();
+    let raw = unsafe {
+        if graph {
+            ish_core::ffi::c_api::ish_ffi_workflow_graph_run(
+                request.as_ptr(),
+                Some(facade_step_probe),
+                Some(workflow_graph_probe_result_free),
+                user,
+            )
+        } else {
+            ish_ffi_workflow_callback_step_run(
+                request.as_ptr(),
+                Some(facade_step_probe),
+                Some(workflow_graph_probe_result_free),
+                user,
+                std::ptr::null(),
+            )
+        }
+    };
+    if raw.is_null() {
+        return Err(InvokeError::new("workflow entry point returned null"));
+    }
+    let text = unsafe { CStr::from_ptr(raw) }
+        .to_str()
+        .map_err(|e| InvokeError::new(e.to_string()))?
+        .to_owned();
+    unsafe { ish_ffi_free(raw) };
+    let envelope: Value =
+        serde_json::from_str(&text).map_err(|e| InvokeError::new(e.to_string()))?;
+    if envelope["ok"].as_bool() != Some(true) {
+        return Err(InvokeError::new(
+            envelope["error"]
+                .as_str()
+                .unwrap_or("workflow entry point failed"),
+        ));
+    }
+    Ok(envelope["data"].clone())
+}
+
+/// The facade-method conformance cases: PersistenceStore diagnostics, ApprovalResumeSession and DurableWorkflow.
+fn facade_method_results(kind: &str) -> Result<Value, InvokeError> {
+    let store = invoke("persistence.create", json!({}))?["handle"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    let telemetry = |extra: Value| -> Result<Value, InvokeError> {
+        let mut request = json!({"handle": store});
+        for (key, value) in extra.as_object().cloned().unwrap_or_default() {
+            request[key] = value;
+        }
+        invoke("persistence.telemetry", request)
+    };
+    let result = match kind {
+        "persistence_diagnostics" => {
+            telemetry(json!({"action":"configure","diagnostic_capacity":2}))?;
+            for (index, operation) in ["write", "flush", "close"].iter().enumerate() {
+                telemetry(
+                    json!({"action":"record_diagnostic","operation":operation,"error_type":"IOError",
+                    "message":format!("{operation} failed"),"timestamp":(index + 1) as f64}),
+                )?;
+            }
+            let diagnostics = telemetry(json!({"action":"diagnostics"}))?["diagnostics"].clone();
+            let rows = diagnostics.as_array().cloned().unwrap_or_default();
+            telemetry(json!({"action":"clear_diagnostics"}))?;
+            let after = telemetry(json!({"action":"diagnostics"}))?["diagnostics"]
+                .as_array()
+                .map_or(0, Vec::len);
+            for elapsed in [10.0, 20.0, 30.0, 40.0] {
+                telemetry(json!({"action":"record_latency","elapsed_ms":elapsed}))?;
+            }
+            let percentiles = telemetry(json!({"action":"latency_percentiles"}))?;
+            let samples = invoke("persistence.latency_samples", json!({"handle": store}))?;
+            let wal_mode = invoke("persistence.info", json!({"handle": store}))?;
+            json!({
+                "diagnostic_operations": rows.iter().map(|r| r["operation"].clone()).collect::<Vec<_>>(),
+                "diagnostic_messages": rows.iter().map(|r| r["message"].clone()).collect::<Vec<_>>(),
+                "diagnostic_timestamps": rows.iter().map(|r| r["timestamp"].clone()).collect::<Vec<_>>(),
+                "diagnostics_after_clear": after,
+                "latency_percentiles": percentiles,
+                "latency_samples": samples["samples"],
+                "wal_mode": wal_mode["wal_mode"],
+            })
+        }
+        "approval_resume_session" => {
+            invoke(
+                "persistence.snapshot.save",
+                json!({"handle": store, "snapshot_id": "snap_session", "payload": {
+                "snapshot_id": "snap_session", "trace_id": "tr_session", "status": "pending_approval", "step_index": 0,
+                "history_json": "[]", "pending_actions_json": r#"[{"id":"call_1","name":"write","arguments":{}}]"#}}),
+            )?;
+            let begin = json!({"persistence_handle": store, "snapshot_id": "snap_session"});
+            let session = invoke("approval.resume.session.begin", begin.clone())?["handle"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned();
+            let first = invoke("approval.resume.session.state", json!({"handle": session}))?;
+            let second_claim_refused = invoke("approval.resume.session.begin", begin).is_err();
+            let history = first["plan"]["history"].clone();
+            let mut saved = Vec::new();
+            for _ in 0..2 {
+                saved.push(
+                    invoke(
+                        "approval.resume.session.save_progress",
+                        json!({"handle": session, "history": history}),
+                    )?["revision"]
+                        .clone(),
+                );
+            }
+            let now = invoke("approval.resume.session.state", json!({"handle": session}))?;
+            let finished = invoke(
+                "approval.resume.session.finish",
+                json!({"handle": session, "status": "completed"}),
+            )?["finished"]
+                .clone();
+            let second_finish_refused =
+                invoke("approval.resume.session.finish", json!({"handle": session}))
+                    .err()
+                    .is_some_and(|e| e.message.contains("already finished"));
+            let claim = invoke(
+                "persistence.snapshot.get_resume_claim",
+                json!({"handle": store, "snapshot_id": "snap_session"}),
+            )?;
+            invoke("handle.close", json!({"handle": session}))?;
+            let closed_session_refused =
+                invoke("approval.resume.session.state", json!({"handle": session}))
+                    .err()
+                    .is_some_and(|e| e.message.contains("Invalid approval session handle"));
+            json!({
+                "first_revision": first["revision"],
+                "claim_token_present": first["claim_token"].as_str().is_some_and(|t| !t.is_empty()),
+                "finished_initially": first["finished"],
+                "plan_status": first["plan"]["status"],
+                "plan_action_ids": first["plan"]["actions"].as_array().cloned().unwrap_or_default()
+                    .iter().map(|a| a["id"].clone()).collect::<Vec<_>>(),
+                "second_claim_refused": second_claim_refused,
+                "saved_revisions": saved,
+                "state_revision": now["revision"],
+                "claim_token_stable": now["claim_token"] == first["claim_token"],
+                "finished": finished,
+                "second_finish_refused": second_finish_refused,
+                "claim_status": claim["claim"]["status"],
+                "closed_session_refused": closed_session_refused,
+            })
+        }
+        _ => {
+            let wf = "wf-methods";
+            let step_key = invoke(
+                "workflow.step_key",
+                json!({"step_name":"charge","position":0,"input":{"amount":7}}),
+            )?;
+            let retry = invoke(
+                "workflow.retry_policy",
+                json!({"retries":2,"backoff_seconds":0.5,"backoff_factor":2.0,"failed_attempt":1}),
+            )?;
+            let decision = invoke(
+                "workflow.step_decision",
+                json!({"status":"completed","input":{"a":1},"stored_input":{"a":1},"stored_output":{"ok":true}}),
+            )?;
+            let run_step = invoke(
+                "workflow.run_step",
+                json!({"handle":store,"workflow_id":wf,"operation":"crypto.sha256","step_name":"hash","input":{"text":"hello"}}),
+            )?;
+            let charge = json!({"handle":store,"workflow_id":wf,"step_name":"charge","step_key":"charge-1","input":{"amount":7}});
+            let host_step_failed =
+                facade_entry(false, &charge, &FacadeStepProbe::default()).is_err();
+            let reconcile = invoke(
+                "workflow.reconcile_claim",
+                json!({"handle":store,"workflow_id":wf,"step_name":"charge","step_key":"charge-1",
+                "resolution":"completed","output":{"receipt":"r-1"},"process_stopped":true,"safe_to_retry":false}),
+            )?;
+            let listed = invoke(
+                "persistence.workflow.steps",
+                json!({"handle":store,"workflow_id":wf}),
+            )?;
+            let claim_status = listed["execution_claims"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+                .iter()
+                .find(|c| c["step_key"] == "charge-1")
+                .map(|c| c["status"].clone())
+                .unwrap_or(Value::Null);
+            let replay_probe = FacadeStepProbe {
+                output: Some(json!({"x":1})),
+                ..Default::default()
+            };
+            let replay = facade_entry(false, &charge, &replay_probe)?;
+            let replay_calls = *replay_probe.calls.lock();
+            let steps = invoke(
+                "persistence.workflow.steps",
+                json!({"handle":store,"workflow_id":wf}),
+            )?;
+            let mut step_statuses: Vec<String> = steps["steps"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+                .iter()
+                .map(|s| {
+                    format!(
+                        "{}:{}",
+                        s["step_name"].as_str().unwrap_or_default(),
+                        s["status"].as_str().unwrap_or_default()
+                    )
+                })
+                .collect();
+            step_statuses.sort();
+            let graph = |node: &str, workflow_id: &str| {
+                json!({"handle":store,"workflow_id":workflow_id,"initial_state":{},"graph":{
+                "entry":node,"nodes":[{"id":node,"kind":"step","handler":node,"requires_approval":true}],
+                "edges":{node:["END"]},"parallel_edges":{},"conditional_edges":{},"reducers":{}}})
+            };
+            let deploy = FacadeStepProbe {
+                output: Some(json!({"deployed":true})),
+                ..Default::default()
+            };
+            let paused = facade_entry(true, &graph("deploy", "wf-approve"), &deploy)?;
+            invoke(
+                "workflow.approve",
+                json!({"handle":store,"snapshot_id":paused["snapshot_id"]}),
+            )?;
+            let approved = facade_entry(true, &graph("deploy", "wf-approve"), &deploy)?;
+            let publish = FacadeStepProbe {
+                output: Some(json!({"published":true})),
+                ..Default::default()
+            };
+            let pending = facade_entry(true, &graph("publish", "wf-reject"), &publish)?;
+            invoke(
+                "workflow.reject",
+                json!({"handle":store,"snapshot_id":pending["snapshot_id"],"feedback":"not now"}),
+            )?;
+            let rejected = facade_entry(true, &graph("publish", "wf-reject"), &publish)?;
+            let gate = facade_entry(
+                true,
+                &graph("gate", "wf-raise"),
+                &FacadeStepProbe {
+                    output: Some(json!({})),
+                    ..Default::default()
+                },
+            )?;
+            json!({
+                "workflow_id": wf,
+                "step_key": step_key["step_key"],
+                "retry_policy": retry,
+                "decision": decision["decision"],
+                "decision_output": decision["output"],
+                "run_step_status": run_step["status"],
+                "run_step_output": run_step["output"],
+                "host_step_failed": host_step_failed,
+                "reconcile_resolved": reconcile["resolved"],
+                "reconcile_resolution": reconcile["resolution"],
+                "claim_status": claim_status,
+                "replay_output": replay["output"],
+                "replay_callback_calls": replay_calls,
+                "step_statuses": step_statuses,
+                "pending_status": paused["status"],
+                "pending_node": paused["node_id"],
+                "approved_status": approved["status"],
+                "approved_state": approved["state"],
+                "approved_callback_calls": *deploy.calls.lock(),
+                "rejected_rerun_status": rejected["status"],
+                "raised_approval_required": gate["status"] == "pending_approval" && gate["approval"].is_object(),
+            })
+        }
+    };
+    invoke("handle.close", json!({"handle": store}))?;
+    Ok(result)
+}
+
+/// Host policy engine of the data_policy_engine case: records each request and answers with `answer`.
+struct EngineProbe {
+    seen: Mutex<Vec<Value>>,
+    answer: Box<dyn Fn(&Value) -> Value + Sync>,
+}
+
+unsafe extern "C" fn engine_probe(
+    _name: *const c_char,
+    input: *const c_char,
+    result: *mut *const c_char,
+    user_data: *mut c_void,
+) -> i32 {
+    let Some(state) = (unsafe { user_data.cast::<EngineProbe>().as_ref() }) else {
+        return 1;
+    };
+    let args: Value = unsafe { CStr::from_ptr(input) }
+        .to_str()
+        .ok()
+        .and_then(|text| serde_json::from_str(text).ok())
+        .unwrap_or(Value::Null);
+    let answer = (state.answer)(&args);
+    state.seen.lock().push(args);
+    unsafe {
+        *result = CString::new(answer.to_string())
+            .unwrap_or_default()
+            .into_raw()
+    };
+    0
+}
+
+/// Run a host-handler operation through ish_ffi_call_with_handlers; `engine` (when given) serves "policy_engine".
+fn invoke_with_engine(
+    op: &str,
+    mut payload: Value,
+    engine: Option<&EngineProbe>,
+) -> Result<Value, InvokeError> {
+    payload["registered_handlers"] = json!(if engine.is_some() {
+        vec!["policy_engine"]
+    } else {
+        vec![]
+    });
+    let request = CString::new(json!({"operation": op, "payload": payload}).to_string())
+        .map_err(|e| InvokeError::new(e.to_string()))?;
+    let user = engine.map_or(std::ptr::null_mut(), |probe| {
+        (probe as *const EngineProbe).cast_mut().cast()
+    });
+    let raw = unsafe {
+        ish_core::ffi::c_api::ish_ffi_call_with_handlers(
+            request.as_ptr(),
+            Some(engine_probe),
+            Some(workflow_graph_probe_result_free),
+            user,
+            std::ptr::null(),
+        )
+    };
+    let text = unsafe { CStr::from_ptr(raw) }
+        .to_str()
+        .map_err(|e| InvokeError::new(e.to_string()))?
+        .to_owned();
+    unsafe { ish_ffi_free(raw) };
+    let envelope: Value =
+        serde_json::from_str(&text).map_err(|e| InvokeError::new(e.to_string()))?;
+    if envelope["ok"].as_bool() == Some(true) {
+        return Ok(envelope["data"].clone());
+    }
+    Err(InvokeError {
+        message: envelope["error"].as_str().unwrap_or_default().to_owned(),
+        code: envelope["code"].as_str().map(str::to_owned),
+        details: None,
+    })
+}
+
+/// Host callback of the facade_surface_side_effect case: records each (name, input) and answers the tool with
+/// `{"charged":"fresh"}` and the reserved status lookup with `lookup` (JSON null: a confirmed miss).
+struct SideEffectProbe {
+    calls: Mutex<Vec<(String, Value)>>,
+    lookup: Value,
+}
+
+unsafe extern "C" fn side_effect_probe(
+    name: *const c_char,
+    input: *const c_char,
+    result: *mut *const c_char,
+    user_data: *mut c_void,
+) -> i32 {
+    let Some(state) = (unsafe { user_data.cast::<SideEffectProbe>().as_ref() }) else {
+        return 1;
+    };
+    let name = unsafe { CStr::from_ptr(name) }
+        .to_string_lossy()
+        .into_owned();
+    let input: Value = serde_json::from_str(&unsafe { CStr::from_ptr(input) }.to_string_lossy())
+        .unwrap_or(Value::Null);
+    let answer = if name == "__ish_status_lookup" {
+        state.lookup.clone()
+    } else {
+        json!({"charged": "fresh"})
+    };
+    state.calls.lock().push((name, input));
+    unsafe {
+        *result = CString::new(answer.to_string())
+            .unwrap_or_default()
+            .into_raw()
+    };
+    0
+}
+
+/// ish_ffi_transactional_side_effect_run with `side_effect_probe`; the response data or the coded error.
+fn side_effect_entry(request: &Value, probe: &SideEffectProbe) -> Result<Value, InvokeError> {
+    let request = CString::new(request.to_string()).map_err(|e| InvokeError::new(e.to_string()))?;
+    let raw = unsafe {
+        ish_core::ffi::c_api::ish_ffi_transactional_side_effect_run(
+            request.as_ptr(),
+            Some(side_effect_probe),
+            Some(workflow_graph_probe_result_free),
+            (probe as *const SideEffectProbe).cast_mut().cast(),
+        )
+    };
+    if raw.is_null() {
+        return Err(InvokeError::new("side-effect entry point returned null"));
+    }
+    let text = unsafe { CStr::from_ptr(raw) }
+        .to_string_lossy()
+        .into_owned();
+    unsafe { ish_ffi_free(raw) };
+    let envelope: Value =
+        serde_json::from_str(&text).map_err(|e| InvokeError::new(e.to_string()))?;
+    if envelope["ok"].as_bool() == Some(true) {
+        return Ok(envelope["data"].clone());
+    }
+    Err(InvokeError {
+        message: envelope["error"]
+            .as_str()
+            .unwrap_or("side effect failed")
+            .to_owned(),
+        code: envelope["code"].as_str().map(str::to_owned),
+        details: envelope.get("details").cloned(),
+    })
+}
+
+/// The facade_surface_* cases: each generated facade method is one Rust operation (sdks/c/abi/facades.json).
+fn facade_surface_results(kind: &str) -> Result<Value, InvokeError> {
+    let handle_of = |value: Value| value["handle"].as_str().unwrap_or_default().to_owned();
+    let close = |handle: &str| invoke("handle.close", json!({"handle": handle}));
+    let tool_names = |tools: &Value| -> Vec<String> {
+        let mut names: Vec<String> = tools
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|tool| {
+                tool["name"]
+                    .as_str()
+                    .or_else(|| tool["function"]["name"].as_str())
+                    .map(str::to_owned)
+            })
+            .collect();
+        names.sort();
+        names
+    };
+    let tmp = unique_temp_dir("ish-facade-surface");
+    let _tmp_guard = TempDirGuard(tmp.clone());
+    Ok(match kind {
+        "facade_surface_guardrail_cycle" => {
+            let guard = handle_of(invoke(
+                "guardrail.create",
+                json!({"denied_commands": ["rm -rf"], "blocked_keywords": ["forbidden"]}),
+            )?);
+            let detector = handle_of(invoke(
+                "cycle_detector.create",
+                json!({"max_repeated_calls": 2, "window_size": 4}),
+            )?);
+            let mut recorded = Vec::new();
+            for _ in 0..3 {
+                recorded.push(
+                    invoke(
+                        "cycle_detector.record",
+                        json!({"handle": detector, "tool_name": "search", "payload_hash": "h1"}),
+                    )?["cycle"]
+                        .clone(),
+                );
+            }
+            for _ in 0..3 {
+                invoke(
+                    "cycle_detector.record_event",
+                    json!({"handle": detector, "tool_name": "search", "payload_json": "{\"a\": 1}"}),
+                )?;
+            }
+            let history =
+                invoke("cycle_detector.history", json!({"handle": detector}))?["cycles"].clone();
+            let rows = history.as_array().cloned().unwrap_or_default();
+            let first = invoke(
+                "guardrail.check",
+                json!({"handle": guard, "payload": "please run rm -rf /"}),
+            )?["violation"]
+                .clone();
+            let both = invoke(
+                "guardrail.check_all",
+                json!({"handles": [guard], "stage": "tool_input", "payload": "a forbidden word"}),
+            )?["violation"]
+                .clone();
+            let clean = invoke(
+                "guardrail.check",
+                json!({"handle": guard, "payload": "hello"}),
+            )?["violation"]
+                .clone();
+            close(&guard)?;
+            close(&detector)?;
+            json!({
+                "clean_violation": clean,
+                "record_cycles": recorded,
+                "denied_violation_type": first["type"],
+                "check_all_stage": both["stage"],
+                "check_all_violation_type": both["violation_type"],
+                "cycle_tools": rows.iter().map(|r| r["tool_name"].clone()).collect::<Vec<_>>(),
+                "cycle_counts": rows.iter().map(|r| r["count"].clone()).collect::<Vec<_>>(),
+            })
+        }
+        "facade_surface_tables" => {
+            let objects = handle_of(invoke("data.object.create", json!({}))?);
+            let blobs = handle_of(invoke(
+                "data.blob.create",
+                json!({"directory": tmp.join("blobs").to_string_lossy()}),
+            )?);
+            let reference = invoke(
+                "data.object.store",
+                json!({"handle": objects, "text": "object payload"}),
+            )?["reference"]
+                .clone();
+            let blob = invoke(
+                "data.blob.store",
+                json!({"handle": blobs, "text": "blob payload", "mime_type": "text/plain", "filename": "b.txt"}),
+            )?;
+            let blob_ref = blob["reference"].clone();
+            let object_text = invoke(
+                "data.object.get_str",
+                json!({"handle": objects, "reference": reference}),
+            )?["text"]
+                .clone();
+            let object_len =
+                invoke("data.object.len", json!({"handle": objects}))?["count"].clone();
+            let object_contains = invoke(
+                "data.object.contains",
+                json!({"handle": objects, "reference": reference}),
+            )?["contains"]
+                .clone();
+            let object_deleted = invoke(
+                "data.object.delete",
+                json!({"handle": objects, "reference": reference}),
+            )?["deleted"]
+                .clone();
+            let object_len_after =
+                invoke("data.object.len", json!({"handle": objects}))?["count"].clone();
+            let metadata = invoke(
+                "data.blob.metadata",
+                json!({"handle": blobs, "reference": blob_ref}),
+            )?["metadata"]
+                .clone();
+            let blob_len = invoke("data.blob.len", json!({"handle": blobs}))?;
+            let blob_contains = invoke(
+                "data.blob.contains",
+                json!({"handle": blobs, "reference": blob_ref}),
+            )?["contains"]
+                .clone();
+            let path = invoke(
+                "data.blob.path",
+                json!({"handle": blobs, "reference": blob_ref}),
+            )?["path"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned();
+            invoke("data.blob.clear", json!({"handle": blobs}))?;
+            let after_clear =
+                invoke("data.blob.len", json!({"handle": blobs}))?["is_empty"].clone();
+            close(&objects)?;
+            close(&blobs)?;
+            json!({
+                "object_text": object_text,
+                "object_len": object_len,
+                "object_contains": object_contains,
+                "object_deleted": object_deleted,
+                "object_len_after_delete": object_len_after,
+                "blob_mime_type": metadata["mime_type"],
+                "blob_len": blob_len["len"],
+                "blob_is_empty": blob_len["is_empty"],
+                "blob_contains": blob_contains,
+                "blob_path_exists": Path::new(&path).exists(),
+                "blob_is_empty_after_clear": after_clear,
+            })
+        }
+        "facade_surface_scratchpad" => {
+            let pad = handle_of(invoke("scratchpad.create", json!({"node_id": "node-a"}))?);
+            invoke(
+                "scratchpad.set",
+                json!({"handle": pad, "key": "k", "value": "local", "timestamp": 1.0}),
+            )?;
+            let merged = invoke(
+                "scratchpad.merge",
+                json!({"handle": pad, "entries": {"k": {"value": "remote", "timestamp": 2.0}, "j": {"value": "new", "timestamp": 1.0}}}),
+            )?;
+            let exported = invoke("scratchpad.export", json!({"handle": pad}))?;
+            let k = invoke("scratchpad.get", json!({"handle": pad, "key": "k"}))?["value"].clone();
+            let j = invoke("scratchpad.get", json!({"handle": pad, "key": "j"}))?["value"].clone();
+            close(&pad)?;
+            json!({"merged": merged["merged"], "k": k, "j": j, "j_node_id": exported["j"]["node_id"]})
+        }
+        "facade_surface_security" => {
+            let masker = handle_of(invoke(
+                "security.masker.create",
+                json!({"known_secrets": ["sk-live-12345"], "session_id": "s1", "tenant_id": "t1", "default_ttl_secs": 60.0}),
+            )?);
+            let masked = invoke(
+                "security.masker.mask",
+                json!({"handle": masker, "text": "key sk-live-12345"}),
+            )?["text"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned();
+            let resolve_code = invoke(
+                "security.masker.resolve",
+                json!({"handle": masker, "token": "[SECRET:forged]", "principal": "p", "target_tool": "t", "argument_path": "$.k"}),
+            )
+            .err()
+            .and_then(|error| error.code);
+            let info = invoke("security.masker.info", json!({"handle": masker}))?;
+            let sanitized = invoke(
+                "security.sanitize",
+                json!({"payload": "email bob@example.com key AKIAIOSFODNN7EXAMPLE"}),
+            )?["sanitized"]
+                .clone();
+            let domain = |url: &str| -> Result<Value, InvokeError> {
+                Ok(invoke(
+                    "security.check_domain",
+                    json!({"url": url, "allowed_domains": ["api.example.com"]}),
+                )?["allowed"]
+                    .clone())
+            };
+            let allowed = domain("https://api.example.com/x")?;
+            let refused = domain("https://evil.test/x")?;
+            close(&masker)?;
+            json!({
+                "masked_hides_secret": !masked.contains("sk-live-12345"),
+                "session_id": info["session_id"],
+                "tenant_id": info["tenant_id"],
+                "resolve_refusal_code": resolve_code,
+                "sanitized": sanitized,
+                "domain_allowed": allowed,
+                "domain_refused": refused,
+            })
+        }
+        "facade_surface_event_bus" => {
+            let created = invoke(
+                "events.create",
+                json!({"grammar": "mqtt", "diagnostic_capacity": 2}),
+            )?;
+            let bus = handle_of(created.clone());
+            let sub = invoke(
+                "events.subscribe",
+                json!({"handle": bus, "pattern": "tasks.+"}),
+            )?["subscription"]
+                .clone();
+            let empty = invoke(
+                "events.poll",
+                json!({"handle": bus, "subscription": sub, "limit": 10, "wait_ms": 20}),
+            )?;
+            invoke(
+                "events.publish",
+                json!({"handle": bus, "topic": "tasks.ready", "payload": {"n": 1}, "source": "conformance"}),
+            )?;
+            invoke(
+                "events.publish",
+                json!({"handle": bus, "topic": "other.ready", "payload": {"n": 2}, "source": "conformance"}),
+            )?;
+            let polled = invoke(
+                "events.poll",
+                json!({"handle": bus, "subscription": sub, "limit": 10, "wait_ms": 1000}),
+            )?;
+            let matches = invoke(
+                "events.matches_topic",
+                json!({"handle": bus, "topic": "tasks.ready.now", "pattern": "tasks.#"}),
+            )?["matches"]
+                .clone();
+            let history = invoke("events.history", json!({"handle": bus}))?["events"].clone();
+            let tools = invoke(
+                "events.agent_tools",
+                json!({"handle": bus, "agent_name": "a1"}),
+            )?["tools"]
+                .clone();
+            close(&bus)?;
+            json!({
+                "topic_grammar": created["grammar"],
+                "empty_poll_count": empty["messages"].as_array().map_or(0, Vec::len),
+                "polled_messages": polled["messages"],
+                "polled_lagged": polled["lagged"],
+                "matches_mqtt_wildcard": matches,
+                "history_topics": history.as_array().into_iter().flatten().map(|e| e["topic"].clone()).collect::<Vec<_>>(),
+                "agent_tool_names": tool_names(&tools),
+            })
+        }
+        "facade_surface_durable_mailbox" => {
+            let mailbox = handle_of(invoke(
+                "events.durable_mailbox.open",
+                json!({"path": tmp.join("mailbox.sqlite").to_string_lossy(), "max_queue_messages": 5}),
+            )?);
+            let stats = |h: &str| invoke("events.durable_mailbox.stats", json!({"handle": h}));
+            let empty = stats(&mailbox)?["is_empty"].clone();
+            invoke(
+                "events.durable_mailbox.send",
+                json!({"handle": mailbox, "topic": "jobs", "payload": {"n": 1}}),
+            )?;
+            let after = stats(&mailbox)?;
+            close(&mailbox)?;
+            json!({
+                "empty_before_send": empty,
+                "len": after["len"],
+                "stats_is_empty": after["is_empty"],
+                "stats_len": after["len"],
+                "quota_max_queue_messages": after["quota"]["max_queue_messages"],
+            })
+        }
+        "facade_surface_agui" => {
+            let event = json!({"event_type": "token", "data": {"delta": "hi"}, "timestamp": 1.5});
+            let validated = invoke("agui.event.validate", event.clone())?;
+            let sse = invoke("agui.event.sse", event)?["sse"].clone();
+            let stream = handle_of(invoke("agui.stream.create", json!({}))?);
+            invoke(
+                "agui.stream.emit",
+                json!({"handle": stream, "event_type": "status", "data": {"run_id": "r1"}, "timestamp": 2.0}),
+            )?;
+            let received = invoke(
+                "agui.stream.receive",
+                json!({"handle": stream, "timeout_ms": 1000}),
+            )?;
+            invoke("agui.stream.close", json!({"handle": stream}))?;
+            let after = invoke(
+                "agui.stream.receive",
+                json!({"handle": stream, "timeout_ms": 50}),
+            )?;
+            close(&stream)?;
+            json!({
+                "validated": validated,
+                "sse": sse,
+                "received_status": received["status"],
+                "received_event": received["event"],
+                "after_close_status": after["status"],
+            })
+        }
+        "facade_surface_search_plan" => {
+            let index = handle_of(invoke("bm25.create", json!({"k1": 1.2, "b": 0.75}))?);
+            let plan = handle_of(invoke("plan.create", json!({}))?);
+            invoke(
+                "bm25.add",
+                json!({"handle": index, "text": "rust ownership and borrowing"}),
+            )?;
+            invoke(
+                "bm25.add",
+                json!({"handle": index, "text": "python asyncio event loop"}),
+            )?;
+            let hits = invoke(
+                "bm25.search",
+                json!({"handle": index, "query": "rust borrowing", "top_k": 1}),
+            )?["results"]
+                .clone();
+            invoke(
+                "plan.update",
+                json!({"handle": plan, "steps": [{"id": "1", "title": "Inspect", "status": "completed"}]}),
+            )?;
+            let result = json!({
+                "num_docs": invoke("bm25.num_docs", json!({"handle": index}))?["num_docs"],
+                "top_hit_doc_id": hits[0]["doc_id"],
+                "tokens": invoke("bm25.tokenize", json!({"handle": index, "text": "Rust Ownership"}))?["tokens"],
+                "plan_markdown": invoke("plan.markdown", json!({"handle": plan}))?["markdown"],
+                "plan_tool_names": tool_names(&invoke("plan.agent_tools", json!({"handle": plan}))?["tools"]),
+            });
+            close(&index)?;
+            close(&plan)?;
+            result
+        }
+        "facade_surface_prompt_context_subagent" => {
+            let messages: Vec<Value> = (0..6)
+                .map(|i| json!({"role": "user", "content": format!("m{i}")}))
+                .collect();
+            let compacted = invoke(
+                "context.compact_messages",
+                json!({"messages": messages, "max_messages": 3, "keep_first": 1, "keep_last": 2}),
+            )?;
+            let compacted = compacted.get("messages").cloned().unwrap_or(compacted);
+            json!({
+                "compacted_contents": compacted.as_array().into_iter().flatten().map(|m| m["content"].clone()).collect::<Vec<_>>(),
+                "prompt": invoke("prompt.assemble", json!({"base_instructions": "Be brief."}))?["prompt"],
+                "depth_check": invoke("subagent.guard.check", json!({"target_agent": "child", "depth": 3, "chain": ["root", "a", "b"], "max_depth": 2}))?,
+                "cycle_check": invoke("subagent.guard.check", json!({"target_agent": "a", "depth": 1, "chain": ["root", "a"], "max_depth": 5}))?,
+                "normalized_task": invoke("subagent.task.normalize", json!({"arguments": {"task": "do x"}, "standalone": true}))?,
+            })
+        }
+        "facade_surface_async_jobs" => {
+            let path = tmp.join("jobs.sqlite").to_string_lossy().into_owned();
+            let store = handle_of(invoke("async_jobs.create", json!({"db_path": path}))?);
+            let job = invoke(
+                "async_jobs.launch",
+                json!({"handle": store, "subagent_name": "worker", "prompt": "p"}),
+            )?["job"]
+                .clone();
+            let job_id = job["job_id"].clone();
+            let claimed = invoke(
+                "async_jobs.claim",
+                json!({"handle": store, "worker_id": "w1", "lease_seconds": 30.0}),
+            )?["job"]
+                .clone();
+            let released = invoke(
+                "async_jobs.release",
+                json!({"handle": store, "job_id": job_id, "worker_id": "w1", "claim_token": claimed["claim"]["token"]}),
+            )?["released"]
+                .clone();
+            close(&store)?;
+            let store = handle_of(invoke("async_jobs.create", json!({"db_path": path}))?);
+            let interrupted = invoke("async_jobs.get", json!({"handle": store, "job_id": job_id}))?
+                ["job"]
+                .clone();
+            let reconciled = invoke(
+                "async_jobs.reconcile",
+                json!({"handle": store, "job_id": job_id, "outcome": "completed", "detail": "settled out of band"}),
+            )?["job"]
+                .clone();
+            close(&store)?;
+            json!({
+                "launched_status": job["status"],
+                "claimed_job_matches": claimed["job_id"] == job_id,
+                "released": released,
+                "reopened_status": interrupted["status"],
+                "reconciled_status": reconciled["status"],
+                "reconciled_is_job": reconciled["job_id"] == job_id,
+            })
+        }
+        "facade_surface_web_code_tools" => json!({
+            "web_tool_names": tool_names(&invoke("web.tools", json!({}))?["tools"]),
+            "code_tool_names": tool_names(&invoke("sandbox.tools", json!({"tool": "eval_code"}))?["tools"]),
+            "eval_output": invoke("sandbox.eval_expression", json!({"code": "1 + 2 * 3"}))?["output"],
+        }),
+        "facade_surface_side_effect" => {
+            let store = handle_of(invoke("persistence.create", json!({}))?);
+            let mut executed = Vec::new();
+            let mut looked_up = Vec::new();
+            let mut run = |intent_id: &str,
+                           key: &str,
+                           tier: &str,
+                           lookup: Option<Value>|
+             -> Value {
+                let mut registered = vec!["charge"];
+                if lookup.is_some() {
+                    registered.push("__ish_status_lookup");
+                }
+                let probe = SideEffectProbe {
+                    calls: Mutex::new(Vec::new()),
+                    lookup: lookup.unwrap_or(Value::Null),
+                };
+                let request = json!({"handle": store, "intent_id": intent_id, "step_id": "s1", "idempotency_key": key,
+                    "tool_name": "charge", "capability_tier": tier, "arguments": {"amount": 5}, "registered_handlers": registered});
+                let result = side_effect_entry(&request, &probe)
+                    .unwrap_or_else(|error| json!({"error_code": error.code}));
+                for (name, input) in probe.calls.into_inner() {
+                    if name == "__ish_status_lookup" {
+                        looked_up.push(input);
+                    } else {
+                        executed.push(input);
+                    }
+                }
+                result
+            };
+            let pending = |intent_id: &str, key: &str| {
+                invoke(
+                    "persistence.intent.save",
+                    json!({"handle": store, "intent": {"intent_id": intent_id, "step_id": "s1", "idempotency_key": key,
+                        "tool_name": "charge", "arguments_json": "{\"amount\":5}", "capability_tier": "StatusLookup",
+                        "status": "PendingIntent", "created_at": 1, "updated_at": 1}}),
+                )
+            };
+            let first = run("i1", "k1", "StableIdempotency", None);
+            let replay = run("i1", "k1", "StableIdempotency", None);
+            pending("i2", "k2")?;
+            let found = run(
+                "i2-retry",
+                "k2",
+                "StatusLookup",
+                Some(json!({"charged": "found"})),
+            );
+            pending("i3", "k3")?;
+            let missed = run("i3-retry", "k3", "StatusLookup", Some(Value::Null));
+            pending("i4", "k4")?;
+            let unregistered = run("i4-retry", "k4", "StatusLookup", None);
+            close(&store)?;
+            json!({"first": first, "replay": replay, "lookup_found": found, "lookup_missed": missed,
+                "lookup_unregistered": unregistered, "execute_inputs": executed, "lookup_inputs": looked_up})
+        }
+        "facade_surface_graph_builder" => {
+            let graph = json!({
+                "entry": "fetch", "max_steps": 5,
+                "nodes": [
+                    {"id": "fetch", "handler": "fetch", "kind": "step", "output_key": "page"},
+                    {"id": "summarize", "handler": "summarize", "kind": "step", "requires_approval": true}
+                ],
+                "edges": {"fetch": ["summarize"], "summarize": ["END"]}
+            });
+            let validated = invoke(
+                "workflow.graph.validate",
+                json!({"graph": graph, "registered_handlers": ["fetch", "summarize"]}),
+            )?;
+            json!({"graph": graph, "valid": validated["valid"], "node_count": validated["node_count"]})
+        }
+        other => {
+            return Err(InvokeError::new(format!(
+                "not a facade-surface case kind: {other}"
+            )))
+        }
+    })
+}
+
+/// The restored-surface cases (u-surface B1): every behaviour is one Rust operation (or a field of one).
+/// The observability and MCP facade cases (MetricsInterceptor, OTelInterceptor, McpClient, McpToolSet) through
+/// the Rust operations the generated facades call.
+fn observability_mcp_facade_results(test_case: &Value) -> Result<Value, InvokeError> {
+    let kind = test_case["kind"].as_str().unwrap_or_default();
+    let handle_of = |value: &Value| value["handle"].as_str().unwrap_or_default().to_owned();
+    let names = |items: &Value, field: &str| -> Vec<Value> {
+        items
+            .as_array()
+            .map(|list| list.iter().map(|item| item[field].clone()).collect())
+            .unwrap_or_default()
+    };
+    let requests = test_case["lifecycle_requests"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let mcp_command = || -> Result<Value, InvokeError> {
+        serde_json::from_str(
+            &std::env::var("ISH_CONFORMANCE_MCP_SERVER_COMMAND").unwrap_or_default(),
+        )
+        .map_err(|e| InvokeError::new(e.to_string()))
+    };
+    Ok(match kind {
+        "metrics_interceptor_facade" => {
+            let metrics = handle_of(&invoke("metrics.create", json!({}))?);
+            for request in &requests {
+                invoke(
+                    "metrics.on_lifecycle",
+                    json!({"handle": metrics, "request": request}),
+                )?;
+            }
+            invoke(
+                "metrics.record_call",
+                json!({"handle": metrics, "entity_type": "model", "duration_ms": 2.5}),
+            )?;
+            invoke("metrics.record_error", json!({"handle": metrics}))?;
+            let snapshot = invoke("metrics.snapshot", json!({"handle": metrics}))?;
+            let observer = invoke(
+                "metrics.observer",
+                json!({"handle": metrics, "events": ["after_model"], "entity_types": ["model"]}),
+            )?["observer"]
+                .clone();
+            let unfiltered =
+                invoke("metrics.observer", json!({"handle": metrics}))?["observer"].clone();
+            let mut keys: Vec<String> = unfiltered
+                .as_object()
+                .map(|o| o.keys().cloned().collect())
+                .unwrap_or_default();
+            keys.sort();
+            invoke("handle.close", json!({"handle": metrics}))?;
+            json!({
+                "snapshot": snapshot, "metrics": snapshot, "call_counts": snapshot["calls"],
+                "errors_count": snapshot["errors"], "total_duration_ms": snapshot["total_duration_ms"],
+                "observer_kind": observer["kind"], "observer_events": observer["events"],
+                "observer_entity_types": observer["entity_types"], "observer_handle_matches": observer["handle"] == json!(metrics),
+                "unfiltered_observer_keys": keys,
+                "closed_rejected": invoke("metrics.snapshot", json!({"handle": metrics})).is_err(),
+            })
+        }
+        "otel_interceptor_facade" => {
+            let created = invoke(
+                "otel.exporter.create",
+                json!({"service_name": "conformance-otel-facade", "headers": {"x-facade": "kept"},
+                       "trace_export_data": "full", "export_to_memory": true, "genai": true}),
+            )?;
+            let preset = invoke(
+                "otel.exporter.create",
+                json!({"preset": "langtrace", "api_key": "trace-token", "export_to_memory": true}),
+            )?;
+            let exporter = handle_of(&created);
+            for request in &requests {
+                invoke(
+                    "otel.exporter.on_lifecycle",
+                    json!({"handle": exporter, "request": request}),
+                )?;
+            }
+            let described = invoke("otel.exporter.describe", json!({"handle": exporter}))?;
+            let spans =
+                invoke("otel.exporter.spans", json!({"handle": exporter}))?["spans"].clone();
+            let observer = invoke(
+                "otel.exporter.observer",
+                json!({"handle": exporter, "entity_types": ["model"]}),
+            )?["observer"]
+                .clone();
+            let preset_headers = invoke(
+                "otel.exporter.describe",
+                json!({"handle": preset["handle"]}),
+            )?["headers"]
+                .clone();
+            for opened in [&created, &preset] {
+                invoke("handle.close", json!({"handle": opened["handle"]}))?;
+            }
+            json!({
+                "endpoint": created["endpoint"], "service_name": created["service_name"],
+                "trace_export_data": created["trace_export_data"], "export_to_memory": created["export_to_memory"],
+                "disabled": created["disabled"], "genai": created["genai"], "preset": created["preset"],
+                "headers": described["headers"],
+                "describe_service_name": described["service_name"], "describe_genai": described["genai"],
+                "describe_headers": described["headers"],
+                "exported_span_count": spans.as_array().map_or(0, Vec::len),
+                "observer_kind": observer["kind"], "observer_entity_types": observer["entity_types"],
+                "observer_handle_matches": observer["handle"] == json!(exporter),
+                "preset_name": preset["preset"], "preset_endpoint": preset["endpoint"], "preset_headers": preset_headers,
+            })
+        }
+        "mcp_client_facade" => {
+            let command = mcp_command()?;
+            let url = format!(
+                "{}/mcp",
+                std::env::var("ISH_CONFORMANCE_MOCK_URL").unwrap_or_default()
+            );
+            let refusal = |request: Value| match invoke("mcp.transport.start", request) {
+                Ok(started) => {
+                    let _ = invoke("mcp.transport.close", json!({"handle": started["handle"]}));
+                    Value::Null
+                }
+                Err(error) => json!(error.code),
+            };
+            let missing = refusal(json!({}));
+            let both = refusal(json!({"command": command, "url": url}));
+            let started = invoke(
+                "mcp.transport.start",
+                json!({"command": command, "timeout": 5}),
+            )?;
+            let client = handle_of(&started);
+            let call = |op: &str, extra: Value| -> Result<Value, InvokeError> {
+                let mut payload = extra;
+                payload["handle"] = json!(client);
+                invoke(op, payload)
+            };
+            let prompt = call(
+                "mcp.transport.get_prompt",
+                json!({"name": "greet", "arguments": {"who": "ada"}}),
+            )?;
+            let results = json!({
+                "transport": started["transport"],
+                "tool_names": names(&call("mcp.transport.list_tools", json!({}))?["tools"], "name"),
+                "tool_result": call("mcp.transport.call_tool", json!({"name": "echo", "arguments": {"value": 3}}))?["text"],
+                "resource_uris": names(&call("mcp.transport.list_resources", json!({}))?["resources"], "uri"),
+                "resource_text": call("mcp.transport.read_resource", json!({"uri": "memo://greeting"}))?["resource"]["contents"][0]["text"],
+                "prompt_names": names(&call("mcp.transport.list_prompts", json!({}))?["prompts"], "name"),
+                "prompt_text": prompt["prompt"]["messages"][0]["content"]["text"],
+                "request_pong": call("mcp.transport.request", json!({"method": "ping"}))?["result"]["pong"] == json!(true),
+                "agent_tool_names": names(&call("mcp.transport.agent_tools", json!({}))?["tools"], "name"),
+                "missing_transport_code": missing, "both_transports_code": both,
+            });
+            call(
+                "mcp.transport.notify",
+                json!({"method": "notifications/progress", "params": {"token": "facade"}}),
+            )?;
+            invoke("mcp.transport.close", json!({"handle": client}))?;
+            let mut results = results;
+            results["closed_rejected"] =
+                json!(call("mcp.transport.list_tools", json!({})).is_err());
+            results
+        }
+        "model_providers_facade" => {
+            let config =
+                |request: Value| invoke("model.config", request).map(|data| data["config"].clone());
+            let code = |request: Value| {
+                invoke("model.config", request)
+                    .err()
+                    .and_then(|error| error.code)
+            };
+            json!({
+                "anthropic": config(json!({"provider": "anthropic", "model": "claude-sonnet-4-5", "max_output_tokens": 256}))?,
+                "gemini": config(json!({"provider": "gemini", "model": "gemini-2.5-flash", "temperature": 0.5}))?,
+                "openai_chat": config(json!({"provider": "openai_chat", "model": "gpt-4.1-mini", "retry_attempts": 2}))?,
+                "openai_responses": config(json!({"provider": "openai_responses", "model": "gpt-4.1", "store": false}))?,
+                "openai_compatible": config(json!({"provider": "openai_compatible", "model": "llama3", "base_url": "http://localhost:11434/v1"}))?,
+                "resolved_anthropic": config(json!({"model": "claude-3-5-haiku"}))?,
+                "resolved_gemini": config(json!({"model": "gemini-2.0-flash"}))?,
+                "missing_base_url_code": code(json!({"provider": "openai_compatible", "model": "llama3"})),
+                "missing_model_code": code(json!({})),
+            })
+        }
+        "mcp_tool_set_facade" => {
+            let command = mcp_command()?;
+            let owned = handle_of(&invoke(
+                "mcp.transport.start",
+                json!({"command": command, "timeout": 5}),
+            )?);
+            let owned_tools =
+                invoke("mcp.transport.agent_tools", json!({"handle": owned}))?["tools"].clone();
+            invoke("mcp.transport.close", json!({"handle": owned}))?;
+            let client = handle_of(&invoke(
+                "mcp.transport.start",
+                json!({"command": command, "timeout": 5}),
+            )?);
+            let borrowed_tools =
+                invoke("mcp.transport.agent_tools", json!({"handle": client}))?["tools"].clone();
+            let pong = invoke(
+                "mcp.transport.request",
+                json!({"handle": client, "method": "ping"}),
+            )?["result"]["pong"]
+                == json!(true);
+            invoke("mcp.transport.close", json!({"handle": client}))?;
+            json!({
+                "owned_tool_names": names(&owned_tools, "name"),
+                "owned_required": owned_tools[0]["parameters"]["required"],
+                "borrowed_tool_names": names(&borrowed_tools, "name"),
+                "client_open_after_borrowed_close": pong,
+            })
+        }
+        _ => Value::Null,
+    })
+}
+
+fn restored_surface_results(kind: &str) -> Result<Value, InvokeError> {
+    let handle_of = |value: Value| value["handle"].as_str().unwrap_or_default().to_owned();
+    let code_of = |result: Result<Value, InvokeError>| result.err().and_then(|error| error.code);
+    Ok(match kind {
+        "persistence_write_diagnostics" => {
+            let store = handle_of(invoke("persistence.create", json!({}))?);
+            let failed = code_of(invoke(
+                "persistence.span.log",
+                json!({"handle": store, "span_id": "s1", "trace_id": "t1", "name": "n", "output": {"a": 1}, "output_text": "x"}),
+            ));
+            let telemetry = json!({"handle": store, "action": "diagnostics"});
+            let rows = invoke("persistence.telemetry", telemetry.clone())?["diagnostics"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            invoke(
+                "persistence.trace.start",
+                json!({"handle": store, "trace_id": "t1"}),
+            )?;
+            let after = invoke("persistence.telemetry", telemetry)?["diagnostics"]
+                .as_array()
+                .map_or(0, Vec::len);
+            invoke("handle.close", json!({"handle": store}))?;
+            json!({
+                "failed_write_code": failed,
+                "diagnostic_operations": rows.iter().map(|r| r["operation"].clone()).collect::<Vec<_>>(),
+                "diagnostic_error_types": rows.iter().map(|r| r["error_type"].clone()).collect::<Vec<_>>(),
+                "diagnostic_messages": rows.iter().map(|r| r["message"].clone()).collect::<Vec<_>>(),
+                "diagnostics_after_successful_write": after,
+            })
+        }
+        "snapshot_payload_validation" => {
+            let store = handle_of(invoke("persistence.create", json!({}))?);
+            let save = |payload: Value| {
+                invoke(
+                    "persistence.snapshot.save",
+                    json!({"handle": store, "snapshot_id": "bad", "payload": payload}),
+                )
+            };
+            let string_code = code_of(save(json!("text")));
+            let array_code = code_of(save(json!([1])));
+            invoke(
+                "persistence.snapshot.save",
+                json!({"handle": store, "snapshot_id": "good", "payload": {"status": "running"}}),
+            )?;
+            let saved = invoke(
+                "persistence.snapshot.get",
+                json!({"handle": store, "snapshot_id": "good"}),
+            )?;
+            invoke("handle.close", json!({"handle": store}))?;
+            json!({"string_payload_code": string_code, "array_payload_code": array_code, "object_payload": saved["payload"]})
+        }
+        "persistence_db_path" => {
+            let directory =
+                std::env::temp_dir().join(format!("ish-db-path-{}", uuid::Uuid::new_v4()));
+            fs::create_dir_all(&directory).map_err(|e| InvokeError::new(e.to_string()))?;
+            let path = directory.join("store.db").to_string_lossy().into_owned();
+            let on_disk = invoke("persistence.create", json!({"path": path}))?;
+            let in_memory = invoke("persistence.create", json!({}))?;
+            for opened in [&on_disk, &in_memory] {
+                invoke("handle.close", json!({"handle": opened["handle"]}))?;
+            }
+            let _ = fs::remove_dir_all(&directory);
+            json!({"file_db_path_matches": on_disk["db_path"] == json!(path), "memory_db_path": in_memory["db_path"]})
+        }
+        "tool_openai_tool" => {
+            let tool = |request: Value| invoke("tool.openai_tool", request);
+            json!({
+                "tool": tool(json!({"name": "lookup", "description": "Find a record", "parameters_schema": {
+                    "type": "object", "properties": {"query": {"type": "string", "description": "What to find"}}, "required": ["query"]}}))?["tool"],
+                "name_only_tool": tool(json!({"name": "ping"}))?["tool"],
+                "empty_name_code": code_of(tool(json!({"name": ""}))),
+            })
+        }
+        "mailbox_stats_fields" => {
+            let mailbox = handle_of(invoke(
+                "events.mailbox.create",
+                json!({"max_queue_messages": 2, "overflow_policy": "DropOldest"}),
+            )?);
+            let stats = || invoke("events.mailbox.stats", json!({"handle": mailbox}));
+            let empty = stats()?;
+            for index in 0..3 {
+                invoke(
+                    "events.mailbox.send",
+                    json!({"handle": mailbox, "topic": "t", "payload": {"n": index}}),
+                )?;
+            }
+            let full = stats()?;
+            invoke("handle.close", json!({"handle": mailbox}))?;
+            json!({
+                "empty_len": empty["len"], "empty_is_empty": empty["is_empty"], "empty_current_bytes": empty["current_bytes"],
+                "len": full["len"], "is_empty": full["is_empty"], "current_bytes": full["current_bytes"],
+                "quota": full["quota"], "overflow_policy": full["overflow_policy"],
+            })
+        }
+        "approval_resume_session_settle" => {
+            let store = handle_of(invoke("persistence.create", json!({}))?);
+            invoke(
+                "persistence.snapshot.save",
+                json!({"handle": store, "snapshot_id": "snap_settle", "payload": {
+                    "snapshot_id": "snap_settle", "trace_id": "tr_settle", "status": "pending_approval", "step_index": 0,
+                    "history_json": "[]", "pending_actions_json": r#"[{"id":"call_1","name":"write","arguments":{}}]"#}}),
+            )?;
+            let session = handle_of(invoke(
+                "approval.resume.session.begin",
+                json!({"persistence_handle": store, "snapshot_id": "snap_settle"}),
+            )?);
+            let inspected = invoke(
+                "approval.resume.session.inspect",
+                json!({"handle": session, "verify_environment": false}),
+            )?;
+            let history = invoke(
+                "approval.resume.history",
+                json!({"history": [{"role": "user", "content": "go"}],
+                    "actions": [{"id": "call_1", "name": "write", "arguments": {}}],
+                    "action_results": [{"id": "call_1", "content": "done"}]}),
+            )?["history"]
+                .clone();
+            let settled = invoke(
+                "approval.resume.session.settle",
+                json!({"handle": session, "outcome": "completed", "history": history}),
+            )?;
+            let second = invoke(
+                "approval.resume.session.settle",
+                json!({"handle": session, "outcome": "completed"}),
+            );
+            let finished = invoke("approval.resume.session.state", json!({"handle": session}))?
+                ["finished"]
+                .clone();
+            invoke("handle.close", json!({"handle": session}))?;
+            let claim = invoke(
+                "persistence.snapshot.get_resume_claim",
+                json!({"handle": store, "snapshot_id": "snap_settle"}),
+            )?;
+            invoke("handle.close", json!({"handle": store}))?;
+            json!({
+                "inspect_blocked": inspected["blocked"], "inspect_revision": inspected["revision"],
+                "inspect_snapshot_status": inspected["snapshot"]["status"], "history": history,
+                "settled": settled["settled"], "settle_status": settled["status"],
+                "second_settle_refused": second.err().is_some_and(|error| error.message.contains("already finished")),
+                "claim_status": claim["claim"]["status"], "finished": finished,
+            })
+        }
+        "skills_bind_tool" => {
+            let catalog = handle_of(invoke("skills.create", json!({}))?);
+            invoke(
+                "skills.register",
+                json!({"handle": catalog, "name": "demo", "description": "Demo", "content": "Body"}),
+            )?;
+            let bound = invoke(
+                "skills.bind_tool",
+                json!({"handle": catalog, "tool": {"name": "lookup", "description": "Find"}, "skill_name": "demo"}),
+            )?["tool"]
+                .clone();
+            let empty = code_of(invoke(
+                "skills.bind_tool",
+                json!({"handle": catalog, "tool": {"name": "lookup"}, "skill_name": ""}),
+            ));
+            invoke("handle.close", json!({"handle": catalog}))?;
+            json!({
+                "tool_name": bound["name"], "tool_description": bound["description"], "requires_skill": bound["requires_skill"],
+                "catalog_handle_matches": bound["skill_catalog_handle"] == json!(catalog), "empty_skill_name_code": empty,
+            })
+        }
+        "data_policy_engine" => {
+            let policy = handle_of(invoke(
+                "data_policy.create",
+                json!({"rules": [{"agent_pattern": "worker", "source_tool_pattern": "fetch", "target_tool_pattern": "summarize", "mode": "deny"}],
+                    "default_mode": "allow", "mask_secrets": true}),
+            )?);
+            let masker = handle_of(invoke("security.masker.create", json!({}))?);
+            let probe = |answer: Box<dyn Fn(&Value) -> Value + Sync>| EngineProbe {
+                seen: Mutex::new(Vec::new()),
+                answer,
+            };
+            let check = json!({"handle": policy, "agent_name": "worker", "source_tool": "fetch", "target_tool": "summarize", "payload": "hello"});
+            let without = invoke_with_engine("data_policy.engine.check", check.clone(), None)?;
+            let allow = probe(Box::new(|_| json!({"allowed": true})));
+            let with_engine = invoke_with_engine("data_policy.engine.check", check, Some(&allow))?;
+            let plain = invoke_with_engine(
+                "data_policy.engine.sanitize",
+                json!({"handle": policy, "payload": "api_key=sk-abcdef1234567890abcdef"}),
+                None,
+            )?;
+            let rewrite = probe(Box::new(
+                |args| json!({"allowed": true, "sanitized_payload": format!("engine:{}", args["payload"].as_str().unwrap_or_default())}),
+            ));
+            let engined = invoke_with_engine(
+                "data_policy.engine.sanitize",
+                json!({"handle": policy, "payload": "hello", "agent_name": "worker", "source_tool": "db"}),
+                Some(&rewrite),
+            )?;
+            let deny = probe(Box::new(
+                |_| json!({"allowed": false, "reason": "blocked by engine"}),
+            ));
+            let denial = invoke_with_engine(
+                "data_policy.engine.sanitize",
+                json!({"handle": policy, "payload": "hello"}),
+                Some(&deny),
+            )
+            .err();
+            let reference = invoke(
+                "security.masker.register",
+                json!({"handle": masker, "secret": "hunter2-secret"}),
+            )?["reference"]
+                .clone();
+            let unmasked = invoke_with_engine(
+                "data_policy.engine.unmask",
+                json!({"handle": policy, "masker_handle": masker, "value": {"a": reference, "b": [reference]}}),
+                None,
+            )?;
+            let replace = probe(Box::new(
+                |_| json!({"allowed": true, "sanitized_payload": "[engine]"}),
+            ));
+            let unmasked_engine = invoke_with_engine(
+                "data_policy.engine.unmask",
+                json!({"handle": policy, "masker_handle": masker, "value": {"a": reference}}),
+                Some(&replace),
+            )?;
+            for handle in [&masker, &policy] {
+                invoke("handle.close", json!({"handle": handle}))?;
+            }
+            let first = |probe: &EngineProbe| probe.seen.lock().first().cloned();
+            let unmask_payloads = replace
+                .seen
+                .lock()
+                .iter()
+                .map(|args| args["payload"].clone())
+                .collect::<Vec<_>>();
+            json!({
+                "check_without_engine": without["allowed"], "check_with_engine": with_engine["allowed"],
+                "engine_check_request": first(&allow),
+                "sanitized_without_engine": plain["sanitized"], "sanitized_with_engine": engined["sanitized"],
+                "engine_sanitize_request": first(&rewrite),
+                "engine_denial_code": denial.as_ref().and_then(|error| error.code.clone()),
+                "engine_denial_message": denial.map(|error| error.message),
+                "unmasked_without_engine": unmasked["value"], "unmasked_with_engine": unmasked_engine["value"],
+                "unmask_engine_payloads": unmask_payloads,
+            })
+        }
+        "policy_rule_json" => {
+            let permissions = handle_of(invoke(
+                "permissions.create",
+                json!({"default_mode": "deny", "rules": [{"paths": ["/vault/**"], "operations": ["read"], "mode": "allow"}]}),
+            )?);
+            let policy = handle_of(invoke(
+                "data_policy.create",
+                json!({"rules": [
+                    {"agent_pattern": "worker", "source_tool_pattern": "fetch", "target_tool_pattern": "summarize", "mode": "deny"},
+                    {"agent_pattern": "*", "source_tool_pattern": "db", "mode": "allow"}],
+                    "default_mode": "allow", "mask_secrets": true, "custom_patterns": [["SECRET-[0-9]+", "[secret]"]]}),
+            )?);
+            let described = invoke("permissions.describe", json!({"handle": permissions}))?;
+            let policy_described = invoke("data_policy.describe", json!({"handle": policy}))?;
+            let again = handle_of(invoke("permissions.create", described.clone())?);
+            let policy_again = handle_of(invoke("data_policy.create", policy_described.clone())?);
+            let round_trip = invoke("permissions.describe", json!({"handle": again}))? == described;
+            let policy_round_trip =
+                invoke("data_policy.describe", json!({"handle": policy_again}))?
+                    == policy_described;
+            for handle in [&permissions, &policy, &again, &policy_again] {
+                invoke("handle.close", json!({"handle": handle}))?;
+            }
+            json!({
+                "permissions": described, "permissions_round_trip": round_trip,
+                "data_policy": policy_described, "data_policy_round_trip": policy_round_trip,
+            })
+        }
+        other => {
+            return Err(InvokeError::new(format!(
+                "not a restored-surface case kind: {other}"
+            )))
+        }
+    })
+}
+
 #[derive(Debug, Clone)]
 #[allow(dead_code)]
 struct InvokeError {
@@ -140,6 +1551,12 @@ fn invoke(op: &str, payload: Value) -> Result<Value, InvokeError> {
         code: env.get("code").and_then(Value::as_str).map(str::to_string),
         details: env.get("details").cloned(),
     })
+}
+
+fn invoke_failed(op: &str, payload: Value) -> Option<Value> {
+    invoke(op, payload)
+        .err()
+        .map(|error| json!({"error": error.message, "code": error.code}))
 }
 
 fn canonical_json(value: &Value) -> Value {
@@ -199,10 +1616,13 @@ struct AgentCallbackState {
     tool_metadata_max_active: Mutex<usize>,
     tool_metadata_arguments: Mutex<Vec<String>>,
     host_model_requests: Mutex<Vec<Value>>,
+    host_subagent_results: Mutex<Option<Map<String, Value>>>,
+    nested_model: Mutex<Value>,
     stream_summary: Mutex<Vec<Value>>,
     streamed_content: Mutex<Option<String>>,
     stream_metrics: Mutex<Option<Value>>,
     callback_failure: Mutex<Option<String>>,
+    tool_failure_id: Mutex<Option<u64>>,
 }
 
 impl AgentCallbackState {
@@ -216,10 +1636,13 @@ impl AgentCallbackState {
             tool_metadata_max_active: Mutex::new(0),
             tool_metadata_arguments: Mutex::new(Vec::new()),
             host_model_requests: Mutex::new(Vec::new()),
+            host_subagent_results: Mutex::new(None),
+            nested_model: Mutex::new(Value::Null),
             stream_summary: Mutex::new(Vec::new()),
             streamed_content: Mutex::new(None),
             stream_metrics: Mutex::new(None),
             callback_failure: Mutex::new(None),
+            tool_failure_id: Mutex::new(None),
         }
     }
 }
@@ -234,6 +1657,198 @@ fn alloc_cstring(text: &str) -> *const c_char {
     CString::new(text)
         .unwrap_or_else(|_| CString::new("").unwrap())
         .into_raw()
+}
+
+/// A host handler table for `ish_ffi_call_with_handlers`: name and arguments in, a JSON value or failure text out.
+type HostHandlerFn<'a> = dyn Fn(&str, &Value) -> Result<Value, String> + 'a;
+
+unsafe extern "C" fn host_handler_trampoline(
+    name_ptr: *const c_char,
+    args_ptr: *const c_char,
+    result_ptr: *mut *const c_char,
+    user_data: *mut c_void,
+) -> i32 {
+    let handler = &*(user_data as *const &HostHandlerFn);
+    let name = CStr::from_ptr(name_ptr).to_str().unwrap_or_default();
+    let args: Value = serde_json::from_str(CStr::from_ptr(args_ptr).to_str().unwrap_or("null"))
+        .unwrap_or(Value::Null);
+    let (status, text) = match handler(name, &args) {
+        Ok(value) => (0, value.to_string()),
+        Err(error) => (1, error),
+    };
+    *result_ptr = alloc_cstring(&text);
+    status
+}
+
+/// Runs a host-handler operation (mcp.server.handle, mcp.server.serve_stdio, a2a.message.send, acp.serve_rpc)
+/// through the C ABI with the named handlers, as every SDK's typed host method does.
+fn invoke_with_handlers(
+    op: &str,
+    mut payload: Value,
+    names: &[&str],
+    handler: &HostHandlerFn,
+) -> Result<Value, InvokeError> {
+    payload["registered_handlers"] = json!(names);
+    let request = CString::new(json!({"operation": op, "payload": payload}).to_string()).unwrap();
+    let table: &HostHandlerFn = handler;
+    let raw = unsafe {
+        let out = ish_ffi_call_with_handlers(
+            request.as_ptr(),
+            Some(host_handler_trampoline),
+            Some(release_c_string),
+            &table as *const &HostHandlerFn as *mut c_void,
+            std::ptr::null(),
+        );
+        let text = CStr::from_ptr(out).to_string_lossy().into_owned();
+        ish_ffi_free(out);
+        text
+    };
+    let env: Value = serde_json::from_str(&raw)
+        .map_err(|err| InvokeError::new(format!("ISH returned invalid JSON: {err}")))?;
+    if env.get("ok").and_then(Value::as_bool) == Some(true) {
+        return Ok(env.get("data").cloned().unwrap_or(Value::Null));
+    }
+    Err(InvokeError::new(
+        env.get("error")
+            .and_then(Value::as_str)
+            .unwrap_or("ISH operation failed"),
+    ))
+}
+
+/// The bytes every runner serves through the MCP stdio loop (cases.json mcp_acp_a2a_agui_portable_adapters):
+/// CRLF framing, a blank line, a malformed line, a notification and a final line without a newline.
+const PROTOCOL_STDIO_INPUT: &str = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\r\n\n{bad\n{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"dup\",\"arguments\":{}}}";
+
+/// The protocol probes every SDK runs through its McpServer, A2ARouter and ACPServer (Rust host operations).
+fn protocol_host_probes() -> Result<Map<String, Value>, InvokeError> {
+    let mut out = Map::new();
+    let dup_tools = json!([
+        {"name": "dup", "description": "first", "inputSchema": {"type": "object"}},
+        {"name": "dup", "description": "second", "inputSchema": {"type": "object"}},
+    ]);
+    // first registration wins: the host table holds the first handler for tool:dup
+    let tool = |name: &str, _args: &Value| -> Result<Value, String> {
+        match name {
+            "tool:dup" => Ok(json!("first")),
+            other => Err(format!("unexpected handler {other}")),
+        }
+    };
+    let listed = invoke_with_handlers(
+        "mcp.server.handle",
+        json!({"tools": dup_tools, "request": {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}}),
+        &["tool:dup"],
+        &tool,
+    )?;
+    let called = invoke_with_handlers(
+        "mcp.server.handle",
+        json!({"tools": dup_tools, "request": {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "dup", "arguments": {}}}}),
+        &["tool:dup"],
+        &tool,
+    )?;
+    out.insert(
+        "mcp_duplicate_tools".into(),
+        json!({
+            "listed": listed["response"]["result"]["tools"].as_array().unwrap_or(&Vec::new()).iter().map(|t| t["description"].clone()).collect::<Vec<_>>(),
+            "called": called["response"]["result"]["content"][0]["text"],
+        }),
+    );
+    let input = Mutex::new(Some(B64.encode(PROTOCOL_STDIO_INPUT)));
+    let written = Mutex::new(String::new());
+    let stdio = |name: &str, args: &Value| -> Result<Value, String> {
+        match name {
+            "__ish_stdio_read" => Ok(json!(input.lock().take().unwrap_or_default())),
+            "__ish_stdio_write" => {
+                written
+                    .lock()
+                    .push_str(args["data"].as_str().unwrap_or_default());
+                Ok(Value::Null)
+            }
+            other => tool(other, args),
+        }
+    };
+    let served = invoke_with_handlers(
+        "mcp.server.serve_stdio",
+        json!({"tools": dup_tools}),
+        &["tool:dup", "__ish_stdio_read", "__ish_stdio_write"],
+        &stdio,
+    )?;
+    let responses: Vec<Value> = written
+        .lock()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap_or(Value::Null))
+        .collect();
+    out.insert(
+        "mcp_stdio".into(),
+        json!({"handled": served["messages"], "responses": responses}),
+    );
+
+    let a2a = invoke("a2a.create", json!({}))?["handle"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    invoke(
+        "a2a.endpoint.register",
+        json!({"handle": a2a, "name": "worker"}),
+    )?;
+    let message = invoke(
+        "a2a.message.create",
+        json!({"handle": a2a, "sender": "client", "recipient": "worker", "action": "delegate", "payload": {"task": "review"}}),
+    )?["message"]
+        .clone();
+    let endpoint = |name: &str, args: &Value| -> Result<Value, String> {
+        match name {
+            "worker" => Ok(json!(format!(
+                "received: {}",
+                args["payload"]["task"].as_str().unwrap_or_default()
+            ))),
+            other => Err(format!("unexpected endpoint {other}")),
+        }
+    };
+    let sent = invoke_with_handlers(
+        "a2a.message.send",
+        json!({"handle": a2a, "message": message}),
+        &["worker"],
+        &endpoint,
+    )?;
+    out.insert("a2a_send_response".into(), sent);
+    invoke("handle.close", json!({"handle": a2a}))?;
+
+    let acp = invoke("acp.create", json!({}))?["handle"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    let runner = |name: &str, args: &Value| -> Result<Value, String> {
+        match name {
+            "agent_prompt" => Ok(json!(format!(
+                "handled: {}",
+                args["prompt"].as_str().unwrap_or_default()
+            ))),
+            other => Err(format!("unexpected handler {other}")),
+        }
+    };
+    let created = invoke_with_handlers(
+        "acp.serve_rpc",
+        json!({"handle": acp, "request": "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"session/create\"}"}),
+        &["agent_prompt"],
+        &runner,
+    )?;
+    let session_id = created["response"]["result"]["sessionId"].clone();
+    let prompted = invoke_with_handlers(
+        "acp.serve_rpc",
+        json!({"handle": acp, "request": json!({"jsonrpc": "2.0", "id": 5, "method": "session/prompt", "params": {"sessionId": session_id, "prompt": "check build"}}).to_string()}),
+        &["agent_prompt"],
+        &runner,
+    )?;
+    let result = prompted["response"]["result"]
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+    out.insert(
+        "acp_turn_result".into(),
+        json!({"keys": result.keys().collect::<BTreeSet<_>>(), "session_id_echoed": result.get("sessionId") == Some(&session_id)}),
+    );
+    invoke("handle.close", json!({"handle": acp}))?;
+    Ok(out)
 }
 
 unsafe extern "C" fn on_stream_event(event_ptr: *const c_char, user_data: *mut c_void) {
@@ -409,6 +2024,58 @@ unsafe extern "C" fn on_model_call(
     0
 }
 
+/// Rust-owned host-subagent dispatch: Rust has already normalised the arguments, routed by name,
+/// and guarded delegation; the host only runs the child it declared.
+fn host_subagent_invocation(state: &AgentCallbackState, args: &Value) -> Result<String, String> {
+    let mut guard = state.host_subagent_results.lock();
+    let results = guard.get_or_insert_with(Map::new);
+    match state.kind.as_str() {
+        "host_subagent_normalized_arguments" => {
+            let prompt = args["prompt"].as_str().unwrap_or_default().to_string();
+            state.tool_arguments.lock().push(Value::String(prompt));
+            results.insert("subagent_name".into(), args["subagent_name"].clone());
+            results.insert("prompt".into(), args["prompt"].clone());
+            results.insert("context".into(), args["context"].clone());
+            results.insert(
+                "delegation_depth".into(),
+                args["delegation"]["depth"].clone(),
+            );
+            results.insert(
+                "delegation_chain".into(),
+                args["delegation"]["chain"].clone(),
+            );
+            Ok("host-child-result".to_string())
+        }
+        "host_subagent_unknown_name" => {
+            let count = results["host_invocations"].as_i64().unwrap_or(0) + 1;
+            results.insert("host_invocations".into(), json!(count));
+            Ok("host-child-result".to_string())
+        }
+        "host_subagent_nested_depth" => {
+            let count = results["outer_invocations"].as_i64().unwrap_or(0) + 1;
+            results.insert("outer_invocations".into(), json!(count));
+            let nested = json!({
+                "agent_name": "reviewer",
+                "model": state.nested_model.lock().clone(),
+                "system_prompt": "Follow the user instruction exactly.",
+                "user_prompt": "nested",
+                "delegation": args["delegation"].clone(),
+            });
+            let mut nested_state = AgentCallbackState::new("nested".to_string(), Map::new());
+            if let Err(error) =
+                call_agent_ffi(&nested, false, false, false, false, &mut nested_state)
+            {
+                results.insert("nested_error".into(), json!(error.message));
+                results.insert("nested_error_code".into(), json!(error.code));
+            }
+            Ok("nested run refused".to_string())
+        }
+        other => Err(format!(
+            "unexpected host subagent invocation for kind {other}"
+        )),
+    }
+}
+
 unsafe extern "C" fn on_tool_call(
     name_ptr: *const c_char,
     args_ptr: *const c_char,
@@ -427,6 +2094,7 @@ unsafe extern "C" fn on_tool_call(
     };
     let args: Value = serde_json::from_str(args_raw).unwrap_or(Value::Null);
     let out: Result<String, String> = match name {
+        "__ish_host_subagent" => host_subagent_invocation(state, &args),
         "review_document" => {
             let cid = args["case_id"].as_str().unwrap_or_default().to_string();
             state.tool_arguments.lock().push(Value::String(cid));
@@ -488,6 +2156,12 @@ unsafe extern "C" fn on_tool_call(
                 .lock()
                 .push(Value::String(pair.clone()));
             Ok(format!("pair:{pair}"))
+        }
+        "failing_lookup" => {
+            let value = args["value"].as_str().unwrap_or_default().to_string();
+            state.tool_arguments.lock().push(Value::String(value));
+            *state.tool_failure_id.lock() = Some(ish_core::ffi::ish_ffi_callback_failure_id());
+            Err(r#"{"type":"ValueError","message":"conformance tool failure"}"#.to_string())
         }
         "batch_lookup" => {
             let items = args["items"].as_str().unwrap_or_default().to_string();
@@ -676,6 +2350,7 @@ fn copy_agent_fields(test_case: &Value, req: &mut Map<String, Value>) {
         "timeout",
         "context_window_tokens",
         "max_unfolded_calls",
+        "tool_errors",
         "max_depth",
         "pass_by_reference",
         "auto_virtualize",
@@ -826,6 +2501,132 @@ fn build_subagents_json(test_case: &Value, mock_url: &str) -> Vec<Value> {
     Vec::new()
 }
 
+/// Resolves operation_sequence placeholders: "$ref:key.path" is an earlier step's answer,
+/// "$case:field/suffix" a case field and "$env:NAME/suffix" an environment variable.
+fn sequence_ref(value: &Value, results: &Map<String, Value>, test_case: &Value) -> Value {
+    match value {
+        Value::String(text) if text.starts_with("$ref:") => {
+            let mut parts = text[5..].split('.');
+            let mut found = results
+                .get(parts.next().unwrap_or_default())
+                .cloned()
+                .unwrap_or(Value::Null);
+            for part in parts {
+                found = match &found {
+                    Value::Array(items) => part
+                        .parse::<usize>()
+                        .ok()
+                        .and_then(|index| items.get(index).cloned())
+                        .unwrap_or(Value::Null),
+                    other => other.get(part).cloned().unwrap_or(Value::Null),
+                };
+            }
+            found
+        }
+        Value::String(text) if text.starts_with("$case:") || text.starts_with("$env:") => {
+            let rest = &text[text.find(':').unwrap_or(0) + 1..];
+            let (name, suffix) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+            let base = if text.starts_with("$case:") {
+                test_case[name].as_str().unwrap_or_default().to_string()
+            } else {
+                env_str(name)
+            };
+            Value::String(format!("{base}{suffix}"))
+        }
+        Value::Array(items) => Value::Array(
+            items
+                .iter()
+                .map(|item| sequence_ref(item, results, test_case))
+                .collect(),
+        ),
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .map(|(name, item)| (name.clone(), sequence_ref(item, results, test_case)))
+                .collect(),
+        ),
+        other => other.clone(),
+    }
+}
+
+fn sequence_field(value: &Value, path: &str) -> Value {
+    let mut found = value.clone();
+    for part in path.split('.') {
+        found = match &found {
+            Value::Array(items) => part
+                .parse::<usize>()
+                .ok()
+                .and_then(|index| items.get(index).cloned())
+                .unwrap_or(Value::Null),
+            Value::Object(map) => map.get(part).cloned().unwrap_or(Value::Null),
+            _ => return Value::Null,
+        };
+    }
+    found
+}
+
+/// Calls each operation_sequence step through the ABI and records its answer. `expect_error`
+/// true records the error message; a string records `error_contains` when the message contains
+/// it. `fields` records only those dotted paths; `record: false` keeps a step for later `$ref`s.
+fn run_operation_sequence(test_case: &Value) -> Result<Value, InvokeError> {
+    let Some(steps) = test_case
+        .get("operation_sequence")
+        .and_then(Value::as_array)
+    else {
+        return Ok(Value::Null);
+    };
+    let mut results = Map::new();
+    let mut recorded = Map::new();
+    for step in steps {
+        let key = step["key"].as_str().unwrap_or_default().to_string();
+        let operation = step["operation"].as_str().unwrap_or_default();
+        let payload = sequence_ref(
+            step.get("payload").unwrap_or(&json!({})),
+            &results,
+            test_case,
+        );
+        let expect = step
+            .get("expect_error")
+            .filter(|value| !value.is_null() && value.as_bool() != Some(false));
+        let value = match (invoke(operation, payload), expect) {
+            (Ok(value), None) => value,
+            (Ok(_), Some(_)) => {
+                return Err(InvokeError::new(format!(
+                    "{key}: {operation} succeeded but an error was expected"
+                )))
+            }
+            (Err(error), None) => return Err(error),
+            (Err(error), Some(expected)) => {
+                let mut shown = match expected.as_str() {
+                    Some(text) if error.message.contains(text) => json!({"error_contains": text}),
+                    _ => json!({"error": error.message}),
+                };
+                shown["code"] = json!(error.code);
+                shown["error_type"] = json!(uerrors::error_type(error.code.as_deref()));
+                shown
+            }
+        };
+        if step.get("record").and_then(Value::as_bool) != Some(false) {
+            let fields = step
+                .get("fields")
+                .and_then(Value::as_array)
+                .filter(|_| expect.is_none());
+            let shown = match fields {
+                Some(fields) => Value::Object(
+                    fields
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(|name| (name.to_string(), sequence_field(&value, name)))
+                        .collect(),
+                ),
+                None => value.clone(),
+            };
+            recorded.insert(key.clone(), shown);
+        }
+        results.insert(key, value);
+    }
+    Ok(Value::Object(recorded))
+}
+
 fn run_case() -> Result<Value, InvokeError> {
     let case_json = std::env::var("ISH_CONFORMANCE_CASE_FILE")
         .map(|path| fs::read_to_string(path).expect("failed to read conformance case file"))
@@ -872,6 +2673,61 @@ fn run_case() -> Result<Value, InvokeError> {
         }));
     }
 
+    if kind == "http_server_socket" {
+        let results = http_server_socket_results(&test_case)?;
+        return Ok(json!({
+            "content": Value::Null,
+            "stream_summary": Value::Null,
+            "error": false,
+            "events": [],
+            "tool_arguments": [],
+            "tool_calls": 0,
+            "http_socket_results": results,
+            "abi": invoke("abi.schema", json!({}))?,
+        }));
+    }
+
+    if kind == "http_server_host_decisions" {
+        // Rust owns the HTTP server decisions hosts used to make: bind defaults and the stable
+        // error codes. The socket facts are the http_server_socket case.
+        let bind = invoke(
+            "server.validate_bind",
+            json!({"host": "0.0.0.0", "has_auth_token": true, "port": 0, "max_body_bytes": 0,
+                "webhook_url": "", "public_base_url": "", "handler_timeout_ms": 1500}),
+        )?;
+        let bind_defaults = invoke("server.validate_bind", json!({}))?;
+        let negative_timeout =
+            invoke_failed("server.validate_bind", json!({"handler_timeout_ms": -1}));
+        let missing_tool = invoke_failed(
+            "agent.run",
+            json!({"user_prompt": "x", "tools": [{"name": "lookup"}], "registered_tools": []}),
+        );
+        let mcp_info = invoke(
+            "mcp.server.handle",
+            json!({"request": {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": {"protocolVersion": "2024-11-05"}},
+                "server_name": "", "server_version": ""}),
+        )?;
+        let results = json!({
+            "bind_resolved": bind,
+            "bind_defaults": bind_defaults,
+            "bind_negative_handler_timeout_rejected": negative_timeout.is_some(),
+            "missing_tool_code": missing_tool,
+            "mcp_default_identity": mcp_info["response"]["result"]["serverInfo"]["name"],
+        });
+        let abi = invoke("abi.schema", json!({}))?;
+        return Ok(json!({
+            "content": Value::Null,
+            "stream_summary": Value::Null,
+            "error": false,
+            "events": [],
+            "tool_arguments": [],
+            "tool_calls": 0,
+            "http_server_policy_results": results,
+            "abi": abi,
+        }));
+    }
+
     // Build history
     let mut history: Option<Vec<Value>> = if matches!(
         kind.as_str(),
@@ -911,6 +2767,16 @@ fn run_case() -> Result<Value, InvokeError> {
     let is_host_model = kind == "host_model_callback";
     let model_value = if is_host_model {
         json!({"temperature": 0.25})
+    } else if kind == "model_providers_facade" {
+        // The run's model is what the ModelProviders facade builds: model.config's `config`, unchanged.
+        invoke(
+            "model.config",
+            json!({
+                "provider": "openai_chat", "model": "gpt-4.1", "base_url": mock_url,
+                "api_key": "conformance-test-key", "temperature": test_case["temperature"],
+            }),
+        )?["config"]
+            .clone()
     } else if let Some(providers) = test_case.get("providers").and_then(Value::as_array) {
         let mapped: Vec<Value> = providers
             .iter()
@@ -1362,6 +3228,17 @@ fn run_case() -> Result<Value, InvokeError> {
             "unfold_strategy": "invalid",
         }));
     }
+    if kind == "tool_errors" {
+        configured_tools.push(json!({
+            "name": "failing_lookup",
+            "description": "Look up a record; this one always fails.",
+            "parameters": {
+                "type": "object",
+                "properties": {"value": {"type": "string"}},
+                "required": ["value"],
+            },
+        }));
+    }
     if matches!(
         kind.as_str(),
         "tool_array_fanout" | "tool_array_fanout_limit"
@@ -1431,7 +3308,7 @@ fn run_case() -> Result<Value, InvokeError> {
         configured_tools.extend(t);
     }
     if let Some(plan_h) = &planning_handle {
-        let t = invoke("plan.markdown", json!({"handle": plan_h}))?["tools"]
+        let t = invoke("plan.agent_tools", json!({"handle": plan_h}))?["tools"]
             .as_array()
             .cloned()
             .unwrap_or_default();
@@ -1645,6 +3522,34 @@ fn run_case() -> Result<Value, InvokeError> {
         );
     }
     copy_agent_fields(&test_case, &mut agent_req);
+    if matches!(
+        kind.as_str(),
+        "host_subagent_normalized_arguments"
+            | "host_subagent_unknown_name"
+            | "host_subagent_nested_depth"
+    ) {
+        agent_req.insert(
+            "host_subagents".to_string(),
+            json!([{
+                "name": "reviewer",
+                "description": "Review source evidence",
+                "return_direct": kind == "host_subagent_normalized_arguments",
+            }]),
+        );
+        agent_req.insert("registered_tools".to_string(), json!([]));
+    }
+    if kind == "host_tool_unregistered" {
+        // A descriptor with neither an operation nor a host function: Rust rejects it before any model call.
+        agent_req.insert(
+            "tools".to_string(),
+            json!([{
+                "name": "lookup",
+                "description": "Look up a record.",
+                "parameters": {"type": "object", "properties": {}},
+            }]),
+        );
+        agent_req.insert("registered_tools".to_string(), json!([]));
+    }
 
     let has_policy = kind == "literal_argument_sanitization";
     let has_lifecycle = matches!(
@@ -1653,10 +3558,24 @@ fn run_case() -> Result<Value, InvokeError> {
     );
 
     let mut state = AgentCallbackState::new(kind.clone(), tool_flags);
+    *state.nested_model.lock() = agent_req.get("model").cloned().unwrap_or(Value::Null);
+    if kind == "host_subagent_unknown_name" {
+        let mut initial = Map::new();
+        initial.insert("host_invocations".into(), json!(0));
+        *state.host_subagent_results.lock() = Some(initial);
+    }
+    if kind == "host_subagent_nested_depth" {
+        let mut initial = Map::new();
+        initial.insert("outer_invocations".into(), json!(0));
+        *state.host_subagent_results.lock() = Some(initial);
+    }
 
     let mut result: Option<Value> = None;
     let mut failed = false;
     let mut error_message: Option<String> = None;
+    let mut raised_error = false;
+    let mut raised_callback_id: Option<u64> = None;
+    let mut raised_code: Option<String> = None;
     let mut stream_summary: Option<Vec<Value>> = None;
     let mut streamed_content: Option<String> = None;
     let mut stream_metrics: Option<Value> = None;
@@ -2380,6 +4299,13 @@ fn run_case() -> Result<Value, InvokeError> {
             }
             Err(err) => {
                 failed = true;
+                raised_callback_id = err
+                    .details
+                    .as_ref()
+                    .and_then(|details| details.get("callback_id"))
+                    .and_then(Value::as_u64);
+                raised_error = true;
+                raised_code = err.code.clone();
                 error_message = Some(err.message);
             }
         }
@@ -3342,6 +5268,9 @@ fn run_case() -> Result<Value, InvokeError> {
                 "closed_operation_rejected": ht_closed_rej,
             },
         });
+        if let Value::Object(results) = &mut protocol_results {
+            results.extend(protocol_host_probes()?);
+        }
     }
 
     let mut protocol_event_probes = Value::Null;
@@ -5094,6 +7023,39 @@ fn run_case() -> Result<Value, InvokeError> {
     }
 
     let mut workflow_results = Value::Null;
+    if matches!(
+        kind.as_str(),
+        "persistence_diagnostics" | "approval_resume_session" | "durable_workflow_methods"
+    ) {
+        workflow_results = facade_method_results(&kind)?;
+    }
+    if kind.starts_with("facade_surface_") {
+        workflow_results = facade_surface_results(&kind)?;
+    }
+    if matches!(
+        kind.as_str(),
+        "persistence_write_diagnostics"
+            | "snapshot_payload_validation"
+            | "persistence_db_path"
+            | "tool_openai_tool"
+            | "mailbox_stats_fields"
+            | "approval_resume_session_settle"
+            | "skills_bind_tool"
+            | "data_policy_engine"
+            | "policy_rule_json"
+    ) {
+        workflow_results = restored_surface_results(&kind)?;
+    }
+    if matches!(
+        kind.as_str(),
+        "metrics_interceptor_facade"
+            | "otel_interceptor_facade"
+            | "mcp_client_facade"
+            | "mcp_tool_set_facade"
+            | "model_providers_facade"
+    ) {
+        workflow_results = observability_mcp_facade_results(&test_case)?;
+    }
     if kind == "approval_resume_rust_helpers" {
         let store_handle = invoke("persistence.create", json!({}))?["handle"]
             .as_str()
@@ -6325,6 +8287,49 @@ fn run_case() -> Result<Value, InvokeError> {
     } else {
         Value::Null
     };
+    // The Rust host's "original error" is the failure it named: the run's error carries its callback id.
+    let tool_error_results = if kind == "tool_errors" {
+        uerrors::tool_error_results(
+            raised_error,
+            *state.tool_failure_id.lock(),
+            raised_callback_id,
+            raised_code.as_deref(),
+        )
+    } else {
+        Value::Null
+    };
+    let u_error_results = match kind.as_str() {
+        "host_tool_approval" => uerrors::host_tool_approval(),
+        "stream_pull" => uerrors::stream_pull(),
+        "cancel_code" => uerrors::cancel_code(),
+        "workflow_pending_raise" => uerrors::workflow_pending_raise(),
+        "event_bus_wait" => uerrors::event_bus_wait(),
+        "json_numbers" => uerrors::json_numbers(),
+        _ => Value::Null,
+    };
+    // The leftover agent surface: one result object per case kind, the same in every runner.
+    let leftover_results = match kind.as_str() {
+        "agent_workflows" => leftovers::agent_workflows(),
+        "agent_resume_claim" => leftovers::agent_resume_claim(),
+        "agent_stream_policy" => leftovers::agent_stream_policy(),
+        "agent_sse" => leftovers::agent_sse(),
+        "agent_sse_forms" => leftovers::agent_sse_forms(),
+        "agent_history" => leftovers::agent_history(),
+        "agent_call_forms" => leftovers::agent_call_forms(),
+        "agent_registration_forms" => leftovers::agent_registration_forms(),
+        "agent_stream_forms" => leftovers::agent_stream_forms(),
+        "agent_policy_forms" => leftovers::agent_policy_forms(),
+        "host_handler_forms" => leftovers::host_handler_forms(),
+        "blocking_call_in_async_context" => leftovers::blocking_call_in_async_context(),
+        _ => Value::Null,
+    };
+    let leftover_result = |name: &str| {
+        if kind == name {
+            leftover_results.clone()
+        } else {
+            Value::Null
+        }
+    };
 
     let metric_src = stream_metrics.as_ref().or(result.as_ref());
     let prompt_tokens = metric_src
@@ -6343,10 +8348,16 @@ fn run_case() -> Result<Value, InvokeError> {
         .and_then(|m| m.get("total_cost_usd"))
         .cloned()
         .unwrap_or(json!(0));
+    let trace_id = result
+        .as_ref()
+        .and_then(|m| m.get("trace_id"))
+        .cloned()
+        .unwrap_or(Value::Null);
     let verification = metric_src
         .and_then(|m| m.get("verification"))
         .cloned()
         .unwrap_or(Value::Null);
+    let operation_sequence_results = run_operation_sequence(&test_case)?;
     let abi = invoke("abi.schema", json!({}))?;
     let events_out: Vec<Value> = state
         .events
@@ -6361,6 +8372,7 @@ fn run_case() -> Result<Value, InvokeError> {
 
     Ok(json!({
         "content": final_content,
+        "trace_id": trace_id,
         "stream_summary": stream_summary,
         "error": failed,
         "error_message": error_message,
@@ -6372,6 +8384,25 @@ fn run_case() -> Result<Value, InvokeError> {
         "storage_connector_results": storage_connector_results,
         "checkpoint_results": checkpoint_results,
         "tool_metadata_results": tool_metadata_results,
+        "tool_error_results": tool_error_results,
+        "host_tool_approval_results": if kind == "host_tool_approval" { u_error_results.clone() } else { Value::Null },
+        "stream_pull_results": if kind == "stream_pull" { u_error_results.clone() } else { Value::Null },
+        "cancel_code_results": if kind == "cancel_code" { u_error_results.clone() } else { Value::Null },
+        "workflow_pending_raise_results": if kind == "workflow_pending_raise" { u_error_results.clone() } else { Value::Null },
+        "event_bus_wait_results": if kind == "event_bus_wait" { u_error_results.clone() } else { Value::Null },
+        "json_numbers_results": if kind == "json_numbers" { u_error_results.clone() } else { Value::Null },
+        "agent_workflows_results": leftover_result("agent_workflows"),
+        "agent_resume_claim_results": leftover_result("agent_resume_claim"),
+        "agent_stream_policy_results": leftover_result("agent_stream_policy"),
+        "agent_sse_results": leftover_result("agent_sse"),
+        "agent_sse_forms_results": leftover_result("agent_sse_forms"),
+        "agent_history_results": leftover_result("agent_history"),
+        "agent_call_forms_results": leftover_result("agent_call_forms"),
+        "agent_registration_forms_results": leftover_result("agent_registration_forms"),
+        "agent_stream_forms_results": leftover_result("agent_stream_forms"),
+        "agent_policy_forms_results": leftover_result("agent_policy_forms"),
+        "host_handler_forms_results": leftover_result("host_handler_forms"),
+        "blocking_call_in_async_context_results": leftover_result("blocking_call_in_async_context"),
         "prompt_tokens": prompt_tokens,
         "completion_tokens": completion_tokens,
         "total_tokens": total_tokens,
@@ -6398,6 +8429,7 @@ fn run_case() -> Result<Value, InvokeError> {
         "prompt_results": prompt_results,
         "data_plane_results": data_plane_results,
         "portable_helper_results": portable_helper_results,
+        "operation_sequence_results": operation_sequence_results,
         "abi_validation_probe_results": abi_validation_probe_results,
         "security_results": security_results,
         "plan_results": plan_results,
@@ -6410,6 +8442,7 @@ fn run_case() -> Result<Value, InvokeError> {
         "persistence_limit_results": persistence_limit_results,
         "http_server_policy_results": http_server_policy_results,
         "host_model_results": host_model_results,
+        "host_subagent_results": state.host_subagent_results.lock().clone().map(Value::Object),
         "model_config_errors": model_config_errors,
         "verification": verification,
         "abi": abi,
@@ -6425,4 +8458,179 @@ fn main() {
             std::process::exit(1);
         }
     }
+}
+
+// ---- http_server_socket: the Rust agent HTTP server over a real socket (ish_ffi_http_server_open) ----
+
+/// The adapter of the socket case: run echoes the prompt ("approve" asks for approval without a
+/// snapshot, "fail" fails, "slow" waits for its cancellation), and the stream producer yields one
+/// item then fails. Every `__ish_cancel` request id is recorded.
+struct SocketHost {
+    cancelled: parking_lot::Mutex<BTreeSet<String>>,
+    pulls: parking_lot::Mutex<HashMap<String, u32>>,
+}
+
+fn socket_host() -> &'static SocketHost {
+    static HOST: std::sync::OnceLock<SocketHost> = std::sync::OnceLock::new();
+    HOST.get_or_init(|| SocketHost {
+        cancelled: Default::default(),
+        pulls: Default::default(),
+    })
+}
+
+fn socket_handler(name: &str, args: &Value) -> Result<Value, String> {
+    let host = socket_host();
+    let id = args["request_id"].as_str().unwrap_or_default().to_string();
+    match name {
+        "__ish_cancel" => {
+            host.cancelled.lock().insert(id);
+            Ok(Value::Null)
+        }
+        "run" => match args["prompt"].as_str().unwrap_or_default() {
+            "approve" => Ok(
+                json!({"approval_required": {"reason": "needs review", "action": {"tool": "t"}}}),
+            ),
+            "fail" => Err("run failed".into()),
+            "slow" => {
+                let deadline = Instant::now() + Duration::from_secs(10);
+                while Instant::now() < deadline && !host.cancelled.lock().contains(&id) {
+                    thread::sleep(Duration::from_millis(5));
+                }
+                Err("cancelled".into())
+            }
+            prompt => Ok(json!({"echo": prompt})),
+        },
+        "stream" => {
+            host.pulls.lock().insert(id, 0);
+            Ok(Value::Null)
+        }
+        "stream_next" => {
+            let mut pulls = host.pulls.lock();
+            let count = pulls.entry(id).or_insert(0);
+            *count += 1;
+            if *count == 1 {
+                Ok(json!({"events": [{"n": 1}], "done": false}))
+            } else {
+                Err("producer failed".into())
+            }
+        }
+        "stream_close" => {
+            host.pulls.lock().remove(&id);
+            Ok(Value::Null)
+        }
+        other => Err(format!("unexpected handler {other}")),
+    }
+}
+
+unsafe extern "C" fn socket_tool_call(
+    name: *const c_char,
+    args: *const c_char,
+    result: *mut *const c_char,
+    _user: *mut c_void,
+) -> i32 {
+    let name = CStr::from_ptr(name).to_string_lossy().into_owned();
+    let args: Value =
+        serde_json::from_str(&CStr::from_ptr(args).to_string_lossy()).unwrap_or(Value::Null);
+    let (status, text) = match socket_handler(&name, &args) {
+        Ok(value) => (0, value.to_string()),
+        Err(error) => (1, error),
+    };
+    *result = CString::new(text).unwrap_or_default().into_raw();
+    status
+}
+
+unsafe extern "C" fn socket_release(value: *const c_char, _user: *mut c_void) {
+    if !value.is_null() {
+        drop(CString::from_raw(value as *mut c_char));
+    }
+}
+
+unsafe extern "C" fn socket_closed(_user: *mut c_void) {}
+
+fn open_socket_server(options: Value) -> Result<Value, InvokeError> {
+    let options = CString::new(options.to_string()).unwrap();
+    let raw = unsafe {
+        ish_core::ffi::ish_ffi_http_server_open(
+            options.as_ptr(),
+            Some(socket_tool_call),
+            Some(socket_release),
+            Some(socket_closed),
+            std::ptr::null_mut(),
+        )
+    };
+    let text = unsafe { CStr::from_ptr(raw) }
+        .to_string_lossy()
+        .into_owned();
+    unsafe { ish_ffi_free(raw) };
+    let env: Value = serde_json::from_str(&text).map_err(|e| InvokeError::new(e.to_string()))?;
+    if env["ok"] == true {
+        Ok(env["data"].clone())
+    } else {
+        Err(InvokeError::new(
+            env["error"].as_str().unwrap_or("open failed"),
+        ))
+    }
+}
+
+/// The case's raw requests are strings of code points below 256, one byte each.
+fn latin1(text: &str) -> Vec<u8> {
+    text.chars().map(|c| c as u32 as u8).collect()
+}
+
+/// Send raw bytes and read until the server closes the connection (5 s at most).
+fn socket_exchange(port: u64, raw: &[u8]) -> String {
+    use std::io::{Read, Write};
+    let mut socket = std::net::TcpStream::connect(("127.0.0.1", port as u16)).unwrap();
+    socket
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    socket.write_all(raw).unwrap();
+    let mut out = Vec::new();
+    let _ = socket.read_to_end(&mut out);
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn http_server_socket_results(case: &Value) -> Result<Value, InvokeError> {
+    let spec = &case["socket"];
+    let defaults = open_socket_server(json!({"handlers": ["run"]}))?;
+    invoke("http_server.stop", json!({"handle": defaults["handle"]}))?;
+    let server =
+        open_socket_server(json!({"handlers": ["run", "stream"], "options": spec["options"]}))?;
+    let handle = server["handle"].clone();
+    let before = invoke("http_server.address", json!({"handle": handle}))?;
+    let started = invoke("http_server.start", json!({"handle": handle}))?;
+    let port = started["port"].as_u64().unwrap_or_default();
+    let mut exchanges = Map::new();
+    for (name, raw) in spec["requests"].as_object().into_iter().flatten() {
+        let raw = latin1(raw.as_str().unwrap_or_default());
+        exchanges.insert(name.clone(), json!(socket_exchange(port, &raw)));
+    }
+    // A client that leaves: its running handler is cancelled (__ish_cancel with its request id).
+    let before_cancel = socket_host().cancelled.lock().len();
+    {
+        use std::io::Write;
+        let raw = latin1(spec["disconnect"].as_str().unwrap_or_default());
+        let mut socket = std::net::TcpStream::connect(("127.0.0.1", port as u16)).unwrap();
+        socket.write_all(&raw).unwrap();
+        thread::sleep(Duration::from_millis(200));
+    }
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while socket_host().cancelled.lock().len() == before_cancel && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(10));
+    }
+    let disconnect_cancelled = socket_host().cancelled.lock().len() > before_cancel;
+    let stopped = invoke("http_server.stop", json!({"handle": handle}))?;
+    let stopped_again = invoke("http_server.stop", json!({"handle": handle}))?;
+    Ok(json!({
+        "default_host": defaults["host"],
+        "default_port": defaults["port"],
+        "default_max_body_bytes": defaults["max_body_bytes"],
+        "listening_before_start": before["listening"],
+        "started_host": started["host"],
+        "started_listening": started["listening"],
+        "exchanges": exchanges,
+        "client_disconnect_cancelled": disconnect_cancelled,
+        "stopped": stopped["stopped"],
+        "stopped_again": stopped_again["stopped"],
+    }))
 }

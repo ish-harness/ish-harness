@@ -1,9 +1,9 @@
 import asyncio
 
 import pytest
+from ish.errors import HostCallbackFailedError, IshError
 from ish import (
-    step,
-    SQLiteLogger,
+    PersistenceStore,
     DurableWorkflow,
 )
 
@@ -88,34 +88,31 @@ def test_native_workflow_runs_sync_python_steps_and_compares_json_inputs():
         _ish_core.workflow_step_input_matches_py('{"args":[1]}', '{"args":[2]}')
         is False
     )
-    with pytest.raises(ValueError, match="invalid stored workflow input"):
+    with pytest.raises(IshError, match="invalid stored workflow input: key must be a string at line 1 column 2"):
         _ish_core.workflow_step_input_matches_py("{invalid", "{}")
 
 
 
 
 @pytest.mark.asyncio
-async def test_list_workflow_sequence_is_rust_driven_and_keeps_async_loop_retries_and_replay(tmp_path):
-    logger = SQLiteLogger(db_path=str(tmp_path / "sequence.db"))
+async def test_graph_workflow_is_rust_driven_and_keeps_async_loop_retries_and_replay(tmp_path):
+    store = PersistenceStore(path=str(tmp_path / "sequence.db"))
     caller_loop = asyncio.get_running_loop()
     lock = asyncio.Lock()
     calls = {"first": 0, "second": 0, "retry": 0}
 
-    @step(name="repeat")
     async def first(state):
         assert asyncio.get_running_loop() is caller_loop
         async with lock:
             calls["first"] += 1
         return {**state, "value": state["value"] + 1}
 
-    @step(name="repeat")
     async def second(state):
         assert asyncio.get_running_loop() is caller_loop
         async with lock:
             calls["second"] += 1
         return {**state, "value": state["value"] + 1}
 
-    @step(name="retry", retries=1, backoff_seconds=0)
     async def retry_once(state):
         assert asyncio.get_running_loop() is caller_loop
         async with lock:
@@ -124,87 +121,58 @@ async def test_list_workflow_sequence_is_rust_driven_and_keeps_async_loop_retrie
                 raise RuntimeError("retry this callback")
         return {**state, "value": state["value"] + 1}
 
-    workflow = DurableWorkflow([first, second, retry_once], persistence=logger)
-    try:
-        result = await workflow.run({"value": 0}, workflow_id="list-sequence")
-        assert result == {"value": 3}
-        assert calls == {"first": 1, "second": 1, "retry": 2}
+    def graph():
+        workflow = DurableWorkflow.with_persistence_store(store, "graph-sequence").entry("first")
+        workflow.add_step("first", first).add_step("second", second)
+        return workflow.add_edge("first", "second").add_edge("second", "END")
 
-        replay = await workflow.run({"value": 0}, workflow_id="list-sequence")
-        assert replay == result
-        assert calls == {"first": 1, "second": 1, "retry": 2}
-        rows = await logger.get_workflow_steps("list-sequence")
+    try:
+        result = await graph().run_async({"value": 0})
+        assert result["state"] == {"value": 2}
+        replay = await graph().run_async({"value": 0})
+        assert replay["state"] == result["state"]
+        assert calls == {"first": 1, "second": 1, "retry": 0}
+        rows = store.get_workflow_steps(workflow_id="graph-sequence")["steps"]
         # Rust stores explicit memoized-replay markers so operators can see
         # that each completed step was reused without invoking its callback.
-        original_steps = [
-            row for row in rows
-            if not row["snapshot_id"].startswith("memoized_replay_hit_")
-        ]
-        replay_steps = [
-            row for row in rows
-            if row["snapshot_id"].startswith("memoized_replay_hit_")
-        ]
-        assert [row["step_name"] for row in original_steps] == ["repeat", "repeat", "retry"]
-        assert [row["step_name"] for row in replay_steps] == ["repeat", "repeat", "retry"]
+        original_steps = [row for row in rows if not row["snapshot_id"].startswith("memoized_replay_hit_")]
+        replay_steps = [row for row in rows if row["snapshot_id"].startswith("memoized_replay_hit_")]
+        assert [row["step_name"] for row in original_steps] == ["first", "second"]
+        assert [row["step_name"] for row in replay_steps] == ["first", "second"]
+
+        # Rust's retry policy re-runs a failed host step on the caller loop; a completed step replays.
+        retry = DurableWorkflow.with_persistence_store(store, "graph-sequence")
+        done = await retry.run_host_step_async("retry", "retry-1", retry_once, input={"value": 2}, retries=1, backoff_seconds=0)
+        assert done["output"] == {"value": 3}
+        again = await retry.run_host_step_async("retry", "retry-1", retry_once, input={"value": 2}, retries=1, backoff_seconds=0)
+        assert again["output"] == {"value": 3}
+        assert calls["retry"] == 2
     finally:
-        await logger.close()
+        store.close()
 
 
 
 
 @pytest.mark.asyncio
-async def test_list_workflow_sequence_reraises_original_python_callback_error(tmp_path):
-    logger = SQLiteLogger(db_path=str(tmp_path / "sequence_error.db"))
+async def test_graph_workflow_reports_original_python_callback_error_as_cause(tmp_path):
+    store = PersistenceStore(path=str(tmp_path / "sequence_error.db"))
 
     class StepFailure(LookupError):
         pass
 
-    @step(name="broken")
+    original = StepFailure("original callback exception")
+
     async def broken(_state):
-        raise StepFailure("original callback exception")
+        raise original
 
-    workflow = DurableWorkflow([broken], persistence=logger)
+    workflow = DurableWorkflow.with_persistence_store(store, "graph-error").entry("broken")
+    workflow.add_step("broken", broken).add_edge("broken", "END")
     try:
-        with pytest.raises(StepFailure, match="original callback exception"):
-            await workflow.run({}, workflow_id="list-sequence-error")
+        with pytest.raises(HostCallbackFailedError, match="^original callback exception$") as raised:
+            await workflow.run_async({})
+        assert raised.value.__cause__ is original
     finally:
-        await logger.close()
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+        store.close()
 
 
 @pytest.mark.asyncio
@@ -216,14 +184,12 @@ async def test_subprocess_crash_claim_reconciles_and_replays_without_handler(tmp
     database = tmp_path / "workflow_crash.db"
     crash_script = r"""
 import os, sys
-from ish.integrations.persistence import SQLiteLogger
-logger = SQLiteLogger(db_path=sys.argv[1])
+import asyncio
+from ish import DurableWorkflow
+workflow = DurableWorkflow("wf_crash", path=sys.argv[1])
 def stop_after_claim(_state):
     os._exit(23)
-logger._native.run_durable_step(
-    "wf_crash", "persisted_effect", "effect-1", '{"id":42}',
-    stop_after_claim, False, 0, 0.0, 1.0,
-)
+asyncio.run(workflow.run_host_step_async("persisted_effect", "effect-1", stop_after_claim, input={"id": 42}))
 """
     crashed = subprocess.run(
         [sys.executable, "-c", crash_script, str(database)],
@@ -233,33 +199,18 @@ logger._native.run_durable_step(
     )
     assert crashed.returncode == 23, crashed.stderr
 
-    logger = SQLiteLogger(db_path=str(database))
-    claims = await logger.get_workflow_execution_claims("wf_crash")
+    workflow = DurableWorkflow("wf_crash", path=str(database))
+    claims = workflow.execution_claims()
     assert len(claims) == 1
     assert claims[0]["status"] == "running"
     assert claims[0]["input"] == {"id": 42}
 
-    snapshot_id = await logger.reconcile_workflow_execution_claim(
-        "wf_crash",
-        "persisted_effect",
-        "effect-1",
-        resolution="completed",
-        output={"receipt": "reconciled"},
-        process_stopped=True,
-    )
-    assert snapshot_id
+    reconciled = workflow.reconcile_claim(
+        "persisted_effect", "effect-1", "completed", True, output={"receipt": "reconciled"})
+    assert reconciled["resolved"]
     callbacks = []
-    replay = await asyncio.to_thread(
-        logger._native.run_durable_step,
-        "wf_crash",
-        "persisted_effect",
-        "effect-1",
-        '{"id":42}',
-        lambda _state: callbacks.append("replayed"),
-        False,
-        0,
-        0.0,
-        1.0,
-    )
+    replay = await workflow.run_host_step_async(
+        "persisted_effect", "effect-1", lambda _state: callbacks.append("replayed"), input={"id": 42})
     assert replay["output"] == {"receipt": "reconciled"}
     assert callbacks == []
+    workflow.close()

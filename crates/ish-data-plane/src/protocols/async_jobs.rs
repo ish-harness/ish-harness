@@ -155,6 +155,9 @@ impl Drop for SqliteAsyncJobs {
     }
 }
 
+/// SQLite `synchronous` setting of a durable job store when none is requested.
+pub const DEFAULT_ASYNC_JOBS_SQLITE_SYNCHRONOUS: &str = "FULL";
+
 #[derive(Clone, Default)]
 pub struct AsyncJobStore {
     jobs: Arc<RwLock<BTreeMap<String, Value>>>,
@@ -162,6 +165,23 @@ pub struct AsyncJobStore {
 }
 
 impl AsyncJobStore {
+    /// The SQLite `synchronous` setting of a durable store's connection, read back from SQLite;
+    /// `None` for an in-memory store.
+    pub fn sqlite_synchronous(&self) -> Option<&'static str> {
+        let sqlite = self.sqlite.as_ref()?;
+        let level = sqlite
+            .connection
+            .lock()
+            .query_row("PRAGMA synchronous", [], |row| row.get::<_, i64>(0))
+            .ok()?;
+        Some(match level {
+            0 => "OFF",
+            1 => "NORMAL",
+            2 => "FULL",
+            _ => "EXTRA",
+        })
+    }
+
     pub fn validate_subagent_name(name: &str) -> Result<(), AsyncJobStoreError> {
         if name.trim().is_empty() {
             return Err(AsyncJobStoreError::InvalidName(
@@ -180,6 +200,14 @@ impl AsyncJobStore {
     /// `interrupted` only after confirming their owning process has exited.
     /// Running jobs may also be claimed with expiring, token-validated worker
     /// leases. Interrupted jobs are never automatically re-executed.
+    /// [`AsyncJobStore::open_sqlite`] with a SQLite `synchronous` setting; `None` keeps the default.
+    pub fn open_sqlite_with_synchronous(
+        path: impl AsRef<Path>,
+        synchronous: Option<&str>,
+    ) -> Result<Self, String> {
+        Self::try_open_sqlite_with_synchronous(path, synchronous).map_err(|error| error.to_string())
+    }
+
     pub fn open_sqlite(path: impl AsRef<Path>) -> Result<Self, String> {
         Self::try_open_sqlite(path).map_err(|error| error.to_string())
     }
@@ -187,6 +215,15 @@ impl AsyncJobStore {
     /// Typed counterpart to [`AsyncJobStore::open_sqlite`]. Error display
     /// strings remain identical to the legacy constructor.
     pub fn try_open_sqlite(path: impl AsRef<Path>) -> Result<Self, AsyncJobStoreError> {
+        Self::try_open_sqlite_with_synchronous(path, None)
+    }
+
+    /// [`AsyncJobStore::try_open_sqlite`] with a SQLite `synchronous` setting (`OFF`, `NORMAL`,
+    /// `FULL` or `EXTRA`); `None` keeps [`DEFAULT_ASYNC_JOBS_SQLITE_SYNCHRONOUS`].
+    pub fn try_open_sqlite_with_synchronous(
+        path: impl AsRef<Path>,
+        synchronous: Option<&str>,
+    ) -> Result<Self, AsyncJobStoreError> {
         let path = normalize_database_path(path.as_ref())?;
         let owner_token = Uuid::new_v4().to_string();
         let mut connection = Connection::open(&path).map_err(AsyncJobStoreError::OpenDatabase)?;
@@ -194,7 +231,11 @@ impl AsyncJobStore {
             .pragma_update(None, "journal_mode", "WAL")
             .map_err(AsyncJobStoreError::ConfigureDatabase)?;
         connection
-            .pragma_update(None, "synchronous", "FULL")
+            .pragma_update(
+                None,
+                "synchronous",
+                synchronous.unwrap_or(DEFAULT_ASYNC_JOBS_SQLITE_SYNCHRONOUS),
+            )
             .map_err(AsyncJobStoreError::ConfigureDatabase)?;
         connection
             .execute_batch(
@@ -538,7 +579,8 @@ impl AsyncJobStore {
     ) -> Result<Value, AsyncJobStoreError> {
         self.update_claimed_typed(job_id, worker_id, claim_token, |job| {
             job["status"] = Value::String("failed".into());
-            job["error"] = Value::String(error.into());
+            // A job's error is data the supervisor reads: it names no failed host callback.
+            job["error"] = Value::String(crate::callback_failure::strip(error).into_owned());
             job["completed_at"] = json!(now_seconds());
         })
     }
@@ -688,7 +730,8 @@ impl AsyncJobStore {
     pub fn try_fail(&self, job_id: &str, error: &str) -> Result<Value, AsyncJobStoreError> {
         self.try_update_running(job_id, |job| {
             job["status"] = Value::String("failed".into());
-            job["error"] = Value::String(error.into());
+            // A job's error is data the supervisor reads: it names no failed host callback.
+            job["error"] = Value::String(crate::callback_failure::strip(error).into_owned());
             job["completed_at"] = json!(now_seconds());
         })
     }
@@ -1010,7 +1053,7 @@ fn normalize_database_path(path: &Path) -> Result<PathBuf, AsyncJobStoreError> {
         .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
     fs::create_dir_all(parent).map_err(AsyncJobStoreError::PathIo)?;
-    let parent = parent.canonicalize().map_err(AsyncJobStoreError::PathIo)?;
+    let parent = crate::paths::canonicalize(parent).map_err(AsyncJobStoreError::PathIo)?;
     Ok(parent.join(absolute.file_name().ok_or_else(|| {
         AsyncJobStoreError::InvalidPath(
             "Durable async job database path must name a file".to_string(),

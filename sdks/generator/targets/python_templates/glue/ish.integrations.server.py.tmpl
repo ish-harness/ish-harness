@@ -1,0 +1,72 @@
+#@ AgentHttpServer.__init__
+def __init__(self, client: IshClient, adapter: HttpAgentAdapter, options: Optional[HttpServerOptions] = None):
+    """Opens a Rust agent HTTP server serving `adapter`. `options` are Rust's (every unset field takes Rust's default:
+    host 127.0.0.1, port 8000, ...); the handlers Rust may call are the adapter's set callbacks. Handlers run as tasks on
+    the event loop that created the server. Nothing listens until start()."""
+    if client is None:
+        raise ValueError("client must not be None")
+    self._client, self._producers = client, {}
+    handlers = self._handlers(adapter)
+    names = ("@@SERVER_RUN@@", "@@SERVER_STREAM@@", "@@SERVER_EVENTS@@", "@@SERVER_LOOKUP@@", "@@SERVER_RESUME@@",
+             "@@SERVER_NOTIFY@@")
+    request = {"handlers": [name for name in names if name in handlers], "options": dict(options or {})}
+    self.settings = _ish_core._http_server_open(request, handlers)
+    self.handle = self.settings["handle"]
+
+#@ AgentHttpServer._handlers
+def _handlers(self, adapter: HttpAgentAdapter) -> dict[str, Any]:
+    """The kernel handlers by Rust's handler name for the adapter's set callbacks. Each returns a coroutine the kernel
+    runs as a task on the server's loop; Rust abandoning the request (its deadline, the hard handler timeout, a client
+    that left) cancels that task, and Rust alone times run, lookup and resume; a stream or events producer is pulled one
+    item per stream_next and closed on stream_close."""
+    producers = self._producers
+
+    def serve(work):
+        # The kernel reports a raised error to Rust with its code and details: an ApprovalRequiredError is a 202.
+        async def answer(_name, args):
+            return _ish_core._dumps(await work(json.loads(args)))
+        return answer
+
+    async def result(value):
+        return _result_data(await _ish_core._awaited(value))
+
+    def opener(start):
+        async def open_producer(call):
+            producers[call["request_id"]] = start(call).__aiter__()
+        return open_producer
+
+    async def next_item(call):
+        try:
+            return {"events": [_result_data(await producers[call["request_id"]].__anext__())], "done": False}
+        except StopAsyncIteration:
+            return {"events": [], "done": True}
+
+    async def close_producer(call):
+        aclose = getattr(producers.pop(call["request_id"], None), "aclose", None)
+        try:
+            await _ish_core._awaited(aclose and aclose())
+        except RuntimeError:
+            pass  # still running: it ends through the cancellation of its stream_next
+
+    async def notify(call):
+        details = {"kind": "approval_required", **{k: call.get(k) for k in ("snapshot_id", "reason", "action")}}
+        await _ish_core._awaited(adapter.on_approval_required(ApprovalRequiredError(call.get("message", ""), details)))
+
+    handlers = {"@@SERVER_NEXT@@": serve(next_item), "@@SERVER_CLOSE@@": serve(close_producer)}
+    callbacks = {
+        "@@SERVER_RUN@@": (adapter.run, lambda c: result(adapter.run(c["prompt"]))),
+        "@@SERVER_STREAM@@": (adapter.stream, opener(lambda c: adapter.stream(c["prompt"]))),
+        "@@SERVER_EVENTS@@": (adapter.events, opener(lambda c: adapter.events(c["topic"]))),
+        "@@SERVER_LOOKUP@@": (adapter.lookup_approval, lambda c: result(adapter.lookup_approval(c["snapshot_id"]))),
+        "@@SERVER_RESUME@@": (adapter.resume, lambda c: result(adapter.resume(c["snapshot_id"], c["approved"], c["feedback"]))),
+        "@@SERVER_NOTIFY@@": (adapter.on_approval_required, notify),
+    }
+    handlers.update({name: serve(work) for name, (callback, work) in callbacks.items() if callback is not None})
+    return handlers
+
+#@ _result_data
+def _result_data(result: Any) -> Any:
+    """A callback result as JSON data: pydantic models are dumped, anything else is sent as is."""
+    if hasattr(result, "model_dump"):
+        return result.model_dump()
+    return result

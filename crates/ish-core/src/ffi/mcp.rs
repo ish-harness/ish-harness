@@ -2,6 +2,12 @@ use super::{handles::UniversalHandleRegistry, next_handle};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
+/// A server identity field: only an absent or null field selects the default; an empty string
+/// stays empty, as a host that sends one asked for it.
+fn server_text<'a>(args: &'a Value, field: &str, default: &'a str) -> &'a str {
+    args.get(field).and_then(Value::as_str).unwrap_or(default)
+}
+
 pub(super) fn dispatch(
     op: &str,
     args: &Value,
@@ -25,8 +31,17 @@ pub(super) fn dispatch(
             | "mcp.transport.start_stdio"
             | "mcp.transport.start_http"
             | "mcp.transport.call"
+            | "mcp.transport.agent_tools"
             | "mcp.transport.notify"
             | "mcp.transport.close"
+            | "mcp.transport.start"
+            | "mcp.transport.list_tools"
+            | "mcp.transport.call_tool"
+            | "mcp.transport.list_resources"
+            | "mcp.transport.read_resource"
+            | "mcp.transport.list_prompts"
+            | "mcp.transport.get_prompt"
+            | "mcp.transport.request"
     ) {
         return None;
     }
@@ -128,8 +143,15 @@ pub(super) fn dispatch(
                 .and_then(Value::as_u64)
                 .and_then(|value| usize::try_from(value).ok())
                 .ok_or("mcp.client.catalog_continue requires unsigned pages_returned")?;
-            let should_continue =
-                crate::mcp::client_catalog_continue(next_cursor, &seen_cursors, pages_returned)?;
+            // Unset keeps Rust's default page limit (64).
+            let max_pages = super::overrides::positive_usize(args, "max_catalog_pages")?
+                .unwrap_or(crate::mcp::MCP_MAX_CATALOG_PAGES);
+            let should_continue = crate::mcp::client_catalog_continue_bounded(
+                next_cursor,
+                &seen_cursors,
+                pages_returned,
+                max_pages,
+            )?;
             Ok(json!({"continue": should_continue}))
         }
         "mcp.client.tool_text" => {
@@ -162,16 +184,13 @@ pub(super) fn dispatch(
                 .and_then(Value::as_array)
                 .cloned()
                 .unwrap_or_default();
-            let name = args
-                .get("server_name")
-                .and_then(Value::as_str)
-                .unwrap_or("ish-mcp-server");
-            let version = args
-                .get("server_version")
-                .and_then(Value::as_str)
-                .unwrap_or(env!("CARGO_PKG_VERSION"));
+            let name = server_text(args, "server_name", "ish-mcp-server");
+            let version = server_text(args, "server_version", env!("CARGO_PKG_VERSION"));
+            // Unset keeps Rust's default catalog page size (100 items).
+            let page_size = super::overrides::positive_usize(args, "catalog_page_size")?
+                .unwrap_or(crate::mcp::MCP_CATALOG_PAGE_SIZE);
             Ok(if let Some(raw) = request.as_str() {
-                crate::mcp::server_dispatch_json_with_templates(
+                crate::mcp::server_dispatch_json_paged(
                     raw,
                     name,
                     version,
@@ -180,9 +199,10 @@ pub(super) fn dispatch(
                     &resource_templates,
                     &prompts,
                     args.get("instructions").and_then(Value::as_str),
+                    page_size,
                 )
             } else {
-                crate::mcp::server_dispatch_with_templates(
+                crate::mcp::server_dispatch_paged(
                     request,
                     name,
                     version,
@@ -191,6 +211,7 @@ pub(super) fn dispatch(
                     &resource_templates,
                     &prompts,
                     args.get("instructions").and_then(Value::as_str),
+                    page_size,
                 )
             })
         }
@@ -200,14 +221,8 @@ pub(super) fn dispatch(
                 .cloned()
                 .ok_or("mcp.server.complete_tool requires id")?;
             let modern = args.get("modern").and_then(Value::as_bool).unwrap_or(false);
-            let server_name = args
-                .get("server_name")
-                .and_then(Value::as_str)
-                .unwrap_or("ish-mcp-server");
-            let server_version = args
-                .get("server_version")
-                .and_then(Value::as_str)
-                .unwrap_or(env!("CARGO_PKG_VERSION"));
+            let server_name = server_text(args, "server_name", "ish-mcp-server");
+            let server_version = server_text(args, "server_version", env!("CARGO_PKG_VERSION"));
             if let Some(tool_result) = args.get("tool_result") {
                 let Some(mut tool_result) = tool_result.as_object().cloned() else {
                     return Err("mcp.server.complete_tool tool_result must be an object".into());
@@ -322,12 +337,8 @@ pub(super) fn dispatch(
                 args.get("cacheable")
                     .and_then(Value::as_bool)
                     .unwrap_or(false),
-                args.get("server_name")
-                    .and_then(Value::as_str)
-                    .unwrap_or("ish-mcp-server"),
-                args.get("server_version")
-                    .and_then(Value::as_str)
-                    .unwrap_or(env!("CARGO_PKG_VERSION")),
+                server_text(args, "server_name", "ish-mcp-server"),
+                server_text(args, "server_version", env!("CARGO_PKG_VERSION")),
             )
         }
         "mcp.server.error" => {
@@ -402,6 +413,7 @@ pub(super) fn dispatch(
                 Some(Value::String(version)) => Some(version.clone()),
                 Some(_) => return Err("client_version must be a string or null".into()),
             };
+            let max_catalog_pages = super::overrides::positive_usize(args, "max_catalog_pages")?;
             let client = super::run_on_shared_ffi_runtime_no_enter(async move {
                 crate::mcp::transports::NativeMcpClient::start_stdio_with_client_info(
                     command,
@@ -413,10 +425,15 @@ pub(super) fn dispatch(
                 )
                 .await
             })??;
+            // Unset keeps Rust's default page limit (64) for catalog lists.
+            if let Some(pages) = max_catalog_pages {
+                client.set_max_catalog_pages(pages);
+            }
+            let max_catalog_pages = client.max_catalog_pages();
             let handle = next_handle("mcp_client");
             reg.mcp_clients
                 .insert(handle.clone(), std::sync::Arc::new(client));
-            Ok(json!({"handle": handle}))
+            Ok(json!({"handle": handle, "max_catalog_pages": max_catalog_pages}))
         }
         "mcp.transport.start_http" => {
             let url = args
@@ -450,6 +467,7 @@ pub(super) fn dispatch(
                 Some(Value::String(version)) => Some(version.clone()),
                 Some(_) => return Err("client_version must be a string or null".into()),
             };
+            let max_catalog_pages = super::overrides::positive_usize(args, "max_catalog_pages")?;
             let client = super::run_on_shared_ffi_runtime_no_enter(async move {
                 crate::mcp::transports::NativeMcpClient::start_http_with_client_info(
                     url,
@@ -460,17 +478,22 @@ pub(super) fn dispatch(
                 )
                 .await
             })??;
+            // Unset keeps Rust's default page limit (64) for catalog lists.
+            if let Some(pages) = max_catalog_pages {
+                client.set_max_catalog_pages(pages);
+            }
+            let max_catalog_pages = client.max_catalog_pages();
             let handle = next_handle("mcp_client");
             reg.mcp_clients
                 .insert(handle.clone(), std::sync::Arc::new(client));
-            Ok(json!({"handle": handle}))
+            Ok(json!({"handle": handle, "max_catalog_pages": max_catalog_pages}))
         }
         "mcp.transport.call" => {
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
             let client = reg
                 .mcp_clients
                 .get(handle)
-                .ok_or("Invalid MCP client handle")?
+                .ok_or_else(|| super::coded_error("missing_handle", "Invalid MCP client handle"))?
                 .clone();
             let action = args
                 .get("action")
@@ -544,12 +567,25 @@ pub(super) fn dispatch(
             })?;
             result
         }
+        "mcp.transport.agent_tools" => {
+            let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
+            let client = reg
+                .mcp_clients
+                .get(handle)
+                .ok_or_else(|| super::coded_error("missing_handle", "Invalid MCP client handle"))?
+                .clone();
+            let listed =
+                super::run_on_shared_ffi_runtime_no_enter(
+                    async move { client.list_tools().await },
+                )??;
+            Ok(json!({"tools": mcp_agent_tool_descriptors(handle, &listed)?}))
+        }
         "mcp.transport.notify" => {
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
             let client = reg
                 .mcp_clients
                 .get(handle)
-                .ok_or("Invalid MCP client handle")?
+                .ok_or_else(|| super::coded_error("missing_handle", "Invalid MCP client handle"))?
                 .clone();
             let method = args
                 .get("method")
@@ -566,13 +602,172 @@ pub(super) fn dispatch(
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
             Ok(json!({"closed": super::close_registered_handle(reg, handle)?}))
         }
+        "mcp.transport.start" => {
+            let given = |field: &str| args.get(field).is_some_and(|value| !value.is_null());
+            let (transport, own, other) =
+                match (given("command"), given("url")) {
+                    (true, false) => (
+                        "stdio",
+                        ["command", "cwd", "env"].as_slice(),
+                        ["url", "headers"].as_slice(),
+                    ),
+                    (false, true) => (
+                        "http",
+                        ["url", "headers"].as_slice(),
+                        ["command", "cwd", "env"].as_slice(),
+                    ),
+                    (true, true) => return Err(super::invalid_argument(
+                        "mcp.transport.start takes either command (stdio) or url (HTTP), not both",
+                    )),
+                    (false, false) => {
+                        return Err(super::invalid_argument(
+                            "mcp.transport.start requires command (stdio) or url (HTTP)",
+                        ))
+                    }
+                };
+            if let Some(field) = other.iter().find(|field| given(field)) {
+                return Err(super::invalid_argument(format!(
+                    "{field} does not apply to an {transport} MCP transport"
+                )));
+            }
+            let mut start = serde_json::Map::new();
+            for field in own.iter().chain(
+                [
+                    "timeout",
+                    "client_name",
+                    "client_version",
+                    "max_catalog_pages",
+                ]
+                .iter(),
+            ) {
+                if let Some(value) = args.get(*field).filter(|value| !value.is_null()) {
+                    start.insert((*field).to_owned(), value.clone());
+                }
+            }
+            let op = if transport == "stdio" {
+                "mcp.transport.start_stdio"
+            } else {
+                "mcp.transport.start_http"
+            };
+            let mut started = dispatch(op, &Value::Object(start), reg).expect("transport start")?;
+            started["transport"] = json!(transport);
+            Ok(started)
+        }
+        "mcp.transport.list_tools"
+        | "mcp.transport.call_tool"
+        | "mcp.transport.list_resources"
+        | "mcp.transport.read_resource"
+        | "mcp.transport.list_prompts"
+        | "mcp.transport.get_prompt"
+        | "mcp.transport.request" => {
+            // One typed operation per transport action: the same call as mcp.transport.call with
+            // the action's fields as its params.
+            let action = op.trim_start_matches("mcp.transport.");
+            let fields: &[&str] = match action {
+                "call_tool" | "get_prompt" => &["name", "arguments"],
+                "read_resource" => &["uri"],
+                "request" => &["method", "params"],
+                _ => &[],
+            };
+            let mut params = serde_json::Map::new();
+            for field in fields {
+                if let Some(value) = args.get(*field).filter(|value| !value.is_null()) {
+                    params.insert((*field).to_owned(), value.clone());
+                }
+            }
+            let call = json!({"handle": args.get("handle").cloned().unwrap_or(Value::Null),
+                "action": action, "params": params});
+            dispatch("mcp.transport.call", &call, reg).expect("transport call")
+        }
         _ => unreachable!("operation name was checked above"),
     })())
+}
+
+/// Agent tool descriptors for the tools an MCP server listed (the 0.1.2 Python `load_mcp_tools`):
+/// one operation-backed descriptor per tool, which `agent.run` executes in Rust through
+/// `mcp.transport.call` (`call_tool`) on the transport `handle`. The model's arguments become the
+/// call's `params.arguments` (`arguments_field`), so no tool argument can shadow the fixed fields;
+/// the tool's text result (`client_tool_text`, an error result included) is what the model sees.
+pub(crate) fn mcp_agent_tool_descriptors(
+    handle: &str,
+    listed: &[Value],
+) -> Result<Vec<Value>, String> {
+    listed
+        .iter()
+        .map(|item| {
+            let name = item
+                .get("name")
+                .and_then(Value::as_str)
+                .filter(|name| !name.is_empty())
+                .ok_or("MCP tools/list returned a tool without a name")?;
+            let description = item
+                .get("description")
+                .and_then(Value::as_str)
+                .filter(|text| !text.is_empty())
+                .map(str::to_owned)
+                .unwrap_or_else(|| format!("MCP tool {name}"));
+            let parameters = item
+                .get("inputSchema")
+                .filter(|schema| schema.is_object())
+                .cloned()
+                .unwrap_or_else(|| json!({"type": "object", "properties": {}}));
+            let mut descriptor = json!({
+                "name": name,
+                "description": description,
+                "parameters": parameters,
+                "operation": "mcp.transport.call",
+                "base_payload": {"handle": handle, "action": "call_tool", "params": {"name": name}},
+                "arguments_field": "params.arguments",
+                "result_text_field": "text",
+            });
+            if let Some(schema) = item.get("outputSchema").filter(|schema| schema.is_object()) {
+                descriptor["output_schema"] = schema.clone();
+            }
+            Ok(descriptor)
+        })
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use serde_json::{json, Value};
+
+    #[test]
+    fn agent_tool_descriptors_dispatch_through_the_transport_call() {
+        let listed = vec![
+            json!({"name": "echo", "description": "Echo a value",
+                   "inputSchema": {"type": "object", "properties": {"name": {"type": "string"}}},
+                   "outputSchema": {"type": "object"}}),
+            json!({"name": "bare"}),
+        ];
+        let tools = super::mcp_agent_tool_descriptors("mcp_client_1", &listed).unwrap();
+        assert_eq!(tools[0]["operation"], "mcp.transport.call");
+        assert_eq!(tools[0]["description"], "Echo a value");
+        assert_eq!(tools[0]["output_schema"], json!({"type": "object"}));
+        assert_eq!(tools[1]["description"], "MCP tool bare");
+        assert_eq!(
+            tools[1]["parameters"],
+            json!({"type": "object", "properties": {}})
+        );
+        // A model argument called `name` cannot replace the MCP tool name.
+        let payload = crate::ffi::operation_tool_payload(
+            &tools[0]["base_payload"],
+            tools[0]["arguments_field"].as_str(),
+            &json!({"name": "x", "handle": "other"}),
+        );
+        assert_eq!(
+            payload,
+            json!({"handle": "mcp_client_1", "action": "call_tool",
+                   "params": {"name": "echo", "arguments": {"name": "x", "handle": "other"}}})
+        );
+        assert!(super::mcp_agent_tool_descriptors("h", &[json!({"description": "x"})]).is_err());
+        let unknown: Value = serde_json::from_str(&crate::ffi::ish_invoke_json(
+            "mcp.transport.agent_tools",
+            r#"{"handle":"missing"}"#,
+        ))
+        .unwrap();
+        assert_eq!(unknown["ok"], false);
+    }
 
     #[test]
     fn complete_result_accepts_rust_dispatch_plan_for_success_and_failure() {
@@ -601,6 +796,78 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("fixture failure"));
+    }
+
+    #[test]
+    fn server_identity_defaults_when_unset_and_is_kept_when_given() {
+        let info = |extra: Value| {
+            let mut payload = json!({"request": {"jsonrpc":"2.0","id":1,"method":"initialize",
+                "params":{"protocolVersion":"2024-11-05","capabilities":{},
+                          "clientInfo":{"name":"t","version":"1"}}}});
+            for (key, value) in extra.as_object().unwrap() {
+                payload[key] = value.clone();
+            }
+            let raw = crate::ffi::ish_invoke_json("mcp.server.dispatch", &payload.to_string());
+            let out = serde_json::from_str::<Value>(&raw).unwrap();
+            assert_eq!(out["ok"], true, "{out}");
+            out["data"]["response"]["result"]["serverInfo"].clone()
+        };
+        let absent = info(json!({}));
+        assert_eq!(absent["name"], "ish-mcp-server", "{absent}");
+        assert!(!absent["version"].as_str().unwrap().is_empty());
+        let null = info(json!({"server_name": null, "server_version": null}));
+        assert_eq!(null["name"], "ish-mcp-server", "{null}");
+        // An empty identity reaches ish-caps unchanged, which has always answered it with the default.
+        let empty = info(json!({"server_name": "", "server_version": ""}));
+        assert_eq!(empty["name"], "ish-mcp-server", "{empty}");
+        assert!(!empty["version"].as_str().unwrap().is_empty(), "{empty}");
+        let named = info(json!({"server_name": "custom", "server_version": "9"}));
+        assert_eq!(named["name"], "custom");
+        assert_eq!(named["version"], "9");
+    }
+
+    #[test]
+    fn only_an_absent_or_null_identity_field_selects_the_default() {
+        let args = json!({"a": "", "b": null, "c": "x"});
+        assert_eq!(super::server_text(&args, "a", "dflt"), "");
+        assert_eq!(super::server_text(&args, "b", "dflt"), "dflt");
+        assert_eq!(super::server_text(&args, "missing", "dflt"), "dflt");
+        assert_eq!(super::server_text(&args, "c", "dflt"), "x");
+    }
+
+    #[test]
+    fn complete_tool_and_complete_result_take_the_identity_as_given() {
+        // Modern responses carry the server identity in `_meta`. ish-caps answers an empty identity with its
+        // default (as it always has); the ffi layer itself no longer rewrites an empty string.
+        let meta = |op: &str, extra: Value| {
+            let mut payload = match op {
+                "mcp.server.complete_tool" => {
+                    json!({"id": 7, "modern": true, "tool_result": {"content": []}})
+                }
+                _ => json!({"id": 7, "modern": true, "result": {"ok": true}}),
+            };
+            for (key, value) in extra.as_object().unwrap() {
+                payload[key] = value.clone();
+            }
+            let raw = crate::ffi::ish_invoke_json(op, &payload.to_string());
+            let out = serde_json::from_str::<Value>(&raw).unwrap();
+            assert_eq!(out["ok"], true, "{op}: {out}");
+            out["data"]["result"]["_meta"]["io.modelcontextprotocol/serverInfo"].clone()
+        };
+        for op in ["mcp.server.complete_tool", "mcp.server.complete_result"] {
+            let named = meta(op, json!({"server_name": "custom", "server_version": "9"}));
+            assert_eq!(named, json!({"name": "custom", "version": "9"}), "{op}");
+            for unset in [
+                json!({}),
+                json!({"server_name": null, "server_version": null}),
+            ] {
+                let info = meta(op, unset);
+                assert_eq!(info["name"], "ish-mcp-server", "{op}: {info}");
+                assert_eq!(info["version"], env!("CARGO_PKG_VERSION"), "{op}: {info}");
+            }
+            let empty = meta(op, json!({"server_name": "", "server_version": ""}));
+            assert_eq!(empty["name"], "ish-mcp-server", "{op}: {empty}");
+        }
     }
     use std::io::{Read, Write};
     use std::net::TcpListener;

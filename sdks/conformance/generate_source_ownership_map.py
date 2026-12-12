@@ -11,6 +11,7 @@ from __future__ import annotations
 import importlib.util
 import hashlib
 import json
+import re
 from pathlib import Path
 
 PYTHON_AUDIT = Path("/tmp/python-callpath-audit.json")
@@ -46,6 +47,23 @@ def main() -> int:
             for row in json.loads(OUTPUT.read_text()).get("call_paths", [])
             if isinstance(row, dict) and isinstance(row.get("id"), str)
         }
+    # A signature change gives a declaration a new stable ID; find its record by public path then (only when that path
+    # names one record of that kind). The checker still re-verifies the carried evidence against the current body.
+    existing_by_path: dict[tuple, list[dict]] = {}
+    for row in existing_records.values():
+        existing_by_path.setdefault((row.get("sdk"), row.get("public_path"), row.get("declaration_kind")), []).append(row)
+
+    def completion_bindings(public_path: str) -> list[dict]:
+        """Generated completion adapters of a public path (verified by the checker)."""
+        return [
+            {
+                "source": checker.PYTHON_GENERATED_CORE,
+                "symbol": symbol,
+                **({"helpers": helpers} if helpers else {}),
+                "entry_points": [entry],
+            }
+            for symbol, helpers, entry in checker.PYTHON_COMPLETION_PATHS[public_path]["bindings"]
+        ]
 
     def refresh_go_ts_bodies(item: dict, evidence: dict) -> dict:
         """Refresh recorded method excerpts from the current exact declaration bodies."""
@@ -114,7 +132,7 @@ def main() -> int:
         return refreshed
     all_sources = {
         sdk: checker.source_files(ROOT / "sdks" / sdk)
-        for sdk in ("python", "typescript", "go", "csharp", "java")
+        for sdk in ("python", "typescript")  # go, csharp and java are generated (sdks/generator): no hand-written call paths
     }
     python_evidence = {}
     if PYTHON_AUDIT.is_file():
@@ -248,6 +266,37 @@ def main() -> int:
                             "symbol": item.get("name"),
                         }
                         break
+            # A generated facade method (sdks/c/abi/facades.json callback_methods / graph) runs a C ABI entry
+            # point that takes host callbacks through the facade's _run_entry helper; record that entry point.
+            if not isinstance(evidence, dict) and item.get("module") == "ish.facades":
+                for source_path in sdk_paths:
+                    callable_row = checker.python_named_callable(
+                        [(ROOT / source_path).read_text(errors="ignore")],
+                        item.get("name", ""), item.get("name", ""), item.get("type"),
+                    )
+                    entry = re.search(r"\b_run_entry(?:\(|_blocking\(\s*'[\w.]+',)\s*'(ish_ffi_\w+)'", callable_row[0]) if callable_row else None
+                    if entry:
+                        evidence = {
+                            "kind": "facade_c_abi_entrypoint",
+                            "source": str(source_path.relative_to(ROOT)),
+                            "symbol": f"{item.get('type')}.{item.get('name')}",
+                            "entry_point": entry.group(1),
+                            "trace": "The generated facade method runs this C ABI entry point; Rust owns the run and calls back only the host callbacks the method passes.",
+                        }
+                        break
+            # A generated typed request/response (ish/dto.py) is built by the one _Dto.__init__ it
+            # inherits; the class names the Rust operation whose schema it carries.
+            if not isinstance(evidence, dict) and item.get("module") == "ish.dto" and item.get("name") == "__init__":
+                evidence = {
+                    "kind": "python_inherited_method",
+                    "source": "sdks/python/src/ish/dto.py",
+                    "symbol": "_Dto",
+                    "operation": cap,
+                    "trace": (
+                        f"{item.get('type')} inherits _Dto.__init__, which stores the fields as the JSON "
+                        f"object of Rust {cap}'s schema; Rust validates it when the operation runs."
+                    ),
+                }
             # The import-time API inventory represents inherited Context
             # methods as ProgressiveContext declarations. Preserve that exact
             # inheritance path instead of emitting an unresolved null row.
@@ -301,122 +350,176 @@ def main() -> int:
                     "operation": "model.supports_temperature",
                     "trace": "Python delegates model capability detection to the shared Rust model.supports_temperature operation.",
                 }
-            if path == "ish.primitives.base.minify_json_schema":
-                evidence = {
-                    "kind": "direct_pyo3_binding",
-                    "source": "sdks/python/src/ish/primitives/base.py",
-                    "symbol": "minify_json_schema_py",
-                    "path": [path],
-                    "core_calls": ["minify_json_schema"],
-                    "trace": "The Python schema helper only marshals values; the PyO3 binding calls the shared Rust schema minifier.",
+            # Python reaches Rust only through the C ABI: each native symbol the
+            # hand-written layer calls is defined in the generated
+            # `_ish_core.py`, which names its ABI operation(s) through `Op`.
+            # check_source_ownership.py re-verifies the Python call, the exact
+            # generated definition and the recorded operations.
+            def c_abi_function(source, symbol, generated, former=None, path_hops=()):
+                binding = checker.generated_c_abi_binding_record(generated)
+                record = {
+                    "kind": "python_c_abi_function",
+                    "source": source,
+                    "symbol": symbol,
+                    "path": [path, *path_hops],
+                    "native_call": f"_ish_core.{generated}",
                 }
-            if path == "ish.integrations.persistence.verify_environment_integrity":
-                evidence = {
-                    "kind": "direct_pyo3_binding",
-                    "source": "sdks/python/src/ish/integrations/persistence.py",
-                    "symbol": "verify_env_integrity_py",
-                    "path": [path],
-                    "core_calls": ["verify_environment_integrity"],
-                    "trace": "Python delegates fingerprint comparison to the PyO3 binding; only the returned Rust drift pairs are converted to Python dictionaries.",
+                if former:
+                    record["former_rust_core_calls"] = former
+                record["binding"] = binding
+                record["trace"] = (
+                    f"{path} calls the generated _ish_core.{generated}, which marshals to the C ABI "
+                    + (", ".join(binding.get("operations") or binding.get("entry_points") or []) or "generic invoke")
+                    + "; the Rust implementation behind the ABI is proven by the ABI gates."
+                )
+                return record
+
+            def c_abi_method(source, symbol, native_call, generated, former=None):
+                binding = checker.generated_c_abi_binding_record(generated)
+                record = {
+                    "kind": "python_c_abi_method",
+                    "source": source,
+                    "symbol": symbol,
+                    "native_call": native_call,
                 }
-            pyo3_free_functions = {
-                "ish.primitives.types.parse_traceparent": ("parse_traceparent", "parse_traceparent_py"),
-                "ish.primitives.types.format_traceparent": ("format_traceparent", "format_traceparent_py"),
-                "ish.primitives.types.parse_trace_context": ("parse_trace_context", "parse_trace_context_py"),
-                "ish.primitives.types.derive_child_trace_context": ("derive_child_trace_context", "derive_child_trace_context_py"),
+                if former:
+                    record["former_rust_core_calls"] = former
+                record["binding"] = binding
+                record["trace"] = (
+                    f"{symbol} reaches the generated _ish_core {generated}, which marshals to the C ABI "
+                    + ", ".join(binding.get("operations") or binding.get("entry_points") or [])
+                    + "; the Rust implementation behind the ABI is proven by the ABI gates."
+                )
+                return record
+
+            c_abi_functions = {
+                "ish.primitives.base.minify_json_schema": (
+                    "sdks/python/src/ish/primitives/base.py", "minify_json_schema", "minify_json_schema_py", ["minify_json_schema"],
+                ),
+                "ish.integrations.persistence.verify_environment_integrity": (
+                    "sdks/python/src/ish/integrations/persistence.py", "verify_environment_integrity", "verify_env_integrity_py", ["verify_environment_integrity"],
+                ),
+                "ish.primitives.types.parse_traceparent": (
+                    "sdks/python/src/ish/primitives/types.py", "parse_traceparent", "parse_traceparent_py", None,
+                ),
+                "ish.primitives.types.format_traceparent": (
+                    "sdks/python/src/ish/primitives/types.py", "format_traceparent", "format_traceparent_py", None,
+                ),
+                "ish.primitives.types.parse_trace_context": (
+                    "sdks/python/src/ish/primitives/types.py", "parse_trace_context", "parse_trace_context_py", None,
+                ),
+                "ish.primitives.types.derive_child_trace_context": (
+                    "sdks/python/src/ish/primitives/types.py", "derive_child_trace_context", "derive_child_trace_context_py", None,
+                ),
+                "ish.evaluation.aggregate_eval_artifact_by_tag": (
+                    "sdks/python/src/ish/evaluation.py", "aggregate_eval_artifact_by_tag", "aggregate_eval_artifact_by_tag_direct", ["aggregate_eval_artifact_by_tag"],
+                ),
+                "ish.integrations.sandbox.run_wasi_module": (
+                    "sdks/python/src/ish/integrations/sandbox.py", "run_wasi_module", "run_wasi_module_py", ["ish_invoke_json"],
+                ),
+                # IshClient.invoke passes the caller's operation to the generic invoke; call_with_handlers runs
+                # ish_ffi_call_with_completion_handlers with the caller's operation and handler table.
+                "ish.client.IshClient.invoke": (
+                    "sdks/python/src/ish/client.py", "IshClient.invoke", "_call", None,
+                ),
+                "ish.client.IshClient.call_with_handlers": (
+                    "sdks/python/src/ish/client.py", "IshClient.call_with_handlers", "_call_with_handlers_blocking", None,
+                ),
+                "ish.client.IshClient.call_with_handlers_async": (
+                    "sdks/python/src/ish/client.py", "IshClient.call_with_handlers_async", "_call_with_handlers", None,
+                ),
             }
-            if path in pyo3_free_functions:
-                python_symbol, rust_symbol = pyo3_free_functions[path]
-                evidence = {
-                    "kind": "pyo3_free_function",
-                    "source": "sdks/python/src/ish/primitives/types.py",
-                    "symbol": python_symbol,
-                    "binding": {
-                        "source": "crates/ish-py/src/otel_bindings.rs",
-                        "symbol": rust_symbol,
-                    },
-                    "trace": "The Python helper delegates to a PyO3 free function implemented in Rust and backed by the shared trace-context implementation.",
-                }
-            if path == "ish.evaluation.aggregate_eval_artifact_by_tag":
-                evidence = {
-                    "kind": "direct_pyo3_binding",
-                    "source": "sdks/python/src/ish/evaluation.py",
-                    "symbol": "aggregate_eval_artifact_by_tag_direct",
-                    "path": [path],
-                    "core_calls": ["aggregate_eval_artifact_by_tag"],
-                    "trace": "Python delegates JSON conversion and error mapping to the PyO3 binding; aggregation is implemented by ish-core eval.aggregate_by_tag.",
-                }
-            if path == "ish.integrations.sandbox.run_wasi_module":
-                evidence = {
-                    "kind": "direct_pyo3_binding",
-                    "source": "sdks/python/src/ish/integrations/sandbox.py",
-                    "symbol": "run_wasi_module_py",
-                    "path": [path],
-                    "core_calls": ["ish_invoke_json"],
-                    "operation": "sandbox.wasm.execute",
-                    "trace": "Python passes the host bytes-like values to the PyO3 adapter, which marshals the request and delegates WASI execution to the shared Rust ABI operation.",
-                }
-            # Constructors and methods backed by PyO3 classes need evidence at
-            # both sides of the language boundary. The Rust method body is
-            # checked by check_source_ownership.py against its core call.
-            pyo3_bindings = {
+            if path in c_abi_functions:
+                evidence = c_abi_function(*c_abi_functions[path])
+            # Constructors and methods backed by generated native classes need
+            # evidence on both sides: the Python wrapper's exact native call and
+            # the generated class method's C ABI operation.
+            c_abi_methods = {
                 "ish.primitives.interceptors.MetricsInterceptor.on_lifecycle": (
-                    "sdks/python/src/ish/primitives/interceptors.py", "on_lifecycle",
-                    "crates/ish-py/src/interceptor_bindings.rs", "PyMetrics::on_lifecycle_json",
-                    ["self.inner.on_lifecycle"],
+                    "sdks/python/src/ish/primitives/interceptors.py", "MetricsInterceptor.on_lifecycle",
+                    "self._native.on_lifecycle_json", "NativeMetrics.on_lifecycle_json", ["self.inner.on_lifecycle"],
                 ),
                 "ish.events.BoundedMailbox.send": (
-                    "sdks/python/src/ish/events/__init__.py", "send",
-                    "crates/ish-py/src/lib.rs", "PyBoundedMailbox::send",
-                    ["self.inner.send"],
+                    "sdks/python/src/ish/events/__init__.py", "BoundedMailbox.send",
+                    "self._native.send", "NativeBoundedMailbox.send", ["self.inner.send"],
+                ),
+                "ish.events.DurableMailbox.send": (
+                    "sdks/python/src/ish/events/__init__.py", "DurableMailbox.send",
+                    "self._native.send", "NativeDurableMailbox.send", None,
+                ),
+                "ish.events.DurableMailbox.pop": (
+                    "sdks/python/src/ish/events/__init__.py", "DurableMailbox.pop",
+                    "self._native.pop", "NativeDurableMailbox.pop", None,
+                ),
+                "ish.events.DurableMailbox.is_empty": (
+                    "sdks/python/src/ish/events/__init__.py", "DurableMailbox.is_empty",
+                    "self._native.is_empty", "NativeDurableMailbox.is_empty", None,
+                ),
+                "ish.events.DurableMailbox.stats": (
+                    "sdks/python/src/ish/events/__init__.py", "DurableMailbox.stats",
+                    "self._native.stats", "NativeDurableMailbox.stats", None,
                 ),
                 "ish.context.BlobTable.__init__": (
-                    "sdks/python/src/ish/context/__init__.py", "__init__",
-                    "crates/ish-py/src/data_plane_bindings.rs", "PyBlobTable::new",
-                    ["CoreBlobTable::new", "CoreBlobTable::with_cache_capacity"],
+                    "sdks/python/src/ish/context/__init__.py", "BlobTable.__init__",
+                    "_ish_core.NativeBlobTable", "NativeBlobTable.__init__", ["CoreBlobTable::new", "CoreBlobTable::with_cache_capacity"],
                 ),
                 "ish.context.BlobTable.store": (
-                    "sdks/python/src/ish/context/__init__.py", "store",
-                    "crates/ish-py/src/data_plane_bindings.rs", "PyBlobTable::store",
-                    ["self.inner.store_with_metadata"],
+                    "sdks/python/src/ish/context/__init__.py", "BlobTable.store",
+                    "self._native.store", "NativeBlobTable.store", ["self.inner.store_with_metadata"],
                 ),
                 "ish.primitives.permissions.SecretMasker.__init__": (
-                    "sdks/python/src/ish/primitives/permissions.py", "__init__",
-                    "crates/ish-py/src/permission_bindings.rs", "PySecretMasker::new",
-                    ["CoreSecretMasker::new"],
+                    "sdks/python/src/ish/primitives/permissions.py", "SecretMasker.__init__",
+                    "_ish_core.NativeSecretMasker", "NativeSecretMasker.__init__", ["CoreSecretMasker::new"],
+                ),
+                # A host persistence object passes through; None or a path wraps the store the
+                # generated NativeSqliteWalLogger opens with persistence.resolve.
+                "ish.integrations.persistence.resolve_persistence": (
+                    "sdks/python/src/ish/integrations/persistence.py", "resolve_persistence",
+                    "_ish_core.NativeSqliteWalLogger", "NativeSqliteWalLogger.__init__", None,
                 ),
                 "ish.memory.AgentsMdMemory.__init__": (
-                    "sdks/python/src/ish/memory/__init__.py", "__init__",
-                    "crates/ish-py/src/memory_bindings.rs", "PyAgentsMdMemory::new",
-                    ["CoreAgentsMdMemory::from_paths"],
+                    "sdks/python/src/ish/memory/__init__.py", "AgentsMdMemory.__init__",
+                    "_ish_core.NativeAgentsMdMemory", "NativeAgentsMdMemory.__init__", ["CoreAgentsMdMemory::from_paths"],
                 ),
             }
-            if path in pyo3_bindings:
-                sdk_source, sdk_symbol, binding_source, binding_symbol, core_calls = pyo3_bindings[path]
-                evidence = {
-                    "kind": "pyo3_to_rust_method",
-                    "source": sdk_source,
-                    "symbol": sdk_symbol,
-                    "binding": {
-                        "source": binding_source,
-                        "symbol": binding_symbol,
-                        "core_calls": core_calls,
-                    },
-                    "trace": "Python DTO wrapper calls the declared PyO3 method; that binding invokes the Rust core implementation.",
-                }
+            if path in c_abi_methods:
+                evidence = c_abi_method(*c_abi_methods[path])
             if path == "ish.primitives.workflows.DurableWorkflow.__init__":
                 evidence = {
                     "kind": "resource_lifecycle_glue",
                     "source": "sdks/python/src/ish/primitives/workflows.py",
                     "symbol": "DurableWorkflow.__init__",
-                    "trace": "The constructor only assembles host callback references and a declarative workflow spec; Rust executes the sequence/graph and requests callbacks through the PyO3 adapter.",
+                    "trace": "The constructor only assembles host callback references and a declarative workflow spec; Rust executes the sequence/graph and requests callbacks through the generated C ABI completion adapter.",
                 }
-            if path == "ish.primitives.workflows.DurableWorkflow.run":
+            # Agent call forms (and the IshClient forms that run them through AgentRequest._run): the Runner method
+            # and generated NativeRunner method check_source_ownership re-derives from the current source.
+            agent_chain = (
+                checker.python_agent_form_chain(item.get("name", ""))
+                if item.get("type") in {"Agent", "IshClient"} and cap == "agent.run" else None
+            )
+            if agent_chain and not checker.verify_python_agent_form(
+                path, item, {"runner_method": agent_chain[0], "native_method": agent_chain[1]}, operations
+            ):
                 evidence = {
-                    "kind": "rust_bridge_with_host_callback_adapter",
-                    "source": "sdks/python/src/ish/primitives/workflows.py",
-                    "symbol": "DurableWorkflow.run",
-                    "trace": "Rust sequence/graph entry points own workflow progression and invoke dispatch only for host callbacks; Python schedules awaitables on the caller loop.",
+                    "kind": "python_agent_form",
+                    "source": "sdks/python/src/ish/primitives/agent.py",
+                    "symbol": f"{item.get('type')}.{item.get('name')}",
+                    "runner_method": agent_chain[0],
+                    "native_method": agent_chain[1],
+                    "trace": (
+                        f"{item.get('type')}.{item.get('name')} runs Agent.{item.get('name')}, which runs Runner.{agent_chain[0]}; "
+                        f"it runs NativeRunner.{agent_chain[1]} on the NativeRunner Runner._prepare_run builds, which runs the "
+                        "C ABI completion entry point ish_ffi_agent_run_completion_v2, whose Rust chain reaches CoreRunner."
+                    ),
+                }
+            entry = checker.python_completion_entry_call(item) if item.get("type") == "IshClient" else None
+            if entry:
+                evidence = {
+                    "kind": "python_completion_entry_call",
+                    "source": "sdks/python/src/ish/client.py",
+                    "symbol": f"IshClient.{item.get('name')}",
+                    "entry_point": entry,
+                    "trace": f"Runs the C ABI completion entry point {entry} through the generated _ish_core run-entry helper; Rust owns the run and calls back only the handlers given.",
                 }
             row["call_evidence"] = {
                 "kind": "python_source_audit",
@@ -511,12 +614,26 @@ def main() -> int:
             ):
                 detail = {**detail, "kind": "staged_dto"}
                 evidence = {**evidence, "mapping_assessment": "staged_or_host_no_call"}
-            elif sdk == "typescript" and item.get("public_path") in {"ish.Agent.run", "ish.Agent.stream"}:
+            elif sdk == "typescript" and (
+                # An Agent/IshClient call form over AgentCall, whose glue runs the agent completion entry.
+                checker.typescript_agent_call_form(item, [method.get("body_excerpt") or "" for method in method_bodies])
+                # A blocking agent call through the glue runSync (the Rust pump over the agent completion entry).
+                or any("runSync(loadNativeAgentAddon()," in (method.get("body_excerpt") or "") for method in method_bodies)
+                or (cap not in operations and any(
+                    # A generated facade method running a C ABI entry point that takes host callbacks.
+                    any(f"loadNativeAgentAddon().{binding}(" in (method.get("body_excerpt") or "") for binding in checker.TS_FEATURE_BINDINGS)
+                    for method in method_bodies))
+            ):
                 detail = {**detail, "kind": "native_ffi_entrypoint"}
                 evidence = {**evidence, "mapping_assessment": "staged_or_host_no_call"}
-            elif sdk == "typescript" and item.get("public_path") in {"ish.IshClient.stream", "ish.IshClient.streamCancelable"}:
-                detail = {**detail, "kind": "no_operation_call_on_body"}
-                evidence = {**evidence, "mapping_assessment": "staged_or_host_no_call"}
+            elif sdk == "typescript" and cap == "abi.generic-operation-invocation" and any(
+                # The generic client methods pass the caller's operation to the kernel's call.
+                re.search(r"\b(?:callHostOperation|invokeJson)\s*\(\s*operation\s*,", method.get("body_excerpt") or "")
+                for method in method_bodies
+            ):
+                actual_operations = [cap]
+                detail = {**detail, "kind": "named_delegate"}
+                evidence = {**evidence, "mapping_assessment": "matches_actual_operation"}
             row["call_evidence"] = {
                 "kind": "go_ts_source_audit",
                 "evidence": {
@@ -553,6 +670,9 @@ def main() -> int:
             row["invocation_kind"] = evidence.get("kind", "unresolved")
             row["invocation_note"] = "C#/Java method-body source lookup; see call_evidence."
         previous = existing_records.get(item["id"])
+        if previous is None:
+            same_path = existing_by_path.get((sdk, item.get("public_path"), row.get("declaration_kind")), [])
+            previous = same_path[0] if len(same_path) == 1 else None
         if previous and isinstance(previous.get("call_evidence"), dict):
             previous_evidence = previous["call_evidence"]
             if sdk in {"go", "typescript"} and previous_evidence.get("kind") == "go_ts_source_audit":
@@ -575,16 +695,25 @@ def main() -> int:
                 "ish.primitives.base.minify_json_schema",
                 "ish.integrations.persistence.verify_environment_integrity",
             }:
-                # Keep the audited exact PyO3 symbol/core call defined above.
+                # Keep the audited exact generated C ABI symbol/operation defined above.
+                pass
+            elif sdk == "python" and (row.get("call_evidence", {}).get("evidence") or {}).get("kind") in {
+                "python_agent_form", "python_completion_entry_call",
+            }:
+                # Re-derived from (and verified against) the current source on every run.
                 pass
             elif sdk == "python" and (
                 (row.get("call_evidence", {}).get("evidence") or {}).get("kind")
-                in {"direct_pyo3_binding", "pyo3_free_function"}
-                and (previous_evidence.get("evidence") or {}).get("kind")
-                != (row.get("call_evidence", {}).get("evidence") or {}).get("kind")
+                in {"python_c_abi_function", "python_c_abi_method"}
+                and (
+                    (previous_evidence.get("evidence") or {}).get("kind")
+                    != (row.get("call_evidence", {}).get("evidence") or {}).get("kind")
+                    or (previous_evidence.get("evidence") or {}).get("native_call")
+                    != (row.get("call_evidence", {}).get("evidence") or {}).get("native_call")
+                )
             ):
-                # Keep newly verified PyO3 evidence when a public helper moves
-                # from a generic ABI call to a direct Rust binding.
+                # Keep newly verified C ABI binding evidence when a public helper
+                # moves from a generic ABI call to a generated native binding.
                 pass
             elif sdk == "python" and not isinstance(
                 (previous_evidence.get("evidence") or {}).get("kind"), str
@@ -597,21 +726,18 @@ def main() -> int:
             if not (previous.get("invocation_kind") == "unresolved" and row.get("invocation_kind") != "unresolved"):
                 row["invocation_kind"] = previous.get("invocation_kind", row["invocation_kind"])
                 row["invocation_note"] = previous.get("invocation_note", row["invocation_note"])
-        # `generate_id_py` is called by the constructor, not by run(). Do not
-        # preserve an old audit row that attributed the constructor's Rust ID
-        # helper to the workflow execution method.
-        if sdk == "python" and item.get("public_path") == "ish.primitives.workflows.DurableWorkflow.run":
+        if sdk == "python" and item.get("public_path") == "ish.primitives.agent.Agent.stream":
+            # Agent.stream delegates to Runner.stream, the agent.run request of Agent.run over Rust's pull stream.
             row["call_evidence"] = {
                 "kind": "python_source_audit",
                 "evidence": {
-                    "kind": "rust_bridge_with_host_callback_adapter",
-                    "source": "sdks/python/src/ish/primitives/workflows.py",
-                    "symbol": "DurableWorkflow.run",
-                    "trace": "Rust sequence/graph entry points own workflow progression and invoke dispatch only for host callbacks; Python schedules awaitables on the caller loop.",
+                    "kind": "direct_abi_operation",
+                    "source": "sdks/python/src/ish/primitives/agent.py",
+                    "symbol": "stream",
+                    "operation": "agent.run",
+                    "trace": "Agent.stream delegates to Runner.stream, which builds the agent.run request and the generated NativeRunner as Runner.run does and reads the run's events from Rust's pull stream (agent.stream.open/next/close).",
                 },
             }
-            row["invocation_kind"] = "rust_bridge_with_host_callback_adapter"
-            row["invocation_note"] = "Rust owns graph/sequence progression; Python is the host callback and asyncio bridge."
         if sdk == "python" and item.get("public_path") == "ish.primitives.agent.Agent.run":
             row["call_evidence"] = {
                 "kind": "python_source_audit",
@@ -619,7 +745,8 @@ def main() -> int:
                     "kind": "rust_runner_with_host_callback_adapter",
                     "source": "sdks/python/src/ish/primitives/agent.py",
                     "symbol": "Agent.run",
-                    "trace": "Agent.run delegates to Runner.run; Runner.run constructs the PyO3 NativeRunner and calls run_sync; PyNativeRunner delegates agent execution to ish_core::runner::CoreRunner. Python retains host model/tool callbacks and asyncio scheduling.",
+                    "trace": "Agent.run delegates to Runner.run; Runner.run builds the generated _ish_core NativeRunner and calls run_sync, which runs the C ABI completion entry point ish_ffi_agent_run_completion_v2, whose Rust chain reaches CoreRunner. Python retains host model/tool callbacks and asyncio scheduling.",
+                    "bindings": completion_bindings("ish.primitives.agent.Agent.run"),
                 },
             }
             row["invocation_kind"] = "rust_runner_with_host_callback_adapter"
@@ -678,7 +805,7 @@ def main() -> int:
                 detail["kind"] = "unresolved"
                 detail["actual_operations"] = []
                 for body in body_rows:
-                    if checker.trace_go_ts_operation(
+                    if checker.verify_rust_feature_dispatch(sdk, item, body.get("body_excerpt") or "") or checker.trace_go_ts_operation(
                         sdk,
                         body.get("body_excerpt") or "",
                         item.get("type"),

@@ -11,7 +11,7 @@ from ish import (
     ContextOffloader,
     LifecycleContext,
     ModelResponse,
-    SQLiteLogger,
+    PersistenceStore,
     ToolCall,
     tool,
 )
@@ -131,7 +131,7 @@ async def test_parallel_fanout_macro_benchmark_32_workers():
     t0 = time.perf_counter()
     results = await asyncio.gather(
         *(
-            specialist.run(f"WORKER_ID={i} scan repository", worker_id=i)
+            specialist.run_async(f"WORKER_ID={i} scan repository", worker_id=i)
             for i in range(num_workers)
         )
     )
@@ -151,19 +151,13 @@ async def test_parallel_fanout_macro_benchmark_32_workers():
 # ---------------------------------------------------------------------------
 @pytest.mark.asyncio
 async def test_sqlite_wal_heavy_contention_32_concurrent_writers(tmp_path: Path):
-    """Stress-test SQLiteLogger with warm connection pooling under heavy burst contention.
+    """Stress-test PersistenceStore with warm connection pooling under heavy burst contention.
 
     Spawns 32 concurrent agent tasks simultaneously writing traces, spans, and snapshots.
     Measures commit latency percentiles (p50, p95, p99) and verifies zero lock errors.
     """
     db_file = str(tmp_path / "macro_bench_wal.db")
-    logger = SQLiteLogger(
-        db_path=db_file,
-        pooled=True,
-        pool_size=10,
-        max_retries=5,
-        retry_backoff=0.01,
-    )
+    logger = PersistenceStore(path=db_file)
 
     num_writers = 32
     spans_per_writer = 5
@@ -171,44 +165,37 @@ async def test_sqlite_wal_heavy_contention_32_concurrent_writers(tmp_path: Path)
     async def writer_task(writer_id: int):
         trace_id = f"trace_burst_{writer_id:03d}"
         t_start = time.time()
-        await logger.start_trace(
+        logger.start_trace(
             trace_id=trace_id,
             agent_name=f"burst_agent_{writer_id}",
             input_prompt=f"Execute burst transaction {writer_id}",
             start_time=t_start,
-            metadata={"writer_id": writer_id},
         )
 
         for s_idx in range(spans_per_writer):
-            span_ctx = LifecycleContext(
-                trace_id=trace_id,
-                span_id=f"span_{writer_id}_{s_idx}",
+            logger.log_span(
+                f"span_{writer_id}_{s_idx}",
+                trace_id,
+                "compliance_inspector",
                 entity_type=EntityType.TOOL,
-                entity_name="compliance_inspector",
-                start_time=time.time(),
-                end_time=time.time() + 0.001,
                 duration_ms=1.0,
-                input_payload={"writer": writer_id, "step": s_idx},
-                output_payload={"status": "COMPLIANT"},
+                output={"status": "COMPLIANT"},
             )
-            await logger.log_span(span_ctx)
+            await asyncio.sleep(0)
 
         # Save state snapshot
-        await logger.save_snapshot(
+        logger.save_snapshot(
             snapshot_id=f"snap_{writer_id}",
-            trace_id=trace_id,
-            step_index=spans_per_writer,
-            status="paused",
-            history=[ChatMessage(role="user", content=f"Burst prompt {writer_id}")],
-            environment_state={"writer": writer_id},
+            payload={
+                "trace_id": trace_id,
+                "step_index": spans_per_writer,
+                "status": "paused",
+                "history": [ChatMessage(role="user", content=f"Burst prompt {writer_id}").model_dump()],
+                "environment_state": {"writer": writer_id},
+            },
         )
 
-        await logger.end_trace(
-            trace_id=trace_id,
-            output_response=f"Success writer {writer_id}",
-            end_time=time.time(),
-            duration_ms=10.0,
-        )
+        logger.finish_trace(trace_id=trace_id, end_time=time.time(), status="completed")
 
     # Burst all 32 writers simultaneously
     await asyncio.gather(*(writer_task(i) for i in range(num_writers)))
@@ -221,10 +208,10 @@ async def test_sqlite_wal_heavy_contention_32_concurrent_writers(tmp_path: Path)
     assert percentiles["p99"] >= percentiles["p95"]
 
     # Verify all records persisted in database
-    traces = await logger.list_traces(limit=100)
+    traces = logger.list_traces(limit=100)
     assert len(traces) == num_writers
 
-    await logger.close()
+    logger.close()
 
 
 # ---------------------------------------------------------------------------
@@ -275,7 +262,7 @@ async def test_context_bloat_guardrail_suppresses_quadratic_prefill(tmp_path: Pa
                 role="assistant", content=f"Calling extraction tool for batch {turn}"
             )
         )
-        output = ContextOffloader.offload(
+        output = ContextOffloader().offload(
             f"Batch {turn} data:\n{large_tool_payload}",
             max_bytes=10240,
             directory=offload_dir,
@@ -379,7 +366,7 @@ async def test_50_concurrent_subagents_macro_payload_isolation_and_immutability(
 
     results = await asyncio.gather(
         *(
-            shared_agent.run(f"WORKER_ID={i} process", worker_id=i)
+            shared_agent.run_async(f"WORKER_ID={i} process", worker_id=i)
             for i in range(num_workers)
         )
     )

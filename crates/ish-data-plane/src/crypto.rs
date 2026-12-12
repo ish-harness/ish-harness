@@ -268,6 +268,24 @@ pub fn hash_sha256(data: &[u8]) -> String {
     digest
 }
 
+/// The `crypto.info` operation: active backend, detected CPU features and the
+/// caller's `payload_bytes` echo. Shared by ish-core's ABI dispatch and the
+/// standalone `ish-server` binary.
+pub fn info_from_args(args: &serde_json::Value) -> Result<serde_json::Value, String> {
+    let payload_bytes = match args.get("payload_bytes") {
+        None | Some(serde_json::Value::Null) => 0,
+        Some(value) => value
+            .as_u64()
+            .ok_or("payload_bytes must be a non-negative integer")?,
+    };
+    Ok(serde_json::json!({
+        "hash_algorithm": "SHA-256",
+        "backend": active_backend_name(),
+        "cpu_features": detect_cpu_features(),
+        "payload_bytes": payload_bytes,
+    }))
+}
+
 #[cfg(test)]
 mod backend_selection_tests {
     use super::commoncrypto_oneshot_accepts_len;

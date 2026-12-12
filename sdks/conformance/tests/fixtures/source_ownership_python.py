@@ -10,4 +10,4 @@ class Other:
 
 class DirectTarget:
     def run(self):
-        return _ish_core.ish_invoke_json_py("agent.run", "{}")
+        return _ish_core.ish_invoke_json_py(Op.AgentRun, "{}")

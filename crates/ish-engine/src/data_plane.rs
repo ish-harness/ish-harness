@@ -5,6 +5,18 @@ use std::collections::HashMap;
 
 use super::HostHandleAccessError;
 use crate::types::ChatMessage;
+use ish_data_plane::callback_failure;
+
+/// A data-plane access check's outcome: `None` when access is allowed, else `Some(failure)`. A
+/// failed policy callback fails closed; `failure` is then that callback (the error it reported
+/// carries its id), so the denial names it (see [`ish_data_plane::callback_failure`]).
+fn denied_by(decision: Result<bool, String>) -> Option<Option<u64>> {
+    match decision {
+        Ok(true) => None,
+        Ok(false) => Some(None),
+        Err(error) => Some(callback_failure::first_id(&error)),
+    }
+}
 
 fn is_data_handle(value: &str) -> bool {
     value == "$SOURCE_DATA"
@@ -405,15 +417,16 @@ pub(super) fn dereference_json_value_with_access_control(
             .map(|policy| policy.sanitize(payload))
             .unwrap_or_else(|| payload.to_string()))
     };
-    let access_allowed = |source: &str| -> Result<bool, String> {
+    // `Some(failure)` when access to `source` is denied; a failed policy callback fails closed and
+    // the denial names it (`failure`).
+    let access_denied = |source: &str| -> Option<Option<u64>> {
         if let Some(control) = access_control {
-            Ok(control
-                .check_access(calling_agent, source, target_tool, 0)
-                .unwrap_or(false))
+            denied_by(control.check_access(calling_agent, source, target_tool, 0))
         } else {
-            Ok(policy
+            (!policy
                 .map(|policy| policy.check_access_with_target(calling_agent, target_tool, source))
                 .unwrap_or(true))
+            .then_some(None)
         }
     };
     let resolve_bytes = |source: &str, bytes: Vec<u8>| -> Result<serde_json::Value, String> {
@@ -433,11 +446,11 @@ pub(super) fn dereference_json_value_with_access_control(
         serde_json::Value::String(s) => {
             if s.starts_with("$SOURCE_DATA:") {
                 let key = s.strip_prefix("$SOURCE_DATA:").unwrap();
-                if !access_allowed(key)? {
-                    return Err(format!(
+                if let Some(failure) = access_denied(key) {
+                    return Err(callback_failure::tag_optional(failure, format!(
                         "DataPlanePolicyViolationError: Access denied: {} calling {} cannot access register '{}'",
                         calling_agent, target_tool, key
-                    ));
+                    )));
                 }
                 if let Some(v) = source_data.get(key).or_else(|| inherited_data.get(key)) {
                     let sanitized = sanitize_resolved(key, v)?;
@@ -449,11 +462,11 @@ pub(super) fn dereference_json_value_with_access_control(
                 if !source_data.is_empty() {
                     if source_data.len() == 1 {
                         let k = source_data.keys().next().unwrap();
-                        if !access_allowed(k)? {
-                            return Err(format!(
+                        if let Some(failure) = access_denied(k) {
+                            return Err(callback_failure::tag_optional(failure, format!(
                                 "DataPlanePolicyViolationError: Access denied: {} calling {} cannot access register '{}'",
                                 calling_agent, target_tool, k
-                            ));
+                            )));
                         }
                         let raw = source_data.get(k).unwrap();
                         let sanitized = sanitize_resolved(k, raw)?;
@@ -470,11 +483,11 @@ pub(super) fn dereference_json_value_with_access_control(
                 } else if !inherited_data.is_empty() {
                     if inherited_data.len() == 1 {
                         let k = inherited_data.keys().next().unwrap();
-                        if !access_allowed(k)? {
-                            return Err(format!(
+                        if let Some(failure) = access_denied(k) {
+                            return Err(callback_failure::tag_optional(failure, format!(
                                 "DataPlanePolicyViolationError: Access denied: {} calling {} cannot access register '{}'",
                                 calling_agent, target_tool, k
-                            ));
+                            )));
                         }
                         let raw = inherited_data.get(k).unwrap();
                         let sanitized = sanitize_resolved(k, raw)?;
@@ -493,11 +506,11 @@ pub(super) fn dereference_json_value_with_access_control(
                 }
             }
             if s.starts_with("$REF:") {
-                if !access_allowed(s)? {
-                    return Err(format!(
+                if let Some(failure) = access_denied(s) {
+                    return Err(callback_failure::tag_optional(failure, format!(
                         "DataPlanePolicyViolationError: Access denied: {} calling {} cannot access ref '{}'",
                         calling_agent, target_tool, s
-                    ));
+                    )));
                 }
                 if let Some(ot) = object_table {
                     if let Some(resolved) = ot.get(s) {
@@ -507,11 +520,11 @@ pub(super) fn dereference_json_value_with_access_control(
                 return Err(format!("MissingHandleError: Reference '{}' not found or expired in ObjectTable before invoking '{}'", s, target_tool));
             }
             if s.starts_with("$BLOB:") {
-                if !access_allowed(s)? {
-                    return Err(format!(
+                if let Some(failure) = access_denied(s) {
+                    return Err(callback_failure::tag_optional(failure, format!(
                         "DataPlanePolicyViolationError: Access denied: {} calling {} cannot access handle '{}'",
                         calling_agent, target_tool, s
-                    ));
+                    )));
                 }
                 if let Some(bt) = blob_table {
                     if let Some(resolved) = bt.get(s) {
@@ -521,11 +534,11 @@ pub(super) fn dereference_json_value_with_access_control(
                 return Err(format!("MissingHandleError: Blob handle '{}' cannot be resolved in BlobTable before invoking '{}'", s, target_tool));
             }
             if s.starts_with("$DATA:") {
-                if !access_allowed(s)? {
-                    return Err(format!(
+                if let Some(failure) = access_denied(s) {
+                    return Err(callback_failure::tag_optional(failure, format!(
                         "DataPlanePolicyViolationError: Access denied: {} calling {} cannot access handle '{}'",
                         calling_agent, target_tool, s
-                    ));
+                    )));
                 }
                 let blob_key = s.replace("$DATA:", "$BLOB:");
                 if let Some(bt) = blob_table {
@@ -644,16 +657,15 @@ pub(super) fn try_validate_host_handle_access(
                 None
             };
             if let Some(source) = source {
-                let decision = if let Some(control) = access_control {
-                    control
-                        .check_access(calling_agent, source, target_tool, 0)
-                        .unwrap_or(false)
+                let denied = if let Some(control) = access_control {
+                    denied_by(control.check_access(calling_agent, source, target_tool, 0))
                 } else if let Some(policy) = policy {
-                    policy.check_access_with_target(calling_agent, target_tool, source)
+                    (!policy.check_access_with_target(calling_agent, target_tool, source))
+                        .then_some(None)
                 } else {
-                    true
+                    None
                 };
-                if !decision {
+                if let Some(callback_failure) = denied {
                     let resource = if handle.starts_with("$SOURCE_DATA") {
                         "register"
                     } else {
@@ -664,6 +676,7 @@ pub(super) fn try_validate_host_handle_access(
                         target_tool: target_tool.to_string(),
                         resource: resource.to_string(),
                         handle: source.to_string(),
+                        callback_failure,
                     });
                 }
             }
@@ -733,17 +746,16 @@ pub(super) fn try_validate_host_handle_access_async<'a>(
                     None
                 };
                 if let Some(source) = source {
-                    let decision = match access_control
+                    let denied = match access_control
                         .check_access(calling_agent, source, target_tool, 0)
                         .await
                     {
-                        Ok(decision) => decision,
                         Err(error) if error.starts_with("StreamCancelled:") => {
                             return Err(HostHandleAccessError::Cancelled);
                         }
-                        Err(_) => false,
+                        decision => denied_by(decision),
                     };
-                    if !decision {
+                    if let Some(callback_failure) = denied {
                         let resource = if handle.starts_with("$SOURCE_DATA") {
                             "register"
                         } else {
@@ -754,6 +766,7 @@ pub(super) fn try_validate_host_handle_access_async<'a>(
                             target_tool: target_tool.to_string(),
                             resource: resource.to_string(),
                             handle: source.to_string(),
+                            callback_failure,
                         });
                     }
                 }
@@ -841,13 +854,19 @@ pub(super) fn try_dereference_source_registers_async<'a>(
                         target_tool: target_tool.to_string(),
                     });
                 }
-                if !source_register_access_already_validated
-                    && !access_control
-                        .check_access(calling_agent, &key, target_tool, 0)
-                        .await
-                        .unwrap_or(false)
-                {
-                    return Err(super::SourceRegisterResolutionError::PolicyError { message: format!("Access denied: {calling_agent} calling {target_tool} cannot access register '{key}'") });
+                if !source_register_access_already_validated {
+                    if let Some(failure) = denied_by(
+                        access_control
+                            .check_access(calling_agent, &key, target_tool, 0)
+                            .await,
+                    ) {
+                        return Err(super::SourceRegisterResolutionError::PolicyError {
+                            message: callback_failure::tag_optional(
+                                failure,
+                                format!("Access denied: {calling_agent} calling {target_tool} cannot access register '{key}'"),
+                            ),
+                        });
+                    }
                 }
                 let raw = local.get(&key).or_else(|| inherited.get(&key)).unwrap();
                 let sanitized = access_control
@@ -1003,12 +1022,15 @@ pub(super) fn dereference_json_value_with_async_access_control<'a>(
                 } else {
                     handle.clone()
                 };
-                if !access_control
-                    .check_access(calling_agent, &access_source, target_tool, raw.len())
-                    .await
-                    .unwrap_or(false)
-                {
-                    return Err(format!("DataPlanePolicyViolationError: Access denied: {calling_agent} calling {target_tool} cannot access handle '{handle}'"));
+                if let Some(failure) = denied_by(
+                    access_control
+                        .check_access(calling_agent, &access_source, target_tool, raw.len())
+                        .await,
+                ) {
+                    return Err(callback_failure::tag_optional(
+                        failure,
+                        format!("DataPlanePolicyViolationError: Access denied: {calling_agent} calling {target_tool} cannot access handle '{handle}'"),
+                    ));
                 }
                 let sanitized = access_control
                     .sanitize_payload(calling_agent, &access_source, target_tool, &raw)
@@ -1554,6 +1576,7 @@ mod host_handle_access_error_tests {
                 target_tool: "read_private".into(),
                 resource: "handle".into(),
                 handle: "$REF:obj_private".into(),
+                callback_failure: None,
             }
         );
         assert_eq!(

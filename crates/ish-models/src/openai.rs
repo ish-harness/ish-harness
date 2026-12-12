@@ -2,7 +2,7 @@ use super::request_builders::{
     openai_chat_request_body, openai_chat_stream_request_body, openai_json_schema_format,
     OpenAiChatStreamOptions,
 };
-use super::transport::{send_with_retries, shared_http_client};
+use super::transport::{send_with_retries, shared_http_client, TransportOptions};
 use super::usage::{
     openai_chat_cached_tokens, openai_responses_cached_tokens, provider_reported_cost,
 };
@@ -26,6 +26,7 @@ pub struct OpenAIModel {
     pub retry_attempts: u32,
     pub(super) timeout: Duration,
     pub client: Client,
+    pub(super) transport: TransportOptions,
     pub(super) extra_headers: HeaderMap,
     pub(super) extra_body: Option<Value>,
     pub(super) stream_options_include_usage: Option<bool>,
@@ -44,6 +45,7 @@ impl OpenAIModel {
             retry_attempts: 3,
             timeout: Duration::from_secs(120),
             client: shared_http_client(),
+            transport: TransportOptions::default(),
             extra_headers: HeaderMap::new(),
             extra_body: None,
             stream_options_include_usage: None,
@@ -132,6 +134,7 @@ impl ModelBackend for OpenAIModel {
                 .headers(self.extra_headers.clone())
                 .json(&req_body),
             self.retry_attempts,
+            &self.transport,
         )
         .await?;
 
@@ -264,6 +267,7 @@ impl ModelBackend for OpenAIModel {
                 .headers(self.extra_headers.clone())
                 .json(&body),
             self.retry_attempts,
+            &self.transport,
         )
         .await?;
         if !response.status().is_success() {
@@ -292,6 +296,13 @@ impl ModelBackend for OpenAIModel {
         while let Some(chunk) = stream.next().await {
             let bytes = chunk.map_err(|e| format!("Model stream error: {e}"))?;
             buffer.push_str(&String::from_utf8_lossy(&bytes));
+            let max_line_bytes = self.transport.sse_max_line_bytes();
+            if buffer.find('\n').unwrap_or(buffer.len()) > max_line_bytes {
+                return Err(format!(
+                    "SSE line exceeded maximum buffer size ({max_line_bytes} bytes)"
+                )
+                .into());
+            }
             while let Some(newline) = buffer.find('\n') {
                 let line = buffer.drain(..=newline).collect::<String>();
                 let line = line.trim();

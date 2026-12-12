@@ -55,3 +55,4 @@ Thumbs.db
 # Future SDK ignores (Node / Rust)
 node_modules/
 target/
+/src/ish/_native/

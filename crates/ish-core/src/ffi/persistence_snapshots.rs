@@ -1,5 +1,31 @@
-use super::handles::UniversalHandleRegistry;
+use super::handles::{ApprovalSessionState, UniversalHandleRegistry};
+use parking_lot::Mutex as ParkingMutex;
 use serde_json::{json, Value};
+use std::sync::Arc;
+
+/// The stored text of a snapshot: the JSON encoding of `payload` (a snapshot is a JSON object, or
+/// null when absent) or `payload_text` verbatim. Giving both is refused as invalid_argument; any other
+/// JSON payload is refused as invalid_type, and a text with a bare `NaN` or `Infinity` token as
+/// invalid_argument.
+fn snapshot_payload(args: &Value) -> Result<String, String> {
+    let text = super::json_or_text_field(args, "payload")?;
+    if let Some(other) = args
+        .get("payload")
+        .filter(|payload| !payload.is_object() && !payload.is_null())
+    {
+        return Err(super::invalid_type(format!(
+            "snapshot payload must be a JSON object or null, got {}",
+            super::c_api::json_type_name(other)
+        )));
+    }
+    let text = text.unwrap_or_else(|| "null".into());
+    if super::has_non_finite_token(&text) {
+        return Err(super::invalid_argument(
+            "payload_text contains a non-finite number (NaN or Infinity)",
+        ));
+    }
+    Ok(text)
+}
 
 pub(super) fn dispatch(
     op: &str,
@@ -15,6 +41,12 @@ pub(super) fn dispatch(
             | "approval.resume.persist_reapproval"
             | "approval.resume.history"
             | "approval.resume.settle"
+            | "approval.resume.session.begin"
+            | "approval.resume.session.state"
+            | "approval.resume.session.save_progress"
+            | "approval.resume.session.finish"
+            | "approval.resume.session.inspect"
+            | "approval.resume.session.settle"
             | "persistence.snapshot.save"
             | "persistence.snapshot.save_claimed"
             | "persistence.snapshot.get"
@@ -161,6 +193,134 @@ pub(super) fn dispatch(
             )?;
             Ok(json!({"finished": finished}))
         }
+        "approval.resume.session.begin" => {
+            let handle = args
+                .get("persistence_handle")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let logger = reg
+                .persistence
+                .get(handle)
+                .ok_or("Invalid persistence handle")?
+                .clone();
+            let snapshot_id = args
+                .get("snapshot_id")
+                .and_then(Value::as_str)
+                .ok_or("snapshot_id is required")?;
+            if snapshot_id.trim().is_empty() {
+                return Err("snapshot_id must not be empty".into());
+            }
+            let session = crate::engine::approval_resume::ApprovalResumeSession::begin(
+                logger.clone(),
+                snapshot_id,
+                args.get("expected_revision").and_then(Value::as_i64),
+                args.get("approved")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true),
+                args.get("feedback").and_then(Value::as_str),
+            )?;
+            let id = super::next_handle("approval_session");
+            let state = approval_session_state(&session, false);
+            reg.approval_sessions.insert(
+                id.clone(),
+                Arc::new(ParkingMutex::new(ApprovalSessionState {
+                    session,
+                    logger,
+                    finished: false,
+                })),
+            );
+            let mut out = state;
+            out["handle"] = json!(id);
+            Ok(out)
+        }
+        "approval.resume.session.state" => {
+            let state = approval_session(args, reg)?;
+            let state = state.lock();
+            Ok(approval_session_state(&state.session, state.finished))
+        }
+        "approval.resume.session.save_progress" => {
+            let state = approval_session(args, reg)?;
+            let mut state = state.lock();
+            if state.finished {
+                return Err("Approval resume claim is already finished".into());
+            }
+            let history = serde_json::from_value::<Vec<crate::types::ChatMessage>>(
+                args.get("history").cloned().ok_or("history is required")?,
+            )
+            .map_err(|error| format!("Invalid resumed history: {error}"))?;
+            let snapshot_id = state.session.plan.snapshot_id.clone();
+            let saved =
+                crate::engine::approval_resume::ApprovalResumeSession::save_claimed_progress_snapshot(
+                    &state.logger,
+                    &snapshot_id,
+                    state.session.revision,
+                    &state.session.claim_token,
+                    state.session.plan.approved,
+                    &history,
+                )?;
+            Ok(match saved {
+                Some((revision, snapshot)) => {
+                    state.session.revision = revision;
+                    state.session.snapshot = snapshot.clone();
+                    json!({"saved": true, "revision": revision, "snapshot": snapshot})
+                }
+                None => json!({"saved": false, "revision": null, "snapshot": null}),
+            })
+        }
+        "approval.resume.session.finish" => {
+            let state = approval_session(args, reg)?;
+            let mut state = state.lock();
+            if state.finished {
+                return Err("Approval resume claim is already finished".into());
+            }
+            let status = args
+                .get("status")
+                .and_then(Value::as_str)
+                .unwrap_or("completed");
+            let finished = crate::engine::approval_resume::ApprovalResumeSession::finish_claim(
+                &state.logger,
+                &state.session.plan.snapshot_id,
+                &state.session.claim_token,
+                status,
+            )?;
+            state.finished = finished;
+            Ok(json!({"finished": finished}))
+        }
+        "approval.resume.session.inspect" => {
+            let state = approval_session(args, reg)?;
+            let state = state.lock();
+            let inspection = crate::engine::approval_resume::ApprovalResumeSession::inspect(
+                &state.logger,
+                &state.session.plan.snapshot_id,
+                args.get("verify_environment")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true),
+                args.get("on_drift")
+                    .and_then(Value::as_str)
+                    .unwrap_or("warn"),
+                args.get("base_dir").and_then(Value::as_str).unwrap_or("."),
+            )?;
+            Ok(json!({
+                "snapshot": inspection.snapshot,
+                "revision": inspection.revision,
+                "drift": inspection.drift,
+                "warning": inspection.warning,
+                "blocked": inspection.blocked
+            }))
+        }
+        "approval.resume.session.settle" => {
+            let state = approval_session(args, reg)?;
+            let mut state = state.lock();
+            if state.finished {
+                return Err("Approval resume claim is already finished".into());
+            }
+            let snapshot_id = state.session.plan.snapshot_id.clone();
+            let claim_token = state.session.claim_token.clone();
+            let (result, released) = settle_claim(&state.logger, &snapshot_id, &claim_token, args);
+            // A settled claim is released, and so is one a failed re-approval finished uncertain.
+            state.finished |= released;
+            result
+        }
         "approval.resume.history" => {
             let history = args.get("history").ok_or("history is required")?;
             let warning = args.get("warning").and_then(Value::as_str);
@@ -198,73 +358,7 @@ pub(super) fn dispatch(
                 .get("claim_token")
                 .and_then(Value::as_str)
                 .ok_or("claim_token is required")?;
-            match args.get("outcome").and_then(Value::as_str).unwrap_or("") {
-                "completed" | "failed" => {
-                    let status = if args["outcome"] == "completed" {
-                        "completed"
-                    } else {
-                        "uncertain"
-                    };
-                    let finished =
-                        crate::engine::approval_resume::ApprovalResumeSession::finish_claim(
-                            &logger,
-                            snapshot_id,
-                            claim_token,
-                            status,
-                        )?;
-                    if !finished {
-                        return Err(
-                            "Approval resume claim is no longer owned by this invocation".into(),
-                        );
-                    }
-                    Ok(json!({"settled": true, "status": status}))
-                }
-                "approval_required" => {
-                    let mut history = serde_json::from_value::<Vec<crate::types::ChatMessage>>(
-                        args.get("history").cloned().ok_or("history is required")?,
-                    )
-                    .map_err(|error| format!("Invalid reapproval history: {error}"))?;
-                    let action = serde_json::from_value::<crate::types::ToolCall>(
-                        args.get("action").cloned().ok_or("action is required")?,
-                    )
-                    .map_err(|error| format!("Invalid reapproval action: {error}"))?;
-                    let result = crate::engine::approval_resume::persist_reapproval(
-                        &logger,
-                        args.get("previous_snapshot_id")
-                            .and_then(Value::as_str)
-                            .unwrap_or(snapshot_id),
-                        claim_token,
-                        args.get("next_snapshot_id").and_then(Value::as_str),
-                        args.get("trace_id")
-                            .and_then(Value::as_str)
-                            .unwrap_or("tr_default"),
-                        &mut history,
-                        action,
-                        args.get("source_data")
-                            .cloned()
-                            .unwrap_or_else(|| json!({})),
-                        args.get("inherited_source_data")
-                            .cloned()
-                            .unwrap_or_else(|| json!({})),
-                    );
-                    match result {
-                        Ok(next_snapshot_id) => {
-                            Ok(json!({"settled": true, "snapshot_id": next_snapshot_id}))
-                        }
-                        Err(error) => {
-                            let _ =
-                                crate::engine::approval_resume::ApprovalResumeSession::finish_claim(
-                                    &logger,
-                                    snapshot_id,
-                                    claim_token,
-                                    "uncertain",
-                                );
-                            Err(error)
-                        }
-                    }
-                }
-                other => Err(format!("unknown approval resume outcome '{other}'")),
-            }
+            settle_claim(&logger, snapshot_id, claim_token, args).0
         }
         "approval.resume.persist_reapproval" => {
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
@@ -325,11 +419,7 @@ pub(super) fn dispatch(
                 .get("snapshot_id")
                 .and_then(Value::as_str)
                 .unwrap_or("");
-            let payload = args
-                .get("payload")
-                .cloned()
-                .unwrap_or(Value::Null)
-                .to_string();
+            let payload = snapshot_payload(args)?;
             let updated_at = args
                 .get("updated_at")
                 .and_then(Value::as_f64)
@@ -357,11 +447,7 @@ pub(super) fn dispatch(
                 .get("claim_token")
                 .and_then(Value::as_str)
                 .ok_or("claim_token is required")?;
-            let payload = args
-                .get("payload")
-                .cloned()
-                .unwrap_or(Value::Null)
-                .to_string();
+            let payload = snapshot_payload(args)?;
             let updated_at = args
                 .get("updated_at")
                 .and_then(Value::as_f64)
@@ -390,13 +476,15 @@ pub(super) fn dispatch(
             let snapshot = logger
                 .get_snapshot_with_revision(id)
                 .map_err(|e| e.to_string())?;
-            let (payload, revision) = match snapshot {
-                Some((payload, revision)) => {
-                    (serde_json::from_str::<Value>(&payload).ok(), Some(revision))
-                }
-                None => (None, None),
+            let (payload, payload_text, revision) = match snapshot {
+                Some((text, revision)) => (
+                    serde_json::from_str::<Value>(&text).ok(),
+                    Some(text),
+                    Some(revision),
+                ),
+                None => (None, None, None),
             };
-            Ok(json!({"payload": payload, "revision": revision}))
+            Ok(json!({"payload": payload, "payload_text": payload_text, "revision": revision}))
         }
         "persistence.snapshot.claim_resume" => {
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
@@ -478,27 +566,54 @@ pub(super) fn dispatch(
             })
         }
         "persistence.snapshot.reconcile_resume" => {
+            const OP: &str = "persistence.snapshot.reconcile_resume";
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
             let logger = reg
                 .persistence
                 .get(handle)
                 .ok_or("Invalid persistence handle")?;
-            let snapshot_id = args
-                .get("snapshot_id")
-                .and_then(Value::as_str)
-                .ok_or("snapshot_id is required")?;
-            let resolution = args
-                .get("resolution")
-                .and_then(Value::as_str)
-                .ok_or("resolution is required")?;
-            let process_stopped = args
-                .get("process_stopped")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            let safe_to_retry = args
-                .get("safe_to_retry")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
+            let snapshot_id = match args.get("snapshot_id") {
+                None | Some(Value::Null) => {
+                    return Err(super::invalid_argument(format!(
+                        "{OP} requires snapshot_id"
+                    )))
+                }
+                Some(value) => value
+                    .as_str()
+                    .ok_or_else(|| super::invalid_type("snapshot_id must be a string"))?,
+            };
+            // The schema's resolution enum is Rust's: anything else is refused, never a silent no-op.
+            let resolution = match args.get("resolution") {
+                None | Some(Value::Null) => {
+                    return Err(super::invalid_argument(format!("{OP} requires resolution")))
+                }
+                Some(Value::String(text)) if matches!(text.as_str(), "retry" | "completed") => {
+                    text.as_str()
+                }
+                Some(other) => {
+                    return Err(super::invalid_argument(format!(
+                        "{OP} resolution must be 'retry' or 'completed', got {other}"
+                    )))
+                }
+            };
+            // process_stopped is required (no default): the host states whether the resuming process stopped.
+            let process_stopped = match args.get("process_stopped") {
+                None | Some(Value::Null) => {
+                    return Err(super::invalid_argument(format!(
+                        "{OP} requires process_stopped"
+                    )))
+                }
+                Some(value) => value
+                    .as_bool()
+                    .ok_or_else(|| super::invalid_type("process_stopped must be a boolean"))?,
+            };
+            // safe_to_retry is optional; the schema's default (false) is Rust's.
+            let safe_to_retry = match args.get("safe_to_retry") {
+                None | Some(Value::Null) => false,
+                Some(value) => value
+                    .as_bool()
+                    .ok_or_else(|| super::invalid_type("safe_to_retry must be a boolean"))?,
+            };
             let reconciled = logger
                 .reconcile_approval_resume(
                     snapshot_id,
@@ -512,6 +627,117 @@ pub(super) fn dispatch(
         }
         _ => unreachable!("operation name was checked above"),
     })())
+}
+
+/// Settle an approval-resume claim by outcome: `completed` and `failed` finish the claim
+/// (`completed` / `uncertain`); `approval_required` persists the re-approval snapshot and, when
+/// that fails, finishes the claim `uncertain`. Also returns whether the claim was released.
+fn settle_claim(
+    logger: &crate::persistence::SqliteWalLogger,
+    snapshot_id: &str,
+    claim_token: &str,
+    args: &Value,
+) -> (Result<Value, String>, bool) {
+    let finish = |status: &str| {
+        crate::engine::approval_resume::ApprovalResumeSession::finish_claim(
+            logger,
+            snapshot_id,
+            claim_token,
+            status,
+        )
+    };
+    match args.get("outcome").and_then(Value::as_str).unwrap_or("") {
+        outcome @ ("completed" | "failed") => {
+            let status = if outcome == "completed" {
+                "completed"
+            } else {
+                "uncertain"
+            };
+            match finish(status) {
+                Ok(true) => (Ok(json!({"settled": true, "status": status})), true),
+                Ok(false) => (
+                    Err("Approval resume claim is no longer owned by this invocation".into()),
+                    false,
+                ),
+                Err(error) => (Err(error), false),
+            }
+        }
+        "approval_required" => {
+            let parsed = (|| {
+                let history = serde_json::from_value::<Vec<crate::types::ChatMessage>>(
+                    args.get("history").cloned().ok_or("history is required")?,
+                )
+                .map_err(|error| format!("Invalid reapproval history: {error}"))?;
+                let action = serde_json::from_value::<crate::types::ToolCall>(
+                    args.get("action").cloned().ok_or("action is required")?,
+                )
+                .map_err(|error| format!("Invalid reapproval action: {error}"))?;
+                Ok::<_, String>((history, action))
+            })();
+            let (mut history, action) = match parsed {
+                Ok(parsed) => parsed,
+                Err(error) => return (Err(error), false),
+            };
+            let result = crate::engine::approval_resume::persist_reapproval(
+                logger,
+                args.get("previous_snapshot_id")
+                    .and_then(Value::as_str)
+                    .unwrap_or(snapshot_id),
+                claim_token,
+                args.get("next_snapshot_id").and_then(Value::as_str),
+                args.get("trace_id")
+                    .and_then(Value::as_str)
+                    .unwrap_or("tr_default"),
+                &mut history,
+                action,
+                args.get("source_data")
+                    .cloned()
+                    .unwrap_or_else(|| json!({})),
+                args.get("inherited_source_data")
+                    .cloned()
+                    .unwrap_or_else(|| json!({})),
+            );
+            match result {
+                Ok(next_snapshot_id) => (
+                    Ok(json!({"settled": true, "snapshot_id": next_snapshot_id})),
+                    true,
+                ),
+                Err(error) => {
+                    let _ = finish("uncertain");
+                    (Err(error), true)
+                }
+            }
+        }
+        other => (
+            Err(format!("unknown approval resume outcome '{other}'")),
+            false,
+        ),
+    }
+}
+
+fn approval_session(
+    args: &Value,
+    reg: &UniversalHandleRegistry,
+) -> Result<Arc<ParkingMutex<ApprovalSessionState>>, String> {
+    let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
+    reg.approval_sessions
+        .get(handle)
+        .map(|state| state.clone())
+        .ok_or_else(|| "Invalid approval session handle".to_string())
+}
+
+fn approval_session_state(
+    session: &crate::engine::approval_resume::ApprovalResumeSession,
+    finished: bool,
+) -> Value {
+    json!({
+        "snapshot_id": session.plan.snapshot_id,
+        "snapshot": session.snapshot,
+        "plan": session.plan,
+        "revision": session.revision,
+        "claim_token": session.claim_token,
+        "finished": finished,
+    })
 }
 
 #[cfg(test)]
@@ -536,6 +762,109 @@ mod tests {
         .unwrap_err();
 
         assert_eq!(error, "snapshot_id must not be empty");
+    }
+
+    #[test]
+    fn approval_resume_session_threads_revision_and_claim_in_rust() {
+        let dir = tempfile::tempdir().unwrap();
+        let logger = SqliteWalLogger::new(dir.path().join("resume-session.sqlite")).unwrap();
+        let snapshot = json!({
+            "snapshot_id": "snap_session",
+            "trace_id": "tr_session",
+            "status": "pending_approval",
+            "step_index": 0,
+            "history_json": "[]",
+            "pending_actions_json": "[{\"id\":\"call_1\",\"name\":\"write\",\"arguments\":{}}]"
+        });
+        logger
+            .save_snapshot("snap_session", &snapshot.to_string(), 1.0)
+            .unwrap();
+        let registry = UniversalHandleRegistry::default();
+        registry.persistence.insert("wal_s".into(), logger);
+
+        let begun = dispatch(
+            "approval.resume.session.begin",
+            &json!({"persistence_handle": "wal_s", "snapshot_id": "snap_session"}),
+            &registry,
+        )
+        .unwrap()
+        .unwrap();
+        let handle = begun["handle"].as_str().unwrap().to_string();
+        assert!(handle.starts_with("approval_session_"));
+        assert_eq!(begun["snapshot_id"], "snap_session");
+        assert_eq!(begun["finished"], false);
+        let revision = begun["revision"].as_i64().unwrap();
+        let token = begun["claim_token"].as_str().unwrap().to_string();
+
+        let history = dispatch(
+            "approval.resume.history",
+            &json!({
+                "history": begun["plan"]["history"],
+                "actions": begun["plan"]["actions"],
+                "action_results": [{"id": "call_1", "content": "written"}]
+            }),
+            &registry,
+        )
+        .unwrap()
+        .unwrap()["history"]
+            .clone();
+        let saved = dispatch(
+            "approval.resume.session.save_progress",
+            &json!({"handle": handle, "history": history}),
+            &registry,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(saved["saved"], true);
+        assert_eq!(saved["revision"], revision + 1);
+        // The session now carries the new revision and snapshot; the claim token is unchanged.
+        let state = dispatch(
+            "approval.resume.session.state",
+            &json!({"handle": handle}),
+            &registry,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(state["revision"], revision + 1);
+        assert_eq!(state["claim_token"], token.as_str());
+        assert_eq!(state["snapshot"]["status"], "resumed");
+        // A second save in the same session still succeeds without the host passing anything back.
+        let again = dispatch(
+            "approval.resume.session.save_progress",
+            &json!({"handle": handle, "history": history}),
+            &registry,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(again["saved"], true);
+        assert_eq!(again["revision"], revision + 2);
+
+        let finished = dispatch(
+            "approval.resume.session.finish",
+            &json!({"handle": handle, "status": "completed"}),
+            &registry,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(finished["finished"], true);
+        let after = dispatch(
+            "approval.resume.session.finish",
+            &json!({"handle": handle}),
+            &registry,
+        )
+        .unwrap()
+        .unwrap_err();
+        assert!(after.contains("already finished"));
+        let missing = dispatch(
+            "approval.resume.session.state",
+            &json!({"handle": "approval_session_missing"}),
+            &registry,
+        )
+        .unwrap()
+        .unwrap_err();
+        assert_eq!(missing, "Invalid approval session handle");
+        assert!(super::super::handles::close_registered_handle(&registry, &handle).unwrap());
+        assert!(registry.approval_sessions.is_empty());
     }
 
     #[test]

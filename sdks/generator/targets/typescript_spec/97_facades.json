@@ -1,0 +1,87 @@
+{
+ "items": [
+  {
+   "facades": true
+  },
+  {
+   "function": "openStorageConnector",
+   "exported": true,
+   "text": [
+    "",
+    "",
+    "/** Opens a Rust persistence handle over a host StorageConnector (query pushdown when the connector implements query,",
+    " * else scan mode); the returned PersistenceStore owns it. */",
+    "export function openStorageConnector(client: IshClient, connector: StorageConnector, options: {",
+    "  mode?: \"Memory\" | \"DiskSync\" | \"Tiered\";",
+    "  capacity?: number;",
+    "  overflowPolicy?: \"Reject\" | \"ForceFlush\" | \"Block\";",
+    "} = {}): PersistenceStore {",
+    "  const scanMode = typeof connector.query !== \"function\";",
+    "  if (scanMode && typeof connector.scan !== \"function\") {",
+    "    throw new TypeError(\"StorageConnector must implement query(collection, filters, orderBy, descending, limit) or scan(collection)\");",
+    "  }",
+    "  const dispatch = storageConnectorDispatch(connector);",
+    "  // A blocking call gets a pending result back and Rust ends it with async_handler_in_sync_call.",
+    "  const syncCallback = (request: string) => dispatch(request) as string;",
+    "  const asyncCallback = async (request: string) => await dispatch(request);",
+    "  const handle = loadNativeAgentAddon().createStorageConnector(stringifyJson({",
+    "    ...(scanMode ? { scan_mode: true } : {}),",
+    "    mode: options.mode,",
+    "    capacity: options.capacity,",
+    "    overflow_policy: options.overflowPolicy,",
+    "  }), asyncCallback);",
+    "  registerStorageCallback(client, handle, syncCallback);",
+    "  return PersistenceStore.fromHandle(client, handle);",
+    "}"
+   ]
+  },
+  {
+   "function": "openWorkflowAdapter",
+   "exported": true,
+   "text": [
+    "",
+    "",
+    "/** Opens a Rust persistence handle whose workflow step storage is served by the host adapter (callback steps). */",
+    "export function openWorkflowAdapter(client: IshClient, adapter: WorkflowPersistenceAdapter): PersistenceStore {",
+    "  const dispatch = workflowAdapterDispatch(adapter);",
+    "  const syncCallback = (request: string) => dispatch(request) as string;",
+    "  const handle = loadNativeAgentAddon().createStorageConnector(stringifyJson({ workflow_adapter: true }),",
+    "    async (request: string) => await dispatch(request));",
+    "  registerStorageCallback(client, handle, syncCallback);",
+    "  return PersistenceStore.fromHandle(client, handle);",
+    "}"
+   ]
+  },
+  {
+   "function": "resolvePersistence",
+   "exported": true,
+   "text": [
+    "",
+    "",
+    "/**",
+    " * Resolves a persistence argument through Rust's persistence.resolve: nothing or a SQLite path or `sqlite:` DSN opens a",
+    " * SQLite store (in memory when omitted); an existing store is returned as it is. Other backends are refused by Rust.",
+    " */",
+    "export function resolvePersistence(client: IshClient, persistence?: string | PersistenceStore | null, options: {",
+    "  mode?: \"Memory\" | \"DiskSync\" | \"Tiered\";",
+    "  capacity?: number;",
+    "  overflowPolicy?: \"Reject\" | \"ForceFlush\" | \"Block\";",
+    "  sqliteSynchronous?: \"OFF\" | \"NORMAL\" | \"FULL\" | \"EXTRA\";",
+    "  sqliteBusyTimeoutMs?: number;",
+    "} = {}): PersistenceStore {",
+    "  const existing = persistence instanceof PersistenceStore ? persistence : undefined;",
+    "  const resolved = client.invoke<{ handle: string; created: boolean }>(Op.PersistenceResolve, {",
+    "    handle: existing?.handle,",
+    "    path: existing ? undefined : (persistence as string | null | undefined),",
+    "    mode: options.mode,",
+    "    capacity: options.capacity,",
+    "    overflow_policy: options.overflowPolicy,",
+    "    sqlite_synchronous: options.sqliteSynchronous,",
+    "    sqlite_busy_timeout_ms: options.sqliteBusyTimeoutMs,",
+    "  });",
+    "  return resolved.created ? PersistenceStore.fromHandle(client, resolved.handle) : (existing as PersistenceStore);",
+    "}"
+   ]
+  }
+ ]
+}

@@ -1,6 +1,6 @@
 {
   "name": "ish-harness",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "TypeScript and Node.js bindings for the ISH Rust runtime over its C ABI",
   "license": "Apache-2.0",
   "homepage": "https://ish-harness.github.io/",
@@ -32,13 +32,9 @@
   },
   "files": [
     "dist",
-    "native/darwin-arm64/ish_node.node",
     "native/darwin-arm64/libish_core.dylib",
-    "native/linux-x64/ish_node.node",
     "native/linux-x64/libish_core.so",
-    "native/linux-arm64/ish_node.node",
     "native/linux-arm64/libish_core.so",
-    "native/win32-x64/ish_node.node",
     "native/win32-x64/ish_core.dll",
     "README.md",
     "LICENSE"

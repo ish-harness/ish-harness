@@ -1,8 +1,8 @@
 use super::handles::UniversalHandleRegistry;
 use super::next_handle;
 use crate::persistence::{
-    parse_persistence_usize, OverflowPolicy, SideEffectIntent, SideEffectPreparation,
-    SideEffectStatus, SqliteWalLogger, WalMode,
+    parse_persistence_usize, SideEffectIntent, SideEffectPreparation, SideEffectStatus,
+    SqliteWalLogger,
 };
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -10,8 +10,53 @@ use uuid::Uuid;
 fn optional_usize(args: &Value, field: &str, default: usize) -> Result<usize, String> {
     match args.get(field) {
         None | Some(Value::Null) => Ok(default),
-        Some(value) => parse_persistence_usize(value.as_u64(), field),
+        Some(value) => {
+            parse_persistence_usize(value.as_u64(), field).map_err(super::invalid_argument)
+        }
     }
+}
+
+/// `persistence.create`: open a SQLite WAL store (in memory without a path) and register it.
+fn create_store(args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, String> {
+    let path = args.get("path").and_then(Value::as_str);
+    // persistence.create and persistence.resolve accept the same paths: SQLite files, DSNs and
+    // ':memory:'; other backends are refused (not_implemented) by both.
+    super::persistence_path_is_memory(path)?;
+    let mode_name = args.get("mode").and_then(Value::as_str);
+    let policy_name = args.get("overflow_policy").and_then(Value::as_str);
+    let capacity = optional_usize(args, "capacity", 1024)?;
+    let (wal_mode, capacity, overflow) =
+        SqliteWalLogger::normalize_options(mode_name, Some(capacity), policy_name)
+            .map_err(super::invalid_argument)?;
+    let mode = mode_name.map(|_| wal_mode);
+    let parsed_path = path
+        .map(super::parse_persistence_dsn)
+        .transpose()?
+        .and_then(|(_, path)| path);
+    // SQLite connection settings of a file store; unset keeps Rust's default
+    // (synchronous NORMAL, a 5000 ms busy timeout).
+    let settings = crate::persistence::WalSqliteSettings {
+        synchronous: super::overrides::sqlite_synchronous(args, "sqlite_synchronous")?,
+        busy_timeout_ms: super::overrides::nonnegative_u64(args, "sqlite_busy_timeout_ms")?,
+    };
+    let (logger, db_path) = SqliteWalLogger::open_sqlite_path_with_settings(
+        parsed_path.as_deref(),
+        mode,
+        capacity,
+        overflow,
+        settings,
+    )?;
+    let id = next_handle("wal");
+    let wal_mode = format!("{:?}", logger.wal_mode());
+    let sqlite = db_path.as_ref().and(logger.sqlite_settings());
+    reg.persistence.insert(id.clone(), logger);
+    Ok(json!({
+        "handle": id,
+        "wal_mode": wal_mode,
+        "db_path": db_path.map(|path| path.to_string_lossy().into_owned()),
+        "sqlite_synchronous": sqlite.map(|(synchronous, _)| synchronous),
+        "sqlite_busy_timeout_ms": sqlite.map(|(_, busy_timeout)| busy_timeout),
+    }))
 }
 
 pub(super) fn dispatch(
@@ -22,6 +67,7 @@ pub(super) fn dispatch(
     if !matches!(
         op,
         "persistence.create"
+            | "persistence.resolve"
             | "persistence.trace.start"
             | "persistence.trace.finish"
             | "persistence.trace.list"
@@ -49,31 +95,46 @@ pub(super) fn dispatch(
         return None;
     }
 
-    Some((|| match op {
-        "persistence.create" => {
-            let path = args.get("path").and_then(Value::as_str);
-            let mode = args
-                .get("mode")
-                .and_then(Value::as_str)
-                .map(|mode| match mode {
-                    "Memory" => WalMode::Memory,
-                    "Tiered" => WalMode::Tiered,
-                    _ => WalMode::DiskSync,
-                });
-            let overflow = match args
-                .get("overflow_policy")
-                .and_then(Value::as_str)
-                .unwrap_or("Reject")
-            {
-                "ForceFlush" => OverflowPolicy::ForceFlush,
-                "Block" => OverflowPolicy::Block,
-                _ => OverflowPolicy::Reject,
+    let result = (|| match op {
+        "persistence.create" => create_store(args, reg),
+        "persistence.resolve" => {
+            let handle = match args.get("handle") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(handle)) => Some(handle.as_str()),
+                Some(_) => return Err(super::invalid_argument("handle must be a string or null")),
             };
-            let capacity = optional_usize(args, "capacity", 1024)?;
-            let logger = SqliteWalLogger::open_with_options(path, mode, capacity, overflow)?;
-            let id = next_handle("wal");
-            reg.persistence.insert(id.clone(), logger);
-            Ok(json!({"handle": id}))
+            let path = match args.get("path") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(path)) => Some(path.as_str()),
+                Some(_) => return Err(super::invalid_argument("path must be a string or null")),
+            };
+            if let Some(handle) = handle {
+                if path.is_some() {
+                    return Err(super::invalid_argument(
+                        "persistence.resolve takes a path or a handle, not both",
+                    ));
+                }
+                // An existing store is used as it is.
+                let logger = reg
+                    .persistence
+                    .get(handle)
+                    .ok_or("Invalid persistence handle")?;
+                let mode = logger.wal_mode();
+                return Ok(json!({
+                    "handle": handle,
+                    "created": false,
+                    "memory": mode == crate::persistence::WalMode::Memory,
+                    "wal_mode": format!("{mode:?}"),
+                    "db_path": Value::Null,
+                }));
+            }
+            // None opens the default (in-memory) SQLite store; a path or DSN opens that file,
+            // ':memory:' (sqlite.path_is_memory) an in-memory one. Other backends are refused.
+            super::persistence_path_is_memory(path)?;
+            let mut created = create_store(args, reg)?;
+            created["created"] = json!(true);
+            created["memory"] = json!(created["wal_mode"] == "Memory");
+            Ok(created)
         }
         "persistence.trace.start" => {
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
@@ -151,7 +212,7 @@ pub(super) fn dispatch(
                 .and_then(Value::as_str)
                 .unwrap_or("completed");
             let input = args.get("input").map(Value::to_string);
-            let output = args.get("output").map(Value::to_string);
+            let output = super::json_or_text_field(args, "output")?;
             let error = args.get("error").and_then(Value::as_str);
             let duration = args
                 .get("duration_ms")
@@ -223,7 +284,7 @@ pub(super) fn dispatch(
                 .persistence
                 .get(handle)
                 .ok_or("Invalid persistence handle")?;
-            let output = args.get("output").map(Value::to_string);
+            let output = super::json_or_text_field(args, "output")?;
             logger
                 .log_span_with_parent(
                     args.get("span_id").and_then(Value::as_str).unwrap_or(""),
@@ -252,7 +313,7 @@ pub(super) fn dispatch(
                 .list_spans_with_parents(trace_id)
                 .map_err(|error| error.to_string())?;
             Ok(
-                json!({"spans": spans.into_iter().map(|(span_id, trace_id, parent_span_id, name, entity_type, output_json, duration_ms)| json!({"span_id":span_id,"trace_id":trace_id,"parent_span_id":parent_span_id,"name":name,"entity_type":entity_type,"output_json":output_json,"duration_ms":duration_ms})).collect::<Vec<_>>()}),
+                json!({"spans": spans.into_iter().map(|(span_id, trace_id, parent_span_id, name, entity_type, output_json, duration_ms)| json!({"span_id":span_id,"trace_id":trace_id,"parent_span_id":parent_span_id,"name":name,"entity_type":entity_type,"output_json":output_json,"duration_ms":duration_ms,"status":"completed"})).collect::<Vec<_>>()}),
             )
         }
         "persistence.session.save_message" => {
@@ -262,7 +323,7 @@ pub(super) fn dispatch(
                 .get(handle)
                 .ok_or("Invalid persistence handle")?;
             let content = args.get("content").and_then(Value::as_str);
-            let calls = args.get("tool_calls").map(Value::to_string);
+            let calls = super::json_or_text_field(args, "tool_calls")?;
             logger
                 .save_session_message(
                     args.get("session_id").and_then(Value::as_str).unwrap_or(""),
@@ -285,7 +346,7 @@ pub(super) fn dispatch(
                 .get(handle)
                 .ok_or("Invalid persistence handle")?;
             let session_id = args.get("session_id").and_then(Value::as_str).unwrap_or("");
-            let messages = logger.get_session_messages(session_id).map_err(|e| e.to_string())?.into_iter().map(|(role, content, calls, tool_call_id, name)| json!({"role": role, "content": content, "tool_calls": calls.and_then(|s| serde_json::from_str::<Value>(&s).ok()), "tool_call_id": tool_call_id, "name": name})).collect::<Vec<_>>();
+            let messages = logger.get_session_messages(session_id).map_err(|e| e.to_string())?.into_iter().map(|(role, content, calls, tool_call_id, name)| json!({"role": role, "content": content, "tool_calls": calls.as_deref().and_then(|s| serde_json::from_str::<Value>(s).ok()), "tool_calls_text": calls, "tool_call_id": tool_call_id, "name": name})).collect::<Vec<_>>();
             Ok(json!({"messages": messages}))
         }
         "persistence.flush" => {
@@ -420,10 +481,25 @@ pub(super) fn dispatch(
                 .persistence
                 .get(handle)
                 .ok_or("Invalid persistence handle")?;
-            let intent_value = args
+            let mut intent_value = args
                 .get("intent")
                 .cloned()
                 .ok_or("persistence.intent.save requires intent")?;
+            // Rust owns the defaults of a new intent: pending status, StableIdempotency tier and
+            // Rust-clock timestamps; a host sends only what it sets.
+            if let Some(intent) = intent_value.as_object_mut() {
+                let now = chrono::Utc::now().timestamp_millis() as f64 / 1000.0;
+                for (field, default) in [
+                    ("capability_tier", json!("StableIdempotency")),
+                    ("status", json!("PendingIntent")),
+                    ("created_at", json!(now)),
+                    ("updated_at", json!(now)),
+                ] {
+                    if intent.get(field).is_none_or(Value::is_null) {
+                        intent.insert(field.to_string(), default);
+                    }
+                }
+            }
             let intent: SideEffectIntent = serde_json::from_value(intent_value)
                 .map_err(|e| format!("Invalid side-effect intent: {e}"))?;
             let sequence = logger.persist_intent(&intent).map_err(|e| e.to_string())?;
@@ -541,7 +617,44 @@ pub(super) fn dispatch(
             Ok(json!({"finished": true}))
         }
         _ => unreachable!("persistence dispatch guard and match must stay in sync"),
-    })())
+    })();
+    if let Err(error) = &result {
+        record_failed_write(op, args, reg, error);
+    }
+    Some(result)
+}
+
+/// Writes whose failure Rust records in the store's bounded diagnostics before the error reaches
+/// the caller: the caller still gets the error, and the diagnostic is supplemental context.
+const DIAGNOSED_WRITES: &[&str] = &[
+    "persistence.trace.start",
+    "persistence.trace.finish",
+    "persistence.span.log",
+    "persistence.session.save_message",
+    "persistence.step.save",
+    "persistence.flush",
+];
+
+/// Record a failed write in its store's diagnostics: the operation, the error code SDKs see (or
+/// `error` for an uncoded failure) and the error text. An invalid handle has no store to record in.
+fn record_failed_write(op: &str, args: &Value, reg: &UniversalHandleRegistry, error: &str) {
+    if !DIAGNOSED_WRITES.contains(&op) {
+        return;
+    }
+    let Some(logger) = args
+        .get("handle")
+        .and_then(Value::as_str)
+        .and_then(|handle| reg.persistence.get(handle))
+    else {
+        return;
+    };
+    let envelope = super::coded_error_envelope(error.to_string());
+    logger.record_diagnostic(
+        op,
+        envelope["code"].as_str().unwrap_or("error"),
+        envelope["error"].as_str().unwrap_or(error),
+        chrono::Utc::now().timestamp_millis() as f64 / 1000.0,
+    );
 }
 
 #[cfg(test)]
@@ -837,5 +950,73 @@ mod tests {
             .contains("reused with different side-effect arguments"));
 
         super::super::global_registry().persistence.remove(&handle);
+    }
+}
+
+#[cfg(test)]
+mod resolve_tests {
+    use crate::ffi::ish_invoke_json;
+    use serde_json::{json, Value};
+
+    fn invoke(payload: Value) -> Value {
+        serde_json::from_str(&ish_invoke_json(
+            "persistence.resolve",
+            &payload.to_string(),
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn resolve_opens_default_path_and_memory_stores_and_passes_handles_through() {
+        let default = invoke(json!({}));
+        assert_eq!(default["ok"], true, "{default}");
+        assert_eq!(default["data"]["created"], true);
+        assert_eq!(default["data"]["memory"], true);
+        assert_eq!(default["data"]["db_path"], Value::Null);
+        let memory = invoke(json!({"path": ":memory:"}));
+        assert_eq!(memory["data"]["memory"], true, "{memory}");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("nested/trace.db");
+        let file = invoke(json!({"path": path.to_str().unwrap()}));
+        assert_eq!(file["data"]["memory"], false, "{file}");
+        assert_eq!(file["data"]["db_path"], path.to_str().unwrap());
+        let handle = file["data"]["handle"].as_str().unwrap();
+        let existing = invoke(json!({"handle": handle}));
+        assert_eq!(existing["data"]["handle"], handle, "{existing}");
+        assert_eq!(existing["data"]["created"], false);
+        assert_eq!(existing["data"]["memory"], false);
+        assert_eq!(invoke(json!({"handle": "wal_missing"}))["ok"], false);
+        assert_eq!(
+            invoke(json!({"handle": handle, "path": ":memory:"}))["ok"],
+            false
+        );
+        let postgres = invoke(json!({"path": "postgres://db/x"}));
+        assert_eq!(postgres["code"], "not_implemented", "{postgres}");
+        assert_eq!(
+            postgres["error"],
+            "Persistence backend 'postgres' is not implemented; use SQLite or a custom persistence object"
+        );
+        for op in [
+            "sqlite.dsn.parse",
+            "sqlite.path_is_memory",
+            "persistence.create",
+        ] {
+            let key = if op == "sqlite.dsn.parse" {
+                "dsn"
+            } else {
+                "path"
+            };
+            let refused: Value = serde_json::from_str(&crate::ffi::ish_invoke_json(
+                op,
+                &json!({key: "postgres://db/x"}).to_string(),
+            ))
+            .unwrap();
+            assert_eq!(refused["code"], "not_implemented", "{op}: {refused}");
+        }
+        for created in [&default, &memory, &file] {
+            crate::ffi::global_registry()
+                .persistence
+                .remove(created["data"]["handle"].as_str().unwrap());
+        }
     }
 }

@@ -40,7 +40,9 @@ except ImportError as exc:  # pragma: no cover - environment bootstrap path
 INVENTORY = HERE / "public-api-surface.json"
 OWNERSHIP = HERE / "source-ownership-map.json"
 ALLOWLIST = HERE / "wrapper_allowlist.json"
-SDK_NAMES = {"python", "typescript", "go", "csharp", "java"}
+# Go, C# and Java are generated (sdks/generator): every file is generated except the budgeted kernel, so wrapper-only
+# holds by construction and is asserted through generated_sdks.verify() in main(). The hand-written SDKs stay here.
+SDK_NAMES = {"python", "typescript"}
 CALLABLE_KINDS = {
     # function-export rows are aliases in the root Python package and are
     # public callable entry points too.  They must resolve to their actual
@@ -53,6 +55,13 @@ CALLABLE_KINDS = {
     "java": {"method"},
 }
 IGNORED_PARTS = {"tests", "test", "node_modules", "target", "bin", "obj", "dist", ".venv", "build"}
+# The kernel and the generated native layer (library lookup and FFI prototypes, from sdks/generator/targets/
+# native_library.py) are governed in every SDK by sdks/generator/check_generated.py (one kernel cap, no operation
+# names) and check_glue.py, exactly like the Go, C# and Java kernels, so the local-logic scan skips them in every SDK.
+KERNEL_SOURCES = {
+    "sdks/python/src/ish/_kernel.py", "sdks/python/src/ish/_native.py",
+    "sdks/typescript/src/kernel.ts", "sdks/typescript/src/generated/library.ts", "sdks/typescript/src/generated/ffi.ts",
+}
 
 # Branching beyond these nodes is difficult to distinguish from a local policy
 # implementation. DTOs, constructors, resource disposal, and exact allowlisted
@@ -273,12 +282,35 @@ def parsed_source(sdk: str, path: str):
     return get_parser(sdk).parse(source.read_bytes())
 
 
+def _facade_factories() -> dict[str, set[str]]:
+    """The alternate constructors every generated facade (sdks/c/abi/facades.json) has: wrapping a handle the host
+    already holds, the with-defaults form, and borrowing the owner facade's handle (`uses_handle`)."""
+    spec = json.loads((ROOT / "sdks" / "c" / "abi" / "facades.json").read_text())
+    kinds = spec["handle_kinds"]
+    owners = {f["handle_kind"]: name for name, f in spec["facades"].items() if f.get("handle_kind")}
+    out = {}
+    for name, facade in spec["facades"].items():
+        names = {"from_handle", "fromHandle"} if facade.get("handle_kind") or facade.get("uses_handle") else set()
+        if facade.get("request_defaults"):
+            names |= {"with_defaults", "withDefaults"}
+        uses = facade.get("uses_handle")
+        if uses and uses["kind"] in owners and uses["kind"] in kinds:
+            owner = owners[uses["kind"]]
+            names |= {"with_" + re.sub(r"(?<!^)(?=[A-Z])", "_", owner).lower(), "with" + owner}
+        out[name] = names
+    return out
+
+
+_FACADE_FACTORIES = _facade_factories()
+
+
 def is_constructor(item: dict) -> bool:
     name = item.get("name", "")
     kind = item.get("kind", "").lower()
+    facade = (item.get("type") or "").split(".")[-1]
     return kind == "constructor" or name in {"__init__", "__new__"} or name == "create_strict" or (
         item.get("sdk") == "go" and kind == "function" and name.startswith("New")
-    )
+    ) or name in _FACADE_FACTORIES.get(facade, set())
 
 
 def is_dto(item: dict, dto_member_ids: set[str]) -> bool:
@@ -488,8 +520,8 @@ def _resolve_declaration_body(sdk: str, item: dict, checker) -> tuple[str, str] 
 
 
 FFI_MARKERS = {
-    "python": re.compile(r"(?:_ish_core\.|ish_invoke_json_py|\b(?:abi_invoke|_agui_operation|_invoke|_invoke_core|_context_operation|_sandbox_operation|_rust_operation)\s*\(|\.(?:invoke|run|stream)\s*\(|\._(?:native|logger|metrics|otel|core|rust)[A-Za-z0-9_]*\.[A-Za-z_]\w*\s*\(|\._(?:native_otel|rust_otel)\s*\()"),
-    "typescript": re.compile(r"(?:invokeRustOperation|\.(?:invoke|call)(?:\s*<[^>]+>)?\s*\(|\.runAgent\w*\s*\(|loadNativeAgentAddon\(\)\.[A-Za-z_$][\w$]*\s*\()"),
+    "python": re.compile(r"(?:_ish_core\.|\b_kernel\.lib\(\)\.ish_ffi_\w+\s*\(|ish_invoke_json_py|\b(?:abi_invoke|_agui_operation|_invoke|_invoke_core|_context_operation|_sandbox_operation|_rust_operation)\s*\(|\.(?:invoke|run|stream)\s*\(|\._(?:native|logger|metrics|otel|core|rust)[A-Za-z0-9_]*\.[A-Za-z_]\w*\s*\(|\._(?:native_otel|rust_otel)\s*\()"),
+    "typescript": re.compile(r"(?:invokeRustOperation|\bcallHostOperation\s*\(|\.callWithHandlers(?:\s*<[^>]+>)?\s*\(|\.(?:invoke|call)(?:\s*<[^>]+>)?\s*\(|\.runAgent\w*\s*\(|loadNativeAgentAddon\(\)\.[A-Za-z_$][\w$]*\s*\()"),
     "go": re.compile(r"(?:\.Invoke\s*\(|\.InvokeRaw\s*\(|ish_ffi_call|\binvoke\s*\(|\.RunAgent\s*\(|\.bridge\.\w+\s*\(|\.Run\s*\()"),
     "csharp": re.compile(r"(?:\.Call\s*\(|\.Invoke\s*\(|ish_ffi_call|NativeMethods\.|\.Run\s*\(|\.StreamAsync\s*\(|\.RunAgent\s*\(|\.RunTransactionalSideEffectAsync\s*\(|\._protocol\.ServerDispatch\w*\s*\()"),
     "java": re.compile(r"(?:\.invoke\s*\(|\binvoke\s*\(|\.call\s*\(|ish_ffi_call|downcall\s*\(|invokeExact\s*\(|\.(?:runAgent|streamAgent)\w*\s*\(|\.cancel\s*\(|\.onLifecycle\s*\(|\.snapshot\s*\()"),
@@ -499,7 +531,7 @@ FFI_MARKERS = {
 def reaches_native(sdk: str, item: dict, checker, body: str) -> bool:
     if FFI_MARKERS[sdk].search(body):
         return True
-    if sdk == "python" and is_native_pyo3_export(item):
+    if sdk == "python" and is_native_c_abi_export(item):
         return True
     # A deliberately thin Python facade can specialize a Rust-backed base
     # method via ``super()`` (for example, ProgressiveContext fixes the
@@ -593,13 +625,54 @@ def reaches_native(sdk: str, item: dict, checker, body: str) -> bool:
     return False
 
 
-def has_direct_pyo3_rust_binding(item: dict, checker) -> bool:
-    """Verify a Python ``Native*`` export is implemented by its PyO3 Rust type.
+@lru_cache(maxsize=None)
+def _abi_operations() -> frozenset[str]:
+    return frozenset(json.loads((ROOT / "sdks/c/abi/operations.json").read_text())["operations"])
 
-    These methods have no Python body by construction. Resolve the exported
-    extension class to its ``#[pyclass(name = ...)]`` Rust struct, find the
-    exact method in its ``#[pymethods] impl``, then require that method to
-    delegate to its Rust core field or an explicit shared-core operation.
+
+def generated_method_reaches_c_abi(checker, symbol: str) -> bool:
+    """A generated `_ish_core` definition reaches the C ABI, directly or via one generated helper it invokes.
+
+    It must name a manifest operation through `Op.<Pascal>` (and no unknown
+    constant), or run a completion entry point that ish.h declares and Rust
+    exports through `_kernel.run`/`arun`/`retain`.
+    """
+    operations = _abi_operations()
+
+    def reaches(reach: dict, entries: set[str]) -> bool:
+        if reach["unknown_ops"]:
+            return False
+        if reach["operations"] and reach["operations"] <= operations:
+            return True
+        return bool(reach["completion"] and entries and all(checker.rust_entry_point_exported(entry) for entry in entries))
+
+    reach = checker.generated_python_c_abi_reach(symbol)
+    if reaches(reach, reach["entry_points"]):
+        return True
+    for helper in sorted(reach["calls"]):
+        if checker.generated_python_def(helper) is None:
+            continue
+        hop = checker.generated_python_c_abi_reach(helper)
+        if reaches(hop, reach["entry_points"] | hop["entry_points"]):
+            return True
+    return False
+
+
+def has_direct_c_abi_binding(item: dict, checker) -> bool:
+    """Verify a Python ``Native*`` export is implemented by its generated C ABI binding.
+
+    These classes are defined only in the GENERATED ``_ish_core.py`` (Python has
+    no native extension: it reaches Rust through the C ABI). Require the package
+    initializer to re-export ``_ish_core.<Native*>``, the module to carry its
+    generator banner (so hand-written code cannot satisfy this), and the exact
+    method to be defined on that generated class and reach the C ABI: it names a
+    manifest operation through ``Op.<Pascal>`` or runs a Rust-exported
+    completion entry point through ``_kernel``, directly or through one
+    generated helper it invokes. A method that only returns state its generated
+    constructor stored from that constructor's operation response (Rust-computed
+    state, e.g. a sandbox's resolved root) counts through the constructor.
+    A generated ``@property`` is checked like a method: it counts only when its
+    body reaches the C ABI (e.g. a masker property reading security.masker.info).
     """
     if item.get("sdk") != "python" or not str(item.get("type", "")).startswith("Native"):
         return False
@@ -611,31 +684,22 @@ def has_direct_pyo3_rust_binding(item: dict, checker) -> bool:
         # anywhere in the package initializer.
         if not re.search(rf"_ish_core\.{re.escape(exported)}\b", init_text):
             return False
+    core = checker.generated_python_core()
+    if not core["banner"]:
+        return False
+    methods = core["classes"].get(exported)
+    if methods is None:
+        return False
     method = item.get("name", "")
-    if method in {"__init__", "new"}:
+    names = ("__init__",) if method in {"__init__", "new"} else (method,)
+    node = next((methods[name] for name in names if name in methods), None)
+    if node is None:
+        return False
+    symbol = f"{exported}.{node.name}"
+    if generated_method_reaches_c_abi(checker, symbol):
         return True
-    for source in (ROOT / "crates/ish-py/src").glob("*.rs"):
-        text = source.read_text(errors="ignore")
-        class_match = re.search(
-            rf"#\[pyclass\(name\s*=\s*\"{re.escape(exported)}\"\)\][\s\S]{{0,200}}?pub\s+struct\s+(\w+)",
-            text,
-        )
-        if not class_match:
-            continue
-        impl_type = class_match.group(1)
-        body = checker.rust_impl_method_body(text, impl_type, method)
-        if body is None:
-            # Getter properties and Rust trait-derived methods are not PyO3
-            # business methods. No executable Python implementation exists.
-            continue
-        # The exact method is exported by this PyO3 class and implemented in
-        # Rust. Runtime algorithms may live in shared crates or in the Rust
-        # binding layer when they adapt host callbacks (for example a Rust
-        # broadcast receiver to a Python subscription handle); they are not
-        # Python SDK bodies. The source-ownership map separately records the
-        # Rust capability for portable methods.
-        return True
-    return False
+    state = checker.generated_state_getter(symbol)
+    return bool(state and generated_method_reaches_c_abi(checker, state[1]))
 
 
 def is_abstract_host_callback(item: dict, allow_row: dict | None, contracts: dict) -> bool:
@@ -649,7 +713,8 @@ def is_abstract_host_callback(item: dict, allow_row: dict | None, contracts: dic
     candidates.extend(checker_sources_for_item(item))
     owner = (item.get("type") or "").split(".")[-1]
     name = item.get("name", "")
-    signature = re.escape(name) + r"\s*\([^;{}]*\)[^;{}]*;"
+    # A TypeScript optional method (`name?(...)`) is an interface member too.
+    signature = re.escape(name) + r"\??\s*\([^;{}]*\)[^;{}]*;"
     python_signature = re.escape(name) + r"\s*\([^\n]*\)[^\n]*\.\.\."
     for source in candidates:
         if not source.is_file():
@@ -689,7 +754,7 @@ def is_abstract_host_callback(item: dict, allow_row: dict | None, contracts: dic
         ):
             return True
         if item.get("sdk") == "typescript" and re.search(
-            rf"\binterface\s+{re.escape(owner)}\b[\s\S]*?\b{re.escape(name)}\s*\([^;{{}}]*\)\s*:\s*[^;{{}}]+;",
+            rf"\binterface\s+{re.escape(owner)}\b[\s\S]*?\b{re.escape(name)}\??\s*\([^;{{}}]*\)\s*:\s*[^;{{}}]+;",
             text,
         ):
             return True
@@ -1278,8 +1343,12 @@ def is_pure_getter(item: dict, body: tuple[str, str] | None) -> bool:
                 )
                 if getter_field and setter_field and fn.body[0].value.attr == setter.body[0].targets[0].attr:
                     return True
-            if len(fn.body) == 1 and isinstance(fn.body[0], ast.Return):
-                value = fn.body[0].value
+            # A leading docstring documents the accessor; it is not behaviour.
+            statements = fn.body[1:] if (len(fn.body) > 1 and isinstance(fn.body[0], ast.Expr)
+                                         and isinstance(fn.body[0].value, ast.Constant)
+                                         and isinstance(fn.body[0].value.value, str)) else fn.body
+            if len(statements) == 1 and isinstance(statements[0], ast.Return):
+                value = statements[0].value
                 if (
                     item.get("kind") == "property"
                     and isinstance(value, ast.Attribute)
@@ -1339,7 +1408,7 @@ def is_pure_getter(item: dict, body: tuple[str, str] | None) -> bool:
 
 
 def python_accessor_projects_rust_value(item: dict, body: tuple[str, str] | None) -> bool:
-    """Recognize a one-hop Python property projection from a PyO3 snapshot.
+    """Recognize a one-hop Python property projection from a native (C ABI) snapshot.
 
     The getter must project one named field from a same-class property whose
     body directly reads a native snapshot. This does not permit arbitrary
@@ -1545,7 +1614,7 @@ def python_inherited_callable_body(source: str, owner: str, name: str) -> str | 
     return None
 
 
-def is_native_pyo3_export(item: dict) -> bool:
+def is_native_c_abi_export(item: dict) -> bool:
     return item.get("name", "").startswith("Native") and item.get("module", "").startswith("ish")
 
 
@@ -1700,11 +1769,15 @@ def main() -> int:
                 continue
             body = declaration_body(sdk, item, checker)
             symbol = symbols.get((sdk, item.get("public_path", "")))
+            # A generated `_ish_core` binding has no hand-written body to pin:
+            # has_direct_c_abi_binding verifies the exact generated method,
+            # its generator banner, and the C ABI operation it reaches.
+            if has_direct_c_abi_binding(item, checker):
+                if audit.get("classification") != "c_abi_binding":
+                    errors.append(f"wrapper allowlist {contract_id} member {member['id']} is not classified as its generated C ABI binding")
+                continue
             if body is None:
-                if has_direct_pyo3_rust_binding(item, checker):
-                    if audit.get("classification") != "pyo3_binding":
-                        errors.append(f"wrapper allowlist {contract_id} member {member['id']} is not classified as its PyO3 binding")
-                elif (audit.get("classification") != "abstract_interface"
+                if (audit.get("classification") != "abstract_interface"
                         or not is_abstract_host_callback(item, symbol, contracts)):
                     errors.append(f"wrapper allowlist {contract_id} member {member['id']} has no auditable implementation body")
                 continue
@@ -1716,8 +1789,6 @@ def main() -> int:
                 observed = "abstract_interface"
             elif is_pure_getter(item, body):
                 observed = "native_or_value_accessor"
-            elif has_direct_pyo3_rust_binding(item, checker):
-                observed = "pyo3_binding"
             elif reaches_native(sdk, item, checker, body[1]):
                 observed = "rust_call_path"
             else:
@@ -1748,7 +1819,7 @@ def main() -> int:
                 continue
             if body is not None and is_pure_getter(item, body):
                 continue
-            if (body is None or not reaches_native(item["sdk"], item, checker, body[1])) and not has_direct_pyo3_rust_binding(item, checker):
+            if (body is None or not reaches_native(item["sdk"], item, checker, body[1])) and not has_direct_c_abi_binding(item, checker):
                 errors.append(f"{item['sdk']}:{item.get('public_path')}: no verified Rust call path")
 
     audited = Counter()
@@ -1783,12 +1854,12 @@ def main() -> int:
             audited["abstract_host_callback"] += 1
             continue
         has_verified_path = item.get("id") in paths and classification == "portable"
-        direct_pyo3 = has_direct_pyo3_rust_binding(item, checker)
+        direct_c_abi = has_direct_c_abi_binding(item, checker)
         if body is not None and is_pure_getter(item, body):
             audited["simple_getter"] += 1
             continue
-        if direct_pyo3:
-            audited["direct_pyo3_rust"] += 1
+        if direct_c_abi:
+            audited["direct_c_abi_binding"] += 1
             continue
         if body is None:
             if is_abstract_host_callback(item, allow_row, contracts):
@@ -1839,7 +1910,7 @@ def main() -> int:
                 continue
             if any(part.lower() in IGNORED_PARTS | {"examples"} for part in source.parts):
                 continue
-            if source.name.endswith(("_test.go", "_test.py", "Tests.cs", "Test.java")):
+            if source.name.endswith(("_test.go", "_test.py", "Tests.cs", "Test.java")) or relative in KERNEL_SOURCES:
                 continue
             for name in module_mutable_state_names(source, sdk):
                 if (sdk, relative, name) not in state_rows:
@@ -1868,7 +1939,11 @@ def main() -> int:
                 if pattern.search(code):
                     errors.append(f"{relative}: local {label} primitive found outside allowlist")
 
-    print(f"Wrapper-only declaration gate: {len(callable_items)} callable declarations across all SDKs; {len(contracts)} approved host-adapter contracts")
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import generated_sdks
+    errors.extend(f"generated SDK coverage: {problem}" for problem in generated_sdks.verify())
+    print(generated_sdks.SUMMARY)
+    print(f"Wrapper-only declaration gate: {len(callable_items)} callable declarations across the hand-written SDKs; {len(contracts)} approved host-adapter contracts")
     unchecked_ids = in_scope_ids - checked_ids
     if unchecked_ids:
         errors.append(f"{len(unchecked_ids)} public callable declarations were not checked")

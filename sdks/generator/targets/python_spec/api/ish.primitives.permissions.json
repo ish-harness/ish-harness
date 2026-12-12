@@ -1,0 +1,145 @@
+{
+ "module": "ish.primitives.permissions",
+ "path": "primitives/permissions.py",
+ "items": [
+  {
+   "stmt": [
+    "from ish._ops_gen import Op"
+   ]
+  },
+  {
+   "stmt": [
+    "import json"
+   ]
+  },
+  {
+   "stmt": [
+    "from dataclasses import dataclass, field"
+   ]
+  },
+  {
+   "stmt": [
+    "from typing import Any, Literal, Optional, Union"
+   ]
+  },
+  {
+   "stmt": [
+    "from ish import _ish_core"
+   ]
+  },
+  {
+   "stmt": [
+    "from ish.abi import abi_invoke"
+   ]
+  },
+  {
+   "stmt": [
+    "from .types import _BaseTypeMixin"
+   ]
+  },
+  {
+   "class": "PermissionRule",
+   "decorators": [
+    "dataclass(slots=True)"
+   ],
+   "bases": "(_BaseTypeMixin)",
+   "items": [
+    {
+     "stmt": [
+      "paths: list[str]"
+     ]
+    },
+    {
+     "stmt": [
+      "operations: Optional[list[str]] = None"
+     ]
+    },
+    {
+     "stmt": [
+      "mode: Optional[Literal[\"allow\", \"deny\"]] = None"
+     ]
+    }
+   ]
+  },
+  {
+   "stmt": [
+    "from ish.facades import DataPlanePolicy, PermissionsManager, SecretMasker, SecurityClient"
+   ]
+  },
+  {
+   "stmt": [
+    "from ..errors import (  # the generated catalogue errors (ish.errors)",
+    "    AmbiguityError,",
+    "    DataPlanePolicyError,",
+    "    DataPlanePolicyViolationError,",
+    "    MissingHandleError,",
+    "    SecurityPolicyError,",
+    ")"
+   ]
+  },
+  {
+   "class": "PolicyDecision",
+   "decorators": [
+    "dataclass(slots=True)"
+   ],
+   "bases": "(_BaseTypeMixin)",
+   "items": [
+    {
+     "stmt": [
+      "allowed: bool = True"
+     ]
+    },
+    {
+     "stmt": [
+      "reason: str = \"\""
+     ]
+    },
+    {
+     "stmt": [
+      "sanitized_payload: Optional[str] = None"
+     ]
+    }
+   ]
+  },
+  {
+   "glue": "_normalize_policy_callback_result"
+  },
+  {
+   "def": "_policy_payload_length",
+   "sig": "(payload: Optional[str]) -> int",
+   "body": [
+    "response = _ish_core._unwrap(Op.DataPolicyPayloadLength, _ish_core.ish_invoke_json_py(Op.DataPolicyPayloadLength, _ish_core._dumps({\"payload\": payload})))",
+    "return int(response[\"payload_length\"])"
+   ]
+  },
+  {
+   "class": "RegisterAccessRule",
+   "decorators": [
+    "dataclass(slots=True)"
+   ],
+   "bases": "(_BaseTypeMixin)",
+   "items": [
+    {
+     "stmt": [
+      "agent_pattern: str = \"*\""
+     ]
+    },
+    {
+     "stmt": [
+      "source_tool_pattern: str = \"*\""
+     ]
+    },
+    {
+     "stmt": [
+      "target_tool_pattern: str = \"*\""
+     ]
+    },
+    {
+     "stmt": [
+      "mode: Literal[\"allow\", \"deny\"] = \"allow\""
+     ]
+    }
+   ]
+  }
+ ]
+}

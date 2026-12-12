@@ -1,0 +1,593 @@
+{
+  "error_codes_spec_version": 1,
+  "description": "Rust-owned catalogue of the stable machine codes in the `code` member of an error envelope ({\"ok\":false,\"error\":...,\"code\":...,\"details\":...}). Hosts classify failures by code and never by message text; the `error` text is Rust's and every SDK uses it verbatim as the message. Each code names its error `type`: SDK generators emit one typed error per type (Go `<type>Error` view and `Err<type>` sentinel, TypeScript `<type>Error`, C# and Java `<type>Exception`, Python `<type>Error`), each a subclass of the SDK's base error carrying `code`, `details` and the message; several codes may share a type, and a type's constructor uses its first code. `python_builtin` (optional) is the Python builtin exception the type's Python class also subclasses (all codes of one type agree). `details` lists the members the envelope's details may carry (all optional; JSON Schema type keywords). Every envelope's details may also carry the callback members of host_callback_failed (`callback_details`). ish-core's tests check that every code Rust emits is listed here.",
+  "callback_details": {
+    "callback_id": {
+      "type": "integer",
+      "description": "The id of the failed host callback (see host_callback_failed)"
+    },
+    "callback_kind": {
+      "type": "string",
+      "description": "The failed callback's kind: tool, host_subagent, step, side_effect, handler, storage, lifecycle, policy or model"
+    },
+    "callback_name": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The failed callback's name (tool, step, handler or lifecycle event), when it has one"
+    }
+  },
+  "codes": {
+    "approval_required": {
+      "type": "ApprovalRequired",
+      "description": "The run or call stopped for approval: an agent run's approval gate, a host tool that raised the SDK's ApprovalRequired error, or a workflow sequence/graph run with raise_on_pending_approval. The error text is 'Approval required: <reason>'. details: kind, reason, snapshot_id, action, and for a run paused by the Rust runner also history (the conversation up to the paused call), source_data and inherited_source_data (the $SOURCE_DATA registers); for a workflow run also step_name and state.",
+      "details": {
+        "kind": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "snapshot_id": {
+          "type": "string"
+        },
+        "action": {
+          "type": "object"
+        },
+        "history": {
+          "type": "array"
+        },
+        "source_data": {
+          "type": "object"
+        },
+        "inherited_source_data": {
+          "type": "object"
+        },
+        "step_name": {
+          "type": "string"
+        },
+        "state": {
+          "type": [
+            "object",
+            "array",
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        }
+      }
+    },
+    "budget_exceeded": {
+      "type": "BudgetExceeded",
+      "description": "agent.run: a token or cost budget was exceeded. The error text is 'Budget exceeded: <reason> (tokens: <n>, cost: $<x.xxxx>)'. details: kind, reason, total_tokens, total_cost_usd.",
+      "details": {
+        "kind": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "total_tokens": {
+          "type": "integer"
+        },
+        "total_cost_usd": {
+          "type": "number"
+        }
+      }
+    },
+    "guardrail_violation": {
+      "type": "GuardrailViolation",
+      "python_builtin": "PermissionError",
+      "description": "agent.run: a guardrail rejected the run. details: kind, stage, violation_type, message.",
+      "details": {
+        "kind": {
+          "type": "string"
+        },
+        "stage": {
+          "type": "string"
+        },
+        "violation_type": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "guardrail_configuration": {
+      "type": "GuardrailConfiguration",
+      "python_builtin": "ValueError",
+      "description": "agent.run: invalid guardrail configuration. details: kind, message.",
+      "details": {
+        "kind": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "cost_configuration": {
+      "type": "CostConfiguration",
+      "description": "agent.run: invalid cost configuration. details: kind, message.",
+      "details": {
+        "kind": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "structured_output_configuration": {
+      "type": "StructuredOutputConfiguration",
+      "description": "agent.run: invalid structured output configuration. details: kind, message.",
+      "details": {
+        "kind": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "session_history": {
+      "type": "SessionPersistence",
+      "description": "agent.run: session history could not be read or written. details: kind, message.",
+      "details": {
+        "kind": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "trace_error": {
+      "type": "Trace",
+      "description": "agent.run: a trace could not be recorded. details: kind='trace', message.",
+      "details": {
+        "kind": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "tool_execution": {
+      "type": "ToolExecution",
+      "description": "agent.run: a tool failed fatally. details: kind, message.",
+      "details": {
+        "kind": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "tool_dispatch_error": {
+      "type": "ToolDispatch",
+      "description": "agent.run: a model tool call could not be dispatched. details: kind='tool_dispatch', reason (invalid_arguments, invalid_unfold_strategy, empty_unfold_array, fan_out_limit_exceeded, unknown_tool) and its fields (tool_name, parameter_name, call_count, limit).",
+      "details": {
+        "kind": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "tool_name": {
+          "type": "string"
+        },
+        "parameter_name": {
+          "type": "string"
+        },
+        "call_count": {
+          "type": "integer"
+        },
+        "limit": {
+          "type": "integer"
+        }
+      }
+    },
+    "model_usage_error": {
+      "type": "ModelUsage",
+      "description": "agent.run: model usage or cost accounting could not be trusted. details: kind='model_usage', reason, message.",
+      "details": {
+        "kind": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "model_failure": {
+      "type": "ModelFailure",
+      "description": "agent.run: the model backend failed. details: kind, message.",
+      "details": {
+        "kind": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "checkpoint_error": {
+      "type": "Checkpoint",
+      "description": "agent.run: durable checkpoint setup or resume failed. details: kind='checkpoint', reason (invalid_options, missing_logger, execution), message.",
+      "details": {
+        "kind": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "subagent_depth_exceeded": {
+      "type": "RecursionDepthExceeded",
+      "description": "A delegation was refused because the chain reached its depth limit. The error text is 'Subagent recursion depth <depth> exceeded max_depth=<max_depth>. Delegation chain: <a -> b>'. details: depth, max_depth, chain.",
+      "details": {
+        "depth": {
+          "type": "integer"
+        },
+        "max_depth": {
+          "type": "integer"
+        },
+        "chain": {
+          "type": "array"
+        }
+      }
+    },
+    "subagent_cycle": {
+      "type": "CircularDelegation",
+      "description": "A delegation was refused because the agent is already in the delegation chain. The error text is 'Circular subagent delegation detected: <a -> b -> a>'. details: depth, max_depth, chain, and target_agent (the agent whose delegation closed the cycle) when Rust's guard refused it.",
+      "details": {
+        "depth": {
+          "type": "integer"
+        },
+        "max_depth": {
+          "type": "integer"
+        },
+        "chain": {
+          "type": "array"
+        },
+        "target_agent": {
+          "type": "string"
+        }
+      }
+    },
+    "invalid_delegation": {
+      "type": "InvalidDelegation",
+      "description": "A forwarded `delegation` value is not a valid delegation state ('Invalid delegation: <reason>'). details: depth, max_depth, chain.",
+      "details": {
+        "depth": {
+          "type": "integer"
+        },
+        "max_depth": {
+          "type": "integer"
+        },
+        "chain": {
+          "type": "array"
+        }
+      }
+    },
+    "host_handle_access_denied": {
+      "type": "DataPlanePolicyViolation",
+      "python_builtin": "PermissionError",
+      "description": "agent.run: a data-plane access check denied a handle. details: kind='host_handle_access', access='denied', calling_agent, target_tool, resource, handle.",
+      "details": {
+        "kind": {
+          "type": "string"
+        },
+        "access": {
+          "type": "string"
+        },
+        "calling_agent": {
+          "type": "string"
+        },
+        "target_tool": {
+          "type": "string"
+        },
+        "resource": {
+          "type": "string"
+        },
+        "handle": {
+          "type": "string"
+        }
+      }
+    },
+    "data_plane_policy_violation": {
+      "type": "DataPlanePolicyViolation",
+      "python_builtin": "PermissionError",
+      "description": "agent.run: an untyped DataPlanePolicyViolationError. details: kind='other', error_class, message (without the class prefix). An agent run raises it in Python as a RuntimeError (IshError) with the envelope text, as 0.1.2 did.",
+      "details": {
+        "kind": {
+          "type": "string"
+        },
+        "error_class": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "source_register_missing": {
+      "type": "MissingHandle",
+      "python_builtin": "KeyError",
+      "description": "agent.run: a $SOURCE_DATA reference is empty or unregistered. details: kind='source_register_resolution', resolution='missing', reference, target_tool.",
+      "details": {
+        "kind": {
+          "type": "string"
+        },
+        "resolution": {
+          "type": "string"
+        },
+        "reference": {
+          "type": "string"
+        },
+        "target_tool": {
+          "type": "string"
+        }
+      }
+    },
+    "missing_handle": {
+      "type": "MissingHandle",
+      "python_builtin": "KeyError",
+      "description": "agent.run: an untyped MissingHandleError. details: kind='other', error_class, message (without the class prefix).",
+      "details": {
+        "kind": {
+          "type": "string"
+        },
+        "error_class": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "source_register_ambiguous_local": {
+      "type": "Ambiguity",
+      "description": "agent.run: a $SOURCE_DATA reference matches several local sources. details: kind='source_register_resolution', resolution='ambiguous_local', reference, sources.",
+      "details": {
+        "kind": {
+          "type": "string"
+        },
+        "resolution": {
+          "type": "string"
+        },
+        "reference": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array"
+        }
+      }
+    },
+    "source_register_ambiguous_inherited": {
+      "type": "Ambiguity",
+      "description": "agent.run: a $SOURCE_DATA reference matches several inherited sources. details: kind='source_register_resolution', resolution='ambiguous_inherited', reference, sources.",
+      "details": {
+        "kind": {
+          "type": "string"
+        },
+        "resolution": {
+          "type": "string"
+        },
+        "reference": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array"
+        }
+      }
+    },
+    "ambiguity": {
+      "type": "Ambiguity",
+      "description": "agent.run: an untyped AmbiguityError. details: kind='other', error_class, message (without the class prefix).",
+      "details": {
+        "kind": {
+          "type": "string"
+        },
+        "error_class": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "source_register_policy_error": {
+      "type": "DataPlanePolicy",
+      "description": "agent.run: the data-plane policy rejected a $SOURCE_DATA reference. details: kind='source_register_resolution', resolution='policy_error', message.",
+      "details": {
+        "kind": {
+          "type": "string"
+        },
+        "resolution": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "security_policy_violation": {
+      "type": "SecurityPolicy",
+      "python_builtin": "PermissionError",
+      "description": "agent.run: a security policy rejected a secret marker in tool arguments. details: kind, target_tool, argument_path, marker. Also security.masker.unmask_nested, security.masker.unmask_nested_host and security.masker.resolve: the secret policy refused to unmask or resolve (error text starts with 'SecurityPolicyError'; details.message repeats it).",
+      "details": {
+        "kind": {
+          "type": "string"
+        },
+        "target_tool": {
+          "type": "string"
+        },
+        "argument_path": {
+          "type": "string"
+        },
+        "marker": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "stream_cancelled": {
+      "type": "Cancelled",
+      "description": "The run or call was cancelled: its cancellation token fired (also a token already cancelled when the call started), a stream was closed early, a host callback reported a cancellation, or a host request was abandoned because the run was cancelled. The error text starts with 'StreamCancelled:' or is 'operation cancelled'.",
+      "details": {}
+    },
+    "handler_timeout": {
+      "type": "HandlerTimeout",
+      "description": "A completion-mode host callback did not complete within its deadline (callback_timeout_ms or options.handler_timeout_ms). The error text starts with 'HandlerTimeout:'.",
+      "details": {}
+    },
+    "async_handler_in_sync_call": {
+      "type": "AsyncHandlerInSyncCall",
+      "description": "A host handler answered a blocking call with a pending awaitable (a promise, coroutine or unfinished future). A blocking call serves its handlers synchronously, so the host rejects the request with ish_ffi_callback_reject_async and the call ends with this code; use the asynchronous form of the call for asynchronous handlers.",
+      "details": {}
+    },
+    "blocking_call_in_async_context": {
+      "type": "BlockingCallInAsyncContext",
+      "description": "A blocking call was made on a thread that is running an asynchronous event loop (for example a running asyncio loop), where it would block the loop that serves its own asynchronous work. The SDK refuses it through operation host.blocking_call_in_async_context before the call starts; use the asynchronous form of the call. details: call (the refused call's name).",
+      "details": {
+        "call": {
+          "type": "string"
+        }
+      }
+    },
+    "stream_handler_failed": {
+      "type": "StreamHandlerFailed",
+      "description": "The host reported through ish_ffi_cancellation_token_fail that a stream or event handler failed. The error text is 'StreamHandlerFailed: <message>'; the run was cancelled because of it.",
+      "details": {}
+    },
+    "host_callback_failed": {
+      "type": "HostCallbackFailed",
+      "description": "A native call failed because a host callback failed and no more specific code applies. details.message is the error text; details.callback_id, callback_kind and callback_name name the failed callback. Those three members are also added to the details of an error with another code (lifecycle_hook_failed, model_failure, ...) that came from a failed host callback. The id is the completion request id (completion-mode hosts) or the id the callback took from ish_ffi_callback_failure_id (classic hosts); a host attaches the error object it keeps for that id as the cause. A host callback failure is the SDK kernel's compact JSON report {\"type\",\"message\",\"code\"?,\"details\"?}; Rust uses its message as the failure text, keeps a reported code (it replaces this one), and with tool_errors \"raise\" a host tool failure ends the run with this code and the text \"Error executing tool '<name>': <message>\".",
+      "details": {
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "host_callback_not_registered": {
+      "type": "HostCallbackNotRegistered",
+      "description": "A planned tool, side effect, workflow step or protocol handler needs a host callback that registered_tools / registered_handlers does not list (\"no callback registered for tool '<name>'\", \"no callback registered for workflow step '<handler>'\").",
+      "details": {}
+    },
+    "status_lookup_not_provided": {
+      "type": "StatusLookupNotProvided",
+      "description": "A StatusLookup side effect needs the __ish_status_lookup callback and none was registered.",
+      "details": {}
+    },
+    "catalog_page_limit": {
+      "type": "McpCatalog",
+      "description": "MCP catalog pagination reached its page limit (mcp.client.catalog_continue with pages_returned at max_catalog_pages, or an MCP client listing a catalog). The error text is 'MCP catalog exceeded the <n>-page limit'.",
+      "details": {}
+    },
+    "catalog_cursor_repeated": {
+      "type": "McpCatalog",
+      "description": "An MCP catalog returned a pagination cursor it had already returned (mcp.client.catalog_continue, or an MCP client listing a catalog). The error text is 'MCP catalog returned a repeated pagination cursor'.",
+      "details": {}
+    },
+    "lifecycle_hook_failed": {
+      "type": "LifecycleHookFailed",
+      "description": "agent.run: a host lifecycle hook failed (a classic lifecycle callback returned status 2 with its error text, or a completion-mode __ish_lifecycle request was failed). The error text is the hook's own message.",
+      "details": {
+        "kind": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "manual_reconciliation_required": {
+      "type": "ManualReconciliationRequired",
+      "description": "A side effect intent is unreconciled and needs a person. The error text of ish_ffi_transactional_side_effect_run[_completion] starts with 'ManualReconciliationRequired:' and then carries the 'Manual reconciliation required for intent ...' message.",
+      "details": {}
+    },
+    "invalid_argument": {
+      "type": "InvalidArgument",
+      "python_builtin": "ValueError",
+      "description": "A request argument was rejected: an invalid capacity or limit ('capacity must be a non-negative integer in range', 'limit must be a non-negative integer in range'), an unsupported persistence mode or overflow policy ('unsupported persistence mode ...'), or an eval.run.list limit outside 1..1000, an integer argument of a context.* / document_index.* operation ('... must be a non-negative integer ...'), or a quota of events.durable_mailbox.open ('<name> must be a non-negative integer in range'). A control_plane.start option (port, host, workspace, admin_api_key), a control_plane.stop timeout_ms or an unknown control_plane.status handle is also rejected with it. A missing or empty step_key ('step_key is required') of ish_ffi_workflow_callback_step_run[_completion], workflow.callback_step.prepare or workflow.callback_step.finish is too. Raised by persistence.create, persistence.trace.list, persistence.workflow.list, eval.run.list, the context.* and document_index.* operations and ish_ffi_persistence_open_connector[_completion]. A required argument of a portable helper operation that is missing or null ('<operation> requires <argument>') is rejected with it, and so is persistence.snapshot.reconcile_resume without snapshot_id, resolution or process_stopped, or with a resolution other than 'retry' or 'completed'.",
+      "details": {}
+    },
+    "invalid_type": {
+      "type": "InvalidType",
+      "python_builtin": "TypeError",
+      "description": "A request value has the wrong JSON type (model.provider.normalize: both max_output_tokens and max_tokens, or a non-boolean store / anthropic_prompt_caching / stream_options_include_usage). The error text keeps its 'TypeError: ' prefix; details.message is the bare message.",
+      "details": {
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "revision_conflict": {
+      "type": "RevisionConflict",
+      "description": "A context.* write with expected_rev lost an optimistic-concurrency race: the error text starts with 'Conflict on key '.",
+      "details": {}
+    },
+    "blob_not_found": {
+      "type": "BlobNotFound",
+      "description": "data.blob.get: the blob table holds no blob under the reference. The error text is 'Blob reference not found'.",
+      "details": {}
+    },
+    "context_key_not_found": {
+      "type": "ContextKeyNotFound",
+      "python_builtin": "KeyError",
+      "description": "context.read_formatted, context.search_formatted: the context store has no such key. The error text is \"Key '<key>' not found in context store\"; details.message is \"Key '<key>' not found.\".",
+      "details": {
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "file_not_found": {
+      "type": "FileNotFound",
+      "python_builtin": "FileNotFoundError",
+      "description": "context.file.read: the artifact does not exist (\"Artifact '<name>' not found.\", repeated in details.message); skills.read_reference: no such reference file (text 'FileNotFoundError: <message>', details.message is the bare message).",
+      "details": {
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "permission_denied": {
+      "type": "PermissionDenied",
+      "python_builtin": "PermissionError",
+      "description": "skills.read_reference: the path leaves the skill directory. The error text is 'PermissionError: <message>'; details.message is the bare message.",
+      "details": {
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "not_implemented": {
+      "type": "Unimplemented",
+      "python_builtin": "NotImplementedError",
+      "description": "The requested backend is not implemented in Rust: persistence.resolve, persistence.create, sqlite.dsn.parse and sqlite.path_is_memory refuse a DSN whose scheme is not SQLite ('Persistence backend '<scheme>' is not implemented; use SQLite or a custom persistence object'). A host may pass its own persistence object instead.",
+      "details": {}
+    },
+    "feature_disabled": {
+      "type": "FeatureDisabled",
+      "description": "The operation belongs to a cargo feature this ish-core build left out: control_plane.start / control_plane.status / control_plane.stop on a library built without the `server` feature.",
+      "details": {}
+    }
+  }
+}

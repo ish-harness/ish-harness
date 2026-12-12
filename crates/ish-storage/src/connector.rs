@@ -39,11 +39,45 @@ impl InMemoryStorageConnector {
     pub fn new() -> Self {
         Self::default()
     }
+}
 
-    fn value_at<'a>(value: &'a Value, path: &str) -> Option<&'a Value> {
-        path.split('.')
-            .try_fold(value, |current, part| current.get(part))
+fn value_at<'a>(value: &'a Value, path: &str) -> Option<&'a Value> {
+    path.split('.')
+        .try_fold(value, |current, part| current.get(part))
+}
+
+/// Rust-owned query semantics for a flat-record collection: every filter field (dotted paths allowed)
+/// must equal its expected value, then rows are ordered by `order_by` (missing values first, numbers
+/// compared exactly), reversed when `descending`, and truncated to `limit`.
+///
+/// A host connector opened in scan mode only returns whole collections; the core applies this to the
+/// scanned rows, so hosts never re-implement filtering, ordering or limits.
+pub fn apply_query(
+    mut rows: Vec<Value>,
+    filters: &BTreeMap<String, Value>,
+    order_by: Option<&str>,
+    descending: bool,
+    limit: Option<usize>,
+) -> Vec<Value> {
+    rows.retain(|record| {
+        filters
+            .iter()
+            .all(|(field, expected)| value_at(record, field) == Some(expected))
+    });
+    if let Some(field) = order_by {
+        rows.sort_by(|a, b| {
+            let order = compare_json_values(value_at(a, field), value_at(b, field));
+            if descending {
+                order.reverse()
+            } else {
+                order
+            }
+        });
     }
+    if let Some(limit) = limit {
+        rows.truncate(limit);
+    }
+    rows
 }
 
 impl StorageConnector for InMemoryStorageConnector {
@@ -101,31 +135,13 @@ impl StorageConnector for InMemoryStorageConnector {
         limit: Option<usize>,
     ) -> Result<Vec<Value>, String> {
         let all = self.records.read();
-        let mut rows = all
+        let rows = all
             .get(collection)
             .into_iter()
             .flat_map(|records| records.values())
-            .filter(|record| {
-                filters
-                    .iter()
-                    .all(|(field, expected)| Self::value_at(record, field) == Some(expected))
-            })
             .cloned()
             .collect::<Vec<_>>();
-        if let Some(field) = order_by {
-            rows.sort_by(|a, b| {
-                let order = compare_json_values(Self::value_at(a, field), Self::value_at(b, field));
-                if descending {
-                    order.reverse()
-                } else {
-                    order
-                }
-            });
-        }
-        if let Some(limit) = limit {
-            rows.truncate(limit);
-        }
-        Ok(rows)
+        Ok(apply_query(rows, filters, order_by, descending, limit))
     }
 
     fn delete(&self, collection: &str, key: &str) -> Result<bool, String> {
@@ -240,7 +256,7 @@ pub type SharedStorageConnector = Arc<dyn StorageConnector>;
 
 #[cfg(test)]
 mod tests {
-    use super::{InMemoryStorageConnector, StorageConnector};
+    use super::{apply_query, InMemoryStorageConnector, StorageConnector, Value};
     use serde_json::json;
     use std::collections::BTreeMap;
 
@@ -351,5 +367,34 @@ mod tests {
             .unwrap();
         assert_eq!(sorted[0]["value"], -1);
         assert_eq!(sorted.last().unwrap()["value"], u64::MAX);
+    }
+
+    #[test]
+    fn apply_query_filters_orders_and_limits_scanned_rows() {
+        let rows = vec![
+            json!({"n": 3, "tag": "a", "meta": {"k": 1}}),
+            json!({"n": 1, "tag": "b", "meta": {"k": 1}}),
+            json!({"tag": "a", "meta": {"k": 1}}),
+            json!({"n": 2, "tag": "a", "meta": {"k": 2}}),
+        ];
+        let mut filters = BTreeMap::new();
+        filters.insert("tag".to_string(), json!("a"));
+        filters.insert("meta.k".to_string(), json!(1));
+        let ascending = apply_query(rows.clone(), &filters, Some("n"), false, None);
+        // Rows without the ordering field sort first.
+        assert_eq!(
+            ascending,
+            vec![
+                json!({"tag": "a", "meta": {"k": 1}}),
+                json!({"n": 3, "tag": "a", "meta": {"k": 1}})
+            ]
+        );
+        let limited = apply_query(rows.clone(), &BTreeMap::new(), Some("n"), true, Some(2));
+        assert_eq!(limited[0]["n"], 3);
+        assert_eq!(limited[1]["n"], 2);
+        assert_eq!(
+            apply_query(rows, &filters, None, false, Some(0)),
+            Vec::<Value>::new()
+        );
     }
 }

@@ -19,6 +19,9 @@ import sys
 import tempfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import generated_sdks  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 OUTPUT = HERE / "public-api-surface.json"
@@ -33,12 +36,12 @@ def run(command: list[str], *, cwd: Path = ROOT) -> str:
 
 def python_surface() -> list[dict]:
     source = r'''
-import ast, importlib, inspect, json, pkgutil, ish
+import ast, importlib, inspect, json, pkgutil, re, ish
 def stable_default(value):
     if type(value).__name__ == "OptionInfo" and hasattr(value, "default"):
         declarations = getattr(value, "param_decls", None)
         return "OptionInfo(default=" + repr(value.default) + ", param_decls=" + repr(declarations) + ")"
-    return repr(value)
+    return re.sub(r" at 0x[0-9a-fA-F]+", "", repr(value))
 def stable_signature(callable_value):
     signature = inspect.signature(callable_value)
     rendered = str(signature)
@@ -65,6 +68,9 @@ def sdk_owned_member(owner_type, member_name, member):
     return False
 modules = [ish]
 for item in pkgutil.walk_packages(ish.__path__, ish.__name__ + "."):
+    # Private modules (ish._ish_core, ish._kernel, ish._native, ...) are not public API; the Native* classes of the
+    # generated binding module ish._ish_core are inventoried where the package root re-exports them (below).
+    if any(part.startswith("_") for part in item.name.split(".")[1:]): continue
     try: modules.append(importlib.import_module(item.name))
     except Exception as exc:
         print(json.dumps({"inventory_error": item.name + ": " + repr(exc)})); raise
@@ -87,7 +93,7 @@ def export_row(name, value):
         try: signature = stable_signature(value)
         except Exception as exc: signature = "<signature-error: " + repr(exc) + ">"
     else:
-        target = repr(value)
+        target = re.sub(r" at 0x[0-9a-fA-F]+", "", repr(value))  # memory addresses change on every run
         kind = "constant-export"
         signature = type(value).__module__ + "." + type(value).__qualname__
     return {"module": "ish", "type": None, "name": name, "signature": signature,
@@ -96,15 +102,22 @@ def export_row(name, value):
 for module in modules:
     for name, value in vars(module).items():
         if name.startswith("_"): continue
+        if getattr(value, "__module__", None) == "ish._ish_core": continue  # the private binding module (see below)
         if inspect.isclass(value) and getattr(value, "__module__", "").startswith("ish"):
             key = (value.__module__, value.__qualname__)
             members = []
-            try: constructor_signature = stable_signature(value)
-            except Exception:
+            # The stdlib Enum constructor signature differs between Python versions; it is not SDK behaviour.
+            if issubclass(value, __import__("enum").Enum): constructor_signature = "(value)"
+            else:
+              try: constructor_signature = stable_signature(value)
+              except Exception:
                 try: constructor_signature = stable_signature(value.__init__)
                 except Exception as exc: constructor_signature = "<signature-error: " + repr(exc) + ">"
+            enum_type = issubclass(value, __import__("enum").Enum)
             members.append({"name": "__init__", "signature": constructor_signature, "kind": "constructor",
-                            "parameters": parameter_rows(value) or parameter_rows(value.__init__)})
+                            "parameters": [{"name": "value", "kind": "POSITIONAL_OR_KEYWORD", "annotation": None,
+                                            "required": True, "default": None}] if enum_type
+                            else (parameter_rows(value) or parameter_rows(value.__init__))})
             for field_name, annotation in getattr(value, "__annotations__", {}).items():
                 if field_name.startswith("_"): continue
                 default = vars(value).get(field_name, inspect.Parameter.empty)
@@ -134,15 +147,15 @@ for module in modules:
                          "signature": signature, "kind": "function", "parameters": parameter_rows(value)}
 
 # Inventory every public package-root name independently from the defining
-# declarations above. This preserves re-export/alias paths. PyO3 types currently
-# report ``__module__ == 'builtins'``; create member rows for those exported
-# Native* classes so their real native methods are not omitted.
+# declarations above. This preserves re-export/alias paths. The Native* classes
+# of the private binding module ish._ish_core are inventoried as the package-root
+# names they are exported as.
 for name, value in vars(ish).items():
     if name.startswith("_"):
         continue
     public_exports.append(export_row(name, value))
     if (inspect.isclass(value) and name.startswith("Native")
-            and not getattr(value, "__module__", "").startswith("ish")):
+            and getattr(value, "__module__", "") == "ish._ish_core"):
         members = []
         try: constructor_signature = stable_signature(value)
         except Exception:
@@ -256,145 +269,15 @@ process.stdout.write(JSON.stringify(rows));
             for row in rows]
 
 
-def csharp_surface(assembly_path: Path | None = None) -> list[dict]:
-    source = r'''
-using System.Reflection;
-using System.Text.Json;
-var assembly = Assembly.LoadFrom(args[0]);
-var rows = new List<object>();
-foreach (var type in assembly.GetExportedTypes().OrderBy(x => x.FullName)) {
-    var members = new List<object>();
-    string Signature(MethodBase method) => method.Name + "(" + string.Join(", ", method.GetParameters().Select(p =>
-        p.ParameterType + " " + p.Name + (p.IsOptional ? " (optional" + (p.HasDefaultValue ? ", default=" + (p.DefaultValue ?? "null") : "") + ")" : ""))) + ")";
-    object[] Parameters(MethodBase method) => method.GetParameters().Select(p => (object)new {
-        name = p.Name, type = p.ParameterType.ToString(), optional = p.IsOptional,
-        has_default = p.HasDefaultValue, default_value = p.HasDefaultValue ? p.DefaultValue?.ToString() : null
-    }).ToArray();
-    foreach (var m in type.GetMembers(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly).OrderBy(x => x.Name)) {
-        // Special-name methods include compiler-generated property/event accessors,
-        // but also user-declared operators and conversions. Keep the latter public API.
-        if (m is MethodInfo mi && (!mi.IsSpecialName || mi.Name.StartsWith("op_", StringComparison.Ordinal)))
-            members.Add(new { name=m.Name, signature=Signature(mi), kind="method", parameters=Parameters(mi) });
-        else if (m is ConstructorInfo ci) members.Add(new { name=type.Name, signature=Signature(ci), kind="constructor", parameters=Parameters(ci) });
-        else if (m is PropertyInfo pi) members.Add(new { name=m.Name, signature=pi.ToString(), kind="property",
-            parameters=pi.GetIndexParameters().Select(p => new {
-                name=p.Name, type=p.ParameterType.ToString(), optional=p.IsOptional,
-                has_default=p.HasDefaultValue, default_value=p.HasDefaultValue ? p.DefaultValue?.ToString() : null
-            }).ToArray() });
-        else if (m is EventInfo ei) members.Add(new { name=m.Name, signature=ei.ToString(), kind="event" });
-        else if (m is FieldInfo fi && !fi.IsSpecialName) members.Add(new { name=m.Name, signature=fi.ToString(), kind="field" });
-    }
-    rows.Add(new {
-        module=type.Namespace,
-        type=type.Name,
-        type_identity=type.DeclaringType is null ? type.Name : type.FullName,
-        type_public_path=(type.FullName ?? type.Name).Replace('+', '.'),
-        members
-    });
-}
-Console.Write(JsonSerializer.Serialize(rows));
-'''
-    with tempfile.TemporaryDirectory(prefix="ish-csharp-surface-") as temporary:
-        directory = Path(temporary)
-        (directory / "Probe.csproj").write_text(
-            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType>"
-            "<TargetFramework>net10.0</TargetFramework><RollForward>Major</RollForward>"
-            "<ImplicitUsings>enable</ImplicitUsings>"
-            "</PropertyGroup></Project>\n"
-        )
-        (directory / "Program.cs").write_text(source)
-        result = subprocess.run(["dotnet", "run", "--project", str(directory / "Probe.csproj"), "--",
-                                 str(assembly_path or ROOT / "sdks/csharp/bin/Release/net10.0/Ish.dll")],
-                                cwd=ROOT, capture_output=True, text=True)
-        if result.returncode:
-            raise RuntimeError(f"C# inventory failed:\n{result.stdout}\n{result.stderr}")
-        rows = json.loads(result.stdout)
-    return [{"sdk": "csharp", **row, "classification": None, "rust_capability": None, "contract_ids": []}
-            for row in rows]
-
-
-def _resolve_java_bin() -> Path:
-    candidates: list[Path] = []
-    if java_home := os.environ.get("JAVA_HOME"):
-        candidates.append(Path(java_home) / "bin")
-    if javac_on_path := shutil.which("javac"):
-        candidates.append(Path(javac_on_path).resolve().parent)
-    candidates.extend([
-        Path("/opt/homebrew/opt/openjdk/bin"),
-        Path("/usr/local/opt/openjdk/bin"),
-    ])
-    for candidate in candidates:
-        javac = candidate / ("javac.exe" if os.name == "nt" else "javac")
-        java = candidate / ("java.exe" if os.name == "nt" else "java")
-        if javac.is_file() and java.is_file():
-            probe = subprocess.run([str(javac), "-version"], capture_output=True, text=True)
-            if probe.returncode == 0:
-                return candidate
-    raise RuntimeError("Unable to locate a working JDK (javac/java); set JAVA_HOME or install OpenJDK.")
-
-
-def _resolve_go_bin() -> str:
-    if go_on_path := shutil.which("go"):
-        return go_on_path
-    for candidate in ("/opt/homebrew/bin/go", "/usr/local/go/bin/go"):
-        if Path(candidate).is_file():
-            return candidate
-    raise RuntimeError("Unable to locate the Go compiler; ensure `go` is on PATH.")
-
-
-def java_surface() -> list[dict]:
-    source = r'''
-import java.lang.reflect.*;import java.nio.file.*;import java.util.*;
-public class Probe {
- public static void main(String[] args)throws Exception {
-  Path dir=Path.of(args[0]); List<Object> rows=new ArrayList<>();
-  try(var paths=Files.list(dir)) { for(Path path:paths.filter(p->p.toString().endsWith(".class")).sorted().toList()) {
-   String className="io.github.ishharness."+path.getFileName().toString().replace(".class",""); Class<?> type;
-   try { type=Class.forName(className); } catch(Throwable error) { throw new RuntimeException("Cannot load "+className,error); }
-   if(!Modifier.isPublic(type.getModifiers())) continue;
-   List<Object> members=new ArrayList<>();
-   for(Method m:type.getDeclaredMethods()) if(Modifier.isPublic(m.getModifiers())&&!m.isSynthetic()&&!m.isBridge()) members.add(Map.of("name",m.getName(),"signature",m.toGenericString(),"kind","method","parameters",Arrays.stream(m.getParameters()).map(p->Map.of("name",p.getName(),"name_present",p.isNamePresent(),"type",p.getParameterizedType().getTypeName())).toList()));
-   for(Constructor<?> c:type.getDeclaredConstructors()) if(Modifier.isPublic(c.getModifiers())) members.add(Map.of("name",type.getSimpleName(),"signature",c.toGenericString(),"kind","constructor","parameters",Arrays.stream(c.getParameters()).map(p->Map.of("name",p.getName(),"name_present",p.isNamePresent(),"type",p.getParameterizedType().getTypeName())).toList()));
-   for(Field f:type.getDeclaredFields()) if(Modifier.isPublic(f.getModifiers())) members.add(Map.of("name",f.getName(),"signature",f.toGenericString(),"kind","field"));
-   String typeIdentity=type.getEnclosingClass()==null?type.getSimpleName():type.getName();
-   String typePublicPath=type.getEnclosingClass()==null?type.getPackageName()+"."+type.getSimpleName():type.getName().replace('$','.');
-   rows.add(Map.of("module",type.getPackageName(),"type",type.getSimpleName(),"type_identity",typeIdentity,"type_public_path",typePublicPath,"members",members));
-  }} System.out.print(new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(rows));
- }
-}
-'''
-    with tempfile.TemporaryDirectory(prefix="ish-java-surface-") as temporary:
-        directory = Path(temporary)
-        source_file = directory / "Probe.java"
-        source_file.write_text(source)
-        classpath_file = directory / "dependencies.cp"
-        run(["mvn", "-q", "-f", str(ROOT / "sdks/java/pom.xml"), "dependency:build-classpath",
-             f"-Dmdep.outputFile={classpath_file}"])
-        dependencies = classpath_file.read_text()
-        classpath = os.pathsep.join([str(ROOT / "sdks/java/target/classes"), dependencies])
-        java_bin = _resolve_java_bin()
-        run([str(java_bin / "javac"), "-cp", classpath, "-d", str(directory), str(source_file)])
-        output = run([str(java_bin / "java"), "-cp", os.pathsep.join([str(directory), classpath]),
-                      "Probe", str(ROOT / "sdks/java/target/classes/io/github/ishharness")])
-        rows = json.loads(output)
-    return [{"sdk": "java", **row, "classification": None, "rust_capability": None, "contract_ids": []}
-            for row in rows]
-
-
-def go_surface() -> list[dict]:
-    go_bin = _resolve_go_bin()
-    output = run([go_bin, "run", "./internal/apiprobe", "."], cwd=ROOT / "sdks/go")
-    rows = json.loads(output)
-    return [{"sdk": "go", **row, "classification": None, "rust_capability": None, "contract_ids": []}
-            for row in rows]
-
-
 def main() -> None:
-    # Build artifacts are inputs to reflection/declaration extraction.
-    run(["dotnet", "build", str(ROOT / "sdks/csharp/Ish.csproj"), "--configuration", "Release"])
-    run(["mvn", "-q", "-f", str(ROOT / "sdks/java/pom.xml"), "clean", "test-compile"])
+    # Go, C# and Java are generated by sdks/generator: their public API is derived from the Rust manifest and schemas,
+    # not hand-written, so it is not inventoried declaration by declaration. They are covered by the generated-SDK gate.
+    generated_problems = generated_sdks.verify()
+    if generated_problems:
+        raise RuntimeError("generated SDK coverage failed:\n" + "\n".join(generated_problems))
+    # Build artifacts are inputs to declaration extraction.
     run(["npm", "--prefix", str(ROOT / "sdks/typescript"), "run", "build"])
-    rows = python_surface() + typescript_surface() + csharp_surface() + java_surface() + go_surface()
+    rows = python_surface() + typescript_surface()
     rows.sort(key=lambda row: (row["sdk"], row.get("module", ""), row.get("type") or row.get("name", "")))
     api_items = []
     for row in rows:
@@ -439,9 +322,6 @@ def main() -> None:
     callable_kinds = {
         "python": {"function", "constructor", "method", "property"},
         "typescript": {"FunctionDeclaration", "Constructor", "MethodDeclaration", "MethodSignature", "IndexSignature", "CallSignature"},
-        "csharp": {"method", "constructor", "property"},
-        "java": {"method", "constructor"},
-        "go": {"function", "method"},
     }
     missing_parameter_inventory = [item for item in api_items
         if item["kind"] in callable_kinds[item["sdk"]] and not isinstance(item.get("parameters"), list)]
@@ -539,7 +419,12 @@ def main() -> None:
         "unclassified_item_count": len(unclassified_items),
         "sdk_counts": {
             sdk: sum(item["sdk"] == sdk for item in api_items)
-            for sdk in ("python", "typescript", "csharp", "java", "go")
+            for sdk in ("python", "typescript")
+        },
+        "generated_sdks": {
+            "sdks": list(generated_sdks.GENERATED_SDKS),
+            "evidence": generated_sdks.SUMMARY,
+            "checked_by": "sdks/generator/check_generated.py",
         },
         "api_items": api_items,
         "entries": rows,

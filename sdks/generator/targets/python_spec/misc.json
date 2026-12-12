@@ -1,0 +1,797 @@
+{
+  "functions": {
+    "capture_env_fingerprint_py": {
+      "sig": "base_dir, max_files",
+      "op": "env.fingerprint",
+      "payload": {
+        "base_dir": "base_dir",
+        "max_files": "max_files"
+      },
+      "ret": "r['file_hashes']"
+    },
+    "verify_env_integrity_py": {
+      "sig": "expected, base_dir",
+      "op": "env.verify",
+      "payload": {
+        "base_dir": "base_dir",
+        "file_hashes": "expected"
+      },
+      "ret": "{path: {'expected': pair[0], 'current': pair[1]} for path, pair in r['drift'].items()}"
+    },
+    "new_run_history_messages_py": {
+      "sig": "history_json, previous_history_json, user_prompt",
+      "op": "runner.transcript.new_run_messages",
+      "payload": {
+        "history": "json.loads(history_json)",
+        "previous_history": "json.loads(previous_history_json)",
+        "user_prompt": "user_prompt"
+      },
+      "ret": "json.dumps(r['messages'], separators=(',', ':'), ensure_ascii=False)"
+    },
+    "messages_after_persisted_session_prefix_py": {
+      "sig": "history_json, persisted_session_history_json, user_prompt, caller_history_json",
+      "op": "runner.transcript.after_persisted_prefix",
+      "payload": {
+        "history": "json.loads(history_json)",
+        "persisted_session_history": "json.loads(persisted_session_history_json)",
+        "user_prompt": "user_prompt",
+        "caller_history": "json.loads(caller_history_json)"
+      },
+      "ret": "json.dumps(r['messages'], separators=(',', ':'), ensure_ascii=False)"
+    },
+    "minify_json_schema_py": {
+      "sig": "schema",
+      "op": "schema.minify",
+      "payload": {
+        "schema": "schema"
+      },
+      "ret": "r['schema']"
+    },
+    "to_otel_hex_py": {
+      "sig": "val, len",
+      "op": "otel.hex",
+      "payload": {
+        "value": "val",
+        "length": "len"
+      },
+      "ret": "r['hex']"
+    },
+    "parse_traceparent_py": {
+      "sig": "value",
+      "op": "trace.context.parse",
+      "payload": {
+        "traceparent": "value"
+      },
+      "ret": "r['traceparent']"
+    },
+    "format_traceparent_py": {
+      "sig": "trace_id, parent_id, trace_flags=None",
+      "op": "trace.context.format",
+      "payload": {
+        "trace_id": "trace_id",
+        "parent_id": "parent_id",
+        "trace_flags": "trace_flags"
+      },
+      "ret": "r['traceparent']"
+    },
+    "parse_trace_context_py": {
+      "sig": "traceparent, tracestate=None",
+      "op": "trace.context.parse",
+      "payload": {
+        "traceparent": "traceparent",
+        "tracestate": "tracestate"
+      }
+    },
+    "derive_child_trace_context_py": {
+      "sig": "traceparent, child_span_id, tracestate=None",
+      "op": "trace.context.child",
+      "payload": {
+        "traceparent": "traceparent",
+        "child_span_id": "child_span_id",
+        "tracestate": "tracestate"
+      }
+    },
+    "project_otel_value_py": {
+      "sig": "val, mode",
+      "op": "otel.project",
+      "payload": {
+        "value": "val",
+        "mode": "mode"
+      },
+      "ret": "r['projected']"
+    },
+    "build_otlp_span_py": {
+      "sig": "service_name, trace_export_data, trace_id, span_id, parent_span_id, entity_type, entity_name, duration_ms, error, attrs, now_ns",
+      "op": "otel.build_span",
+      "payload": {
+        "service_name": "service_name",
+        "mode": "trace_export_data",
+        "trace_id": "trace_id",
+        "span_id": "span_id",
+        "parent_span_id": "parent_span_id",
+        "entity_type": "entity_type",
+        "entity_name": "entity_name",
+        "duration_ms": "duration_ms",
+        "error": "error",
+        "now_ns": "now_ns",
+        "attributes": "dict(attrs)"
+      }
+    },
+    "list_skill_subdir_files_py": {
+      "sig": "skill_dir, subdir",
+      "body": [
+        "if skill_dir is None:",
+        "    return []",
+        "return _call('skills.list_files', {'skill_dir': skill_dir, 'subdir': subdir})['files']"
+      ]
+    },
+    "read_skill_reference_py": {
+      "sig": "skill_dir, skill_name, rel_path",
+      "op": "skills.read_reference",
+      "payload": {
+        "skill_dir": "skill_dir",
+        "skill_name": "skill_name",
+        "relative_path": "rel_path"
+      },
+      "ret": "r['content']"
+    },
+    "evaluation_case_id_py": {
+      "sig": "input",
+      "op": "eval.case_id",
+      "payload": {
+        "input": "input"
+      },
+      "ret": "r['id']"
+    },
+    "plan_agent_resume_py": {
+      "sig": "snapshot_json, approved=None, feedback=None",
+      "op": "agent.resume.plan",
+      "payload": {
+        "snapshot": "json.loads(snapshot_json)",
+        "approved": "approved",
+        "feedback": "feedback"
+      },
+      "ret": "json.dumps(r, separators=(',', ':'), ensure_ascii=False)"
+    },
+    "evaluate_case_assertions_py": {
+      "sig": "content, turns, total_tokens, tools_called, expected_tools=None, forbidden_tools=None, expected_output_contains=None, expected_regex=None, expected_output_schema_json=None, expected_tool_sequence=None, max_turns=None, max_tokens=None",
+      "op": "eval.assert",
+      "payload": {
+        "content": "content",
+        "turns": "turns",
+        "total_tokens": "total_tokens",
+        "tools_called": "list(tools_called)",
+        "expected_tools": "expected_tools",
+        "forbidden_tools": "forbidden_tools",
+        "expected_output_contains": "expected_output_contains",
+        "expected_regex": "expected_regex",
+        "expected_output_schema": "None if expected_output_schema_json is None else json.loads(expected_output_schema_json)",
+        "expected_tool_sequence": "expected_tool_sequence",
+        "max_turns": "max_turns",
+        "max_tokens": "max_tokens"
+      },
+      "ret": "json.dumps(r['failures'], separators=(',', ':'), ensure_ascii=False)"
+    },
+    "evaluate_case_result_py": {
+      "sig": "content, history_json, duration_ms, total_tokens, total_cost_usd, expected_tools=None, forbidden_tools=None, expected_output_contains=None, expected_regex=None, max_turns=None, max_tokens=None, expected_output_schema_json=None, expected_tool_sequence=None, expected_tool_calls_json=None",
+      "op": "eval.case",
+      "payload": {
+        "content": "content",
+        "duration_ms": "duration_ms",
+        "total_tokens": "total_tokens",
+        "total_cost_usd": "total_cost_usd",
+        "expected_tools": "expected_tools",
+        "forbidden_tools": "forbidden_tools",
+        "expected_output_contains": "expected_output_contains",
+        "expected_regex": "expected_regex",
+        "max_turns": "max_turns",
+        "max_tokens": "max_tokens",
+        "expected_tool_sequence": "expected_tool_sequence",
+        "history": "json.loads(history_json)",
+        "expected_output_schema": "None if expected_output_schema_json is None else json.loads(expected_output_schema_json)",
+        "expected_tool_calls": "None if expected_tool_calls_json is None else json.loads(expected_tool_calls_json)"
+      },
+      "ret": "json.dumps(r, separators=(',', ':'), ensure_ascii=False)"
+    },
+    "evaluate_case_result_direct": {
+      "sig": "content, history, duration_ms, total_tokens, total_cost_usd, expected_tools=None, forbidden_tools=None, expected_output_contains=None, expected_regex=None, max_turns=None, max_tokens=None, expected_output_schema=None, expected_tool_sequence=None, expected_tool_calls=None",
+      "op": "eval.case",
+      "payload": {
+        "content": "content",
+        "duration_ms": "duration_ms",
+        "total_tokens": "total_tokens",
+        "total_cost_usd": "total_cost_usd",
+        "expected_tools": "expected_tools",
+        "forbidden_tools": "forbidden_tools",
+        "expected_output_contains": "expected_output_contains",
+        "expected_regex": "expected_regex",
+        "max_turns": "max_turns",
+        "max_tokens": "max_tokens",
+        "expected_tool_sequence": "expected_tool_sequence",
+        "history": "history",
+        "expected_output_schema": "expected_output_schema",
+        "expected_tool_calls": "expected_tool_calls"
+      }
+    },
+    "aggregate_eval_results_py": {
+      "sig": "results_json",
+      "op": "eval.aggregate",
+      "payload": {
+        "results": "json.loads(results_json)"
+      },
+      "ret": "json.dumps(r, separators=(',', ':'), ensure_ascii=False)"
+    },
+    "aggregate_eval_results_direct": {
+      "sig": "results",
+      "op": "eval.aggregate",
+      "payload": {
+        "results": "results"
+      }
+    },
+    "evaluate_case_suite_py": {
+      "sig": "cases_json",
+      "op": "eval.suite",
+      "payload": {
+        "cases": "json.loads(cases_json)"
+      },
+      "ret": "json.dumps(r, separators=(',', ':'), ensure_ascii=False)"
+    },
+    "evaluate_case_suite_direct": {
+      "sig": "cases",
+      "op": "eval.suite",
+      "payload": {
+        "cases": "cases"
+      }
+    },
+    "diff_eval_artifacts_py": {
+      "sig": "before_json, after_json",
+      "op": "eval.diff",
+      "payload": {
+        "before_artifact_json": "before_json",
+        "after_artifact_json": "after_json"
+      },
+      "ret": "json.dumps(r, separators=(',', ':'), ensure_ascii=False)"
+    },
+    "evaluate_eval_quality_gate_py": {
+      "sig": "artifact_json, policy_json",
+      "op": "eval.quality_gate",
+      "payload": {
+        "artifact": "json.loads(artifact_json)",
+        "policy": "json.loads(policy_json)"
+      },
+      "ret": "json.dumps(r, separators=(',', ':'), ensure_ascii=False)"
+    },
+    "evaluate_eval_quality_gate_direct": {
+      "sig": "artifact, policy",
+      "op": "eval.quality_gate",
+      "payload": {
+        "artifact": "artifact",
+        "policy": "policy"
+      }
+    },
+    "aggregate_eval_artifact_by_tag_direct": {
+      "sig": "artifact",
+      "body": [
+        "value = json.loads(artifact) if isinstance(artifact, str) else artifact",
+        "return _call('eval.aggregate_by_tag', {'artifact': value})"
+      ]
+    },
+    "diff_eval_artifacts_direct": {
+      "sig": "before, after",
+      "body": [
+        "texts = [json.dumps(json.loads(v) if isinstance(v, str) else v, sort_keys=True, separators=(',', ':')) for v in (before, after)]",
+        "return _call('eval.diff', {'before_artifact_json': texts[0], 'after_artifact_json': texts[1]})"
+      ]
+    },
+    "runner_cache_identity_py": {
+      "sig": "value",
+      "body": [
+        "return _finite_json(value, None, False)"
+      ]
+    },
+    "sanitize_nested_data_plane_py": {
+      "sig": "value, policy, opaque_paths=(), opaque_ids=()",
+      "body": [
+        "data, opaque = _split_opaque(value, set(_or(opaque_paths, ())), set(_or(opaque_ids, ())))",
+        "r = _call(\"data_policy.sanitize_nested\", {\"handle\": policy._handle, \"value\": data, \"opaque_paths\": [_wire_path(p) for p, _ in opaque]})",
+        "return _restore_opaque(r[\"sanitized\"], opaque)"
+      ]
+    },
+    "find_forged_secret_path_py": {
+      "sig": "value, opaque_paths=(), opaque_ids=()",
+      "body": [
+        "data, opaque = _split_opaque(value, set(_or(opaque_paths, ())), set(_or(opaque_ids, ())))",
+        "return _call(\"security.find_forged_secret\", {\"value\": data, \"opaque_paths\": [_wire_path(p) for p, _ in opaque]})[\"path\"]"
+      ]
+    },
+    "_model_response": {
+      "sig": "response",
+      "doc": "ModelResponse JSON from the object a Python model returned.",
+      "body": [
+        "out = _fields(response, _RESPONSE_FIELDS)",
+        "out[\"tool_calls\"] = [_fields(call, (\"id\", \"name\", \"arguments\")) for call in _or(out.get(\"tool_calls\"), ())]",
+        "return _plain(out)"
+      ]
+    },
+    "_model_config": {
+      "sig": "model",
+      "doc": "The Rust model configuration of an Agent model: a configuration mapping (agent.run `model`) as it is, a ModelCascade's providers, or None for a host model object (the host serves it).",
+      "body": [
+        "if isinstance(model, dict):",
+        "    return dict(model)",
+        "return _probe(model, \"_ish_rust_model_config\", _object)"
+      ]
+    }
+  },
+  "classes": {
+    "NativeMemoryStore": {
+      "init": {
+        "sig": "self, default_scope=None",
+        "op": "memory.create",
+        "payload": {
+          "default_scope": "default_scope"
+        },
+        "attrs": {
+          "default_scope": "r['default_scope']"
+        }
+      },
+      "methods": {
+        "store": {
+          "sig": "self, scope, key, content",
+          "op": "memory.store",
+          "payload": {
+            "scope": "scope",
+            "key": "key",
+            "content": "content"
+          },
+          "ret_none": true
+        },
+        "get": {
+          "sig": "self, key, scope=None",
+          "op": "memory.get",
+          "payload": {
+            "key": "key",
+            "scope": "scope"
+          },
+          "ret": "r['value']"
+        },
+        "search": {
+          "sig": "self, query, scope=None",
+          "op": "memory.search",
+          "payload": {
+            "query": "query",
+            "scope": "scope"
+          },
+          "ret": "[(x['scope'], x['key'], x['content']) for x in r['results']]"
+        },
+        "recall_formatted": {
+          "sig": "self, query, scope=None",
+          "op": "memory.recall",
+          "payload": {
+            "query": "query",
+            "scope": "scope"
+          },
+          "ret": "r['text']"
+        },
+        "get_system_prompt_block": {
+          "op": "memory.prompt",
+          "ret": "r['prompt_block']"
+        },
+        "clear": {
+          "op": "memory.clear",
+          "ret_none": true
+        }
+      }
+    },
+    "NativeSkillCatalog": {
+      "init": {
+        "sig": "self",
+        "op": "skills.create",
+        "payload": {}
+      },
+      "methods": {
+        "handle": {
+          "property": true,
+          "body": [
+            "return self._handle"
+          ]
+        },
+        "register": {
+          "sig": "self, name, description, content",
+          "op": "skills.register",
+          "payload": {
+            "name": "name",
+            "description": "description",
+            "content": "content"
+          },
+          "ret_none": true
+        },
+        "remove": {
+          "sig": "self, name",
+          "op": "skills.remove",
+          "payload": {
+            "name": "name"
+          },
+          "ret": "r['removed']"
+        },
+        "add_search_path": {
+          "sig": "self, path",
+          "op": "skills.add_search_path",
+          "payload": {
+            "path": "path"
+          },
+          "ret": "(r['loaded'], [tuple(x) for x in r['diagnostics']])"
+        },
+        "get": {
+          "sig": "self, name",
+          "body": [
+            "return _kernel.call('skills.get', {'handle': self._handle, 'name': name}).get('content')"
+          ]
+        },
+        "get_reference": {
+          "sig": "self, name, relative_path",
+          "body": [
+            "content = _call('skills.get', {'handle': self._handle, 'name': name, 'file_path': relative_path}).get('content')",
+            "if content is None:",
+            "    raise KeyError(f\"Skill '{name}' not found\")",
+            "return content"
+          ]
+        },
+        "list": {
+          "op": "skills.list",
+          "ret": "[tuple(x) for x in r['skills']]"
+        },
+        "search": {
+          "sig": "self, query, limit=None",
+          "op": "skills.search",
+          "payload": {
+            "query": "query",
+            "limit": "limit"
+          },
+          "ret": "r['skills']"
+        },
+        "get_catalog_prompt": {
+          "sig": "self, max_items=None, catalog_format=None",
+          "op": "skills.prompt",
+          "payload": {
+            "max_items": "max_items",
+            "catalog_format": "catalog_format"
+          },
+          "ret": "r['prompt']"
+        },
+        "activate": {
+          "sig": "self, name, max_active=None",
+          "op": "skills.activate",
+          "payload": {
+            "name": "name",
+            "max_active": "max_active"
+          },
+          "ret": "json.dumps(r, separators=(',', ':'), ensure_ascii=False)"
+        },
+        "deactivate": {
+          "sig": "self, name",
+          "op": "skills.deactivate",
+          "payload": {
+            "name": "name"
+          },
+          "ret": "r['active_skills']"
+        },
+        "active_skills": {
+          "op": "skills.active",
+          "ret": "r['active_skills']"
+        }
+      }
+    },
+    "NativeContextStore": {
+      "init": {
+        "sig": "self, persistence_handle=None, namespace=None, context_handle=None",
+        "body": [
+          "if context_handle:",
+          "    _call('context.has', {'handle': context_handle, 'key': ''})",
+          "    self._handle = context_handle",
+          "else:",
+          "    self._handle = _call('context.create', _drop({'persistence_handle': persistence_handle, 'namespace': namespace}))['handle']",
+          "self._shared = context_handle or None"
+        ]
+      },
+      "methods": {
+        "handle": {
+          "property": true,
+          "body": [
+            "return self._shared"
+          ]
+        },
+        "blackboard_action_json": {
+          "sig": "self, args_json, agent_name",
+          "body": [
+            "r = _call('context.blackboard.action', {**json.loads(args_json), 'handle': self._handle, 'agent_name': agent_name})",
+            "return r['output']"
+          ]
+        },
+        "context_tool_action_json": {
+          "sig": "self, tool, args_json, agent_name",
+          "body": [
+            "r = _call('context.tool_action', {**json.loads(args_json), 'handle': self._handle, 'tool': tool, 'agent_name': agent_name})",
+            "return r['output']"
+          ]
+        },
+        "set": {
+          "sig": "self, key, value_json, author=None, description=None, timestamp=None, expected_rev=None",
+          "op": "context.set",
+          "payload": {
+            "key": "key",
+            "value": "json.loads(value_json)",
+            "author": "author",
+            "expected_rev": "expected_rev",
+            "description": "description",
+            "timestamp": "timestamp"
+          },
+          "ret": "r['revision']",
+          "nulls": [
+            "value"
+          ]
+        },
+        "append": {
+          "sig": "self, key, content, author=None, expected_rev=None",
+          "op": "context.append",
+          "payload": {
+            "key": "key",
+            "content": "content",
+            "author": "author",
+            "expected_rev": "expected_rev"
+          },
+          "ret": "r['revision']"
+        },
+        "replace_lines": {
+          "sig": "self, key, start_line, end_line, replacement, author=None, expected_rev=None",
+          "op": "context.replace_lines",
+          "payload": {
+            "key": "key",
+            "start_line": "start_line",
+            "end_line": "end_line",
+            "replacement": "replacement",
+            "author": "author",
+            "expected_rev": "expected_rev"
+          },
+          "ret": "r['revision']"
+        },
+        "read_formatted_slice": {
+          "sig": "self, key, start_line=None, end_line=None",
+          "op": "context.read_formatted",
+          "payload": {
+            "key": "key",
+            "start_line": "start_line",
+            "end_line": "end_line"
+          },
+          "ret": "r['output']"
+        },
+        "search_formatted": {
+          "sig": "self, key, query, use_regex=None, max_matches=None",
+          "op": "context.search_formatted",
+          "payload": {
+            "key": "key",
+            "query": "query",
+            "use_regex": "use_regex",
+            "max_matches": "max_matches"
+          },
+          "ret": "r['output']"
+        },
+        "list_formatted": {
+          "op": "context.list_formatted",
+          "ret": "r['output']"
+        },
+        "get_json": {
+          "sig": "self, key",
+          "op": "context.get",
+          "payload": {
+            "key": "key"
+          },
+          "ret": "None if r['entry'] is None else json.dumps(r['entry'], separators=(',', ':'), ensure_ascii=False)"
+        },
+        "has": {
+          "sig": "self, key",
+          "op": "context.has",
+          "payload": {
+            "key": "key"
+          },
+          "ret": "r['exists']"
+        },
+        "delete": {
+          "sig": "self, key, author=None, expected_rev=None",
+          "op": "context.delete",
+          "payload": {
+            "key": "key",
+            "expected_rev": "expected_rev",
+            "require_existing": "True"
+          },
+          "ret": "r['revision']"
+        },
+        "delete_with_occ": {
+          "sig": "self, key, author=None, expected_rev=None",
+          "op": "context.delete",
+          "payload": {
+            "key": "key",
+            "expected_rev": "expected_rev",
+            "require_existing": "True"
+          },
+          "ret": "r['revision']"
+        },
+        "agent_tool_specs_json": {
+          "sig": "self, include_artifact_tools",
+          "op": "context.agent_tools",
+          "payload": {
+            "specs_only_with_artifacts": "bool(include_artifact_tools)"
+          },
+          "ret": "json.dumps(r['tools'], separators=(',', ':'))"
+        },
+        "list_sections": {
+          "sig": "self, key",
+          "op": "context.sections",
+          "payload": {
+            "key": "key"
+          },
+          "ret": "r['output']"
+        },
+        "read_section": {
+          "sig": "self, key, heading, max_depth=None, index=None",
+          "op": "context.section",
+          "payload": {
+            "key": "key",
+            "heading": "heading",
+            "max_depth": "max_depth",
+            "index": "index"
+          },
+          "ret": "r['output']"
+        },
+        "project_json": {
+          "sig": "self, key, path",
+          "op": "context.project",
+          "payload": {
+            "key": "key",
+            "path": "path"
+          },
+          "ret": "r['output']"
+        },
+        "document_inspect": {
+          "sig": "self, key",
+          "op": "context.document.inspect",
+          "payload": {
+            "key": "key"
+          },
+          "ret": "r['output']"
+        },
+        "document_search": {
+          "sig": "self, key, query, limit=None",
+          "op": "context.document.search",
+          "payload": {
+            "key": "key",
+            "query": "query",
+            "limit": "limit"
+          },
+          "ret": "r['output']"
+        },
+        "document_compare": {
+          "sig": "self, key, queries, limit_each=None",
+          "op": "context.document.compare",
+          "payload": {
+            "key": "key",
+            "queries": "[{'label': label, 'query': query} for label, query in queries]",
+            "limit_each": "limit_each"
+          },
+          "ret": "r['output']"
+        },
+        "document_read": {
+          "sig": "self, key, start_line=None, end_line=None, path=None, full=None",
+          "op": "context.document.read",
+          "payload": {
+            "key": "key",
+            "start_line": "start_line",
+            "end_line": "end_line",
+            "path": "path",
+            "full": "full"
+          },
+          "ret": "r['output']"
+        },
+        "document_stats": {
+          "sig": "self, key",
+          "op": "context.document.stats",
+          "payload": {
+            "key": "key"
+          },
+          "ret": "json.dumps(r, separators=(',', ':'), ensure_ascii=False)"
+        },
+        "patch_json": {
+          "sig": "self, key, path, content, author=None, expected_rev=None",
+          "op": "context.patch",
+          "payload": {
+            "key": "key",
+            "path": "path",
+            "content": "json.loads(content)",
+            "author": "author",
+            "expected_rev": "expected_rev"
+          },
+          "ret": "r['revision']",
+          "nulls": [
+            "content"
+          ]
+        },
+        "list_json": {
+          "sig": "self",
+          "op": "context.list",
+          "payload": {},
+          "ret": "json.dumps(r['entries'], separators=(',', ':'), ensure_ascii=False)"
+        },
+        "clear": {
+          "op": "context.clear",
+          "ret_none": true
+        },
+        "system_prompt_block": {
+          "op": "context.prompt",
+          "ret": "r['prompt']"
+        },
+        "read_line_range": {
+          "sig": "self, key, start_line=None, end_line=None",
+          "op": "context.read_lines",
+          "payload": {
+            "key": "key",
+            "start_line": "start_line",
+            "end_line": "end_line"
+          },
+          "ret": "None if r['slice'] is None else json.dumps(r['slice'], separators=(',', ':'), ensure_ascii=False)"
+        },
+        "read_byte_slice": {
+          "sig": "self, key, offset=None, limit=None",
+          "op": "context.read_bytes",
+          "payload": {
+            "key": "key",
+            "offset": "offset",
+            "limit": "limit"
+          },
+          "ret": "None if r['slice'] is None else json.dumps(r['slice'], separators=(',', ':'), ensure_ascii=False)"
+        },
+        "grep": {
+          "sig": "self, key, pattern, context_lines=None, max_matches=None",
+          "op": "context.grep",
+          "payload": {
+            "key": "key",
+            "pattern": "pattern",
+            "context_lines": "context_lines",
+            "max_matches": "max_matches"
+          },
+          "ret": "json.dumps(r['matches'], separators=(',', ':'), ensure_ascii=False)"
+        },
+        "blackboard_tool_description": {
+          "sig": "self",
+          "op": "context.agent_tools",
+          "payload": {
+            "blackboard_only": "True"
+          },
+          "ret": "next(t for t in r[\"tools\"] if t[\"name\"] == \"blackboard\")[\"description\"]"
+        },
+        "blackboard_tool_schema_json": {
+          "sig": "self",
+          "op": "context.agent_tools",
+          "payload": {
+            "blackboard_only": "True"
+          },
+          "ret": "json.dumps(next(t for t in r[\"tools\"] if t[\"name\"] == \"blackboard\")[\"parameters\"], separators=(\",\", \":\"))"
+        }
+      }
+    }
+  },
+  "consts": {},
+  "gaps": [
+    {
+      "symbol": "NativeContextStore.delete / NativeContextStore.delete_with_occ",
+      "unused": true,
+      "missing": "an op that deletes a key with optional expected_rev and ALWAYS returns the deleted entry's revision (u64), raising ValueError when the key is absent or the revision conflicts",
+      "semantics": "ContextStore::delete_with_occ(key, author, expected_rev) -> Result<u64>: NotFound error if the key is absent; context.delete without expected_rev returns {deleted: bool, revision: null} and never errors on a missing key"
+    },
+    {
+      "symbol": "NativeContextStore.agent_tool_specs_json",
+      "unused": true,
+      "missing": "an op returning ContextStore::agent_tool_specs(include_artifact_tools) as the raw spec list (no operation/base_payload decoration, selectable without a handle)",
+      "semantics": "context.agent_tools decorates each spec with operation/base_payload and derives include_artifact_tools from the handle's storage dir"
+    }
+  ]
+}

@@ -1,0 +1,262 @@
+{
+ "items": [
+  {
+   "decl": "WasiResult",
+   "exported": true,
+   "text": [
+    "",
+    "",
+    "export interface WasiResult {",
+    "  exit_code: number;",
+    "  timed_out: boolean;",
+    "  output_truncated: boolean;",
+    "  stdout: Uint8Array;",
+    "  stderr: Uint8Array;",
+    "}"
+   ]
+  },
+  {
+   "decl": "ProcessExecution",
+   "exported": true,
+   "text": [
+    "",
+    "",
+    "export interface ProcessExecution {",
+    "  stdout: string;",
+    "  stderr: string;",
+    "  exit_code: number | null;",
+    "  timed_out: boolean;",
+    "  isolation_backend?: string;",
+    "}"
+   ]
+  },
+  {
+   "decl": "HttpRequestValidation",
+   "exported": true,
+   "text": [
+    "",
+    "",
+    "export interface HttpRequestValidation extends JsonObject {",
+    "  allowed: boolean;",
+    "  status: number;",
+    "  error?: string;",
+    "}"
+   ]
+  },
+  {
+   "decl": "HttpRoutePlan",
+   "exported": true,
+   "text": [
+    "",
+    "",
+    "export interface HttpRoutePlan extends JsonObject {",
+    "  action:",
+    "    | \"health\"",
+    "    | \"run\"",
+    "    | \"stream\"",
+    "    | \"events\"",
+    "    | \"approval_lookup\"",
+    "    | \"approval_resume\"",
+    "    | \"not_found\";",
+    "  prompt?: string;",
+    "  ndjson?: boolean;",
+    "  topic?: string;",
+    "  snapshot_id?: string;",
+    "  approved?: boolean;",
+    "  feedback?: JsonValue;",
+    "  path?: string;",
+    "}"
+   ]
+  },
+  {
+   "decl": "HttpAgentAdapter",
+   "exported": true,
+   "text": [
+    "",
+    "",
+    "/**",
+    " * The callbacks of AgentHttpServer, run on this thread's event loop. run is required (Rust refuses a server without it);",
+    " * Every callback may answer synchronously (a value, an Iterable) or asynchronously (a Promise, an AsyncIterable);",
+    " * an unset callback makes Rust answer the 501 not_configured response for its route (an unset events: an empty event",
+    " * stream). Every callback receives the request's AbortSignal: it aborts when the request ends, its client leaves, its",
+    " * deadline passes or the server stops. stream and events return the request's events; Rust pulls them one at a time and",
+    " * an error the iterator throws ends the stream with Rust's error frame. run and resume ask for a human approval by",
+    " * throwing ApprovalRequiredError; Rust then answers 202 and delivers the approval webhook.",
+    " */",
+    "export interface HttpAgentAdapter {",
+    "  run(prompt: string, signal: AbortSignal): JsonValue | Promise<JsonValue>;",
+    "  stream?(prompt: string, signal: AbortSignal): Iterable<JsonValue> | AsyncIterable<JsonValue>;",
+    "  events?(topic: string, signal: AbortSignal): Iterable<JsonValue> | AsyncIterable<JsonValue>;",
+    "  lookupApproval?(snapshotId: string, signal: AbortSignal): JsonValue | Promise<JsonValue>;",
+    "  resume?(snapshotId: string, approved: boolean, feedback: JsonValue | undefined, signal: AbortSignal): JsonValue | Promise<JsonValue>;",
+    "  /** Optional notification, called when run (or resume) asks for approval, before Rust answers 202. */",
+    "  onApprovalRequired?(approval: ApprovalRequiredError, signal: AbortSignal): void | Promise<void>;",
+    "}"
+   ]
+  },
+  {
+   "interface": "HttpServerOptions",
+   "schema": "ish_ffi_http_server_open.request#http_server_options",
+   "doc": [
+    "/** The options of AgentHttpServer (the options of the ish_ffi_http_server_open request); an unset option takes Rust's default. The",
+    " * handlers Rust may call are the adapter's callbacks. */"
+   ]
+  },
+  {
+   "interface": "HttpServerOpenResponse",
+   "schema": "ish_ffi_http_server_open.response",
+   "doc": [
+    "/** The settings Rust resolved for an AgentHttpServer, and its handle. */"
+   ]
+  },
+  {
+   "class": "AgentHttpServer",
+   "head": [
+    "",
+    "",
+    "/**",
+    " * The agent HTTP server: a handle over the Rust server (ish_ffi_http_server_open_completion and the http_server.*",
+    " * operations). Rust owns the socket: it binds and listens, accepts, reads, admits, routes, keeps connections alive, times",
+    " * requests out, detects clients that leave, frames responses and event streams, bounds every handler and delivers the",
+    " * approval webhook. The adapter's callbacks are its handlers, run on this thread's event loop.",
+    " */",
+    "export class AgentHttpServer {"
+   ],
+   "members": [
+    {
+     "text": [
+      "",
+      "  /** The Rust server handle of the http_server.* operations. */",
+      "  readonly handle: string;"
+     ]
+    },
+    {
+     "text": [
+      "",
+      "  /** The settings Rust resolved (its defaults applied). */",
+      "  readonly settings: HttpServerOpenResponse;"
+     ]
+    },
+    {
+     "text": [
+      "",
+      "  private release: (() => void) | undefined;"
+     ]
+    },
+    {
+     "text": [
+      "",
+      "  /** Opens the server; every unset option takes Rust's default (127.0.0.1, port 8000, ...). Nothing listens until start. */",
+      "  constructor(",
+      "    private readonly client: IshClient,",
+      "    agent: HttpAgentAdapter,",
+      "    options: HttpServerOptions = {},",
+      "  ) {",
+      "    const served = serveHttpAgent(agent, ApprovalRequiredError);",
+      "    this.settings = JSON.parse(loadNativeAgentAddon().openHttpServer(",
+      "      encodeAbiJson({ handlers: served.names, options: wireKeys(options, HttpServerOptionsWire) }), served.call)) as HttpServerOpenResponse;",
+      "    this.handle = this.settings.handle;",
+      "  }"
+     ]
+    },
+    {
+     "text": [
+      "",
+      "  /** Binds the socket and serves on Rust threads; the address carries the actual port when port was 0. */",
+      "  start(): ops.HttpServerStartResponse {",
+      "    const started = this.client.invoke<ops.HttpServerStartResponse>(Op.HttpServerStart, { handle: this.handle });",
+      "    this.release ??= holdEventLoop();",
+      "    return started;",
+      "  }"
+     ]
+    },
+    {
+     "lead": [
+      "",
+      "  /** The bound address (listening is false before start). */",
+      "  address(): ops.HttpServerAddressResponse {"
+     ],
+     "indent": 2,
+     "kind": "return",
+     "via": "this.client.invoke",
+     "T": "ops.HttpServerAddressResponse",
+     "op": "HttpServerAddress",
+     "payload": [
+      [
+       "handle",
+       "this.handle"
+      ]
+     ],
+     "ret": "$"
+    },
+    {
+     "text": [
+      "",
+      "  /** Stops accepting, cancels every running request, waits for open connections (Rust's default bound) and releases the",
+      "   * server, off this thread so the handlers can settle. Stopping again returns the same answer. */",
+      "  async stop(): Promise<ops.HttpServerStopResponse> {",
+      "    try {",
+      "      return parseEnvelope(await loadNativeAgentAddon().invokeJsonAsync(Op.HttpServerStop, encodeAbiJson({ handle: this.handle })));",
+      "    } finally {",
+      "      this.release?.();",
+      "      this.release = undefined;",
+      "    }",
+      "  }"
+     ]
+    }
+   ],
+   "tail": [
+    "",
+    "}"
+   ]
+  },
+  {
+   "decl": "ControlPlaneStartResult",
+   "exported": true,
+   "text": [
+    "",
+    "",
+    "export interface ControlPlaneStartResult {",
+    "  handle: string;",
+    "  host: string;",
+    "  port: number;",
+    "  address: string;",
+    "  url: string;",
+    "  database_path: string;",
+    "  workspace: string;",
+    "  /** The admin API key Rust generated when none was given and ISH_ADMIN_API_KEY was unset; absent otherwise. */",
+    "  admin_api_key?: string;",
+    "}"
+   ]
+  },
+  {
+   "decl": "ControlPlaneStatus",
+   "exported": true,
+   "text": [
+    "",
+    "",
+    "export interface ControlPlaneStatus {",
+    "  handle: string;",
+    "  host: string;",
+    "  port: number;",
+    "  address: string;",
+    "  url: string;",
+    "  running: boolean;",
+    "  uptime_seconds: number;",
+    "}"
+   ]
+  },
+  {
+   "decl": "ControlPlaneStopResult",
+   "exported": true,
+   "text": [
+    "",
+    "",
+    "export interface ControlPlaneStopResult {",
+    "  stopped: boolean;",
+    "  drained: boolean;",
+    "}"
+   ]
+  }
+ ]
+}

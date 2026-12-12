@@ -22,11 +22,14 @@ mod provider_requests;
 mod provider_responses;
 pub mod providers;
 mod request_builders;
+pub mod schema_annotations;
 pub mod transport;
 pub mod usage;
 pub use cascade::ModelCascade;
 pub use config::model_backend_from_config;
-pub use decisions::{DecisionAnswer, DecisionQuestion, DecisionResponse, DecisionsClient};
+pub use decisions::{
+    decide_from_args, DecisionAnswer, DecisionQuestion, DecisionResponse, DecisionsClient,
+};
 pub use host::{HostModelBackend, HostModelCallback, HostModelRequest};
 pub use mock::MockModel;
 
@@ -41,6 +44,7 @@ pub fn mark_prompt_cacheable(content: &str) -> serde_json::Value {
 
 use provider_responses::{parse_anthropic_response, parse_gemini_response};
 use request_builders::{gemini_schema_type, openai_json_schema_format};
+pub use transport::TransportOptions;
 use transport::{parse_gateway_headers, send_with_retries, shared_http_client};
 use usage::{
     anthropic_cache_tokens, anthropic_prompt_tokens, gemini_completion_tokens,
@@ -320,6 +324,7 @@ pub struct ProviderModel {
     cost_rate_config_error: Option<String>,
     timeout: Duration,
     client: Client,
+    transport: TransportOptions,
     openai: Option<OpenAIModel>,
     observer: Option<std::sync::Arc<dyn ModelObserver>>,
     extra_headers: HeaderMap,
@@ -363,6 +368,7 @@ impl ProviderModel {
             cost_rate_config_error: None,
             timeout: Duration::from_secs(120),
             client: shared_http_client(),
+            transport: TransportOptions::default(),
             openai,
             observer: None,
             extra_headers: HeaderMap::new(),
@@ -470,6 +476,17 @@ impl ProviderModel {
         self.timeout = timeout;
         if let Some(openai) = &mut self.openai {
             openai.timeout = timeout;
+        }
+        self
+    }
+
+    /// Set the provider transport settings (connect timeout, retry backoff, SSE line limit).
+    pub fn with_transport_options(mut self, transport: TransportOptions) -> Self {
+        self.client = transport.client();
+        self.transport = transport;
+        if let Some(openai) = &mut self.openai {
+            openai.client = self.client.clone();
+            openai.transport = transport;
         }
         self
     }
@@ -662,7 +679,7 @@ impl ProviderModel {
                         "schema": format["json_schema"]["schema"],
                     });
                 }
-                let declarations: Vec<_> = tools.iter().filter_map(|t| t.get("function")).map(|f| json!({"type":"function", "name":f.get("name"), "description":f.get("description").and_then(serde_json::Value::as_str).unwrap_or(""), "parameters":f.get("parameters").cloned().unwrap_or(json!({"type":"object","properties":{}})), "strict":false})).collect();
+                let declarations: Vec<_> = tools.iter().filter_map(|t| t.get("function")).map(|f| json!({"type":"function", "name":f.get("name"), "description":f.get("description").and_then(serde_json::Value::as_str).unwrap_or(""), "parameters":f.get("parameters").cloned().map(crate::schema_annotations::strip_provider_annotations).unwrap_or(json!({"type":"object","properties":{}})), "strict":false})).collect();
                 if !declarations.is_empty() {
                     body["tools"] = json!(declarations);
                 }
@@ -727,6 +744,11 @@ impl ModelBackend for ProviderModel {
         if let Some(error) = &self.gateway_config_error {
             return Err(ModelError::Configuration(error.clone()));
         }
+        if let Some(error) =
+            config::missing_api_key_error(&self.provider, &self.base_url, &self.api_key)
+        {
+            return Err(ModelError::Configuration(error));
+        }
         if !self.temperature.is_finite() {
             return Err(ModelError::Configuration(
                 "temperature must be finite".into(),
@@ -766,7 +788,7 @@ impl ModelBackend for ProviderModel {
             let (url, request) =
                 self.build_provider_request_with_schema(history, tools, false, schema)?;
 
-            let response = send_with_retries(request, self.retry_attempts)
+            let response = send_with_retries(request, self.retry_attempts, &self.transport)
                 .await
                 .map_err(|error| match error {
                     ModelError::RequestTransport(message) => {
@@ -947,6 +969,11 @@ impl ModelBackend for ProviderModel {
         if let Some(error) = &self.gateway_config_error {
             return Err(ModelError::Configuration(error.clone()));
         }
+        if let Some(error) =
+            config::missing_api_key_error(&self.provider, &self.base_url, &self.api_key)
+        {
+            return Err(ModelError::Configuration(error));
+        }
         if let Some(error) = &self.cost_rate_config_error {
             return Err(ModelError::Configuration(format!(
                 "CostConfigurationError: {error}"
@@ -971,7 +998,7 @@ impl ModelBackend for ProviderModel {
         let started = Instant::now();
         let (url, request) =
             self.build_provider_request_with_schema(history, tools, true, schema)?;
-        let response = send_with_retries(request, self.retry_attempts)
+        let response = send_with_retries(request, self.retry_attempts, &self.transport)
             .await
             .map_err(|error| match error {
                 ModelError::RequestTransport(message) => {
@@ -994,21 +1021,25 @@ impl ModelBackend for ProviderModel {
         let mut gemini_state = GeminiStreamState::default();
         let mut openai_state = OpenAIResponsesStreamState::default();
 
-        for_each_sse_event(response, |sse_event, data| -> Result<(), ModelError> {
-            let Ok(event) = serde_json::from_str::<serde_json::Value>(data) else {
-                return Ok(());
-            };
-            if let Some(cost) = provider_reported_cost(Some(&event), &HeaderMap::new())? {
-                reported_cost = Some(cost);
-            }
-            match self.provider.as_str() {
-                "anthropic" => anthropic_state.handle_event(&event, on_chunk),
-                "gemini" => gemini_state.handle_event(&event, on_chunk),
-                "openai_responses" => openai_state.handle_event(sse_event, &event, on_chunk),
-                _ => {}
-            }
-            Ok(())
-        })
+        for_each_sse_event(
+            response,
+            self.transport.sse_max_line_bytes(),
+            |sse_event, data| -> Result<(), ModelError> {
+                let Ok(event) = serde_json::from_str::<serde_json::Value>(data) else {
+                    return Ok(());
+                };
+                if let Some(cost) = provider_reported_cost(Some(&event), &HeaderMap::new())? {
+                    reported_cost = Some(cost);
+                }
+                match self.provider.as_str() {
+                    "anthropic" => anthropic_state.handle_event(&event, on_chunk),
+                    "gemini" => gemini_state.handle_event(&event, on_chunk),
+                    "openai_responses" => openai_state.handle_event(sse_event, &event, on_chunk),
+                    _ => {}
+                }
+                Ok(())
+            },
+        )
         .await?;
 
         let (

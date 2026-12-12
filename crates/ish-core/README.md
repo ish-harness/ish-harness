@@ -2,14 +2,18 @@
 
 Rust agent execution runtime and shared ISH harness core.
 
-`ish-core` is the Rust entry point for the ISH runtime. It exposes the
-`Agent` builder, `CoreRunner`, model adapters, context store, workflow and
-persistence types, and the native interfaces used by the language SDKs. Rust
-applications can use the high-level builder or compose the core directly and
-implement tools with the `ToolBackend` trait.
-The crate requires Rust 1.97 or newer.
+`ish-core` is the Rust entry point for the ISH runtime and the native library every language SDK loads over the C ABI. Most Rust applications depend on the [`ish-harness`](https://crates.io/crates/ish-harness) facade, which re-exports this crate.
 
-## Registry dependency after release
+It exposes:
+
+- the `Agent` builder and `CoreRunner`;
+- model adapters;
+- the context store, workflow and persistence types;
+- the native interfaces used by the language SDKs.
+
+Rust applications can use the high-level builder, or compose the core directly and implement tools with the `ToolBackend` trait. The crate requires Rust 1.97 or newer.
+
+## Install
 
 ```toml
 [dependencies]
@@ -17,18 +21,7 @@ ish-core = "0.1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
-This dependency line becomes usable after the crate and its internal
-`ish-*` dependencies are released to a registry. The repository change only
-prepares packaging; it does not release any crate.
-
-Release the internal crates in dependency order before publishing `ish-core`:
-`ish-data-plane`; then `ish-storage`, `ish-context`, `ish-models`, `ish-caps`,
-and `ish-eval`; then `ish-workflows`; then `ish-engine`; then `ish-testkit`;
-finally `ish-core`. Each internal dependency has a matching versioned path
-entry in its manifest so workspace builds use local sources and registry
-packages resolve the released version.
-
-## Run an agent
+## Quick start: run an agent
 
 Set `OPENAI_API_KEY`, then build an agent with the shared Rust model adapter:
 
@@ -62,19 +55,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-Run the checked-in example from the workspace root with
-`cargo run -p ish-core --example basic_agent`. For advanced run controls,
-`AgentBuilder::config` accepts the complete `RunnerConfig`; `Agent::runner()`
-also exposes the lower-level execution API.
+Run the checked-in example from the workspace root:
 
-`ish-core` is the core high-performance Rust runtime engine for the `ish-harness` multi-agent framework.
+```bash
+cargo run -p ish-core --example basic_agent
+```
+
+For advanced run controls:
+
+- `AgentBuilder::config` accepts the complete `RunnerConfig`.
+- `Agent::runner()` exposes the lower-level execution API.
 
 ## Architecture
 
-`ish-core` provides the foundational execution primitives, sandbox isolation, content-addressed data plane, model wire protocols, and durable persistence for autonomous AI agents:
+`ish-core` provides the foundational execution primitives, sandbox isolation, content-addressed data plane, model wire protocols, and durable persistence for autonomous AI agents. It is built from these modules:
 
 - **`engine`**: Core turn execution loop, prompt assembly, trajectory recording, read-only batching, budget limits, context compaction, and typed error handling.
-- **`caps`**: Capabilities and external isolation boundaries (Seatbelt, Bubblewrap, Docker isolation, Wasmtime WASM engine, and native async MCP stdio/HTTP transports).
+- **`caps`**: Capabilities and external isolation boundaries (Seatbelt, Bubblewrap, Wasmtime WASM engine, and native async MCP stdio/HTTP transports).
 - **`data_plane`**: Content-addressed virtual memory (`$BLOB:`, `$DATA:`), 64 MiB FIFO blob storage, bounded capacity ObjectTable, secret unmasking (`SecretMasker`), and input/output guardrails.
 - **`models`**: LLM provider protocol adapters (OpenAI Chat/Responses, Anthropic Messages with ephemeral prompt caching, Google Gemini, Ollama), SSE streaming, gateway header/cost extraction, and failover cascade.
 - **`storage`**: Durable SQLite WAL persistence, transactional checkpoints with CAS revision concurrency, bounded event mailbox, and background job state machines.
@@ -83,7 +80,26 @@ also exposes the lower-level execution API.
 - **`eval`**: Deterministic cryptographic artifact diffing, quality gate evaluations, and benchmark aggregation.
 - **`testkit`**: Shared deterministic mock LLM and test harness tools.
 
-## Build verification
+## Shared persistence with durable workflows
+
+`StorageConnector` is the driver-free host record interface. The host implements `get`, `put`, `put_if`, `query` and `delete`; `SqliteWalLogger::from_connector` keeps validation, atomic claim policy and durable replay in Rust.
+
+`ish-core::Workflow` is one durable primitive that combines:
+
+- sequential durable steps;
+- declarative fan-out and joins;
+- `map`, JSON conditions and bounded loops;
+- approval gates and compensation.
+
+The Rust engine owns routing, reducers and replay.
+
+## Control plane
+
+With the default-on `server` feature, `ish-core` depends on [`ish-server`](https://crates.io/crates/ish-server) and exposes the `control_plane.start`, `control_plane.status` and `control_plane.stop` operations (the `ControlPlaneServer` facade in every SDK). Built with `--no-default-features`, those operations fail with code `feature_disabled`. The control plane serves plain HTTP, so neither build adds a TLS stack.
+
+## Build and test
+
+From the workspace root:
 
 ```bash
 # Build the crate
@@ -96,7 +112,20 @@ cargo test -p ish-core
 cargo clippy -p ish-core --all-targets
 ```
 
+## Releasing
 
-## Shared persistence with durable workflows
+`sdks/conformance/publish_crates.py` publishes the workspace crates in dependency order. Each internal dependency has a matching versioned path entry in its manifest, so workspace builds use local sources and registry packages resolve the released version. The order is:
 
-`StorageConnector` is the driver-free host record interface. `SqliteWalLogger::from_connector` keeps validation, atomic claim policy, and durable replay in Rust while the host implements `get`, `put`, `put_if`, `query`, and `delete`. `ish-core::Workflow` combines sequential durable steps with declarative fan-out, joins, `map`, JSON conditions, bounded loops, approval gates, and compensation; the Rust engine owns routing, reducers, and replay.
+1. `ish-data-plane`
+2. `ish-caps`, `ish-context`, `ish-eval` and `ish-models`
+3. `ish-storage`
+4. `ish-engine` and `ish-workflows`
+5. `ish-server` and `ish-testkit`
+6. `ish-core`
+7. `ish-harness`
+
+## Links
+
+- [Repository README](https://github.com/ish-harness/ish-harness)
+- [C ABI reference](https://github.com/ish-harness/ish-harness/blob/main/sdks/c/README.md)
+- [ISH documentation](https://ish-harness.github.io/)

@@ -1,0 +1,2104 @@
+{
+  "host_callbacks_spec_version": 1,
+  "description": "Rust-owned spec of the host callback surface that ish.h only describes in comments: the convention of each callback kind, the request/response schemas of the entry points that take callbacks, and the payload schemas of the callbacks themselves. SDK generators emit typed entry points, graph types and connector interfaces from it; sdks/c/scripts/check_host_callbacks.py gates it against sdks/c/include/ish.h and the operation schemas. Every schema is self-contained ($defs are local) and uses the dialect of crates/ish-core/schemas/operation-schemas.json. Failure report (every callback kind, also the error_text of ish_ffi_callback_fail): the SDK kernel reports a failed host callback as compact JSON {\"type\": \"<host error class name>\", \"message\": \"<host error message>\"} plus \"code\" and \"details\" when the host error is one of the SDK's typed ISH errors. Rust parses it in one place (text that is not such an object is {type: \"Error\", message: <text>}) and uses `message` as the failure text, never the raw JSON.",
+  "callback_kinds": {
+    "stream": {
+      "typedef": "ish_stream_callback",
+      "convention": "Receives one serialized StreamEvent JSON object; returns nothing. The event string is borrowed and must be copied."
+    },
+    "tool": {
+      "typedef": "ish_tool_callback",
+      "convention": "Receives (name, arguments_json) and returns a JSON text through result_utf8. Status 0 is success; nonzero is a failure whose result text is the failure report (see the description). Rust classifies an agent tool's failure once, for every SDK (plain and staged tools alike): code approval_required ends the run with code approval_required, the text 'Approval required: <reason>' (details.reason) and the host's details (plus callback_id/kind/name); codes data_plane_policy_violation, host_handle_access_denied, security_policy_violation, guardrail_violation, subagent_cycle, subagent_depth_exceeded, missing_handle, source_register_*, ambiguity, budget_exceeded and stream_cancelled end the run with that code; with the run's tool_errors \"raise\" any other failure ends the run with code host_callback_failed and the text \"Error executing tool '<name>': <message>\"; otherwise (tool_errors \"report\", the default) the model sees exactly \"Error executing tool '<name>': <message>\" and the run continues. A host request Rust abandoned because the run was cancelled ends the run with stream_cancelled, never a model-visible error. For workflow steps a failure fails the step with the report's message (a reported code is kept). Names beginning `__ish_` are reserved for Rust-defined invocations listed under `dispatch.reserved_names` of an entry point or entry-point family."
+    },
+    "storage": {
+      "typedef": "ish_storage_callback",
+      "convention": "Receives a request JSON (see callbacks.storage) and returns a raw JSON response through response_json. Nonzero status fails the storage operation with the returned text as the error."
+    },
+    "storage_close": {
+      "typedef": "ish_storage_close_callback",
+      "convention": "Called exactly once when the persistence handle backed by the connector is closed and its last reference is dropped; releases host state."
+    },
+    "lifecycle": {
+      "typedef": "ish_lifecycle_callback",
+      "convention": "Receives a lifecycle context JSON and returns a replacement JSON through result_json. Status 0 applies the replacement, status 1 means no change, other statuses are fatal. Failure policy owned by Rust: a nonzero status other than 1 (or a host exception the SDK maps to one) fails the run for every event except `model_chunk` and `model_error`, which are best-effort notifications whose failures Rust ignores (a hook cannot suppress model output or hide a model error). Hosts propagate the hook error unchanged and never swallow it by event name."
+    },
+    "model": {
+      "typedef": "ish_model_callback",
+      "convention": "Receives a HostModelRequest JSON and returns a ModelResponse JSON through result_json. Nonzero status is fatal; the result text is the failure report and its message is the error message (a reported code is kept)."
+    },
+    "policy_check": {
+      "typedef": "ish_policy_check_callback",
+      "convention": "Receives a policy request JSON and returns 1 to allow or 0 to deny; any other value is fatal."
+    },
+    "policy_decision": {
+      "typedef": "ish_policy_decision_callback",
+      "convention": "Receives a policy request JSON and returns a JSON bool or {\"allowed\":bool,\"reason\":string,\"sanitized_payload\":string|null} through result_json. Nonzero status fails closed (access denied); a failure report left in result_json gives the failure's message."
+    },
+    "completion": {
+      "typedef": "ish_completion_callback",
+      "convention": "Completion-based mode: receives a pending request (id, name, args_json) and returns nothing. The host returns at once and completes the id later, from any thread, with ish_ffi_callback_complete (result text), ish_ffi_callback_fail (the handler's error, as a nonzero status of the tool callback) or ish_ffi_callback_cancel; before completing, a streaming `__ish_model` request (\"stream\": true) can receive text chunks through ish_ffi_callback_chunk. Rust waits on that id only, so several requests of one run are outstanding at once. The reserved name `__ish_cancel` with id 0 and {\"id\",\"reason\":\"cancelled\"|\"timeout\"} tells the host a pending id was abandoned. Entry points whose callbacks outlive the call send one closing notice with id 0 (`__ish_storage_closed`, `__ish_fleet_closed`) after which notify is never called again. Name and args strings are borrowed for the call. A request cancelled by ish_ffi_callback_cancel or abandoned because the call's token fired is a cancellation (code stream_cancelled); ish_ffi_callback_fail's error_text is the failure report."
+    }
+  },
+  "entry_points": {
+    "ish_ffi_workflow_graph_run": {
+      "callback": "tool",
+      "dispatch": {
+        "by": "handler",
+        "description": "The tool callback is called with the node's handler name and the step input JSON. Callbacks may run concurrently for parallel and map_fan_out nodes.",
+        "registered_field": "registered_handlers",
+        "missing_handler_error": "no callback registered for workflow step '<name>'"
+      },
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ish_ffi_workflow_graph_run request",
+        "type": "object",
+        "required": [
+          "handle",
+          "workflow_id",
+          "graph",
+          "initial_state"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Persistence handle that stores step snapshots."
+          },
+          "workflow_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "graph": {
+            "$ref": "#/$defs/WorkflowGraph"
+          },
+          "initial_state": {
+            "description": "Initial workflow state (any JSON value, normally an object)."
+          },
+          "state_overrides": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Optional keyword state merged over an object initial_state (the host's keyword arguments); ignored when empty."
+          },
+          "registered_handlers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Handler names the host can service. When present, Rust fails with \"no callback registered for workflow step '<name>'\" before any step runs if a node's handler is not listed. Omit it when the host answers every name."
+          },
+          "raise_on_pending_approval": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "When true and the run pauses for approval, the call fails with code approval_required, the text 'Approval required: <reason>' and details {kind, reason, snapshot_id, action, step_name, state} instead of returning the pending_approval outcome. Default false."
+          }
+        },
+        "additionalProperties": false,
+        "$defs": {
+          "Condition": {
+            "description": "JSON predicate evaluated by Rust against the workflow state. Exactly one variant applies.",
+            "oneOf": [
+              {
+                "$ref": "#/$defs/ConditionAll"
+              },
+              {
+                "$ref": "#/$defs/ConditionAny"
+              },
+              {
+                "$ref": "#/$defs/ConditionNot"
+              },
+              {
+                "$ref": "#/$defs/ConditionCompare"
+              },
+              {
+                "$ref": "#/$defs/ConditionUnary"
+              }
+            ]
+          },
+          "ConditionAll": {
+            "type": "object",
+            "required": [
+              "all"
+            ],
+            "properties": {
+              "all": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Condition"
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "ConditionAny": {
+            "type": "object",
+            "required": [
+              "any"
+            ],
+            "properties": {
+              "any": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Condition"
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "ConditionNot": {
+            "type": "object",
+            "required": [
+              "not"
+            ],
+            "properties": {
+              "not": {
+                "$ref": "#/$defs/Condition"
+              }
+            },
+            "additionalProperties": false
+          },
+          "ConditionCompare": {
+            "type": "object",
+            "description": "Compares the state value at a dotted path with a literal.",
+            "required": [
+              "op",
+              "path"
+            ],
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": [
+                  "eq",
+                  "ne",
+                  "gt",
+                  "gte",
+                  "lt",
+                  "lte",
+                  "in",
+                  "not_in",
+                  "contains",
+                  "starts_with"
+                ]
+              },
+              "path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "value": {
+                "description": "Literal to compare with; an absent value is the same as null."
+              }
+            },
+            "additionalProperties": false
+          },
+          "ConditionUnary": {
+            "type": "object",
+            "description": "Tests the state value at a dotted path without a literal.",
+            "required": [
+              "op",
+              "path"
+            ],
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": [
+                  "exists",
+                  "is_empty"
+                ]
+              },
+              "path": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "additionalProperties": false
+          },
+          "ConditionalBranch": {
+            "type": "object",
+            "required": [
+              "when",
+              "to"
+            ],
+            "properties": {
+              "when": {
+                "$ref": "#/$defs/Condition"
+              },
+              "to": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "ConditionalEdges": {
+            "type": "object",
+            "description": "First matching branch wins; default is taken when none match.",
+            "required": [
+              "branches",
+              "default"
+            ],
+            "properties": {
+              "branches": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/ConditionalBranch"
+                }
+              },
+              "default": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "StateReducer": {
+            "type": "string",
+            "enum": [
+              "replace",
+              "append",
+              "merge_object",
+              "sum",
+              "min",
+              "max"
+            ],
+            "default": "replace"
+          },
+          "GraphNode": {
+            "type": "object",
+            "required": [
+              "id",
+              "handler"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "step",
+                  "map_fan_out"
+                ],
+                "default": "step"
+              },
+              "handler": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Host handler name Rust calls for this node."
+              },
+              "output_key": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "State key that receives a map_fan_out result."
+              },
+              "items_path": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Dotted state path of the items a map_fan_out node maps over."
+              },
+              "max_concurrency": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1
+              },
+              "max_visits": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1
+              },
+              "requires_approval": {
+                "type": "boolean",
+                "default": false
+              },
+              "compensate": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Handler name called to undo this node when compensate_on_failure is set."
+              },
+              "join": {
+                "type": "boolean",
+                "default": false,
+                "description": "Marks the join node of a parallel fan-out."
+              }
+            },
+            "additionalProperties": false
+          },
+          "WorkflowGraph": {
+            "type": "object",
+            "description": "Declarative workflow graph. Rust validates, routes, fans out, reduces and replays it.",
+            "required": [
+              "entry"
+            ],
+            "properties": {
+              "entry": {
+                "type": "string",
+                "minLength": 1
+              },
+              "max_steps": {
+                "type": "integer",
+                "minimum": 1,
+                "default": 50
+              },
+              "nodes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/GraphNode"
+                }
+              },
+              "edges": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "conditional_edges": {
+                "type": "object",
+                "additionalProperties": {
+                  "$ref": "#/$defs/ConditionalEdges"
+                }
+              },
+              "parallel_edges": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "reducers": {
+                "type": "object",
+                "additionalProperties": {
+                  "$ref": "#/$defs/StateReducer"
+                }
+              },
+              "compensate_on_failure": {
+                "type": "boolean",
+                "default": false
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ish_ffi_workflow_graph_run response data",
+        "type": "object",
+        "required": [
+          "status",
+          "state",
+          "executed_steps"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "completed",
+              "pending_approval"
+            ]
+          },
+          "state": {
+            "description": "Final (or paused) workflow state."
+          },
+          "executed_steps": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "snapshot_id": {
+            "type": "string",
+            "description": "Present when status is pending_approval; pass it to workflow.approve or workflow.reject."
+          },
+          "node_id": {
+            "type": "string",
+            "description": "Present when status is pending_approval: the node waiting for approval."
+          },
+          "approval": {
+            "type": "object",
+            "description": "Present when status is pending_approval: the approval request a host raises as-is (its approval-required error). reason is \"Workflow step '<node_id>' requires manual approval.\" and action is the node as a tool call without arguments.",
+            "required": [
+              "reason",
+              "snapshot_id",
+              "action"
+            ],
+            "properties": {
+              "reason": {
+                "type": "string"
+              },
+              "snapshot_id": {
+                "type": "string"
+              },
+              "action": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "arguments"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "arguments": {
+                    "type": "object"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "ish_ffi_workflow_callback_step_run": {
+      "callback": "tool",
+      "dispatch": {
+        "by": "step_name",
+        "description": "The tool callback is called with step_name and the step input JSON."
+      },
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ish_ffi_workflow_callback_step_run request",
+        "type": "object",
+        "required": [
+          "handle",
+          "workflow_id",
+          "step_name",
+          "step_key"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Persistence handle, or a workflow-adapter store handle."
+          },
+          "workflow_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "step_name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "step_key": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Idempotency key; workflow.step_key derives a canonical one."
+          },
+          "position": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Workflow position the host used to derive step_key (workflow.step_key). Rust takes the idempotency key from step_key and ignores this member; it is accepted so a host can carry the position it used."
+          },
+          "input": {
+            "description": "JSON input passed to the callback and compared on replay."
+          },
+          "requires_approval": {
+            "type": "boolean",
+            "default": false
+          },
+          "retries": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0,
+            "description": "Rust caps retries at 20."
+          },
+          "backoff_seconds": {
+            "type": "number",
+            "minimum": 0,
+            "default": 0.5
+          },
+          "backoff_factor": {
+            "type": "number",
+            "minimum": 0,
+            "default": 2
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ish_ffi_workflow_callback_step_run response data",
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "output": {
+            "description": "Callback output, or the replayed output; null when none."
+          },
+          "snapshot_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "ish_ffi_persistence_open_connector": {
+      "callback": "storage",
+      "callbacks_outlive_call": {
+        "until": "storage_close",
+        "description": "Rust calls the storage callback for as long as the returned handle is open and calls storage_close once when it is released; the host must keep the callback state alive until then."
+      },
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ish_ffi_persistence_open_connector request",
+        "type": "object",
+        "properties": {
+          "capacity": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 1024
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "Memory",
+              "Tiered",
+              "DiskSync"
+            ],
+            "default": "DiskSync"
+          },
+          "overflow_policy": {
+            "type": "string",
+            "enum": [
+              "Reject",
+              "ForceFlush",
+              "Block"
+            ],
+            "default": "Reject"
+          },
+          "scan_mode": {
+            "type": "boolean",
+            "default": false,
+            "description": "When true Rust never sends op \"query\": it sends op \"scan\" for a whole collection and applies filters, ordering and limits itself (ish_storage::connector::apply_query). The host then implements only get, put, put_if, scan and delete. When false (pushdown) the host implements query and applies the semantics itself. An SDK opens with pushdown when the host connector implements query and with scan_mode otherwise."
+          },
+          "workflow_adapter": {
+            "type": "boolean",
+            "default": false,
+            "description": "When true the handle is a workflow step store served by op \"workflow_adapter\" requests instead of a persistence handle; the other options are ignored."
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ish_ffi_persistence_open_connector response data",
+        "type": "object",
+        "required": [
+          "handle"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "ish_ffi_call_with_handlers": {
+      "callback": "tool",
+      "dispatch": {
+        "by": "handler",
+        "description": "The tool callback is called with a handler name chosen by Rust and that handler's JSON arguments (see `operations`). It runs on the calling thread, one call at a time. A nonzero status makes the result text the handler's error. The call stops with 'operation cancelled' once the cancellation token is cancelled.",
+        "registered_field": "registered_handlers",
+        "missing_handler_error": "no callback registered for tool '<name>'"
+      },
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ish_ffi_call_with_handlers request",
+        "type": "object",
+        "required": [
+          "operation",
+          "payload"
+        ],
+        "properties": {
+          "operation": {
+            "type": "string",
+            "enum": [
+              "mcp.server.handle",
+              "mcp.server.serve_stdio",
+              "a2a.message.send",
+              "acp.serve_rpc",
+              "data_policy.engine.check",
+              "data_policy.engine.sanitize",
+              "data_policy.engine.unmask"
+            ],
+            "description": "The operation to run. Its payload is the request schema of the same catalog operation (see `operations`)."
+          },
+          "payload": {
+            "type": "object",
+            "description": "The operation's request, exactly as for ish_ffi_call."
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ish_ffi_call_with_handlers response data",
+        "description": "The response of the named catalog operation (see `operations`).",
+        "type": "object",
+        "additionalProperties": true
+      },
+      "operations": {
+        "mcp.server.handle": {
+          "request_operation": "mcp.server.handle",
+          "description": "One MCP JSON-RPC message: Rust dispatches it, the host runs the selected tool, resource, template, prompt or completion handler, and Rust completes the result. mcp.server.serve_stdio runs the stdio loop over it.",
+          "dispatch": {
+            "by": "callback_id",
+            "registered_field": "registered_handlers",
+            "name_template": "{kind}:{key}",
+            "kinds": {
+              "tool": "tools[].name",
+              "resource": "resources[].uri",
+              "template": "resource_templates[].uriTemplate",
+              "prompt": "prompts[].name"
+            },
+            "fixed_names": [
+              "completion"
+            ],
+            "on_duplicate": "first",
+            "missing_handler_error": "host callback is not registered",
+            "missing_handler_delivery": "callback_error",
+            "description": "The handler name is the callback_id of Rust's dispatch action; the handler receives the kind-specific input of handler_args_schema, not the action. The first descriptor of a key wins, in the listing and for the handler. A name missing from registered_handlers, or a handler that fails, is reported as an MCP callback error (a tool error result, or -32603 for a resource, prompt or completion), never as a failed call."
+          },
+          "handler_args_schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "mcp.server.handle handler arguments",
+            "description": "What a handler receives, by handler kind (the 0.1.2 handler inputs). tool:<name>, template:<uriTemplate> and prompt:<name>: the request's arguments object ({} when absent; for a template, the variables matched from the URI). resource:<uri>: {\"uri\"}. completion: {\"reference\", \"argument\", \"context\"}. A resource or template handler may return {\"base64\", \"mime_type\"} for binary content; mime_type defaults to the descriptor's mimeType.",
+            "type": "object",
+            "properties": {
+              "uri": {
+                "type": "string",
+                "description": "resource handlers: the resource URI."
+              },
+              "reference": {
+                "description": "completion: the completion reference."
+              },
+              "argument": {
+                "description": "completion: the argument being completed."
+              },
+              "context": {
+                "description": "completion: the completion context ({} when absent)."
+              }
+            },
+            "additionalProperties": true
+          },
+          "handler_result": {
+            "tool": "any JSON value; Rust encodes it (text or structured content) and validates it against outputSchema",
+            "resource_and_template": "a string (text content), a {contents:[...]} object, {bytes:[0..255,...]}, or {base64, mime_type?} for binary content",
+            "prompt": "an array of messages or a {messages:[...]} object",
+            "completion": "{completion:{values:[string,...],total?,hasMore?}}"
+          },
+          "binary_result": {
+            "base64_field": "base64",
+            "mime_type_field": "mime_type",
+            "invalid_base64": "reported as a resource read failure (-32603)"
+          }
+        },
+        "mcp.server.serve_stdio": {
+          "request_operation": "mcp.server.serve_stdio",
+          "description": "The MCP stdio server loop: Rust reads the input, frames one JSON-RPC message per line (a trailing \\r removed, blank lines skipped, a line over max_line_bytes answered with a -32700 parse error and skipped, a line that is not UTF-8 answered with a -32700 parse error), handles each as mcp.server.handle does (same handlers), answers a request whose handling failed with a -32603 error for its id, writes each response as one line and ends at end of input. Only a cancellation or a failing read/write handler fails the call.",
+          "dispatch": {
+            "by": "callback_id",
+            "registered_field": "registered_handlers",
+            "name_template": "{kind}:{key}",
+            "kinds": {
+              "tool": "tools[].name",
+              "resource": "resources[].uri",
+              "template": "resource_templates[].uriTemplate",
+              "prompt": "prompts[].name"
+            },
+            "fixed_names": [
+              "completion"
+            ],
+            "on_duplicate": "first",
+            "missing_handler_error": "host callback is not registered",
+            "missing_handler_delivery": "callback_error",
+            "description": "The handler name is the callback_id of Rust's dispatch action; the handler receives the kind-specific input of handler_args_schema, not the action. The first descriptor of a key wins, in the listing and for the handler. A name missing from registered_handlers, or a handler that fails, is reported as an MCP callback error (a tool error result, or -32603 for a resource, prompt or completion), never as a failed call.",
+            "reserved_names": {
+              "__ish_stdio_read": {
+                "description": "Reads the next input chunk: receives {\"max_bytes\"} and returns that chunk as base64 text (\"\" or null at end of input). Called only when listed in registered_handlers; otherwise Rust reads the process's standard input.",
+                "arguments": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "title": "__ish_stdio_read arguments",
+                  "type": "object",
+                  "required": [
+                    "max_bytes"
+                  ],
+                  "properties": {
+                    "max_bytes": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "result": "the next input chunk as base64 text; \"\" or null at end of input"
+              },
+              "__ish_stdio_write": {
+                "description": "Writes one response line: receives {\"data\"} (the JSON line, \\n included); the result is ignored. Called only when listed in registered_handlers; otherwise Rust writes the process's standard output.",
+                "arguments": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "title": "__ish_stdio_write arguments",
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "string",
+                      "description": "One JSON-RPC response line, \\n included."
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "result": "any JSON value; ignored"
+              }
+            }
+          },
+          "handler_args_schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "mcp.server.handle handler arguments",
+            "description": "What a handler receives, by handler kind (the 0.1.2 handler inputs). tool:<name>, template:<uriTemplate> and prompt:<name>: the request's arguments object ({} when absent; for a template, the variables matched from the URI). resource:<uri>: {\"uri\"}. completion: {\"reference\", \"argument\", \"context\"}. A resource or template handler may return {\"base64\", \"mime_type\"} for binary content; mime_type defaults to the descriptor's mimeType.",
+            "type": "object",
+            "properties": {
+              "uri": {
+                "type": "string",
+                "description": "resource handlers: the resource URI."
+              },
+              "reference": {
+                "description": "completion: the completion reference."
+              },
+              "argument": {
+                "description": "completion: the argument being completed."
+              },
+              "context": {
+                "description": "completion: the completion context ({} when absent)."
+              }
+            },
+            "additionalProperties": true
+          },
+          "handler_result": {
+            "tool": "any JSON value; Rust encodes it (text or structured content) and validates it against outputSchema",
+            "resource_and_template": "a string (text content), a {contents:[...]} object, {bytes:[0..255,...]}, or {base64, mime_type?} for binary content",
+            "prompt": "an array of messages or a {messages:[...]} object",
+            "completion": "{completion:{values:[string,...],total?,hasMore?}}"
+          },
+          "binary_result": {
+            "base64_field": "base64",
+            "mime_type_field": "mime_type",
+            "invalid_base64": "reported as a resource read failure (-32603)"
+          }
+        },
+        "a2a.message.send": {
+          "request_operation": "a2a.message.send",
+          "description": "Rust routes the message (recipient endpoint, history limits) and calls the recipient's host handler.",
+          "dispatch": {
+            "by": "message.recipient",
+            "registered_field": "registered_handlers",
+            "missing_handler_error": "no callback registered for A2A endpoint '<name>'",
+            "missing_handler_delivery": "call_error",
+            "description": "Only a dispatched message reaches the host. unknown_recipient and history_full are returned as the response, never as a call error. A failing handler fails the call with the handler's error text."
+          },
+          "handler_args_schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "a2a.message.send handler arguments",
+            "description": "The message, unchanged.",
+            "type": "object"
+          },
+          "handler_result": {
+            "any": "any JSON value; returned as `result`"
+          }
+        },
+        "acp.serve_rpc": {
+          "request_operation": "acp.serve_rpc",
+          "description": "acp.handle_rpc, then the host agent turn when Rust asks for one, then the acp.complete_turn response shape.",
+          "dispatch": {
+            "by": "fixed",
+            "fixed_names": [
+              "agent_prompt"
+            ],
+            "registered_field": "registered_handlers",
+            "missing_handler_error": "no callback registered for ACP handler 'agent_prompt'",
+            "missing_handler_delivery": "call_error",
+            "description": "The host is called only when the request needs an agent turn. A failing handler fails the call with the handler's error text."
+          },
+          "handler_args_schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "acp.serve_rpc handler arguments",
+            "type": "object",
+            "required": [
+              "prompt",
+              "session_id"
+            ],
+            "properties": {
+              "prompt": {
+                "type": "string"
+              },
+              "session_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "additionalProperties": false
+          },
+          "handler_result": {
+            "string": "the agent's answer as a JSON string; any other JSON type is an error"
+          }
+        },
+        "data_policy.engine.check": {
+          "request_operation": "data_policy.engine.check",
+          "description": "Rust asks the host policy engine whether the transfer is allowed and normalizes its answer.",
+          "dispatch": {
+            "by": "fixed",
+            "fixed_names": [
+              "policy_engine"
+            ],
+            "registered_field": "registered_handlers",
+            "missing_handler_error": "host handler '<name>' is unavailable",
+            "missing_handler_delivery": "rust_policy",
+            "description": "The host policy engine is the handler 'policy_engine'. When registered_handlers does not list it, Rust's data policy (the request handle) decides and the host is never called. A failing handler fails the call with the handler's error text."
+          },
+          "handler_args_schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "data_policy.engine.check handler arguments",
+            "type": "object",
+            "required": [
+              "action",
+              "calling_agent",
+              "source_tool",
+              "target_tool",
+              "payload_length"
+            ],
+            "properties": {
+              "action": {
+                "const": "authorize"
+              },
+              "calling_agent": {
+                "type": "string"
+              },
+              "source_tool": {
+                "type": "string"
+              },
+              "target_tool": {
+                "type": "string"
+              },
+              "payload_length": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "additionalProperties": false
+          },
+          "handler_result": {
+            "decision": "a bool, or {allowed: bool, reason?: string} (data_policy.normalize_callback_result)"
+          }
+        },
+        "data_policy.engine.sanitize": {
+          "request_operation": "data_policy.engine.sanitize",
+          "description": "Rust asks the host policy engine to authorize (and optionally sanitize) the payload, then applies its own sanitizer unless the engine returned sanitized text.",
+          "dispatch": {
+            "by": "fixed",
+            "fixed_names": [
+              "policy_engine"
+            ],
+            "registered_field": "registered_handlers",
+            "missing_handler_error": "host handler '<name>' is unavailable",
+            "missing_handler_delivery": "rust_policy",
+            "description": "The host policy engine is the handler 'policy_engine'. When registered_handlers does not list it, Rust's data policy (the request handle) decides and the host is never called. A failing handler fails the call with the handler's error text."
+          },
+          "handler_args_schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "data_policy.engine.sanitize handler arguments",
+            "type": "object",
+            "required": [
+              "action",
+              "calling_agent",
+              "source_tool",
+              "target_tool",
+              "payload"
+            ],
+            "properties": {
+              "action": {
+                "const": "sanitize"
+              },
+              "calling_agent": {
+                "type": "string"
+              },
+              "source_tool": {
+                "type": "string"
+              },
+              "target_tool": {
+                "type": "string"
+              },
+              "payload": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "handler_result": {
+            "decision": "a bool, or {allowed: bool, reason?: string, sanitized_payload?: string|null} (data_policy.normalize_callback_result); a denial fails the call with permission_denied"
+          }
+        },
+        "data_policy.engine.unmask": {
+          "request_operation": "data_policy.engine.unmask",
+          "description": "Rust unmasks the value and asks the host policy engine to sanitize every unmasked string, as data_policy.engine.sanitize does.",
+          "dispatch": {
+            "by": "fixed",
+            "fixed_names": [
+              "policy_engine"
+            ],
+            "registered_field": "registered_handlers",
+            "missing_handler_error": "host handler '<name>' is unavailable",
+            "missing_handler_delivery": "rust_policy",
+            "description": "The host policy engine is the handler 'policy_engine'. When registered_handlers does not list it, Rust's data policy (the request handle) decides and the host is never called. A failing handler fails the call with the handler's error text."
+          },
+          "handler_args_schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "data_policy.engine.unmask handler arguments",
+            "description": "The data_policy.engine.sanitize handler arguments, once per unmasked string (source_tool 'unknown').",
+            "type": "object",
+            "required": [
+              "action",
+              "calling_agent",
+              "source_tool",
+              "target_tool",
+              "payload"
+            ],
+            "properties": {
+              "action": {
+                "const": "sanitize"
+              },
+              "calling_agent": {
+                "type": "string"
+              },
+              "source_tool": {
+                "type": "string"
+              },
+              "target_tool": {
+                "type": "string"
+              },
+              "payload": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "handler_result": {
+            "decision": "as for data_policy.engine.sanitize"
+          }
+        }
+      }
+    },
+    "ish_ffi_transactional_side_effect_run": {
+      "callback": "tool",
+      "dispatch": {
+        "by": "tool_name",
+        "description": "The tool callback is called with (tool_name, arguments_json) to run the side effect, and with the reserved name __ish_status_lookup to ask whether an earlier attempt completed. Rust owns intent preparation, idempotency, replay, status reconciliation and the final transitions.",
+        "registered_field": "registered_handlers",
+        "missing_handler_error": "no callback registered for tool '<name>'",
+        "reserved_names": {
+          "__ish_status_lookup": {
+            "description": "Status query for an uncertain earlier attempt. Delivered only for capability_tier StatusLookup, when an intent was committed but its outcome is unknown.",
+            "arguments": {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "title": "__ish_status_lookup arguments",
+              "type": "object",
+              "required": [
+                "idempotency_key"
+              ],
+              "properties": {
+                "idempotency_key": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            },
+            "result": "JSON null is a confirmed miss (Rust runs the side effect again); any other JSON value is the found result and completes the intent. A failing lookup puts the intent in manual reconciliation.",
+            "omitted_when_unregistered": "When registered_handlers is present and does not list __ish_status_lookup, Rust runs without a lookup and a StatusLookup intent fails with 'Status lookup required but not provided'."
+          }
+        }
+      },
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ish_ffi_transactional_side_effect_run request",
+        "type": "object",
+        "required": [
+          "handle",
+          "intent_id",
+          "step_id",
+          "idempotency_key",
+          "tool_name",
+          "capability_tier"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Persistence handle that stores the intent."
+          },
+          "intent_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "step_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "idempotency_key": {
+            "type": "string",
+            "minLength": 1
+          },
+          "tool_name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Name passed to the callback."
+          },
+          "capability_tier": {
+            "type": "string",
+            "enum": [
+              "StableIdempotency",
+              "StatusLookup",
+              "Neither"
+            ],
+            "description": "What the side effect supports. snake_case spellings (stable_idempotency, status_lookup, neither) are also accepted."
+          },
+          "arguments": {
+            "description": "Arguments passed to the callback as JSON. Defaults to null."
+          },
+          "registered_handlers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Callback names the host can service: tool_name and, for status lookup, __ish_status_lookup. When present, Rust fails with \"no callback registered for tool '<name>'\" before any persistence change if tool_name is not listed. Omit it when the host answers every name."
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ish_ffi_transactional_side_effect_run response data",
+        "description": "The side effect's JSON result: the callback's own result, or the stored result on replay. Any JSON value."
+      }
+    },
+    "ish_ffi_async_jobs_open_fleet": {
+      "callback": "tool",
+      "callbacks_outlive_call": {
+        "until": "storage_close",
+        "description": "Rust calls the tool callback from its own job threads, several at a time, for as long as the fleet handle is open, and calls storage_close once after the fleet is closed and its job threads are joined; the host must keep the callback state alive until then. When the call fails nothing is retained and storage_close is not called."
+      },
+      "dispatch": {
+        "by": "subagent_name",
+        "description": "The tool callback is called with a subagent name declared in `subagents` and {job_id, prompt}; it returns the subagent output as a JSON string (any other JSON type fails the job) and a nonzero status fails the job with the result text. It is also called with the reserved name __ish_cancel and {job_id} to ask the host to stop that job's handler.",
+        "reserved_names": {
+          "__ish_cancel": {
+            "description": "Request to stop the running handler of one job. The host answers false while it has no running handler for job_id (the handler has not started yet); Rust then calls again, with backoff, until the host answers anything else or the job has settled. Any other result or a nonzero status ends the request. When the handler then fails, the job is recorded as cancelled instead of failed; the host keeps no cancel bookkeeping of its own.",
+            "arguments": {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "title": "__ish_cancel arguments",
+              "type": "object",
+              "required": [
+                "job_id"
+              ],
+              "properties": {
+                "job_id": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            },
+            "result": "false: no running handler yet (Rust retries); anything else: delivered"
+          }
+        }
+      },
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ish_ffi_async_jobs_open_fleet request",
+        "type": "object",
+        "properties": {
+          "subagents": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "The subagent names the host can run. Duplicates are ignored; a blank name is an error. launch_subagent for any other name is answered with the unknown-subagent text."
+          },
+          "db_path": {
+            "type": "string",
+            "description": "File path for a durable SQLite job store; omitted for an in-memory store."
+          },
+          "max_concurrency": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "Most job handlers running at once; further jobs wait for a free slot. Omitted/null keeps the Rust default (unbounded)."
+          },
+          "sqlite_synchronous": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a durable job store; omitted/null keeps the Rust default (FULL)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ish_ffi_async_jobs_open_fleet response data",
+        "type": "object",
+        "required": [
+          "handle",
+          "store_handle"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The fleet handle of the async_fleet.* operations; handle.close closes it."
+          },
+          "store_handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The fleet's job store, usable with the async_jobs.* operations until the fleet closes."
+          },
+          "max_concurrency": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Effective handler concurrency bound; null means unbounded."
+          }
+        },
+        "additionalProperties": false
+      },
+      "completion_form": {
+        "entry_point": "ish_ffi_async_jobs_open_fleet_completion",
+        "callback": "completion",
+        "closed_notice": "__ish_fleet_closed",
+        "description": "Same options and response. Each job is one completion request (subagent name, {job_id, prompt}) completed with the subagent output as a JSON string or failed with the job's error. Cancelling a job abandons its request: Rust sends the generic `__ish_cancel` notice (id 0, {id, reason}) and the host cancels that request's handler; no `__ish_cancel` request with a job_id is sent. After the fleet is closed and its job threads are joined Rust sends `__ish_fleet_closed` (id 0) once and never calls notify again; a failed open retains nothing and sends no notice."
+      }
+    },
+    "ish_ffi_http_server_open": {
+      "callback": "tool",
+      "callbacks_outlive_call": {
+        "until": "storage_close",
+        "description": "Rust calls the tool callback from its connection threads, several at a time, from http_server.start until http_server.stop, and calls storage_close once after the server stopped and no handler call is running; the host must keep the callback state alive until then. When the call fails nothing is retained and storage_close is not called."
+      },
+      "dispatch": {
+        "by": "fixed",
+        "fixed_names": [
+          "run",
+          "stream",
+          "events",
+          "stream_next",
+          "stream_close",
+          "approval_lookup",
+          "approval_resume",
+          "on_approval_required"
+        ],
+        "description": "Every call carries the HTTP request's request_id. run {prompt} returns the agent result (any JSON); it asks for approval with a failure report of code approval_required and details {snapshot_id,reason,action} (the SDK's ApprovalRequired error) or the result {approval_required:{...}}; an approval with a missing, null or empty snapshot_id is answered 500. stream {prompt, ndjson} and events {topic} open a producer; then each stream_next {max_events: 1} answers as agent.stream.next does, {\"events\": [item], \"done\": bool} (the one Rust pull contract) (Rust asks for the next item only after the previous frame was written: the host buffers nothing), and stream_close {} is called once after an opened producer ended, failed or its client left. A failing stream_next ends the stream (agent stream or event feed) with Rust's error frame. approval_lookup {snapshot_id} and approval_resume {snapshot_id, approved, feedback} return the 200 body. on_approval_required {snapshot_id, reason, action, message} is an optional notification. Rust alone times the default handler deadline of run, approval_lookup and approval_resume (handler_deadline_ms, unless handler_timeout_ms is set): the host arms no timer; once it passes Rust abandons the call and answers 500 {\"error\":\"context deadline exceeded\"} (as it answers a handler that fails on its own after it). Rust abandons a running handler when its client leaves, when the deadline or the hard handler timeout is spent or when the server stops, and answers the request itself (503 cancelled, 500 context deadline exceeded, 504 handler_timeout).",
+        "reserved_names": {
+          "__ish_cancel": {
+            "description": "Called from another thread when Rust abandons the running handler of one request: the host cancels that request's handlers and producer. The result and status are ignored; Rust no longer waits for the abandoned call.",
+            "arguments": {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "title": "__ish_cancel arguments",
+              "type": "object",
+              "required": [
+                "request_id"
+              ],
+              "properties": {
+                "request_id": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            },
+            "result": "any JSON value; ignored"
+          }
+        }
+      },
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ish_ffi_http_server_open request",
+        "type": "object",
+        "required": [
+          "handlers"
+        ],
+        "properties": {
+          "handlers": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "run",
+                "stream",
+                "events",
+                "approval_lookup",
+                "approval_resume",
+                "on_approval_required"
+              ]
+            },
+            "description": "The handlers the host serves; run is required. A route whose handler is missing is answered 501 not_configured (a missing events handler: an empty event stream, 200 with the SSE head and no frame)."
+          },
+          "options": {
+            "$ref": "#/$defs/http_server_options",
+            "description": "The server options (the SDK's HttpServerOptions); omitted: every default."
+          }
+        },
+        "additionalProperties": false,
+        "$defs": {
+          "http_server_options": {
+            "title": "http_server_options",
+            "type": "object",
+            "description": "The options of an agent HTTP server; every omitted field takes Rust's default.",
+            "properties": {
+              "host": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Interface to bind; default 127.0.0.1. Binding beyond loopback needs auth_token."
+              },
+              "port": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "Port to bind; default 8000, 0 picks a free port (see http_server.start).",
+                "minimum": 0,
+                "maximum": 65535
+              },
+              "auth_token": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Bearer token every request must carry; null: no authentication (loopback only)."
+              },
+              "max_body_bytes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "Request body limit in bytes; default 1048576. 0 is literal and refuses every non-empty body.",
+                "minimum": 0
+              },
+              "request_timeout_seconds": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "How long a connection may stay silent before a request and how long one request may take to arrive once it started; default 15, at least 0.1. A partial request head or body still missing then is answered 408; it is also the default handler deadline."
+              },
+              "handler_timeout_ms": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "Hard per-request handler timeout in milliseconds, answered 504 handler_timeout; 0 disables every handler bound. Null or omitted: the default handler deadline (the request timeout) applies instead.",
+                "minimum": 0,
+                "maximum": 86400000
+              },
+              "keepalive_seconds": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "SSE keepalive interval of the events route (a ': keepalive' comment after that long without an event); null or 0 selects 15."
+              },
+              "public_base_url": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Base URL of the resume_url in approval responses and webhooks; empty is the same as null."
+              },
+              "webhook_url": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "URL Rust posts the approval notification to; empty is the same as null."
+              },
+              "webhook_timeout_seconds": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "Timeout of the approval webhook request."
+              },
+              "webhook_max_redirects": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "Redirects the approval webhook may follow (each target checked again); default and maximum 5, 0 follows none.",
+                "minimum": 0,
+                "maximum": 5
+              },
+              "stream_events": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "The stream producer yields agent StreamEvent records: Rust frames SSE items in the StreamEvent shape instead of using their event_type as the event name."
+              },
+              "allow_private_webhooks": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "Test only: let the approval webhook reach loopback and private addresses."
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ish_ffi_http_server_open response data",
+        "type": "object",
+        "required": [
+          "handle",
+          "host",
+          "port",
+          "max_body_bytes",
+          "public_base_url",
+          "webhook_url",
+          "handler_timeout_ms",
+          "handler_deadline_ms",
+          "request_timeout_seconds",
+          "keepalive_seconds"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The server handle of the http_server.* operations."
+          },
+          "host": {
+            "type": "string",
+            "description": "The interface http_server.start binds."
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 65535,
+            "description": "The port http_server.start binds (0: a free port)."
+          },
+          "max_body_bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The effective request body limit."
+          },
+          "public_base_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "webhook_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "handler_timeout_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Resolved hard handler timeout; 0 means none."
+          },
+          "handler_deadline_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The default handler deadline of run, approval_lookup and approval_resume, timed by Rust (0: none)."
+          },
+          "request_timeout_seconds": {
+            "type": "number",
+            "minimum": 0.1
+          },
+          "keepalive_seconds": {
+            "type": "number"
+          }
+        },
+        "additionalProperties": false
+      },
+      "completion_form": {
+        "entry_point": "ish_ffi_http_server_open_completion",
+        "callback": "completion",
+        "closed_notice": "__ish_http_server_closed",
+        "description": "Same options, response and handlers. Each handler call is one completion request completed with the handler's JSON result or failed with its error. Rust abandons a request (the client left, the hard timeout, stop) by sending the generic `__ish_cancel` notice (id 0, {id, reason}); no `__ish_cancel` request is sent. After http_server.stop, once no handler call is running, Rust sends `__ish_http_server_closed` (id 0) once and never calls notify again; a failed open retains nothing and sends no notice."
+      }
+    }
+  },
+  "callbacks": {
+    "storage": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "storage connector callback request",
+        "description": "Request JSON Rust passes to the host storage callback; dispatch on op.",
+        "oneOf": [
+          {
+            "$ref": "#/$defs/StorageGet"
+          },
+          {
+            "$ref": "#/$defs/StoragePut"
+          },
+          {
+            "$ref": "#/$defs/StoragePutIf"
+          },
+          {
+            "$ref": "#/$defs/StorageQuery"
+          },
+          {
+            "$ref": "#/$defs/StorageScan"
+          },
+          {
+            "$ref": "#/$defs/StorageDelete"
+          },
+          {
+            "$ref": "#/$defs/StorageWorkflowAdapter"
+          }
+        ],
+        "$defs": {
+          "StorageGet": {
+            "type": "object",
+            "description": "Read one record.",
+            "required": [
+              "op",
+              "collection",
+              "key"
+            ],
+            "properties": {
+              "op": {
+                "const": "get"
+              },
+              "collection": {
+                "type": "string"
+              },
+              "key": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "StoragePut": {
+            "type": "object",
+            "description": "Insert or replace one record.",
+            "required": [
+              "op",
+              "collection",
+              "key",
+              "record"
+            ],
+            "properties": {
+              "op": {
+                "const": "put"
+              },
+              "collection": {
+                "type": "string"
+              },
+              "key": {
+                "type": "string"
+              },
+              "record": {
+                "type": "object",
+                "description": "Flat JSON record. Rust-owned records carry an integer revision used by put_if."
+              }
+            },
+            "additionalProperties": false
+          },
+          "StoragePutIf": {
+            "type": "object",
+            "description": "Atomic compare-and-swap on the record revision.",
+            "required": [
+              "op",
+              "collection",
+              "key",
+              "record",
+              "expected_revision"
+            ],
+            "properties": {
+              "op": {
+                "const": "put_if"
+              },
+              "collection": {
+                "type": "string"
+              },
+              "key": {
+                "type": "string"
+              },
+              "record": {
+                "type": "object",
+                "description": "Flat JSON record. Rust-owned records carry an integer revision used by put_if."
+              },
+              "expected_revision": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "description": "null means the record must not exist; otherwise the stored record's revision must equal it."
+              }
+            },
+            "additionalProperties": false
+          },
+          "StorageQuery": {
+            "type": "object",
+            "description": "Filter, order and limit a collection. Not sent when the connector was opened with scan_mode.",
+            "required": [
+              "op",
+              "collection",
+              "filters",
+              "order_by",
+              "descending",
+              "limit"
+            ],
+            "properties": {
+              "op": {
+                "const": "query"
+              },
+              "collection": {
+                "type": "string"
+              },
+              "filters": {
+                "type": "object",
+                "description": "Field (dotted path) to expected value; all must match."
+              },
+              "order_by": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "descending": {
+                "type": "boolean"
+              },
+              "limit": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              }
+            },
+            "additionalProperties": false
+          },
+          "StorageScan": {
+            "type": "object",
+            "description": "Return every record of a collection. Sent instead of query when the connector was opened with scan_mode.",
+            "required": [
+              "op",
+              "collection"
+            ],
+            "properties": {
+              "op": {
+                "const": "scan"
+              },
+              "collection": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "StorageDelete": {
+            "type": "object",
+            "description": "Delete one record.",
+            "required": [
+              "op",
+              "collection",
+              "key"
+            ],
+            "properties": {
+              "op": {
+                "const": "delete"
+              },
+              "collection": {
+                "type": "string"
+              },
+              "key": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "StorageWorkflowAdapter": {
+            "type": "object",
+            "description": "Durable workflow step persistence; only sent to handles opened with workflow_adapter.",
+            "required": [
+              "op",
+              "method",
+              "arguments"
+            ],
+            "properties": {
+              "op": {
+                "const": "workflow_adapter"
+              },
+              "method": {
+                "type": "string",
+                "enum": [
+                  "get_step_result",
+                  "claim_workflow_step",
+                  "save_step_result"
+                ]
+              },
+              "arguments": {
+                "type": "object",
+                "description": "Rust-built step record with the shared workflow field names."
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "response": {
+        "description": "JSON the host storage callback returns, per request op. Nonzero callback status reports {\"error\": message}.",
+        "by_op": {
+          "get": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The record, or null when absent."
+          },
+          "put": {
+            "description": "Any JSON value; ignored."
+          },
+          "put_if": {
+            "type": "boolean",
+            "description": "true when the write was applied."
+          },
+          "query": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "scan": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "delete": {
+            "type": "boolean",
+            "description": "true when a record was removed."
+          },
+          "workflow_adapter": {
+            "description": "get_step_result: record object or null; claim_workflow_step: boolean; save_step_result: ignored."
+          }
+        }
+      },
+      "dispatch": {
+        "get": {
+          "method": "Get",
+          "args": [
+            "collection",
+            "key"
+          ],
+          "result": "record_or_null"
+        },
+        "put": {
+          "method": "Put",
+          "args": [
+            "collection",
+            "key",
+            "record"
+          ],
+          "result": "ack"
+        },
+        "put_if": {
+          "method": "PutIf",
+          "args": [
+            "collection",
+            "key",
+            "record",
+            "expected_revision"
+          ],
+          "result": "bool"
+        },
+        "scan": {
+          "method": "Scan",
+          "args": [
+            "collection"
+          ],
+          "result": "records"
+        },
+        "delete": {
+          "method": "Delete",
+          "args": [
+            "collection",
+            "key"
+          ],
+          "result": "bool"
+        },
+        "query": {
+          "method": "Query",
+          "args": [
+            "collection",
+            "filters",
+            "order_by",
+            "descending",
+            "limit"
+          ],
+          "result": "records",
+          "optional": true,
+          "legacy": "Only for connectors opened without scan_mode."
+        }
+      },
+      "workflow_adapter_methods": {
+        "get_step_result": {
+          "method": "GetStepResult",
+          "result": "record_or_nil"
+        },
+        "claim_workflow_step": {
+          "method": "ClaimWorkflowStep",
+          "result": "bool"
+        },
+        "save_step_result": {
+          "method": "SaveStepResult",
+          "result": "ack"
+        }
+      }
+    },
+    "host_subagent": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "__ish_host_subagent arguments",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "subagent_name",
+          "prompt",
+          "context",
+          "prepared_prompt",
+          "source_data",
+          "delegation"
+        ],
+        "properties": {
+          "subagent_name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Always one of the declared host_subagents names."
+          },
+          "prompt": {
+            "type": "string",
+            "description": "The task exactly as the model wrote it, after alias normalisation."
+          },
+          "context": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The model's optional `context` argument; null when absent or empty."
+          },
+          "prepared_prompt": {
+            "type": "string",
+            "description": "`prompt` with the parent run's relevant source data attached (or referenced when pass_by_reference is set). It does not include `context`."
+          },
+          "source_data": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The source-data projection selected for prepared_prompt."
+          },
+          "delegation": {
+            "type": "object",
+            "required": [
+              "depth",
+              "max_depth",
+              "chain"
+            ],
+            "additionalProperties": false,
+            "description": "State of the delegating run. Pass it unchanged as `delegation` on a nested agent run.",
+            "properties": {
+              "depth": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "max_depth": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "chain": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "response": {
+        "description": "UTF-8 text returned as the `task` tool result. A nonzero status makes it a tool error reported to the model."
+      }
+    },
+    "fleet_subagent": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "async fleet subagent callback arguments",
+        "type": "object",
+        "required": [
+          "job_id",
+          "prompt"
+        ],
+        "properties": {
+          "job_id": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "string",
+            "description": "The job's prompt as launched."
+          }
+        },
+        "additionalProperties": false
+      },
+      "response": {
+        "description": "The subagent output as a JSON string. A nonzero status fails the job with the result text; after a cancel request it cancels the job."
+      }
+    },
+    "host_persistence": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "__ish_host_persistence arguments",
+        "type": "object",
+        "required": [
+          "hook"
+        ],
+        "additionalProperties": false,
+        "description": "Fields by hook (trace_id on every hook except get_session_history and save_session_message). start_trace: trace_id, agent_name, input_prompt, start_time. get_session_history: session_id (no trace_id). log_span: trace_id, span_id, parent_span_id (null), entity_type, entity_name, input_payload ({}), output_payload. end_trace: trace_id, end_time, duration_ms and output_response (a completed run) or error and status 'cancelled' (a cancelled stream). save_session_message: session_id, role, content, tool_calls, tool_call_id, name (no trace_id). Times are seconds since the Unix epoch.",
+        "properties": {
+          "hook": {
+            "type": "string",
+            "enum": [
+              "start_trace",
+              "get_session_history",
+              "log_span",
+              "end_trace",
+              "save_session_message"
+            ]
+          },
+          "trace_id": {
+            "type": "string"
+          },
+          "agent_name": {
+            "type": "string"
+          },
+          "input_prompt": {
+            "type": "string"
+          },
+          "start_time": {
+            "type": "number"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "span_id": {
+            "type": "string"
+          },
+          "parent_span_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "entity_type": {
+            "type": "string",
+            "enum": [
+              "model",
+              "tool"
+            ]
+          },
+          "entity_name": {
+            "type": "string"
+          },
+          "input_payload": {
+            "type": "object"
+          },
+          "output_payload": {
+            "type": "object"
+          },
+          "output_response": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "const": "cancelled"
+          },
+          "end_time": {
+            "type": "number"
+          },
+          "duration_ms": {
+            "type": "number"
+          },
+          "role": {
+            "type": "string"
+          },
+          "content": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tool_calls": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object"
+            }
+          },
+          "tool_call_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "response": {
+        "description": "get_session_history: a JSON array of chat messages (or null for none); every other hook: any JSON value (ignored). A nonzero status is the hook's failure.",
+        "schema": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "object",
+            "required": [
+              "role"
+            ],
+            "properties": {
+              "role": {
+                "type": "string"
+              },
+              "content": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "tool_call_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "tool_calls": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "object"
+                }
+              }
+            },
+            "additionalProperties": true
+          }
+        }
+      }
+    }
+  },
+  "entry_point_families": {
+    "agent_run": {
+      "description": "Every agent run and stream entry point that takes a tool callback. They share the `agent.run` request and response schemas of operation-schemas.json.",
+      "entry_points": [
+        "ish_ffi_agent_run_with_tools",
+        "ish_ffi_agent_run_with_tools_cancelable",
+        "ish_ffi_agent_stream_with_tools",
+        "ish_ffi_agent_stream_with_tools_cancelable",
+        "ish_ffi_agent_run_with_policy_decision_and_tools",
+        "ish_ffi_agent_run_with_policy_decision_and_tools_cancelable",
+        "ish_ffi_agent_stream_with_policy_decision_and_tools",
+        "ish_ffi_agent_stream_with_policy_decision_and_tools_cancelable",
+        "ish_ffi_agent_run_callbacks_v2",
+        "ish_ffi_agent_run_callbacks_v2_cancelable",
+        "ish_ffi_agent_stream_callbacks_v2",
+        "ish_ffi_agent_stream_callbacks_v2_cancelable",
+        "ish_ffi_agent_run_callbacks_v3",
+        "ish_ffi_agent_run_callbacks_v3_cancelable",
+        "ish_ffi_agent_stream_callbacks_v3",
+        "ish_ffi_agent_stream_callbacks_v3_cancelable"
+      ],
+      "callback": "tool",
+      "request_operation": "agent.run",
+      "dispatch": {
+        "by": "tool_name",
+        "description": "The tool callback is called with a planned tool's name and the model's arguments JSON. Tools that carry an `operation` run in Rust and never reach the callback. A tool whose name is listed in registered_tools is always served by the callback even when its descriptor also carries an `operation` (Rust drops the operation), so hosts forward descriptors untouched. Duplicate tool names are rejected by Rust with 'Duplicate tool name: <name>'.",
+        "registered_field": "registered_tools",
+        "missing_handler_error": "no callback registered for tool '<name>'",
+        "reserved_names": {
+          "__ish_host_subagent": {
+            "description": "One host subagent invocation. The model-facing tool, stream events, lifecycle hooks and approval records keep the name `task`.",
+            "selected_by": "subagent_name",
+            "declared_in": "host_subagents",
+            "arguments": "host_subagent",
+            "unknown_error": "Error: Unknown subagent '<name>'. Available: <names>",
+            "unknown_error_delivery": "tool_result"
+          },
+          "__ish_host_persistence": {
+            "description": "One hook call of the run's host persistence object (the 0.1.2 Python duck-typed persistence object). Rust decides when each declared hook runs: start_trace before the run, get_session_history before the first model call when session_id is set (the history the run continues is the returned messages followed by the request's history), then after a successful run one log_span per span persistence.plan_run_spans plans for the run's new messages (span ids sp_<entity_type>_<trace_id>_<index>_<6 hex>), end_trace, and save_session_message for each message the session does not hold yet. A streaming run cancelled through its token ends the trace with status cancelled. start_trace and end_trace failures are ignored; a failure of the other hooks fails the run with the hook's error text. In completion mode these requests are not abandoned when the run's token fires.",
+            "selected_by": "hook",
+            "declared_in": "host_persistence",
+            "arguments": "host_persistence"
+          }
+        }
+      }
+    }
+  }
+}

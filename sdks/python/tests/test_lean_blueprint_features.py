@@ -4,13 +4,14 @@ import json
 import os
 from typing import Any
 import pytest
+from ish.errors import InvalidArgumentError, IshError
 from ish import (
     Agent,
     Runner,
     tool,
-    Context,
+    ContextStore,
     MemoryStore,
-    SQLiteLogger,
+    PersistenceStore,
     ModelResponse,
     ToolCall,
     ChatMessage,
@@ -101,7 +102,7 @@ async def test_automatic_virtual_data_plane_and_dereference():
         virtualize_threshold=600,
     )
 
-    res = await agent.run("Run bulk pipeline")
+    res = await agent.run_async("Run bulk pipeline")
     assert res.content == "Bulk pipeline finished."
     # Assert dereference occurred transparently: process_records received original payload
     assert received_in_processor == raw_payload
@@ -147,7 +148,7 @@ async def test_ephemeral_observation_tombstoning():
         tombstone_threshold=100,
     )
 
-    res = await agent.run("Execute multi-turn query")
+    res = await agent.run_async("Execute multi-turn query")
     assert res.content == "Final synthesis completed."
 
     # Turn 3 messages should have turn 1's tool observation tombstoned
@@ -179,14 +180,14 @@ async def test_two_tier_memory_disclosure():
         name="memory_indexed_agent",
         model=MockModel([ModelResponse(content="Config acknowledged.")]),
         instructions=prompt_block,
-        tools=mem_store.get_tools(),
+        tools=mem_store.agent_tools(),
     )
 
     assert agent.instructions == prompt_block
     assert "recall_memory" in agent.primitives
     assert "persist_memory" in agent.primitives
 
-    res = await agent.run("Confirm initialization")
+    res = await agent.run_async("Confirm initialization")
     assert res.content == "Config acknowledged."
 
 
@@ -205,7 +206,7 @@ async def test_nano_preset_configuration():
     assert agent.preset == "nano"
     assert agent.runner.preset == "nano"
 
-    res = await agent.run("Quick micro task")
+    res = await agent.run_async("Quick micro task")
     assert res.content == "Nano work done."
 
 
@@ -234,7 +235,7 @@ async def test_realtime_stream_and_sse_dispatch():
     )
 
     events = []
-    async for event in agent.run_stream("What is 21 * 2?"):
+    async for event in agent.stream_async("What is 21 * 2?"):
         assert isinstance(event, StreamEvent)
         events.append(event)
         sse_chunk = event.to_sse()
@@ -250,42 +251,36 @@ async def test_realtime_stream_and_sse_dispatch():
 async def test_async_wal_worker_flush_barrier(tmp_path):
     """Verify single-worker async queue WAL persistence and explicit flush barrier."""
     db_file = str(tmp_path / "async_wal.db")
-    logger = SQLiteLogger(db_path=db_file, async_worker=True)
+    logger = PersistenceStore(path=db_file, mode="Tiered")
 
     # 1. Enqueue spans without waiting for disk
-    await logger.start_trace("tr_flush_1", "worker_bot", "Flush test prompt", 100.0)
+    logger.start_trace(trace_id="tr_flush_1", agent_name="worker_bot", input_prompt="Flush test prompt")
     for i in range(10):
-        ctx = LifecycleContext(
-            trace_id="tr_flush_1",
-            span_id=f"sp_{i}",
-            entity_type="tool",
-            entity_name=f"sub_step_{i}",
-            start_time=100.0 + i,
-            end_time=100.0 + i + 0.1,
-            duration_ms=100.0,
+        logger.log_span(
+            f"sp_{i}", "tr_flush_1", f"sub_step_{i}", entity_type="tool", duration_ms=100.0
         )
-        await logger.log_span(ctx)
 
     # 2. Test explicit durability barrier
-    await logger.flush()
+    logger.flush()
 
     # 3. Verify all 10 spans are immediately durable
-    spans = await logger.list_spans("tr_flush_1")
+    spans = logger.list_spans("tr_flush_1")
     assert len(spans) == 10
 
-    await logger.close()
+    logger.close()
 
 
 @pytest.mark.asyncio
 async def test_native_object_table_ref_resolution():
-    """Verify Rust-backed NativeObjectTable handle resolution across tools."""
-    from ish import NativeObjectTable
+    """Verify Rust-backed ObjectTable handle resolution across tools."""
+    from ish import ObjectTable
 
-    table = NativeObjectTable()
+    table = ObjectTable()
     complex_obj = b'{"records": [1, 2, 3], "metadata": {"schema": "v1"}}'
-    ref_handle = table.store(complex_obj)
+    ref_handle = table.store(bytes=list(complex_obj))
     assert ref_handle.startswith("$DATA:")
-    assert table.get(ref_handle) == complex_obj
+    assert table.get(ref_handle)["bytes"] == list(complex_obj)
+    assert table.get_string(ref_handle) == complex_obj.decode("utf-8")
 
     received_obj = None
 
@@ -314,14 +309,14 @@ async def test_native_object_table_ref_resolution():
         object_table=table,
     )
 
-    res = await agent.run("Process in-memory object")
+    res = await agent.run_async("Process in-memory object")
     assert res.content == "Done."
     assert received_obj == complex_obj.decode("utf-8")
 
 
 @pytest.mark.asyncio
-async def test_tool_callback_error_propagates_without_python_retry_policy():
-    """Host callback errors propagate without Python-authored retry policy."""
+async def test_tool_callback_error_is_shown_to_the_model_and_the_run_continues():
+    """A tool exception reaches the model as a one-line Rust-formatted digest; the run continues (as in 0.1.0)."""
     received_port = None
     received_flag = None
 
@@ -351,15 +346,17 @@ async def test_tool_callback_error_propagates_without_python_retry_policy():
                         )
                     ],
                 )
+            self.error_received = next(m for m in messages if m.role == "tool").content
             return ModelResponse(content="Service ready.")
 
     model = ScriptedModel()
     agent = Agent(name="error_agent", tools=[configure_service], model=model)
-    with pytest.raises(PermissionError, match="Port 80 is restricted"):
-        await agent.run("Configure service")
+    result = await agent.run_async("Configure service")
+    assert result.content == "Service ready."
     assert received_port == 80
     assert received_flag is True
-    assert model.turn == 1
+    assert model.turn == 2
+    assert model.error_received == "Error executing tool 'configure_service': Port 80 is restricted, must use > 1024."
 
 
 @pytest.mark.asyncio
@@ -386,7 +383,7 @@ async def test_realtime_budget_controller():
         on_budget_exceeded="summarize_and_exit",
     )
 
-    res = await agent_exit.run("Compute report")
+    res = await agent_exit.run_async("Compute report")
     assert res.total_tokens >= 600
     assert res.total_cost_usd > 0.0
     assert res.cost_is_estimate is True
@@ -408,7 +405,7 @@ async def test_realtime_budget_controller():
     )
 
     with pytest.raises(BudgetExceededError) as exc_info:
-        await agent_raise.run("Compute report")
+        await agent_raise.run_async("Compute report")
     assert "Token budget of 500 exceeded" in str(exc_info.value)
 
 
@@ -434,7 +431,7 @@ async def test_budget_error_preserves_exact_tokens_and_cost():
     )
 
     with pytest.raises(BudgetExceededError) as exc_info:
-        await agent.run("Check the budget")
+        await agent.run_async("Check the budget")
 
     error = exc_info.value
     assert error.reason == "Token budget of 100 exceeded"
@@ -446,16 +443,11 @@ async def test_budget_error_preserves_exact_tokens_and_cost():
 
 
 def test_native_provider_rejects_invalid_price_rates():
-    from ish.integrations.models import OpenAICompatibleModel
+    from ish import IshClient
+    from ish.errors import IshError
 
-    with pytest.raises(ValueError, match="prompt_cost_per_million_tokens"):
-        OpenAICompatibleModel(prompt_cost_per_million_tokens=-0.01)
-
-
-def test_process_timeout_conversion_uses_rust_operation():
-    from ish.integrations.sandbox import _process_timeout_ms
-
-    assert _process_timeout_ms(1.2349) == 1234
+    with pytest.raises(IshError, match="prompt_cost_per_million_tokens must be non-negative"):
+        IshClient().model_provider_normalize(provider="openai_chat", prompt_cost_per_million_tokens=-0.01)
 
 
 @pytest.mark.asyncio
@@ -493,29 +485,17 @@ async def test_process_sandbox_zero_memory_limit_is_normalized_by_rust(tmp_path)
 
 
 @pytest.mark.asyncio
-async def test_process_sandbox_delegates_platform_limit_enforcement_to_rust(
-    tmp_path, monkeypatch
-):
+async def test_process_sandbox_delegates_platform_limit_enforcement_to_rust(tmp_path):
     from ish import ProcessSandbox
-    from ish.integrations import sandbox as sandbox_module
 
-    observed = {}
-
-    class NativeSandboxStub:
-        async def execute_process(self, *args):
-            observed["args"] = args
-            return "", "", 0, False
-
-    sandbox = ProcessSandbox(
-        root_dir=tmp_path, max_cpu_seconds=3, max_memory_bytes=4096
-    )
-    sandbox._native = NativeSandboxStub()
-    monkeypatch.setattr(sandbox_module.os, "name", "nt")
-
-    await sandbox.execute("echo delegated")
-
-    assert observed["args"][2:6] == (3, 4096, True, True)
-    assert observed["args"][6:] == (True, False, False)
+    # Rust's sandbox.create resolves the limits sandbox.execute applies.
+    sandbox = ProcessSandbox(root_dir=tmp_path, max_cpu_seconds=3, max_memory_bytes=4096)
+    assert (sandbox.max_cpu_seconds, sandbox.max_memory_bytes, sandbox.default_timeout) == (3, 4096, 30.0)
+    defaults = ProcessSandbox(root_dir=tmp_path)
+    assert (defaults.max_cpu_seconds, defaults.max_memory_bytes) == (15, 512 * 1024 * 1024)
+    disabled = ProcessSandbox(root_dir=tmp_path, max_memory_bytes=0, default_timeout=0.5)
+    assert (disabled.max_memory_bytes, disabled.default_timeout) == (None, 0.5)
+    assert "timed out after 0.5" in await disabled.execute("sleep 5")
 
 
 @pytest.mark.asyncio
@@ -559,7 +539,7 @@ async def test_declarative_semantic_circuit_breaker():
         model=model,
         enable_circuit_breaker=True,
     )
-    res = await agent.run("Find record")
+    res = await agent.run_async("Find record")
 
     assert res.content == "Circuit breaker acknowledged. Pivoting to manual search."
     assert model.interventions_seen >= 1
@@ -602,32 +582,24 @@ async def test_kernel_sandbox_and_network_policy(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_kernel_sandbox_omits_unset_network_for_rust_default(tmp_path, monkeypatch):
+async def test_kernel_sandbox_omits_unset_network_for_rust_default(tmp_path):
     from ish import KernelSandbox
-    from ish.integrations import sandbox as sandbox_module
 
     sandbox = KernelSandbox(root_dir=tmp_path, default_timeout=1)
     calls = []
 
     class NativeStub:
-        async def execute_kernel_process(self, *args, **kwargs):
-            calls.append((args, kwargs))
-            return "out", "", 0, False, "stub"
+        async def execute(self, *args):
+            calls.append(args)
+            return "out"
 
     sandbox._native = NativeStub()
-    def sandbox_operation(operation, payload):
-        if operation == "sandbox.process.options":
-            return {"timeout_ms": 1000}
-        return {"text": "formatted"}
-
-    monkeypatch.setattr(sandbox_module, "_sandbox_operation", sandbox_operation)
-
-    assert await sandbox.execute("true") == "formatted"
-    assert calls == [(("true", 1000, None, None), {})]
+    assert await sandbox.execute("true") == "out"
+    assert calls == [("true", None, None)]
 
     sandbox.network = False
-    assert await sandbox.execute("true") == "formatted"
-    assert calls[-1] == (("true", 1000, None, None), {"network": False})
+    assert await sandbox.execute("true", 2) == "out"
+    assert calls[-1] == ("true", 2, False)
 
 
 @pytest.mark.asyncio
@@ -660,13 +632,14 @@ async def test_secret_masker_vault_and_rehydration():
     raw_obs = f"Database connected with key: {real_api_key}"
 
     # Masking
-    masked_obs = masker.mask(raw_obs)
+    masked_obs = masker.mask(text=raw_obs)
     assert real_api_key not in masked_obs
     assert "[SECRET:" in masked_obs
 
     # Rehydration
-    unmasked = masker.unmask({"auth_header": f"Bearer {masked_obs}"})
+    unmasked = masker.unmask_nested(value={"auth_header": f"Bearer {masked_obs}"})
     assert real_api_key in unmasked["auth_header"]
+    assert real_api_key in masker.unmask_text(text=masked_obs)
 
 
 @pytest.mark.asyncio
@@ -739,7 +712,7 @@ async def test_sovereign_mode_automatic_protection(monkeypatch):
     assert agent.secret_masker is None
     assert agent.persistence is None
 
-    res = await agent.run("Run sovereign pipeline")
+    res = await agent.run_async("Run sovereign pipeline")
     assert res.content == "Done"
     # Verify the tool received the real secret rehydrated in-memory
     assert received_secret == real_secret
@@ -782,19 +755,21 @@ async def test_multimodal_zero_copy_blob_plane(tmp_path):
     """Verify $BLOB:sha256 content-addressed zero-copy binary plane (Round 61)."""
     from ish import BlobTable
 
-    blob_store = BlobTable(storage_dir=tmp_path / "blobs")
+    blob_store = BlobTable(directory=str(tmp_path / "blobs"))
     test_bytes = b"fake_png_binary_image_data_header_12345"
 
     # Store bytes
-    handle = blob_store.store(test_bytes, mime_type="image/png")
+    handle = blob_store.store(bytes=list(test_bytes), mime_type="image/png")["reference"]
     assert handle.startswith("$BLOB:")
 
     # Resolve bytes
     retrieved = blob_store.get(handle)
-    assert retrieved == test_bytes
+    assert bytes(retrieved["bytes"]) == test_bytes
 
     # Get filesystem path for zero-copy transmission
-    path = blob_store.get_path(handle)
+    from pathlib import Path
+
+    path = Path(blob_store.get_path(handle))
     assert path.exists()
     assert path.read_bytes() == test_bytes
 
@@ -836,7 +811,7 @@ async def test_speculative_tool_drafting_and_tiered_gating():
         tools=[read_metrics, delete_cache],
     )
 
-    res = await agent_spec_ro.run("Check system metrics")
+    res = await agent_spec_ro.run_async("Check system metrics")
     # Verified: read_only tool executed speculatively
     assert "read_metrics" in executed_tools
 
@@ -865,7 +840,7 @@ async def test_speculative_tool_drafting_and_tiered_gating():
         tools=[read_metrics, delete_cache],
     )
 
-    res_mut = await agent_spec_mut.run("Clear cache safely")
+    res_mut = await agent_spec_mut.run_async("Clear cache safely")
     # Mutating tool was gated and NOT executed by speculative draft
     assert "delete_cache" not in executed_tools
     assert "Frontier denied delete" in res_mut.content
@@ -902,7 +877,7 @@ async def test_custom_python_draft_uses_shared_rust_tool_guardrails():
     )
 
     with pytest.raises(GuardrailViolationError) as error:
-        await agent.run("Check status")
+        await agent.run_async("Check status")
 
     assert error.value.stage == "tool_output"
     assert calls == ["read"]
@@ -914,7 +889,7 @@ async def test_zero_dependency_openai_compatible_model():
     import json
     import threading
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-    from ish import OpenAICompatibleModel
+    from ish import IshClient
 
     fake_response = {
         "choices": [
@@ -952,30 +927,28 @@ async def test_zero_dependency_openai_compatible_model():
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        local_model = OpenAICompatibleModel(
-            model="llama3.2", base_url=f"http://127.0.0.1:{server.server_port}/v1"
-        )
-        resp = await local_model.generate(
-            [ChatMessage(role="user", content="Hello local model")]
+        local_model = {"provider": "openai_chat", "model": "llama3.2", "base_url": f"http://127.0.0.1:{server.server_port}/v1"}
+        resp = IshClient().model_generate(
+            model=local_model, messages=[{"role": "user", "content": "Hello local model"}]
         )
     finally:
         server.shutdown()
         server.server_close()
 
-    assert resp.content == "Local model generated answer"
-    assert len(resp.tool_calls) == 1
-    assert resp.tool_calls[0].name == "sample_tool"
-    assert resp.tool_calls[0].arguments == {"param": "val"}
-    assert resp.prompt_tokens == 15
-    assert resp.completion_tokens == 8
+    assert resp["content"] == "Local model generated answer"
+    assert len(resp["tool_calls"]) == 1
+    assert resp["tool_calls"][0]["name"] == "sample_tool"
+    assert resp["tool_calls"][0]["arguments"] == {"param": "val"}
+    assert resp["prompt_tokens"] == 15
+    assert resp["completion_tokens"] == 8
 
 
 def test_lightweight_crdt_shared_scratchpad():
     """Verify deterministic CRDT state merge across distributed agent mesh (Round 65)."""
-    from ish import SharedScratchpad
+    from ish import Scratchpad
 
-    node_a = SharedScratchpad(node_id="agent_alpha")
-    node_b = SharedScratchpad(node_id="agent_beta")
+    node_a = Scratchpad(node_id="agent_alpha")
+    node_b = Scratchpad(node_id="agent_beta")
 
     # Node A writes initial state
     node_a.set("task_1", "in_progress", timestamp=100.0)
@@ -993,76 +966,68 @@ def test_lightweight_crdt_shared_scratchpad():
         "timestamp": 105.0,
         "node_id": "agent_beta",
     }
-    updated_count = node_a.merge(exported)
-    assert updated_count == 2  # task_1 updated to newer, task_2 added
+    merged = node_a.merge(exported)
+    assert merged["merged"] == 2  # task_1 updated to newer, task_2 added
+    assert merged["applied"] == {"task_1": True, "task_2": True, "notes": False}
 
     # Verify deterministic Last-Write-Wins convergence
     assert node_a.get("task_1") == "completed"  # Newer timestamp (105.0 > 100.0)
     assert node_a.get("task_2") == "pending"  # New key
     assert node_a.get("notes") == "Alpha notes"  # Kept alpha (100.0 > 95.0)
-    assert node_a.merge(node_b.export()) == 0
+    assert node_a.merge(node_b.export())["merged"] == 0
 
     # Equal timestamps converge using the Rust node-ID tie-breaker.
-    assert (
-        node_a.merge(
-            {
-                "task_1": {
-                    "value": "tie-winner",
-                    "timestamp": 105.0,
-                    "node_id": "agent_zeta",
-                }
-            }
-        )
-        == 1
-    )
+    tie = {"task_1": {"value": "tie-winner", "timestamp": 105.0, "node_id": "agent_zeta"}}
+    assert node_a.merge(tie)["merged"] == 1
     assert node_a.get("task_1") == "tie-winner"
-    assert (
-        node_a.merge(
-            {
-                "task_1": {
-                    "value": "tie-loser",
-                    "timestamp": 105.0,
-                    "node_id": "agent_beta",
-                }
-            }
-        )
-        == 0
-    )
+    lose = {"task_1": {"value": "tie-loser", "timestamp": 105.0, "node_id": "agent_beta"}}
+    assert node_a.merge(lose)["merged"] == 0
     assert node_a.get("task_1") == "tie-winner"
+
+
+def test_scratchpad_merge_entries_without_a_node_id_take_the_scratchpads_own():
+    from ish import Scratchpad
+
+    with Scratchpad(node_id="self-node") as scratchpad:
+        assert scratchpad.node_id == "self-node"
+        assert scratchpad.merge({"k": {"value": 1, "timestamp": 1.0}})["merged"] == 1
+        assert scratchpad.export()["k"]["node_id"] == "self-node"
+        assert scratchpad.merge({"j": {"value": 2, "timestamp": 1.0}}, node_id="other")["merged"] == 1
+        assert scratchpad.export()["j"]["node_id"] == "other"
 
 
 def test_shared_scratchpad_requires_finite_json_values():
-    from ish import SharedScratchpad
+    from ish import Scratchpad
 
-    scratchpad = SharedScratchpad(node_id="node")
+    scratchpad = Scratchpad(node_id="node")
     scratchpad.set("nested", {"items": [1, True, None], "name": "ish"}, timestamp=1.0)
     assert scratchpad.get("nested") == {"items": [1, True, None], "name": "ish"}
 
     with pytest.raises(TypeError, match="not JSON serializable"):
         scratchpad.set("object", object(), timestamp=2.0)
-    with pytest.raises(ValueError, match="Out of range float values are not JSON compliant"):
+    with pytest.raises(InvalidArgumentError, match=r"payload contains a non-finite number \(NaN or Infinity\)"):
         scratchpad.set("bad_timestamp", "value", timestamp=float("nan"))
     with pytest.raises(TypeError, match="not JSON serializable"):
-        scratchpad.merge({"object": (object(), 3.0)})
+        scratchpad.merge({"object": {"value": object(), "timestamp": 3.0}})
 
 
 def test_shared_scratchpad_uses_rust_handle_for_null_and_close():
-    from ish import SharedScratchpad
+    from ish import Scratchpad
 
-    scratchpad = SharedScratchpad(node_id="rust-owner")
+    scratchpad = Scratchpad(node_id="rust-owner")
     scratchpad.set("null-value", None, timestamp=1.0)
     assert scratchpad.get("null-value") is None
     assert scratchpad.get("absent") is None
     scratchpad.close()
     scratchpad.close()
-    with pytest.raises(RuntimeError, match="Invalid scratchpad handle"):
+    with pytest.raises(Exception, match="Invalid scratchpad handle"):
         scratchpad.get("null-value")
 
 
 def test_shared_scratchpad_empty_node_id_is_normalized_by_rust():
-    from ish import SharedScratchpad
+    from ish import Scratchpad
 
-    scratchpad = SharedScratchpad(node_id="")
+    scratchpad = Scratchpad(node_id="")
     try:
         assert scratchpad.node_id == "default"
         scratchpad.set("entry", "value", timestamp=1.0)
@@ -1076,19 +1041,19 @@ async def test_multimodal_blob_plane(tmp_path):
     """Verify zero-copy Multimodal Blob Plane ($BLOB:sha256, Round 61)."""
     from ish import BlobTable, Agent, tool, ModelResponse, ToolCall
 
-    blob_table = BlobTable(storage_dir=tmp_path / "blobs")
+    blob_table = BlobTable(directory=str(tmp_path / "blobs"))
 
     # Store binary image payload
     sample_image_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + (b"\x00" * 500)
     blob_handle = blob_table.store(
-        sample_image_bytes, mime_type="image/png", filename="test.png"
-    )
+        bytes=list(sample_image_bytes), mime_type="image/png", filename="test.png"
+    )["reference"]
 
     assert blob_handle.startswith("$BLOB:")
     assert blob_table.contains(blob_handle)
-    assert blob_table.get(blob_handle) == sample_image_bytes
+    assert bytes(blob_table.get(blob_handle)["bytes"]) == sample_image_bytes
 
-    meta = blob_table.get_metadata(blob_handle)
+    meta = blob_table.metadata(blob_handle)
     assert meta["mime_type"] == "image/png"
     assert meta["filename"] == "test.png"
     assert meta["size_bytes"] == len(sample_image_bytes)
@@ -1123,7 +1088,7 @@ async def test_multimodal_blob_plane(tmp_path):
         tools=[inspect_image],
     )
 
-    result = await agent.run("Please inspect the uploaded screenshot.")
+    result = await agent.run_async("Please inspect the uploaded screenshot.")
     assert received_bytes == list(sample_image_bytes)
     assert "Done analyzing" in result.content
 
@@ -1141,8 +1106,8 @@ async def test_round66_turnkey_thread_persistence_session_id(tmp_path):
             ),
         ]
     )
-    agent1 = Agent(model=mock_1, persistence=db_file)
-    res1 = await agent1.run(
+    agent1 = Agent(model=mock_1, persistence=PersistenceStore(path=db_file))
+    res1 = await agent1.run_async(
         "My favorite language is Rust.", session_id="user_thread_42"
     )
     assert "Rust" in res1.content
@@ -1156,8 +1121,8 @@ async def test_round66_turnkey_thread_persistence_session_id(tmp_path):
             history_seen_by_model = list(messages)
             return ModelResponse(content="Your favorite language is Rust!")
 
-    agent2 = Agent(model=InspectHistoryModel(), persistence=db_file)
-    res2 = await agent2.run(
+    agent2 = Agent(model=InspectHistoryModel(), persistence=PersistenceStore(path=db_file))
+    res2 = await agent2.run_async(
         "What is my favorite programming language?", session_id="user_thread_42"
     )
     assert "Rust" in res2.content
@@ -1170,14 +1135,14 @@ async def test_round66_turnkey_thread_persistence_session_id(tmp_path):
 
 @pytest.mark.asyncio
 async def test_round67_zero_dependency_native_mcp_server():
-    """Verify MCPServer stdio JSON-RPC 2.0 handshake, tools/list, and tools/call (Round 67)."""
-    from ish import MCPServer
+    """Verify McpServer JSON-RPC 2.0 handshake, tools/list, and tools/call (Round 67)."""
+    from ish import McpServer
 
-    @tool(name='calc_cube', description='Test helper for calc_cube.')
-    async def calc_cube(n: int) -> int:
-        return n * n * n
+    async def calc_cube(args) -> int:
+        return args["n"] ** 3
 
-    server = MCPServer(tools=[calc_cube], name="unit-test-mcp", version="2.0.0")
+    server = McpServer(name="unit-test-mcp", version="2.0.0")
+    server.add_tool({"name": "calc_cube", "description": "Cube a number", "inputSchema": {"type": "object", "properties": {"n": {"type": "integer"}}}}, calc_cube)
 
     # 1. initialize
     init_req = {
@@ -1186,13 +1151,13 @@ async def test_round67_zero_dependency_native_mcp_server():
         "method": "initialize",
         "params": {"protocolVersion": "2024-11-05"},
     }
-    init_res = await server.handle_request(init_req)
+    init_res = await server.handle_request_async(init_req)
     assert init_res["result"]["serverInfo"]["name"] == "unit-test-mcp"
     assert "tools" in init_res["result"]["capabilities"]
 
     # 2. tools/list
     list_req = {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}
-    list_res = await server.handle_request(list_req)
+    list_res = await server.handle_request_async(list_req)
     tool_names = [t["name"] for t in list_res["result"]["tools"]]
     assert "calc_cube" in tool_names
 
@@ -1203,12 +1168,12 @@ async def test_round67_zero_dependency_native_mcp_server():
         "method": "tools/call",
         "params": {"name": "calc_cube", "arguments": {"n": 4}},
     }
-    call_res = await server.handle_request(call_req)
+    call_res = await server.handle_request_async(call_req)
     assert call_res["result"]["content"][0]["text"] == "64"
     assert call_res["result"]["isError"] is False
 
     # 4. ping
-    ping_res = await server.handle_request(
+    ping_res = await server.handle_request_async(
         {"jsonrpc": "2.0", "id": 4, "method": "ping"}
     )
     assert ping_res["result"] == {}
@@ -1234,7 +1199,7 @@ async def test_round68_schema_structured_output_with_self_healing():
                 )
 
     agent = Agent(model=HealingModel())
-    result = await agent.run(
+    result = await agent.run_async(
         "Generate release report",
         structured_output_schema={
             "type": "object",
@@ -1282,9 +1247,9 @@ def test_rust_owned_w3c_traceparent_parse_and_format():
     assert child["traceparent"]["parent_id"] == "b7ad6b7169203331"
     assert child["traceparent"]["parent_id"] != context["traceparent"]["parent_id"]
     assert child["tracestate"] == "vendor=value"
-    with pytest.raises(ValueError):
+    with pytest.raises(IshError, match="traceparent trace and parent IDs must be non-zero"):
         parse_traceparent("00-00000000000000000000000000000000-00f067aa0ba902b7-01")
-    with pytest.raises(ValueError):
+    with pytest.raises(IshError, match="tracestate member key or value is invalid"):
         parse_trace_context(expected, "vendor=one,vendor=two")
 
 
@@ -1325,11 +1290,11 @@ def test_offline_eval_artifact_is_versioned_repeatable_and_validated():
     assert first["cases"][1]["result"]["passed"] is False
     assert len(first["input_sha256"]) == len(first["report_sha256"]) == 64
 
-    with pytest.raises(ValueError, match="finite JSON values"):
+    with pytest.raises(TypeError, match="not JSON serializable"):
         build_eval_artifact(
             [{"id": "object", "observed": {"value": object()}, "expected": {}}]
         )
-    with pytest.raises(ValueError, match="finite JSON values"):
+    with pytest.raises(InvalidArgumentError, match=r"payload contains a non-finite number \(NaN or Infinity\)"):
         build_eval_artifact(
             [{"id": "nan", "observed": {"value": float("nan")}, "expected": {}}]
         )
@@ -1366,8 +1331,8 @@ async def test_round73_dual_horizon_anchored_context_compaction():
         context_compaction=True,
         compaction_turn_threshold=15,
     )
-    result = await agent.run(
-        "What is the current summary?", existing_history=synthetic_history
+    result = await agent.run_async(
+        "What is the current summary?", history=synthetic_history
     )
     assert result.content == "Final compacted response."
 
@@ -1412,8 +1377,8 @@ async def test_context_compaction_uses_strictly_greater_than_threshold():
         *at_threshold,
         ChatMessage(role="assistant", content="Another prior step"),
     ]
-    await agent.run("Current question", existing_history=at_threshold)
-    await agent.run("Current question", existing_history=above_threshold)
+    await agent.run_async("Current question", history=at_threshold)
+    await agent.run_async("Current question", history=above_threshold)
 
     assert len(observed[0]) == 5
     assert all(
@@ -1427,36 +1392,35 @@ async def test_context_compaction_uses_strictly_greater_than_threshold():
 
 
 def test_http_server_policy_uses_shared_rust_checks():
-    from ish import HTTPServerPolicy
+    from ish import HttpServerPolicy
+    from ish.errors import IshError
 
-    policy = HTTPServerPolicy()
+    policy = HttpServerPolicy()
     policy.validate_bind()
-    assert policy._normalize_request_timeout("127.0.0.1", False, -5.0) == 0.1
-    assert policy._normalize_request_timeout("127.0.0.1", False, 0.05) == 0.1
-    assert policy._normalize_request_timeout("127.0.0.1", False, 1.25) == 1.25
-    policy.validate_bind("0.0.0.0", has_auth_token=True)
-    with pytest.raises(ValueError, match="auth_token"):
-        policy.validate_bind("0.0.0.0", has_auth_token=False)
-    assert policy.validate_request("Bearer secret", "secret", 10, 10) == (
-        True,
-        200,
-        None,
-    )
-    assert policy.validate_request("Bearer wrong", "secret", 1, 10) == (
-        False,
-        401,
-        "Unauthorized",
-    )
-    assert policy.validate_request("", None, 11, 10) == (
-        False,
-        413,
-        "Request body too large",
-    )
+    assert policy.validate_bind(host="127.0.0.1", has_auth_token=False, request_timeout_seconds=-5.0)["request_timeout_seconds"] == 0.1
+    assert policy.validate_bind(host="127.0.0.1", has_auth_token=False, request_timeout_seconds=0.05)["request_timeout_seconds"] == 0.1
+    assert policy.validate_bind(host="127.0.0.1", has_auth_token=False, request_timeout_seconds=1.25)["request_timeout_seconds"] == 1.25
+    policy.validate_bind(host="0.0.0.0", has_auth_token=True)
+    with pytest.raises(IshError, match="auth_token"):
+        policy.validate_bind(host="0.0.0.0", has_auth_token=False)
+    assert policy.validate_request(
+        authorization="Bearer secret", auth_token="secret", content_length=10, max_body_bytes=10
+    ) == {"allowed": True, "status": 200}
+    assert policy.validate_request(
+        authorization="Bearer wrong", auth_token="secret", content_length=1, max_body_bytes=10
+    ) == {"allowed": False, "status": 401, "error": "Unauthorized"}
+    assert policy.validate_request(authorization="", content_length=11, max_body_bytes=10) == {
+        "allowed": False,
+        "status": 413,
+        "error": "Request body too large",
+    }
     assert policy.plan_route("GET", "/stream?prompt=hello+world&format=ndjson") == {
         "action": "stream",
         "prompt": "hello world",
         "ndjson": True,
     }
+
+
 @pytest.mark.asyncio
 async def test_round75_subagent_nesting_depth_and_circular_deadlock_prevention():
     """Verify max_depth prevents runaway recursion and circular delegation halts before execution (Round 75)."""
@@ -1470,13 +1434,7 @@ async def test_round75_subagent_nesting_depth_and_circular_deadlock_prevention()
     # When agent_a calls agent_b, and agent_b calls agent_a, CircularDelegationError must halt immediately
     with pytest.raises(CircularDelegationError) as exc_info:
         # Simulate A in call chain delegating to B
-        from ish.primitives.types import current_agent_chain, current_agent_depth
-
-        token = current_agent_chain.set(("agent_a", "agent_b"))
-        try:
-            await agent_a.run("Infinite loop attempt")
-        finally:
-            current_agent_chain.reset(token)
+        await agent_a.run_async("Infinite loop attempt", delegation={"depth": 2, "chain": ["agent_a", "agent_b"]})
 
     assert "Circular subagent delegation detected" in str(exc_info.value)
     assert "agent_a" in str(exc_info.value)
@@ -1484,12 +1442,6 @@ async def test_round75_subagent_nesting_depth_and_circular_deadlock_prevention()
     # 2. Maximum Depth Guard: max_depth=3 halts on depth 3 -> 4
     agent_deep = Agent(name="agent_deep", model=mock, max_depth=3)
     with pytest.raises(RecursionDepthExceededError) as depth_exc:
-        depth_token = current_agent_depth.set(3)
-        chain_token = current_agent_chain.set(("root", "sub1", "sub2"))
-        try:
-            await agent_deep.run("Exceed depth limit")
-        finally:
-            current_agent_depth.reset(depth_token)
-            current_agent_chain.reset(chain_token)
+        await agent_deep.run_async("Exceed depth limit", delegation={"depth": 3, "chain": ["root", "sub1", "sub2"]})
 
     assert "Subagent recursion depth 4 exceeded max_depth=3" in str(depth_exc.value)

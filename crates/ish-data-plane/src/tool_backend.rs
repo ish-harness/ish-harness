@@ -256,6 +256,11 @@ pub trait ToolBackend: Send + Sync {
     fn exposed_to_model(&self) -> bool {
         true
     }
+    /// The entity type the runner's lifecycle events report for a call of this tool: `Tool`,
+    /// or `Workflow` for an agent-callable workflow (agent.run `workflows`).
+    fn lifecycle_entity(&self) -> crate::interceptors::LifecycleEntity {
+        crate::interceptors::LifecycleEntity::Tool
+    }
     /// Whether this tool is currently available in the agent's execution
     /// context. Unlike `exposed_to_model`, availability is dynamic (for
     /// example, a tool bundled with a skill becomes available only while
@@ -324,35 +329,36 @@ pub trait ToolBackend: Send + Sync {
     }
 
     fn is_unfoldable(&self) -> bool {
-        if let Some(schema) = self.schema_json() {
-            if schema
-                .get("x-ish-unfoldable")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false)
-            {
-                return true;
-            }
-            if let Some(props) = schema.get("properties").and_then(|p| p.as_object()) {
-                for (_k, v) in props {
-                    if v.get("x-ish-unfoldable")
-                        .and_then(|b| b.as_bool())
-                        .unwrap_or(false)
-                    {
-                        return true;
-                    }
-                }
-            }
-        }
-        false
+        self.schema_json()
+            .is_some_and(|schema| schema_marks_unfoldable(&schema))
     }
 
     fn unfold_strategy(&self) -> Option<String> {
-        self.schema_json().and_then(|s| {
-            s.get("x-ish-unfold-strategy")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string())
-        })
+        self.schema_json()
+            .and_then(|schema| schema_unfold_strategy(&schema))
     }
+}
+
+/// Whether a tool's parameter schema carries the ISH-private `x-ish-unfoldable: true` marker, on the
+/// schema itself or on one of its top-level properties. Tool adapters whose descriptor leaves
+/// `unfoldable` unset fall back to this; the marker is stripped before a schema reaches a provider.
+pub fn schema_marks_unfoldable(schema: &serde_json::Value) -> bool {
+    let marked = |value: &serde_json::Value| {
+        value.get("x-ish-unfoldable").and_then(|v| v.as_bool()) == Some(true)
+    };
+    marked(schema)
+        || schema
+            .get("properties")
+            .and_then(|p| p.as_object())
+            .is_some_and(|props| props.values().any(marked))
+}
+
+/// The schema's `x-ish-unfold-strategy` marker, if any.
+pub fn schema_unfold_strategy(schema: &serde_json::Value) -> Option<String> {
+    schema
+        .get("x-ish-unfold-strategy")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string())
 }
 
 /// Owner of host-specific identity conversion for a tool invocation.
@@ -379,7 +385,8 @@ pub enum ToolCallError {
 
 impl ToolCallError {
     /// Classify a legacy string error from a backend that has not implemented
-    /// typed tool failures yet.
+    /// typed tool failures yet. A recoverable failure loses its callback failure marker
+    /// ([`crate::callback_failure`]); a fatal one keeps it.
     pub fn from_legacy(message: String) -> Self {
         let fatal = message.starts_with("FATAL:")
             || message.starts_with("Fatal")
@@ -394,7 +401,22 @@ impl ToolCallError {
         if fatal {
             Self::Fatal(message)
         } else {
-            Self::Recoverable(message)
+            // The model sees a recoverable failure: it names no failed host callback.
+            Self::Recoverable(crate::callback_failure::strip_owned(message))
+        }
+    }
+
+    /// A recoverable failure without callback failure markers (the model sees its text, so it
+    /// names no failed host callback); a fatal failure unchanged.
+    pub fn strip_recoverable(self) -> Self {
+        match self {
+            Self::Recoverable(message) => {
+                Self::Recoverable(crate::callback_failure::strip_owned(message))
+            }
+            Self::RecoverableObservation(message) => {
+                Self::RecoverableObservation(crate::callback_failure::strip_owned(message))
+            }
+            Self::Fatal(message) => Self::Fatal(message),
         }
     }
 }

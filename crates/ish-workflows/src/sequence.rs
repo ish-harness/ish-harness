@@ -53,6 +53,50 @@ fn default_backoff_factor() -> f64 {
     2.0
 }
 
+/// Parse the `steps` of a sequence request as hosts send them: an option given as `null` is unset
+/// (its default applies) and a step without a name (`null` or missing) is named `step_<index>`.
+pub fn sequence_steps_from_json(steps: Value) -> Result<Vec<WorkflowSequenceStep>, String> {
+    let Value::Array(items) = steps else {
+        return Err("Invalid workflow sequence: steps must be an array".into());
+    };
+    items
+        .into_iter()
+        .enumerate()
+        .map(|(index, item)| {
+            let mut step = match item {
+                Value::Object(fields) => fields
+                    .into_iter()
+                    .filter(|(_, value)| !value.is_null())
+                    .collect::<serde_json::Map<String, Value>>(),
+                other => {
+                    return serde_json::from_value(other)
+                        .map_err(|error| format!("Invalid workflow sequence: {error}"))
+                }
+            };
+            step.entry("name")
+                .or_insert_with(|| Value::String(format!("step_{index}")));
+            serde_json::from_value(Value::Object(step))
+                .map_err(|error| format!("Invalid workflow sequence: {error}"))
+        })
+        .collect()
+}
+
+/// The initial state of a workflow run: `state` with the host's keyword `overrides` merged over it
+/// when both are objects. Without overrides (absent, `null` or empty) the state is unchanged.
+pub fn merge_state_overrides(state: Value, overrides: Option<&Value>) -> Value {
+    match (state, overrides) {
+        (Value::Object(mut fields), Some(Value::Object(extra))) => {
+            fields.extend(
+                extra
+                    .iter()
+                    .map(|(key, value)| (key.clone(), value.clone())),
+            );
+            Value::Object(fields)
+        }
+        (state, _) => state,
+    }
+}
+
 /// Final result of executing an ordered workflow sequence.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "status", rename_all = "snake_case")]
@@ -64,7 +108,21 @@ pub enum WorkflowSequenceOutcome {
         snapshot_id: String,
         step_name: String,
         state: Value,
+        /// The approval request every SDK raises as-is: `{"reason", "snapshot_id", "action":
+        /// {"name", "arguments"}}`, see [`sequence_step_approval`].
+        #[serde(default)]
+        approval: Value,
     },
+}
+
+/// The approval request of a sequence step paused for manual approval: the reason text, the
+/// snapshot to resume and the action (the step as a tool call without arguments).
+pub fn sequence_step_approval(step_name: &str, snapshot_id: &str) -> Value {
+    json!({
+        "reason": format!("Workflow step '{step_name}' requires manual approval."),
+        "snapshot_id": snapshot_id,
+        "action": {"name": step_name, "arguments": {}},
+    })
 }
 
 /// Host callback bridge. The Rust sequence engine owns ordering and step policy.
@@ -152,8 +210,10 @@ pub async fn run_sequence_cancelable(
             )
             .await?;
             if outcome.status == "pending_approval" {
+                let snapshot_id = outcome.snapshot_id.unwrap_or_default();
                 return Ok(WorkflowSequenceOutcome::PendingApproval {
-                    snapshot_id: outcome.snapshot_id.unwrap_or_default(),
+                    approval: sequence_step_approval(&step.name, &snapshot_id),
+                    snapshot_id,
                     step_name: step.name.clone(),
                     state,
                 });
@@ -228,6 +288,43 @@ mod tests {
         }
     }
 
+    #[test]
+    fn host_steps_drop_null_options_and_default_names_by_position() {
+        let steps = sequence_steps_from_json(json!([
+            {"name": null, "handler_id": "0", "durable": false, "retries": null},
+            {"name": "charge", "handler_id": "1", "durable": true, "requires_approval": true,
+             "retries": 2, "backoff_seconds": null, "backoff_factor": 3.0},
+        ]))
+        .unwrap();
+        assert_eq!(steps[0].name, "step_0");
+        assert_eq!(steps[0].retries, 0);
+        assert_eq!(steps[1].name, "charge");
+        assert!(steps[1].requires_approval);
+        assert_eq!(steps[1].retries, 2);
+        assert_eq!(steps[1].backoff_seconds, 0.5);
+        assert_eq!(steps[1].backoff_factor, 3.0);
+        assert!(sequence_steps_from_json(json!({})).is_err());
+        assert!(sequence_steps_from_json(json!([{"name": "x"}])).is_err());
+    }
+
+    #[test]
+    fn state_overrides_merge_over_object_states_only() {
+        let merged = merge_state_overrides(json!({"a": 1, "b": 2}), Some(&json!({"b": 3})));
+        assert_eq!(merged, json!({"a": 1, "b": 3}));
+        assert_eq!(
+            merge_state_overrides(json!({"a": 1}), None),
+            json!({"a": 1})
+        );
+        assert_eq!(
+            merge_state_overrides(json!({"a": 1}), Some(&Value::Null)),
+            json!({"a": 1})
+        );
+        assert_eq!(
+            merge_state_overrides(json!([1]), Some(&json!({"b": 3}))),
+            json!([1])
+        );
+    }
+
     #[tokio::test]
     async fn sequence_replays_completed_steps_without_reinvoking_callbacks() {
         let store = SqliteWalLogger::in_memory().unwrap();
@@ -287,9 +384,22 @@ mod tests {
         )
         .await
         .unwrap();
-        let WorkflowSequenceOutcome::PendingApproval { snapshot_id, .. } = pending else {
+        let WorkflowSequenceOutcome::PendingApproval {
+            snapshot_id,
+            approval: approval_request,
+            ..
+        } = pending
+        else {
             panic!("approval step should pause before invoking its callback")
         };
+        assert_eq!(
+            approval_request,
+            json!({
+                "reason": "Workflow step 'approval-step' requires manual approval.",
+                "snapshot_id": snapshot_id,
+                "action": {"name": "approval-step", "arguments": {}},
+            })
+        );
         assert_eq!(handler.count("approval"), 0);
         crate::approve_durable_step(&store, &snapshot_id).unwrap();
         let resumed = run_sequence(

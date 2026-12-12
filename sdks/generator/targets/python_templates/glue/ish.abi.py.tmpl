@@ -1,0 +1,11 @@
+#@ abi_invoke
+def abi_invoke(operation: str, payload: Any | None = None) -> Any:
+    """Invoke any Rust ABI operation and return its decoded data value.
+
+    This is the generic operation entry point available on the other SDK
+    clients. Prefer the typed helpers for normal application code.
+    """
+    if not isinstance(operation, str) or not operation.strip():
+        raise ValueError("operation must be a non-empty string")
+    request = {} if payload is None else payload
+    return _ish_core._unwrap(operation, _ish_core.ish_invoke_json_py(operation, _ish_core._dumps(request)))

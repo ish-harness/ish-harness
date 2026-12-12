@@ -1,0 +1,420 @@
+use super::ish_invoke_json;
+use serde_json::{json, Value};
+
+fn call(op: &str, args: Value) -> Result<Value, String> {
+    let response: Value = serde_json::from_str(&ish_invoke_json(op, &args.to_string())).unwrap();
+    if response["ok"] == json!(true) {
+        Ok(response["data"].clone())
+    } else {
+        Err(response["error"].as_str().unwrap_or("").to_string())
+    }
+}
+
+fn handle_of(op: &str, args: Value) -> String {
+    call(op, args).unwrap()["handle"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+#[test]
+fn validators_accept_good_input_and_reject_bad_input() {
+    let defaults = call("agent.options.validate", json!({"options": {}})).unwrap();
+    assert_eq!(defaults["valid"], true);
+    assert_eq!(defaults["agent_name"], "agent");
+    assert_eq!(defaults["max_depth"], 3);
+    let named = call(
+        "agent.options.validate",
+        json!({"options": {"agent_name": "planner", "max_depth": 5}}),
+    )
+    .unwrap();
+    assert_eq!(
+        (named["agent_name"].as_str(), named["max_depth"].as_i64()),
+        (Some("planner"), Some(5))
+    );
+    let warned = call(
+        "agent.options.validate",
+        json!({"options": {"on_budget_exceeded": "explode"}}),
+    )
+    .unwrap();
+    assert_eq!(warned["valid"], true);
+    assert_eq!(warned["warnings"].as_array().unwrap().len(), 1);
+    assert!(call(
+        "agent.options.validate",
+        json!({"options": {"context_window_tokens": 0}})
+    )
+    .is_err());
+    assert!(call("agent.options.validate", json!({})).is_err());
+    assert!(call("tool.names.validate", json!({"names": ["a", "b"]})).is_ok());
+    assert!(call("tool.names.validate", json!({"names": ["a", "a"]})).is_err());
+    assert!(call(
+        "tool.names.validate",
+        json!({"tools": [{"name": "a", "read_only": "yes"}]})
+    )
+    .is_err());
+    let meta = call(
+        "tool.execution_metadata.normalize",
+        json!({"descriptor": {"name": "t", "read_only": true}}),
+    )
+    .unwrap();
+    assert_eq!(meta["read_only"], true);
+    assert!(call(
+        "approval.actions.validate",
+        json!({"approved_actions": [{"name": "t", "arguments": {}}]})
+    )
+    .is_ok());
+    assert!(call(
+        "approval.actions.validate",
+        json!({"approved_actions": [1]})
+    )
+    .is_err());
+    let index = call(
+        "approval.actions.index",
+        json!({
+            "tool_name": "t", "arguments": {"x": 1},
+            "approved_actions": [{"name": "t", "arguments": {"x": 2}}, {"name": "t", "arguments": {"x": 1}}]
+        }),
+    )
+    .unwrap();
+    assert_eq!(index["index"], 1);
+    let missing = call(
+        "approval.actions.index",
+        json!({"tool_name": "u", "arguments": {}, "approved_actions": []}),
+    )
+    .unwrap();
+    assert!(missing["index"].is_null());
+    assert!(call(
+        "runner.checkpoint.validate_controls",
+        json!({"resume_checkpoint": true})
+    )
+    .is_err());
+    assert!(call(
+        "runner.checkpoint.validate_controls",
+        json!({"checkpoint_run_id": "run_1"})
+    )
+    .is_ok());
+    assert_eq!(
+        call(
+            "runner.options.validate",
+            json!({"worker_id": 3, "timeout_seconds": 1.5})
+        )
+        .unwrap()["worker_id"],
+        3
+    );
+    assert!(call("runner.options.validate", json!({"timeout_seconds": 0})).is_err());
+    assert!(call("runner.options.validate", json!({"timeout_seconds": true})).is_err());
+}
+
+#[test]
+fn pure_helpers_match_the_functions_they_wrap() {
+    let a = call(
+        "runner.checkpoint.fingerprint",
+        json!({"model_config": {"model": "m", "api_key": "k1"}}),
+    )
+    .unwrap();
+    let b = call(
+        "runner.checkpoint.fingerprint",
+        json!({"model_config": {"model": "m", "api_key": "k2"}}),
+    )
+    .unwrap();
+    assert_eq!(a, b, "secret fields do not change checkpoint identity");
+    assert!(call(
+        "runner.checkpoint.fingerprint",
+        json!({"execution_fingerprint": " "})
+    )
+    .is_err());
+    let messages = call(
+        "runner.transcript.new_run_messages",
+        json!({
+            "history": [{"role": "system", "content": "s"}, {"role": "user", "content": "hi"}],
+            "previous_history": [], "user_prompt": "hi"
+        }),
+    )
+    .unwrap();
+    assert!(messages["messages"].is_array());
+    assert!(call(
+        "runner.transcript.after_persisted_prefix",
+        json!({"history": [], "user_prompt": "hi"})
+    )
+    .is_ok());
+    assert_eq!(
+        call(
+            "model.provider.resolve",
+            json!({"model": "claude-3-5-sonnet-latest"})
+        )
+        .unwrap()["provider"],
+        "anthropic"
+    );
+    assert!(call(
+        "model.provider.resolve",
+        json!({"model": "m", "provider": "nope"})
+    )
+    .is_err());
+    let schema = json!({"type": "object", "title": "T", "properties": {"a": {"type": "string"}}});
+    let minified = call("schema.minify", json!({"schema": schema})).unwrap();
+    assert!(minified["schema"].is_object());
+    let extracted = call(
+        "output.extract_structured_json",
+        json!({"content": "x ```json\n{\"a\":1}\n``` y"}),
+    )
+    .unwrap();
+    assert!(extracted["json"].as_str().unwrap().contains("\"a\""));
+    let tp = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+    let parsed = call(
+        "trace.context.parse_headers",
+        json!({"trace_context": {"traceparent": tp}}),
+    )
+    .unwrap();
+    assert_eq!(parsed["trace_id"], "0af7651916cd43dd8448eb211c80319c");
+    assert!(call(
+        "trace.context.parse_headers",
+        json!({"trace_context": {"traceparent": tp, "x": 1}})
+    )
+    .is_err());
+    let key = call(
+        "workflow.step_cache_key",
+        json!({"name": "n", "step_key": "k", "input_json": "{\"a\":1}"}),
+    )
+    .unwrap();
+    assert!(key["key"].as_str().is_some_and(|key| !key.is_empty()));
+    assert_eq!(
+        call(
+            "workflow.step_input_matches",
+            json!({"stored_json": "{\"a\":1,\"b\":2}", "current_json": "{\"b\":2,\"a\":1}"})
+        )
+        .unwrap()["matches"],
+        true
+    );
+    assert_eq!(
+        call(
+            "otel.hex",
+            json!({"value": "tr_0af7651916cd43dd8448eb211c80319c", "length": 32})
+        )
+        .unwrap()["hex"],
+        "0af7651916cd43dd8448eb211c80319c"
+    );
+    assert_eq!(
+        call("sqlite.path_is_memory", json!({})).unwrap()["memory"],
+        true
+    );
+    assert_eq!(
+        call("sqlite.path_is_memory", json!({"path": "/tmp/x.db"})).unwrap()["memory"],
+        false
+    );
+}
+
+#[test]
+fn guardrail_check_all_reports_the_first_violation_in_order() {
+    let first = handle_of("guardrail.create", json!({"blocked_keywords": ["zzz"]}));
+    let second = handle_of("guardrail.create", json!({"blocked_keywords": ["abc"]}));
+    let found = call(
+        "guardrail.check_all",
+        json!({"handles": [first, second], "stage": "tool_input", "payload": "abcdef"}),
+    )
+    .unwrap();
+    assert_eq!(found["violation"]["stage"], "tool_input");
+    let clean = call(
+        "guardrail.check_all",
+        json!({"handles": [], "stage": "tool_output", "payload": "x"}),
+    )
+    .unwrap();
+    assert!(clean["violation"].is_null());
+    assert!(call(
+        "guardrail.check_all",
+        json!({"handles": [], "stage": "other", "payload": "x"})
+    )
+    .is_err());
+}
+
+#[test]
+fn handle_accessors_report_state() {
+    let limits = call("a2a.limits", json!({})).unwrap();
+    assert_eq!(limits["default_capacity"], 4096);
+    let log = handle_of("a2a.create", json!({"max_messages": 7, "max_bytes": 1000}));
+    let stats = call("a2a.stats", json!({"handle": log})).unwrap();
+    assert_eq!(
+        (
+            stats["max_messages"].as_u64(),
+            stats["max_bytes"].as_u64(),
+            stats["retained_bytes"].as_u64()
+        ),
+        (Some(7), Some(1000), Some(0))
+    );
+
+    let blobs = handle_of("data.blob.create", json!({}));
+    assert_eq!(
+        call("data.blob.len", json!({"handle": blobs})).unwrap()["is_empty"],
+        true
+    );
+    assert!(call("data.blob.clear_cache", json!({"handle": blobs})).is_ok());
+    assert!(call("data.blob.purge", json!({"handle": blobs})).is_ok());
+    assert_eq!(
+        call("data.blob.len", json!({"handle": blobs})).unwrap()["len"],
+        0
+    );
+    assert!(call("data.blob.len", json!({"handle": "missing"})).is_err());
+
+    let created = call("persistence.create", json!({"mode": "Memory"})).unwrap();
+    assert_eq!(created["wal_mode"], "Memory");
+    assert!(created["db_path"].is_null());
+    let wal = created["handle"].as_str().unwrap().to_string();
+    assert_eq!(
+        call("persistence.info", json!({"handle": wal})).unwrap()["wal_mode"],
+        "Memory"
+    );
+    assert!(call(
+        "persistence.step.result",
+        json!({"handle": wal, "workflow_id": "w", "step_name": "s"})
+    )
+    .unwrap()["step"]
+        .is_null());
+    assert_eq!(
+        call("persistence.span.list_all", json!({"handle": wal})).unwrap()["traces"],
+        json!([])
+    );
+    assert!(
+        call("persistence.latency_samples", json!({"handle": wal})).unwrap()["samples"].is_array()
+    );
+
+    let dir = std::env::temp_dir();
+    let sandbox = call("sandbox.create", json!({"root_dir": dir.to_str().unwrap()})).unwrap();
+    assert!(sandbox["root_dir"]
+        .as_str()
+        .is_some_and(|root| !root.is_empty()));
+    let resolved = call(
+        "sandbox.resolve",
+        json!({"handle": sandbox["handle"], "path": "a.txt"}),
+    )
+    .unwrap();
+    assert!(resolved["path"].as_str().unwrap().ends_with("a.txt"));
+    assert!(call(
+        "sandbox.resolve",
+        json!({"handle": sandbox["handle"], "path": "../../escape"})
+    )
+    .is_err());
+}
+
+#[test]
+fn create_operations_echo_the_values_the_native_bindings_exposed() {
+    let mailbox = call(
+        "events.mailbox.create",
+        json!({"max_tenant_backlog_bytes": 99}),
+    )
+    .unwrap();
+    assert_eq!(mailbox["quota"]["max_tenant_backlog_bytes"], 99);
+    assert!(mailbox["quota"]["max_queue_messages"].as_u64().unwrap() > 0);
+    assert_eq!(
+        call("memory.create", json!({"default_scope": "team"})).unwrap()["default_scope"],
+        "team"
+    );
+    assert_eq!(
+        call("memory.create", json!({})).unwrap()["default_scope"],
+        "agent"
+    );
+    let agents = call(
+        "agents_md.create",
+        json!({"path": "/tmp/ish-agents-md-probe"}),
+    )
+    .unwrap();
+    assert!(agents["path"]
+        .as_str()
+        .unwrap()
+        .contains("ish-agents-md-probe"));
+    let pad = handle_of("scratchpad.create", json!({}));
+    let entries = |ts: f64| json!({"k": {"value": 1, "timestamp": ts, "node_id": "n"}});
+    let first = call(
+        "scratchpad.merge",
+        json!({"handle": pad, "entries": entries(2.0), "node_id": "n"}),
+    )
+    .unwrap();
+    assert_eq!(first["applied"]["k"], true);
+    let stale = call(
+        "scratchpad.merge",
+        json!({"handle": pad, "entries": entries(1.0), "node_id": "n"}),
+    )
+    .unwrap();
+    assert_eq!(stale["applied"]["k"], false);
+}
+
+#[test]
+fn sha256_accepts_raw_bytes_and_a_forced_backend() {
+    let plain = call("crypto.sha256", json!({"text": "abc"})).unwrap();
+    let forced = call(
+        "crypto.sha256",
+        json!({"data_b64": "YWJj", "forced_backend": "software-scalar"}),
+    )
+    .unwrap();
+    assert_eq!(plain["sha256"], forced["sha256"]);
+    assert_eq!(forced["backend"], "software-scalar");
+    assert_eq!(forced["payload_bytes"], 3);
+    assert_eq!(forced["hash_algorithm"], "SHA-256");
+    let info = call("crypto.info", json!({"payload_bytes": 42})).unwrap();
+    assert_eq!(info["hash_algorithm"], "SHA-256");
+    assert_eq!(info["payload_bytes"], 42);
+    assert_eq!(call("crypto.info", json!({})).unwrap()["payload_bytes"], 0);
+    assert!(plain.get("backend").is_none());
+    assert!(call("crypto.sha256", json!({"data_b64": "***"})).is_err());
+}
+
+#[test]
+fn operation_tool_request_and_result_follow_the_shared_operation_tool() {
+    let tool = json!({
+        "name": "read",
+        "operation": "sandbox.read_file",
+        "base_payload": {"handle": "sbx_1", "path": "fixed"},
+        "result_text_field": "output"
+    });
+    let request = call(
+        "tool.operation.request",
+        json!({"tool": tool, "arguments": {"path": "model", "offset": 2}}),
+    )
+    .unwrap();
+    assert_eq!(request["operation"], "sandbox.read_file");
+    // The descriptor's base payload wins over model-generated arguments.
+    assert_eq!(
+        request["payload"],
+        json!({"handle": "sbx_1", "path": "fixed", "offset": 2})
+    );
+    // Non-object arguments count as no arguments.
+    let request = call(
+        "tool.operation.request",
+        json!({"tool": tool, "arguments": [1, 2]}),
+    )
+    .unwrap();
+    assert_eq!(
+        request["payload"],
+        json!({"handle": "sbx_1", "path": "fixed"})
+    );
+    assert_eq!(
+        call(
+            "tool.operation.request",
+            json!({"tool": {"name": "loop", "operation": "agent.run"}, "arguments": {}}),
+        )
+        .unwrap_err(),
+        "agent.run cannot recursively invoke itself as a tool"
+    );
+    assert_eq!(
+        call("tool.operation.request", json!({"tool": {"name": "x"}})).unwrap_err(),
+        "Rust operation tool 'x' requires an operation"
+    );
+    let text = call(
+        "tool.operation.result",
+        json!({"tool": tool, "data": {"output": "hello", "bytes": 5}}),
+    )
+    .unwrap();
+    assert_eq!(text["text"], "hello");
+    assert_eq!(
+        call(
+            "tool.operation.result",
+            json!({"tool": tool, "data": {"bytes": 5}})
+        )
+        .unwrap_err(),
+        "Core tool operation omitted text result field 'output'"
+    );
+    let json_text = call(
+        "tool.operation.result",
+        json!({"tool": {"name": "t", "operation": "a.b"}, "data": {"ok": [1, "x"]}}),
+    )
+    .unwrap();
+    assert_eq!(json_text["text"], Value::Null);
+}

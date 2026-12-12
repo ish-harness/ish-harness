@@ -2,6 +2,7 @@ from mock_model import MockModel
 import os
 import json
 import pytest
+from ish.errors import BlobNotFoundError, IshError
 import asyncio
 from pathlib import Path
 
@@ -11,8 +12,6 @@ from ish import (
     ModelResponse,
     ToolCall,
     BlobTable,
-    NativeBlobTable,
-    NativeObjectTable,
     DataPlanePolicy,
     RegisterAccessRule,
     DataPlanePolicyViolationError,
@@ -22,8 +21,18 @@ from ish import (
 )
 
 
+def _store(table, data: bytes) -> str:
+    return table.store(bytes=list(data))["reference"]
+
+
+def _get(table, reference):
+    """The blob's bytes (an unknown reference raises BlobNotFoundError)."""
+    return bytes(table.get(reference)["bytes"])
+
+
 def test_context_offload_and_compactor_omit_rust_defaults(monkeypatch):
     import ish.context as context_module
+    import ish.facades as facades_module
 
     calls = []
 
@@ -34,9 +43,10 @@ def test_context_offload_and_compactor_omit_rust_defaults(monkeypatch):
         return payload["messages"]
 
     monkeypatch.setattr(context_module, "_invoke_core", invoke)
+    monkeypatch.setattr(facades_module, "_call", lambda op, payload: invoke(op, facades_module._given(payload)))
     message = ChatMessage(role="user", content="hello")
-    assert ContextOffloader.offload("small") is None
-    assert ContextCompactor.compact([message]) == [message]
+    assert ContextOffloader().offload("small") is None
+    assert ContextCompactor().compact(messages=[message.model_dump()]) == [message.model_dump()]
     assert calls == [
         ("context.offload_output", {"output": "small"}),
         ("context.compact_messages", {"messages": [message.model_dump()]}),
@@ -45,48 +55,48 @@ def test_context_offload_and_compactor_omit_rust_defaults(monkeypatch):
 
 def test_blob_table_bounds_payload_cache_and_reloads_evicted_content(tmp_path):
     table = BlobTable(
-        storage_dir=tmp_path / "bounded_blobs",
+        directory=str(tmp_path / "bounded_blobs"),
         cache_capacity_bytes=5,
     )
-    first = table.store(b"abc", mime_type="text/plain", filename="first.txt")
-    second = table.store(b"de")
+    first = table.store(bytes=list(b"abc"), mime_type="text/plain", filename="first.txt")["reference"]
+    second = _store(table, b"de")
 
-    assert table.cache_capacity_bytes == 5
-    assert table.cached_bytes == 5
-    assert table.get(first) == b"abc"
-    third = table.store(b"xy")
-    assert table.cached_bytes <= table.cache_capacity_bytes
+    assert table.cache_capacity_bytes() == 5
+    assert table.cached_bytes() == 5
+    assert _get(table, first) == b"abc"
+    third = _store(table, b"xy")
+    assert table.cached_bytes() <= table.cache_capacity_bytes()
 
     # The second payload was evicted, but remains readable from verified disk.
-    assert table.get(second) == b"de"
-    assert table.cached_bytes <= table.cache_capacity_bytes
-    assert table.get(third) == b"xy"
-    metadata = table.get_metadata(first)
+    assert _get(table, second) == b"de"
+    assert table.cached_bytes() <= table.cache_capacity_bytes()
+    assert _get(table, third) == b"xy"
+    metadata = table.metadata(first)
     assert metadata["mime_type"] == "text/plain"
     assert metadata["filename"] == "first.txt"
     assert metadata["size_bytes"] == 3
-    assert "path" not in metadata
 
 
 def test_blob_table_store_string_is_data_not_a_python_file_path(tmp_path):
     source = tmp_path / "source.txt"
     source.write_text("file contents")
-    table = BlobTable(storage_dir=tmp_path / "blobs")
+    table = BlobTable(directory=str(tmp_path / "blobs"))
 
-    handle = table.store(str(source))
+    handle = table.store(text=str(source))["reference"]
 
-    assert table.get(handle) == str(source).encode("utf-8")
-    assert table.get("$BLOB:missing") is None
-    assert table.get_metadata("$BLOB:missing") is None
+    assert _get(table, handle) == str(source).encode("utf-8")
+    with pytest.raises(BlobNotFoundError, match="Blob reference not found"):
+        table.get("$BLOB:missing")
+    assert table.metadata("$BLOB:missing") is None
 
 
-def test_native_blob_table_does_not_cache_payloads_larger_than_budget(tmp_path):
-    table = NativeBlobTable(str(tmp_path / "oversized_blobs"), cache_capacity_bytes=2)
-    handle = table.store(b"larger than the cache")
+def test_blob_table_does_not_cache_payloads_larger_than_budget(tmp_path):
+    table = BlobTable(directory=str(tmp_path / "oversized_blobs"), cache_capacity_bytes=2)
+    handle = _store(table, b"larger than the cache")
 
     assert table.cache_capacity_bytes() == 2
     assert table.cached_bytes() == 0
-    assert table.get(handle) == b"larger than the cache"
+    assert _get(table, handle) == b"larger than the cache"
     assert table.cached_bytes() == 0
     assert table.contains(handle)
 
@@ -120,7 +130,7 @@ async def test_auto_virtualize_without_blob_table_uses_rust_result():
     runner = agent.runner
     runner.blob_table = None
 
-    res = await agent.run("Run tool")
+    res = await agent.run_async("Run tool")
     tool_msg = next(m for m in res.history if m.role == "tool")
     assert tool_msg.content == (
         "Virtualization Error: Cannot virtualize tool output: "
@@ -130,19 +140,19 @@ async def test_auto_virtualize_without_blob_table_uses_rust_result():
 
 # 3. Full-digest identity and collision safety
 def test_p2_full_digest_identity_and_collision_safety(tmp_path):
-    native_bt = NativeBlobTable(str(tmp_path / "blobs"))
+    native_bt = BlobTable(directory=str(tmp_path / "blobs"))
     data1 = b"unique payload alpha 123456"
     data2 = b"unique payload beta 654321"
 
-    h1 = native_bt.store(data1)
-    h2 = native_bt.store(data2)
+    h1 = _store(native_bt, data1)
+    h2 = _store(native_bt, data2)
     assert h1 != h2
     assert h1.startswith("$BLOB:")
     assert h2.startswith("$BLOB:")
 
     # Verify retrieval
-    assert bytes(native_bt.get(h1)) == data1
-    assert bytes(native_bt.get(h2)) == data2
+    assert _get(native_bt, h1) == data1
+    assert _get(native_bt, h2) == data2
 
     # Verify disk file uses full 64-hex SHA-256
     files = list((tmp_path / "blobs").glob("*.bin"))
@@ -155,28 +165,30 @@ def test_p2_full_digest_identity_and_collision_safety(tmp_path):
 
 # 4. Cache clearing versus persistent deletion
 def test_p2_cache_clearing_vs_persistent_deletion(tmp_path):
-    table = NativeBlobTable(str(tmp_path / "blobs"))
-    h = table.store(b"persistent content")
+    table = BlobTable(directory=str(tmp_path / "blobs"))
+    h = _store(table, b"persistent content")
     assert table.len() == 1
 
     # clear_cache clears in-memory only
     table.clear_cache()
     assert table.len() == 0
     # Can still be read from disk into cache
-    retrieved = bytes(table.get(h))
+    retrieved = _get(table, h)
     assert retrieved == b"persistent content"
     assert table.len() == 1
 
     # delete removes from both cache and disk
     assert table.delete(h)
-    assert table.get(h) is None
+    with pytest.raises(BlobNotFoundError, match="Blob reference not found"):
+        table.get(h)
 
-    # purge_all clears all disk files
-    h2 = table.store(b"another payload")
+    # purge clears all disk files
+    h2 = _store(table, b"another payload")
     assert table.len() == 1
-    table.purge_all()
+    table.purge()
     assert table.len() == 0
-    assert table.get(h2) is None
+    with pytest.raises(BlobNotFoundError, match="Blob reference not found"):
+        table.get(h2)
 
 
 # 5. Ambiguous bare "$SOURCE_DATA"
@@ -222,7 +234,7 @@ async def test_p2_ambiguous_bare_source_data_is_not_a_python_adapter_policy():
         resolve_source_data_in_rust=True,
     )
 
-    await agent_ambig.run("Run ambiguous")
+    await agent_ambig.run_async("Run ambiguous")
 
     # Scenario B: Explicit $SOURCE_DATA:tool_one succeeds deterministically
     model_explicit = MockModel(
@@ -253,7 +265,7 @@ async def test_p2_ambiguous_bare_source_data_is_not_a_python_adapter_policy():
         resolve_source_data_in_rust=True,
     )
 
-    res = await agent_explicit.run("Run explicit")
+    res = await agent_explicit.run_async("Run explicit")
     assert res.content == "Done"
     consumer_msg = next(
         m for m in res.history if m.role == "tool" and m.name == "consumer"
@@ -280,7 +292,7 @@ async def test_p2_unauthorized_and_cross_agent_access():
     # Deny 'rogue_agent' from accessing any register from 'secret_producer'
     policy = DataPlanePolicy(
         rules=[
-            RegisterAccessRule(
+            dict(
                 agent_pattern="rogue_agent",
                 source_tool_pattern="secret_producer",
                 mode="deny",
@@ -316,7 +328,7 @@ async def test_p2_unauthorized_and_cross_agent_access():
     }
 
     with pytest.raises(RuntimeError, match="Access denied: rogue_agent calling read_intel") as exc_info:
-        await agent.run("Attempt unauthorized access")
+        await agent.run_async("Attempt unauthorized access")
     assert (
         "Access denied: rogue_agent calling read_intel cannot access register 'secret_producer'"
         in str(exc_info.value)
@@ -326,13 +338,13 @@ async def test_p2_unauthorized_and_cross_agent_access():
 # 9. Concurrent writes from different agents
 @pytest.mark.asyncio
 async def test_p2_concurrent_writes_from_different_agents(tmp_path):
-    blob_table = BlobTable(storage_dir=tmp_path / "concurrent_blobs")
+    blob_table = BlobTable(directory=str(tmp_path / "concurrent_blobs"))
 
     async def write_agent_task(agent_id: int):
         payload = f"AGENT_{agent_id}_PAYLOAD_" + ("Q" * 200)
-        h = blob_table.store(payload.encode("utf-8"))
+        h = _store(blob_table, payload.encode("utf-8"))
         await asyncio.sleep(0.005)
-        retrieved = blob_table.get(h).decode("utf-8")
+        retrieved = _get(blob_table, h).decode("utf-8")
         assert retrieved == payload
         return h
 
@@ -382,11 +394,11 @@ async def test_p2_virtualization_followed_by_tombstoning(tmp_path):
         virtualize_threshold=100,
         tombstone_observations=True,
         tombstone_threshold=20,
-        blob_table=BlobTable(storage_dir=tmp_path / "blobs"),
+        blob_table=BlobTable(directory=str(tmp_path / "blobs")),
         resolve_source_data_in_rust=True,
     )
 
-    res = await agent.run("Execute pipeline")
+    res = await agent.run_async("Execute pipeline")
     assert res.content == "Final summary completed."
 
     # Verify consumer received the full dereferenced length
@@ -404,21 +416,21 @@ async def test_p2_virtualization_followed_by_tombstoning(tmp_path):
 
 # 11. Unicode payloads at, below, and above threshold
 def test_p2_unicode_payloads_boundary(tmp_path):
-    table = NativeBlobTable(str(tmp_path / "blobs"))
+    table = BlobTable(directory=str(tmp_path / "blobs"))
 
     # Multi-byte UTF-8 string: 10 emojis (40 bytes in UTF-8, but 10 characters)
     emojis = "🎉🚀🔥🌟🌈⚡️🎨💡💎🎯"
     char_len = len(emojis)
 
     # Store in blob table
-    h = table.store(emojis.encode("utf-8"))
-    retrieved_bytes = bytes(table.get(h))
+    h = _store(table, emojis.encode("utf-8"))
+    retrieved_bytes = _get(table, h)
     assert retrieved_bytes.decode("utf-8") == emojis
 
     # CJK text round-trip
     cjk_text = "自然语言处理与分布式智能体系统架构"
-    h_cjk = table.store(cjk_text.encode("utf-8"))
-    assert bytes(table.get(h_cjk)).decode("utf-8") == cjk_text
+    h_cjk = _store(table, cjk_text.encode("utf-8"))
+    assert _get(table, h_cjk).decode("utf-8") == cjk_text
 
 
 # 12. Recovery and retrieval after process restart
@@ -426,14 +438,14 @@ def test_p2_recovery_and_retrieval_after_restart(tmp_path):
     storage_dir = str(tmp_path / "restart_blobs")
 
     # Instance 1 writes
-    t1 = NativeBlobTable(storage_dir)
-    h = t1.store(b"MUST_SURVIVE_PROCESS_RESTART_67890")
-    del t1  # simulate process shutdown
+    t1 = BlobTable(directory=storage_dir)
+    h = _store(t1, b"MUST_SURVIVE_PROCESS_RESTART_67890")
+    t1.close()  # simulate process shutdown
 
     # Instance 2 starts up pointing to same directory
-    t2 = NativeBlobTable(storage_dir)
+    t2 = BlobTable(directory=storage_dir)
     assert t2.contains(h)
-    retrieved = bytes(t2.get(h))
+    retrieved = _get(t2, h)
     assert retrieved == b"MUST_SURVIVE_PROCESS_RESTART_67890"
 
 
@@ -461,13 +473,13 @@ def test_p2_forced_16char_prefix_collision_behavior(tmp_path):
     file_a.write_bytes(b"PAYLOAD_A_UNIQUE")
     file_b.write_bytes(b"PAYLOAD_B_UNIQUE")
 
-    table = BlobTable(storage_dir=storage_dir)
+    table = BlobTable(directory=str(storage_dir))
 
     # Full 64-hex references resolve deterministically to their respective files
-    path_a = table.get_path(f"$BLOB:{hash_a}")
-    path_b = table.get_path(f"$BLOB:{hash_b}")
-    assert path_a == file_a
-    assert path_b == file_b
+    path_a = Path(table.get_path(f"$BLOB:{hash_a}"))
+    path_b = Path(table.get_path(f"$BLOB:{hash_b}"))
+    assert path_a.resolve() == file_a.resolve()
+    assert path_b.resolve() == file_b.resolve()
     assert path_a.read_bytes() == b"PAYLOAD_A_UNIQUE"
     assert path_b.read_bytes() == b"PAYLOAD_B_UNIQUE"
 
@@ -477,7 +489,7 @@ def test_p2_forced_16char_prefix_collision_behavior(tmp_path):
     assert len(matching_paths) == 2, "Both files exist sharing the exact prefix"
 
     # get_path on ambiguous short handle must reject ambiguous globbing deterministically
-    with pytest.raises(ValueError) as exc:
+    with pytest.raises(IshError) as exc:
         table.get_path(short_handle)
     assert "Ambiguous blob handle" in str(exc.value)
     assert "matches multiple objects" in str(exc.value)
@@ -486,17 +498,17 @@ def test_p2_forced_16char_prefix_collision_behavior(tmp_path):
 # 13b. Forced prefix collision: insertion orders, restart, and handle persistence
 def test_blob_path_resolution_uses_rust_handle_index(tmp_path):
     storage_dir = tmp_path / "path_blobs"
-    table = BlobTable(storage_dir=storage_dir)
+    table = BlobTable(directory=str(storage_dir))
 
-    handle = table.store(b"path lookup payload")
-    digest = table.get_metadata(handle)["sha256"]
-    expected_path = storage_dir / f"{digest}.bin"
-    assert table.get_path(handle) == expected_path
-    assert table.get_path(f"$BLOB:{digest}") == expected_path
-    assert table.get_path("$BLOB:missing") == storage_dir / "missing.bin"
+    handle = _store(table, b"path lookup payload")
+    digest = table.metadata(handle)["sha256"]
+    expected_path = (storage_dir / f"{digest}.bin").resolve()
+    assert Path(table.get_path(handle)).resolve() == expected_path
+    assert Path(table.get_path(f"$BLOB:{digest}")).resolve() == expected_path
+    assert Path(table.get_path("$BLOB:missing")).resolve() == (storage_dir / "missing.bin").resolve()
 
-    native = NativeBlobTable(str(storage_dir))
-    assert Path(native.get_path(handle)) == expected_path
+    reopened = BlobTable(directory=str(storage_dir))
+    assert Path(reopened.get_path(handle)).resolve() == expected_path
 
 
 def test_p2_forced_prefix_collision_insertion_orders_and_restart(tmp_path):
@@ -515,30 +527,30 @@ def test_p2_forced_prefix_collision_insertion_orders_and_restart(tmp_path):
     file_2.write_bytes(b"PAYLOAD_2")
 
     # Instance 1: start up with both files present on disk (restart scenario)
-    table_restart = BlobTable(storage_dir=storage_dir)
+    table_restart = BlobTable(directory=str(storage_dir))
 
-    # Ambiguous short handle cannot be resolved by either get_path or native get
-    with pytest.raises(ValueError):
+    # Ambiguous short handle cannot be resolved by get_path
+    with pytest.raises(IshError, match="Ambiguous blob handle .* prefix matches multiple objects"):
         table_restart.get_path(f"$BLOB:{prefix_16}")
 
     # Full 64-hex handles resolve deterministically
-    assert table_restart.get_path(f"$BLOB:{hash_1}") == file_1
-    assert table_restart.get_path(f"$BLOB:{hash_2}") == file_2
+    assert Path(table_restart.get_path(f"$BLOB:{hash_1}")).resolve() == file_1.resolve()
+    assert Path(table_restart.get_path(f"$BLOB:{hash_2}")).resolve() == file_2.resolve()
 
-    # Verify native table treats ambiguous short prefix as unresolvable
-    native_tbl = NativeBlobTable(str(storage_dir))
-    assert not native_tbl.contains(f"$BLOB:{prefix_16}")
-    assert native_tbl.contains(f"$BLOB:{hash_1}")
-    assert native_tbl.contains(f"$BLOB:{hash_2}")
+    # Verify a reopened table treats ambiguous short prefix as unresolvable
+    reopened = BlobTable(directory=str(storage_dir))
+    assert not reopened.contains(f"$BLOB:{prefix_16}")
+    assert reopened.contains(f"$BLOB:{hash_1}")
+    assert reopened.contains(f"$BLOB:{hash_2}")
 
     # Verify previously issued handle preservation on single store
     fresh_dir = tmp_path / "fresh_blobs"
-    tbl_fresh = NativeBlobTable(str(fresh_dir))
-    h1 = tbl_fresh.store(b"FIRST_PAYLOAD")
-    assert tbl_fresh.get_str(h1) == "FIRST_PAYLOAD"
-    h1_again = tbl_fresh.store(b"FIRST_PAYLOAD")
+    tbl_fresh = BlobTable(directory=str(fresh_dir))
+    h1 = _store(tbl_fresh, b"FIRST_PAYLOAD")
+    assert tbl_fresh.get(h1)["text"] == "FIRST_PAYLOAD"
+    h1_again = _store(tbl_fresh, b"FIRST_PAYLOAD")
     assert h1_again == h1
-    assert tbl_fresh.get_str(h1) == "FIRST_PAYLOAD"
+    assert tbl_fresh.get(h1)["text"] == "FIRST_PAYLOAD"
 
 
 # 14. Policy enforcement: unauthorized $DATA: and $SOURCE_DATA: denial across paths
@@ -547,7 +559,7 @@ async def test_p2_policy_denial_unauthorized_data_handle():
     """Verify DataPlanePolicy denies access to unauthorized $DATA: handles."""
     policy = DataPlanePolicy(
         rules=[
-            RegisterAccessRule(
+            dict(
                 agent_pattern="restricted_agent",
                 source_tool_pattern="*",
                 mode="deny",
@@ -555,8 +567,8 @@ async def test_p2_policy_denial_unauthorized_data_handle():
         ]
     )
 
-    blob_table = NativeBlobTable()
-    handle = blob_table.store(b"CONFIDENTIAL_SYSTEM_LOGS")
+    blob_table = BlobTable()
+    handle = _store(blob_table, b"CONFIDENTIAL_SYSTEM_LOGS")
     data_handle = handle.replace("$BLOB:", "$DATA:")
 
     @tool(name='secret_sink', description='Test helper for secret_sink.')
@@ -583,7 +595,7 @@ async def test_p2_policy_denial_unauthorized_data_handle():
     )
 
     with pytest.raises(RuntimeError, match="Access denied: restricted_agent calling secret_sink") as exc_info:
-        await agent.run("Exfiltrate data handle")
+        await agent.run_async("Exfiltrate data handle")
     assert (
         "Access denied: restricted_agent calling secret_sink cannot access handle"
         in str(exc_info.value)
@@ -595,7 +607,7 @@ async def test_p2_policy_denial_unauthorized_source_data():
     """Verify DataPlanePolicy denies access to unauthorized $SOURCE_DATA: registers."""
     policy = DataPlanePolicy(
         rules=[
-            RegisterAccessRule(
+            dict(
                 agent_pattern="audit_agent",
                 source_tool_pattern="db_credentials",
                 mode="deny",
@@ -636,7 +648,7 @@ async def test_p2_policy_denial_unauthorized_source_data():
     )
 
     with pytest.raises(RuntimeError, match="Access denied: audit_agent calling export_tool") as exc_info:
-        await agent.run("Retrieve credentials and export them")
+        await agent.run_async("Retrieve credentials and export them")
     assert (
         "Access denied: audit_agent calling export_tool cannot access register 'db_credentials'"
         in str(exc_info.value)
@@ -648,7 +660,7 @@ async def test_p2_policy_denial_subagent_cross_boundary():
     """Verify subagent cannot bypass policy when accessing inherited parent data."""
     policy = DataPlanePolicy(
         rules=[
-            RegisterAccessRule(
+            dict(
                 agent_pattern="child_worker",
                 source_tool_pattern="parent_token",
                 mode="deny",
@@ -684,7 +696,7 @@ async def test_p2_policy_denial_subagent_cross_boundary():
     subagent.runner.inherited_source_data = {"parent_token": "ROOT_ADMIN_TOKEN_9999"}
 
     with pytest.raises(RuntimeError, match="Access denied: child_worker calling inspect_parent_data") as exc_info:
-        await subagent.run("Read parent token")
+        await subagent.run_async("Read parent token")
     assert (
         "Access denied: child_worker calling inspect_parent_data cannot access register 'parent_token'"
         in str(exc_info.value)
@@ -696,7 +708,7 @@ async def test_p2_policy_denial_rust_native_runner_propagation():
     """Verify NativeRunner aborts immediately when DataPlanePolicyViolationError is raised."""
     policy = DataPlanePolicy(
         rules=[
-            RegisterAccessRule(
+            dict(
                 agent_pattern="agent",
                 source_tool_pattern="forbidden_src",
                 mode="deny",
@@ -733,7 +745,7 @@ async def test_p2_policy_denial_rust_native_runner_propagation():
     agent.runner.source_data = {"forbidden_src": "RESTRICTED_PAYLOAD"}
 
     with pytest.raises(RuntimeError, match="Access denied: agent calling target_tool"):
-        await agent.run("Trigger forbidden target_tool")
+        await agent.run_async("Trigger forbidden target_tool")
 
 
 @pytest.mark.asyncio
@@ -752,25 +764,25 @@ def test_tool_scoped_authorization_uses_rust_default_target_semantics():
     """
     policy = DataPlanePolicy(
         rules=[
-            RegisterAccessRule(
+            dict(
                 agent_pattern="worker_*",
                 source_tool_pattern="telemetry.*",
                 target_tool_pattern="*",
                 mode="allow",
             ),
-            RegisterAccessRule(
+            dict(
                 agent_pattern="worker_*",
                 source_tool_pattern="telemetry.*",
                 target_tool_pattern="service:*",
                 mode="allow",
             ),
-            RegisterAccessRule(
+            dict(
                 agent_pattern="worker_*",
                 source_tool_pattern="telemetry.*",
                 target_tool_pattern="service:exfiltration",
                 mode="deny",
             ),
-            RegisterAccessRule(
+            dict(
                 agent_pattern="sre_agent",
                 source_tool_pattern="infra:vpc:flow_logs",
                 target_tool_pattern="cloud.aws:analyzer",
@@ -781,32 +793,22 @@ def test_tool_scoped_authorization_uses_rust_default_target_semantics():
     )
 
     # 1. Wildcard matching succeeds
-    assert policy.check_access(
-        "worker_01", "telemetry.cpu", target_tool="service:report"
-    )
-    assert policy.check_access(
-        "worker_beta", "telemetry.disk", target_tool="service:diagnostics"
-    )
+    assert policy.check(agent_name="worker_01", source_tool="telemetry.cpu", target_tool="service:report")
+    assert policy.check(agent_name="worker_beta", source_tool="telemetry.disk", target_tool="service:diagnostics")
 
     # 2. Explicit deny overrides allow
-    assert not policy.check_access(
-        "worker_01", "telemetry.cpu", target_tool="service:exfiltration"
-    )
+    assert not policy.check(agent_name="worker_01", source_tool="telemetry.cpu", target_tool="service:exfiltration")
 
     # 3. Namespace-qualified tool names
-    assert policy.check_access(
-        "sre_agent", "infra:vpc:flow_logs", target_tool="cloud.aws:analyzer"
-    )
-    assert not policy.check_access(
-        "sre_agent", "infra:vpc:flow_logs", target_tool="cloud.gcp:analyzer"
-    )
+    assert policy.check(agent_name="sre_agent", source_tool="infra:vpc:flow_logs", target_tool="cloud.aws:analyzer")
+    assert not policy.check(agent_name="sre_agent", source_tool="infra:vpc:flow_logs", target_tool="cloud.gcp:analyzer")
 
-    # 4. Empty explicit targets are denied; missing target uses Rust's wildcard.
-    assert not policy.check_access("worker_01", "telemetry.cpu", target_tool="")
-    assert policy.check_access("worker_01", "telemetry.cpu", target_tool=None)
-    assert not policy.check_access("sre_agent", "infra:vpc:flow_logs", target_tool="")
+    # 4. Empty targets are denied; an omitted target takes Rust's default (empty).
+    assert not policy.check(agent_name="worker_01", source_tool="telemetry.cpu", target_tool="")
+    assert not policy.check(agent_name="worker_01", source_tool="telemetry.cpu")
+    assert not policy.check(agent_name="sre_agent", source_tool="infra:vpc:flow_logs", target_tool="")
 
 
 def test_data_plane_sanitize_does_not_silently_return_non_string_values():
-    with pytest.raises(TypeError):
-        DataPlanePolicy().sanitize({"secret": "value"})
+    with pytest.raises(IshError, match="payload must be a string or null"):
+        DataPlanePolicy().sanitize(payload={"secret": "value"})

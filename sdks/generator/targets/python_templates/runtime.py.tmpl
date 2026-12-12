@@ -1,0 +1,452 @@
+from __future__ import annotations
+
+import asyncio  # noqa: F401  (adapters)
+import base64
+import contextvars as _contextvars
+import functools
+import importlib
+import inspect as _inspect
+import json
+import threading
+import warnings as _warnings
+from typing import Any  # noqa: F401
+
+from . import _kernel
+from . import errors as _errors  # noqa: F401  (registers the typed errors the kernel raises)
+from ._kernel import IshError  # noqa: F401
+
+ABI_MINOR = @ABI_MINOR@
+# libish_core is loaded on first use (ish/_native.py: ABI major 1 and minor >= ABI_MINOR), or explicitly by IshClient.
+
+
+def _drop(fields: dict, keep: Any = ()) -> dict:
+    """Unset optional fields are never sent: Rust applies its own default."""
+    return {k: v for k, v in fields.items() if v is not None or k in keep}
+
+
+def _call(op: str, payload: dict) -> Any:
+    """One ABI operation: the response data, or the typed error of the failure envelope's code (see ish.errors)."""
+    return _kernel.call(op, payload)
+
+
+def _host_step(fn, encode=True):
+    """A host workflow, step or side-effect callback as a completion handler: a result is JSON-encoded unless it is an
+    awaitable (the kernel completes those); a failure is the kernel's failure report."""
+
+    def call(name, args):
+        result = fn(name, args)
+        return json.dumps(result) if encode and not hasattr(result, "__await__") else result
+
+    return call
+
+
+def ish_invoke_json_py(operation: str, payload_json: str) -> str:
+    """The raw JSON envelope of one operation (ctypes releases the GIL while Rust runs)."""
+    return _kernel.call_json(operation, payload_json)
+
+
+class _Handle:
+    """A Rust-owned object addressed by its ABI handle; the handle is closed when the object is collected."""
+
+    _CLOSE = "handle.close"
+    _handle: str | None = None
+
+    def __del__(self) -> None:
+        handle, self._handle = self._handle, None
+        if handle:
+            try:
+                _kernel.call_json(self._CLOSE, {"handle": handle})
+            except Exception:  # interpreter shutdown, library gone
+                pass
+
+
+# ---- helpers of the generated public package (ish/**) ------------------------------------------------------------
+
+
+def _dumps(payload: Any) -> str:
+    """Compact request JSON; NaN and infinities are written as bare tokens, which Rust rejects."""
+    return json.dumps(payload, separators=(",", ":"))
+
+
+def _unwrap(op: str, raw: str) -> Any:
+    """The data of one operation's JSON envelope, or the typed error of its code (see ish.errors)."""
+    return _kernel.unwrap(raw)
+
+
+def _opt(convert: Any, value: Any) -> Any:
+    """`convert(value)`, or None for an unset optional value (which is then not sent)."""
+    return None if value is None else convert(value)
+
+
+def _release(handle: Any, invoke: Any) -> None:
+    """Close a handle from a finaliser: nothing to do without one, and a failure is ignored."""
+    if handle:
+        _quietly(invoke, "handle.close", {"handle": handle})
+
+
+def _close_once(owner: Any, invoke: Any, op: str) -> None:
+    """Close `owner._handle` through `invoke(op, ...)` (op is handle.close) once; later calls do nothing."""
+    if owner._closed:
+        return
+    invoke(op, {"handle": owner._handle})
+    owner._closed = True
+
+
+def _quietly(fn: Any, *args: Any) -> None:
+    """Run a finaliser; a failure (interpreter shutdown, library gone) is ignored."""
+    try:
+        fn(*args)
+    except Exception:
+        pass
+
+
+def _json_value(value: Any) -> Any:
+    """A JSON value given either as JSON text or as the decoded Python value."""
+    return json.loads(value) if isinstance(value, str) else value
+
+
+def _wrap_errors(err: type, prefix: str, fn: Any, *args: Any) -> Any:
+    """`fn(*args)`, re-raising any failure as `err("<prefix>: <failure>")` (the failure chained)."""
+    try:
+        return fn(*args)
+    except Exception as exc:
+        raise err(f"{prefix}: {exc}") from exc
+
+
+def _check_open(owner: Any, what: str) -> None:
+    """RuntimeError("<what> is closed") once `owner` was closed."""
+    if owner._closed:
+        raise RuntimeError(f"{what} is closed")
+
+
+def _utf8(data: Any) -> bytes:
+    """Bytes of a host value: UTF-8 for text, `bytes(...)` for anything bytes-like."""
+    return data.encode("utf-8") if isinstance(data, str) else bytes(data)
+
+
+def _nonempty(value: Any) -> Any:
+    """None (not sent) for an empty or false value."""
+    return value if value else None
+
+
+def _or(value: Any, default: Any) -> Any:
+    """`value`, or `default` for an unset or empty optional argument (the Python signature's `None` placeholder)."""
+    return value if value else default
+
+
+def _require_callable(value: Any, message: str) -> None:
+    """TypeError(message) for a host value that is set but not callable."""
+    if value is not None and not callable(value):
+        raise TypeError(message)
+
+
+# ---- shared host helpers (core: event loops) ---------------------------------------------------------------------
+
+# The run context of the Python runner (ish.primitives.runner re-exports them): the worker, approvals, callback loop and
+# cancellation of the run in progress, per-runner names/histories/register scopes, and whether a host tool is running.
+_current_worker_id = _contextvars.ContextVar("_current_worker_id", default=None)
+_current_approved_actions = _contextvars.ContextVar("_current_approved_actions", default=[])
+_current_callback_loop = _contextvars.ContextVar("_current_callback_loop", default=None)
+_current_native_cancellation = _contextvars.ContextVar("_current_native_cancellation", default=None)
+_current_runner_agent_names = _contextvars.ContextVar("_current_runner_agent_names", default=None)
+_current_runner_histories = _contextvars.ContextVar("_current_runner_histories", default=None)
+_current_register_state = _contextvars.ContextVar("_current_register_state", default=None)
+_inside_native_tool_callback = _contextvars.ContextVar("_inside_native_tool_callback", default=False)
+
+
+class _CallbackLoopError(RuntimeError):
+    """An awaitable could not run on the loop captured with the runner: a recoverable tool error, not a fatal one."""
+
+
+def _running_loop() -> Any:
+    """The event loop running in this thread, or None."""
+    try:
+        return asyncio.get_running_loop()
+    except RuntimeError:
+        return None
+
+
+async def _awaited(value: Any, done: Any = None) -> Any:
+    """The value a host callback returned, awaited when it is awaitable (callbacks may be sync or async); sets `done`."""
+    try:
+        return await value if _inspect.isawaitable(value) else value
+    finally:
+        if done is not None:
+            done.set()
+
+
+def _await_on_loop(value: Any, loop: Any = None, cancellation: Any = None, stopped: Any = None) -> Any:
+    """The result of the awaitable `value` for a blocking caller: it runs on `loop` (running in another thread) or,
+    without one, on a fresh loop. A loop that is not running raises `stopped` (or, with none, a fresh loop runs the
+    awaitable); see _check_wait for a loop that stops, or a run that is cancelled, while waiting."""
+    if loop is not None and not loop.is_running():
+        if stopped is not None:
+            getattr(value, "close", lambda: None)()
+            raise stopped
+        loop = None
+    if loop is None:
+        return asyncio.run(_awaited(value))
+    done = threading.Event()
+    future = asyncio.run_coroutine_threadsafe(_awaited(value, done), loop)
+    while True:
+        try:
+            return future.result(timeout=0.05)
+        except TimeoutError:
+            _check_wait(future, done, loop, cancellation)
+        except BaseException:
+            future.cancel()
+            raise
+
+
+def _check_wait(future: Any, done: Any, loop: Any, cancellation: Any) -> None:
+    """While waiting: a cancelled `cancellation` token cancels the awaitable (waiting until it unwound) and raises
+    CancelledError; a loop that stopped raises _CallbackLoopError."""
+    if cancellation is not None and getattr(cancellation, "_token", cancellation).is_cancelled():
+        future.cancel()
+        _unwound(done, loop)
+        raise asyncio.CancelledError()
+    if not loop.is_running():
+        future.cancel()
+        raise _CallbackLoopError("Async Python callback event loop stopped before the callback completed") from None
+
+
+def _unwound(done: Any, loop: Any) -> None:
+    """Wait until a cancelled awaitable finished (or its loop stopped)."""
+    while not done.wait(0.05) and loop.is_running():
+        pass
+
+
+def _host_handlers(handlers: dict, optional: list) -> tuple:
+    """The completion handlers of a native run: `handlers`, plus each optional (name, mask bit, active, factory) whose
+    host object is set; the mask tells Rust which optional callbacks exist."""
+    mask = 0
+    for name, bit, active, make in optional:
+        if active:
+            handlers[name], mask = make(), mask | bit
+    return handlers, mask
+
+
+def _offload(op: str, payload: dict, ret: Any, owner: Any = None) -> Any:
+    """A coroutine running one operation in a worker thread (the call fails without a running loop), resolving to
+    `ret(response data)`; an `owner`'s handle is read when the operation runs. Cancelling it cancels the operation's
+    native token: a sandbox process is killed and an MCP request abandoned."""
+    asyncio.get_running_loop()
+
+    async def run():
+        request = {"operation": op, "payload": payload if owner is None else {**payload, "handle": owner._handle}}
+        return ret(_kernel.unwrap(await _kernel.arun("ish_ffi_call_with_completion_handlers", request)))
+
+    return run()
+
+
+def _adopt(cls: Any, handle: str) -> Any:
+    """An instance of a Native* class around a handle an operation returned (its constructor is not run)."""
+    obj = cls.__new__(cls)
+    obj._handle = handle
+    return obj
+# ---- shared host helpers (prim) ----------------------------------------------------------------------------------
+
+
+def _descriptor_tools(tool_cls: Any, descriptors: list, call: Any) -> list:
+    """Rust tool descriptors ({name, description, parameters, read_only?, mutates?, parallel_safe?}) as host tools
+    of `tool_cls`; a tool's callback answers `call(descriptor, arguments)` for the keyword arguments it is given."""
+    return [_descriptor_tool(tool_cls, descriptor, call) for descriptor in descriptors]
+
+
+def _descriptor_tool(tool_cls: Any, descriptor: dict, call: Any) -> Any:
+    async def invoke(**arguments: Any) -> Any:
+        return await _awaited(call(descriptor, arguments))
+
+    invoke.__name__, invoke.__doc__ = descriptor["name"], descriptor.get("description")
+    tool = tool_cls(invoke, name=descriptor["name"], description=descriptor.get("description"),
+                    read_only=descriptor.get("read_only"), mutates=descriptor.get("mutates"),
+                    parallel_safe=descriptor.get("parallel_safe"))
+    tool.parameters_schema, tool.output_schema = descriptor.get("parameters"), descriptor.get("output_schema")
+    return tool
+
+
+def _operation_tool_call(invoke: Any) -> Any:
+    """The `call` of an operation-backed descriptor (operation, base_payload, result_text_field): Rust builds the
+    operation payload from the model's arguments and selects the result text; without a text field the result is
+    its compact JSON. `invoke(op, payload)` is the module's envelope-decoding operation entry point; the operation
+    itself runs off the event loop and cancelling the awaiting task cancels its native token (_offload)."""
+
+    async def call(descriptor: dict, arguments: dict) -> str:
+        request = invoke(Op.ToolOperationRequest, {"tool": descriptor, "arguments": arguments})
+        data = await _offload(request["operation"], request["payload"], lambda result: result)
+        text = invoke(Op.ToolOperationResult, {"tool": descriptor, "data": data})["text"]
+        return json.dumps(data, ensure_ascii=False, separators=(",", ":")) if text is None else text
+
+    return call
+
+
+async def _in_thread(fn: Any, *args: Any) -> Any:
+    """`fn(*args)` on a worker thread, so a blocking operation does not stall the event loop."""
+    return await asyncio.to_thread(fn, *args)
+
+
+async def _await_blocking(executor: Any, token: Any, fn: Any, *args: Any) -> Any:
+    """`fn(*args)`, a blocking native call, on `executor` (None: the loop's default) for a coroutine caller. Cancelling
+    the awaiting task cancels the call's native `token` (Rust stops it) and waits for its answer, the cancellation's cause."""
+    future = asyncio.get_running_loop().run_in_executor(executor, fn, *args)
+    try:
+        return await asyncio.shield(future)
+    except asyncio.CancelledError as cancelled:
+        token.cancel()
+        cancelled.__cause__ = (await asyncio.gather(future, return_exceptions=True))[0]
+        raise
+
+
+def _persistence_handle(persistence: Any, message: str) -> Any:
+    """The native handle of an optional persistence object (an SQLiteLogger's `_native.handle`, else its `handle`);
+    TypeError(message) when it exposes none."""
+    if persistence is None:
+        return None
+    handle = getattr(getattr(persistence, "_native", None), "handle", None)
+    handle = getattr(persistence, "handle", None) if handle is None else handle
+    if not isinstance(handle, str) or not handle:
+        raise TypeError(message)
+    return handle
+
+
+# ---- shared host helpers (integ) ----
+
+
+
+def _finite_json(value: Any, default: Any = None, ascii: bool = True) -> str:
+    """Canonical JSON text (sorted keys, compact); NaN/Infinity are written as bare tokens, which Rust rejects."""
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), default=default, ensure_ascii=ascii)
+
+
+def _await_on(loop: Any, value: Any, no_loop: Any = None) -> Any:
+    """`value`, an awaitable awaited on `loop` (asyncio.run without one; RuntimeError(no_loop) if it is not running)."""
+    if not _inspect.isawaitable(value):
+        return value
+    if no_loop is not None and loop is None:
+        raise RuntimeError(no_loop)
+    return _await_on_loop(value, loop, stopped=None if no_loop is None else RuntimeError(no_loop))
+
+
+def _call_optional(owner: Any, name: str, *args: Any) -> Any:
+    """`owner.<name>(*args)` when the host object has such a callable attribute, else None."""
+    method = getattr(owner, name, None)
+    return method(*args) if callable(method) else None
+
+
+
+
+class _LoopBridge:
+    """Callbacks of a native call run on the caller's loop and context; cancelling `run` cancels them and waits until
+    the native call returned."""
+
+    def __init__(self) -> None:
+        self.loop, self.context = asyncio.get_running_loop(), _contextvars.copy_context()
+        self.token, self.pending = _kernel.Token(), set()
+
+    def __call__(self, fn: Any, *args: Any) -> str:
+        async def call() -> Any:
+            return await _awaited(fn(*args))
+
+        future = self.context.copy().run(asyncio.run_coroutine_threadsafe, call(), self.loop)
+        self.pending.add(future)
+        try:
+            return json.dumps(future.result(), separators=(",", ":"))
+        finally:
+            self.pending.discard(future)
+
+    async def run(self, fn: Any, *args: Any) -> Any:
+        task = asyncio.ensure_future(asyncio.to_thread(fn, *args))
+        try:
+            return await asyncio.shield(task)
+        except asyncio.CancelledError:
+            self.token.cancel()
+            for future in list(self.pending):
+                future.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            raise
+
+
+# ---- host-handler operations (ish_ffi_call_with_handlers; see ish.client and ish.integrations.protocols.hosts) ----
+def _completion_handler(handler: Any) -> Any:
+    """`handler(args)` (plain or coroutine function) as a kernel completion handler. A raised error is reported to Rust
+    by the kernel; when Rust fails the call because of it, it is the cause of the call's typed error."""
+
+    async def settle(awaitable: Any) -> str:
+        return json.dumps(await awaitable)
+
+    def call(name: str, args: str) -> Any:
+        result = _refuse_awaitable(handler(json.loads(args)))  # a blocking call refuses an awaitable answer
+        return settle(result) if _inspect.isawaitable(result) else json.dumps(result)
+
+    return call
+
+
+async def _call_with_handlers(operation: str, payload: dict, handlers: Any, cancellation: Any = None) -> Any:
+    """One host-handler operation: its handler names are sent as registered_handlers, so Rust calls no other name."""
+    request = {"operation": operation, "payload": {**payload, "registered_handlers": list(handlers)}}
+    return await _run_entry_async("ish_ffi_call_with_completion_handlers", request, handlers, cancellation)
+
+
+def _call_with_handlers_blocking(call: str, operation: str, payload: dict, handlers: Any, cancellation: Any = None) -> Any:
+    """The blocking form of _call_with_handlers (`call`, its public name)."""
+    request = {"operation": operation, "payload": {**payload, "registered_handlers": list(handlers)}}
+    return _run_entry(call, "ish_ffi_call_with_completion_handlers", request, handlers, cancellation)
+
+
+async def _run_entry_async(entry: str, request: dict, handlers: Any, cancellation: Any = None) -> Any:
+    """One host-callback entry point (`entry`, its completion form) for a coroutine caller: each handler gets the JSON
+    object Rust passes and answers a JSON value or an awaitable of one; cancelling the awaiting task cancels Rust."""
+    table = {name: _completion_handler(handler) for name, handler in handlers.items()}
+    token = None if cancellation is None else cancellation._token
+    return _kernel.unwrap(await _kernel.arun(entry, request, table, token=token))
+
+
+def _run_entry(call: str, entry: str, request: dict, handlers: Any, cancellation: Any = None) -> Any:
+    """The blocking form of _run_entry_async (`call`, its public name): refused on a thread running an asyncio event
+    loop (blocking_call_in_async_context); the handlers answer synchronously (an awaitable answer ends the call with
+    code async_handler_in_sync_call)."""
+    _refuse_on_loop(call)
+    table = {name: _completion_handler(handler) for name, handler in handlers.items()}
+    token = None if cancellation is None else cancellation._token
+    return _kernel.unwrap(_call_context(True).run(_kernel.run, entry, request, table, token=token))
+
+
+def _binary_content(data: bytes, mime_type: Any = None) -> dict:
+    """Bytes as the binary resource result Rust encodes."""
+    return _drop({"base64": base64.b64encode(bytes(data)).decode("ascii"), "mime_type": mime_type})
+
+
+def _binary_result(handler: Any) -> Any:
+    """A resource or template handler whose bytes result is binary content (Rust applies the descriptor's mimeType)."""
+    def wrap(value: Any) -> Any:
+        return _binary_content(value) if isinstance(value, (bytes, bytearray, memoryview)) else value
+    return lambda args: _then(handler(args), wrap)
+
+
+def _then(value: Any, step: Any) -> Any:
+    """`step(value)`, after awaiting value when it is awaitable (the kernel completes a returned coroutine)."""
+
+    async def later() -> Any:
+        result = step(await value)
+        return await result if _inspect.isawaitable(result) else result
+
+    return later() if _inspect.isawaitable(value) else step(value)
+
+
+def _stdio_handlers(source: Any, sink: Any) -> dict:
+    """The reserved stdio handlers of mcp.server.serve_stdio over host streams (`read(n)` / `write(bytes)`, plain or
+    coroutine methods, e.g. asyncio streams or binary files); a None stream is left to Rust (the process's standard
+    input or output). A plain method runs on a kernel handler thread, never on the event loop."""
+
+    def read(args: Any) -> Any:
+        reader = getattr(source, "read1", None) or source.read
+        return _then(reader(args["max_bytes"]), lambda data: base64.b64encode(data).decode("ascii"))
+
+    def flush(_: Any) -> Any:
+        done = getattr(sink, "drain", None) or getattr(sink, "flush", None)
+        return None if done is None else _then(done(), lambda _: None)
+
+    def write(args: Any) -> Any:
+        return _then(sink.write(args["data"].encode("utf-8")), flush)
+
+    return _drop({"__ish_stdio_read": None if source is None else read, "__ish_stdio_write": None if sink is None else write})

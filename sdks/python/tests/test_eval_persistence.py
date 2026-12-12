@@ -2,6 +2,7 @@ from mock_model import MockModel
 import asyncio
 
 import pytest
+from ish.errors import IshError
 
 from ish import (
     build_eval_artifact,
@@ -28,15 +29,15 @@ def test_evaluation_artifact_replays_from_rust_owned_source_cases():
 
     changed = dict(artifact)
     changed["source_cases"] = [{**cases[0], "observed": {"content": "changed"}}]
-    with pytest.raises(ValueError, match="digest mismatch"):
+    with pytest.raises(IshError, match="digest mismatch"):
         replay_eval_artifact(changed)
 
     tampered_report = dict(artifact)
     tampered_report["aggregate"] = {**artifact["aggregate"], "passed": 0}
-    with pytest.raises(ValueError, match="digest mismatch"):
+    with pytest.raises(IshError, match="digest mismatch"):
         replay_eval_artifact(tampered_report)
 
-    with pytest.raises(ValueError, match="version 1 lacks replay inputs"):
+    with pytest.raises(IshError, match="version 1 lacks replay inputs"):
         replay_eval_artifact({"artifact_version": 1})
 
 
@@ -84,7 +85,7 @@ def test_eval_artifact_diff_is_rust_validated_and_case_sorted():
 
     tampered = dict(after)
     tampered["aggregate"] = {**after["aggregate"], "passed": 0}
-    with pytest.raises(ValueError, match="does not match source_cases"):
+    with pytest.raises(IshError, match="does not match source_cases"):
         diff_eval_artifacts(before, tampered)
 
 
@@ -122,7 +123,7 @@ def test_eval_quality_gate_checks_offline_safety_assertions_and_thresholds():
     assert report["passed"] is True
     assert report["cases"][0]["safety_passed"] is True
     assert len(report["checks"]) == 3
-    with pytest.raises(ValueError, match="Unsupported gate policy field"):
+    with pytest.raises(IshError, match="Unsupported gate policy field"):
         evaluate_eval_quality_gate(artifact, {"unknown_threshold": 1})
 
 
@@ -152,5 +153,5 @@ def test_eval_artifact_tag_breakdown_is_rust_owned_and_deterministic():
     assert result == aggregate_eval_artifact_by_tag(artifact)
 
     tampered = {**artifact, "aggregate": {**artifact["aggregate"], "passed": 0}}
-    with pytest.raises(ValueError, match="does not match source_cases"):
+    with pytest.raises(IshError, match="does not match source_cases"):
         aggregate_eval_artifact_by_tag(tampered)
