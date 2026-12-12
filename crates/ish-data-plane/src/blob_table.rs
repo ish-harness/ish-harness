@@ -300,16 +300,13 @@ impl BlobTable {
     }
 
     fn confine_path(&self, candidate: &Path) -> Result<PathBuf, String> {
-        let dir_canonical = self
-            .storage_dir
-            .canonicalize()
+        let dir_canonical = crate::paths::canonicalize(&self.storage_dir)
             .unwrap_or_else(|_| self.storage_dir.clone());
 
         if candidate.exists() {
-            let target_canonical = candidate
-                .canonicalize()
-                .map_err(|e| format!("Path error: {}", e))?;
-            if !target_canonical.starts_with(&dir_canonical) {
+            let target_canonical =
+                crate::paths::canonicalize(candidate).map_err(|e| format!("Path error: {}", e))?;
+            if crate::paths::strip_canonical_prefix(&target_canonical, &dir_canonical).is_none() {
                 return Err(
                     "Path traversal violation: handle points outside storage directory".to_string(),
                 );
@@ -318,10 +315,9 @@ impl BlobTable {
         }
 
         if let Some(parent) = candidate.parent() {
-            let parent_canonical = parent
-                .canonicalize()
-                .map_err(|e| format!("Path error: {}", e))?;
-            if !parent_canonical.starts_with(&dir_canonical) {
+            let parent_canonical =
+                crate::paths::canonicalize(parent).map_err(|e| format!("Path error: {}", e))?;
+            if crate::paths::strip_canonical_prefix(&parent_canonical, &dir_canonical).is_none() {
                 return Err(
                     "Path traversal violation: handle points outside storage directory".to_string(),
                 );

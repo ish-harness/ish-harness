@@ -17,10 +17,10 @@ import (
 	"sync"
 	"time"
 
-	ish "github.com/ish-harness/ish-harness/sdks/go"
+	gen "github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
-func invoke(client *ish.IshClient, op string, payload map[string]any) (map[string]any, error) {
+func invoke(client *IshClient, op string, payload map[string]any) (map[string]any, error) {
 	if payload == nil {
 		payload = map[string]any{}
 	}
@@ -165,7 +165,7 @@ func formatElapsedOneDecimal(startedAt float64, completedAt float64) string {
 }
 
 type agentCallbackState struct {
-	client                *ish.IshClient
+	client                *IshClient
 	kind                  string
 	toolFlags             map[string]any
 	mu                    sync.Mutex
@@ -174,13 +174,75 @@ type agentCallbackState struct {
 	toolMetadataActive    int
 	toolMetadataMaxActive int
 	toolMetadataArguments []string
+	toolError             error
 	hostModelRequests     []map[string]any
+	hostSubagents         []AgentSubagent
+	hostSubagentResults   map[string]any
 	streamSummary         []any
 	streamedContent       *string
 	streamMetrics         map[string]any
 }
 
-func newAgentCallbackState(client *ish.IshClient, kind string, toolFlags map[string]any) *agentCallbackState {
+// configureHostSubagents installs the public-API host subagents for the Rust-owned dispatch cases.
+// The SDK sends descriptors only; Rust normalises, routes, and guards the invocation.
+func (s *agentCallbackState) configureHostSubagents(kind string, client *IshClient, model any) {
+	switch kind {
+	case "host_subagent_normalized_arguments":
+		s.hostSubagents = []AgentSubagent{{
+			Name: "reviewer", Description: "Review source evidence", ReturnDirect: ref(true),
+			HostExecute: func(_ context.Context, args map[string]any) (any, error) {
+				delegation := asMap(args["delegation"])
+				depth, _ := asInt64(delegation["depth"])
+				s.mu.Lock()
+				defer s.mu.Unlock()
+				s.toolArguments = append(s.toolArguments, asString(args["prompt"]))
+				s.hostSubagentResults = map[string]any{
+					"subagent_name": args["subagent_name"], "prompt": args["prompt"], "context": args["context"],
+					"delegation_depth": depth, "delegation_chain": delegation["chain"],
+				}
+				return "host-child-result", nil
+			},
+		}}
+	case "host_subagent_unknown_name":
+		s.hostSubagentResults = map[string]any{"host_invocations": 0}
+		s.hostSubagents = []AgentSubagent{{
+			Name: "reviewer", Description: "Review source evidence",
+			HostExecute: func(context.Context, map[string]any) (any, error) {
+				s.mu.Lock()
+				defer s.mu.Unlock()
+				s.hostSubagentResults["host_invocations"] = s.hostSubagentResults["host_invocations"].(int) + 1
+				return "host-child-result", nil
+			},
+		}}
+	case "host_subagent_nested_depth":
+		s.hostSubagentResults = map[string]any{"outer_invocations": 0}
+		s.hostSubagents = []AgentSubagent{{
+			Name: "reviewer", Description: "Review source evidence",
+			HostExecute: func(ctx context.Context, _ map[string]any) (any, error) {
+				s.mu.Lock()
+				s.hostSubagentResults["outer_invocations"] = s.hostSubagentResults["outer_invocations"].(int) + 1
+				s.mu.Unlock()
+				// The nested run forwards the invocation's delegation through ctx; Rust refuses it.
+				_, err := client.Run(ctx, AgentRunRequest{
+					AgentName: "reviewer",
+					AdditionalProperties: map[string]any{
+						"model": model, "system_prompt": "Follow the user instruction exactly.", "user_prompt": "nested",
+					},
+				})
+				var ishErr *gen.Error
+				s.mu.Lock()
+				defer s.mu.Unlock()
+				if errors.As(err, &ishErr) {
+					s.hostSubagentResults["nested_error"] = ishErr.Message
+					s.hostSubagentResults["nested_error_code"] = ishErr.Code
+				}
+				return "nested run refused", nil
+			},
+		}}
+	}
+}
+
+func newAgentCallbackState(client *IshClient, kind string, toolFlags map[string]any) *agentCallbackState {
 	if toolFlags == nil {
 		toolFlags = map[string]any{}
 	}
@@ -250,7 +312,7 @@ func (s *agentCallbackState) onPolicyDecision(req map[string]any) (any, error) {
 	return map[string]any{"allowed": true}, nil
 }
 
-func (s *agentCallbackState) onLifecycle(req map[string]any) (any, bool, error) {
+func (s *agentCallbackState) onLifecycle(_ context.Context, req map[string]any) (any, bool, error) {
 	event := asString(req["event"])
 	s.mu.Lock()
 	s.events = append(s.events, event)
@@ -377,6 +439,12 @@ func (s *agentCallbackState) onToolCall(_ context.Context, name string, args map
 		s.toolArguments = append(s.toolArguments, pair)
 		s.mu.Unlock()
 		return "pair:" + pair, nil
+	case "failing_lookup":
+		s.mu.Lock()
+		s.toolArguments = append(s.toolArguments, asString(args["value"]))
+		s.toolError = errors.New("conformance tool failure")
+		s.mu.Unlock()
+		return nil, s.toolError
 	case "batch_lookup":
 		items := asString(args["items"])
 		s.mu.Lock()
@@ -427,9 +495,9 @@ func (s *agentCallbackState) onToolCall(_ context.Context, name string, args map
 	}
 }
 
-func makeSDKTool(toolMap map[string]any, hostExec func(context.Context, string, map[string]any) (any, error), isHost bool) ish.AgentTool {
+func makeSDKTool(toolMap map[string]any, hostExec func(context.Context, string, map[string]any) (any, error), isHost bool) AgentTool {
 	name := asString(toolMap["name"])
-	t := ish.AgentTool{
+	t := AgentTool{
 		Name:                 name,
 		AdditionalProperties: cloneMap(toolMap),
 	}
@@ -443,18 +511,24 @@ func makeSDKTool(toolMap map[string]any, hostExec func(context.Context, string, 
 }
 
 func callAgentSDK(
-	client *ish.IshClient,
+	client *IshClient,
 	reqMap map[string]any,
-	agentTools []ish.AgentTool,
+	agentTools []AgentTool,
 	stream bool,
 	hasPolicy bool,
 	hasLifecycle bool,
 	hasHostModel bool,
 	state *agentCallbackState,
 ) (map[string]any, error) {
-	req := ish.AgentRunRequest{
+	req := AgentRunRequest{
 		Tools:                agentTools,
+		Subagents:            state.hostSubagents,
 		AdditionalProperties: cloneMap(reqMap),
+	}
+	if effort, ok := req.AdditionalProperties["reasoning_effort"].(string); ok {
+		// agent_options.reasoning_effort is the SDK's typed agent option, never folded into the model config.
+		req.ReasoningEffort = &effort
+		delete(req.AdditionalProperties, "reasoning_effort")
 	}
 	if hasPolicy {
 		req.PolicyDecision = state.onPolicyDecision
@@ -465,6 +539,18 @@ func callAgentSDK(
 	if hasHostModel {
 		req.ModelCallback = state.onModelCall
 	}
+	if state.kind == "model_providers_facade" {
+		// The run's model is what ModelProviders builds, passed to the agent unchanged.
+		model := asMap(reqMap["model"])
+		temperature, _ := asFloat64(model["temperature"])
+		config, err := gen.NewModelProviders(client.c).OpenaiChat(gen.ModelConfigRequest{Model: ref("gpt-4.1"),
+			BaseUrl: ref(asString(model["base_url"])), ApiKey: ref("conformance-test-key"), Temperature: &temperature})
+		if err != nil {
+			return nil, err
+		}
+		req.Model = &config
+		delete(req.AdditionalProperties, "model")
+	}
 	ctx := context.Background()
 	if stream {
 		return client.Stream(ctx, req, state.onStreamEvent)
@@ -472,7 +558,7 @@ func callAgentSDK(
 	return client.Run(ctx, req)
 }
 
-func assembleAgentPrompt(client *ish.IshClient, baseInstructions string, subagents [][2]string, contextBlock *string) (string, error) {
+func assembleAgentPrompt(client *IshClient, baseInstructions string, subagents [][2]string, contextBlock *string) (string, error) {
 	sa := make([]any, 0, len(subagents))
 	for _, pair := range subagents {
 		sa = append(sa, map[string]any{"name": pair[0], "description": pair[1]})
@@ -494,11 +580,15 @@ func assembleAgentPrompt(client *ish.IshClient, baseInstructions string, subagen
 	return asString(res["prompt"]), nil
 }
 
+// raisedRunErr is the error the agent run returned, if any.
+var raisedRunErr error
+
 var copyAgentFieldKeys = []string{
 	"max_turns",
 	"timeout",
 	"context_window_tokens",
 	"max_unfolded_calls",
+	"tool_errors",
 	"max_depth",
 	"pass_by_reference",
 	"auto_virtualize",
@@ -655,8 +745,119 @@ func buildSubagentsJSON(testCase map[string]any, mockURL string) []any {
 	}
 }
 
+// sequenceRef resolves operation_sequence placeholders: "$ref:key.path" is an earlier step's
+// answer, "$case:field/suffix" a case field and "$env:NAME/suffix" an environment variable.
+func sequenceRef(value any, results map[string]any, testCase map[string]any) any {
+	switch typed := value.(type) {
+	case string:
+		if strings.HasPrefix(typed, "$ref:") {
+			parts := strings.Split(typed[5:], ".")
+			found := results[parts[0]]
+			for _, part := range parts[1:] {
+				found = sequenceField(found, part)
+			}
+			return found
+		}
+		if strings.HasPrefix(typed, "$case:") || strings.HasPrefix(typed, "$env:") {
+			rest := typed[strings.Index(typed, ":")+1:]
+			name, suffix := rest, ""
+			if slash := strings.Index(rest, "/"); slash >= 0 {
+				name, suffix = rest[:slash], rest[slash:]
+			}
+			if strings.HasPrefix(typed, "$case:") {
+				return asString(testCase[name]) + suffix
+			}
+			return os.Getenv(name) + suffix
+		}
+		return typed
+	case []any:
+		out := make([]any, len(typed))
+		for i, item := range typed {
+			out[i] = sequenceRef(item, results, testCase)
+		}
+		return out
+	case map[string]any:
+		out := make(map[string]any, len(typed))
+		for name, item := range typed {
+			out[name] = sequenceRef(item, results, testCase)
+		}
+		return out
+	}
+	return value
+}
+
+func sequenceField(value any, path string) any {
+	for _, part := range strings.Split(path, ".") {
+		switch typed := value.(type) {
+		case []any:
+			index, err := strconv.Atoi(part)
+			if err != nil || index < 0 || index >= len(typed) {
+				return nil
+			}
+			value = typed[index]
+		case map[string]any:
+			value = typed[part]
+		default:
+			return nil
+		}
+	}
+	return value
+}
+
+// runOperationSequence calls each operation_sequence step through the public Client.Invoke entry
+// point and records its answer. expect_error true records the error message; a string records
+// error_contains when the message contains it. fields records only those dotted paths;
+// record: false keeps a step for later $ref placeholders without recording it.
+func runOperationSequence(client *IshClient, testCase map[string]any) (any, error) {
+	steps, ok := testCase["operation_sequence"].([]any)
+	if !ok {
+		return nil, nil
+	}
+	results := map[string]any{}
+	recorded := map[string]any{}
+	for _, raw := range steps {
+		step := asMap(raw)
+		key := asString(step["key"])
+		operation := asString(step["operation"])
+		payload := asMap(sequenceRef(step["payload"], results, testCase))
+		expect := step["expect_error"]
+		if flag, isBool := expect.(bool); isBool && !flag {
+			expect = nil
+		}
+		value, err := invoke(client, operation, payload)
+		var answer any = value
+		switch {
+		case err != nil && expect == nil:
+			return nil, err
+		case err == nil && expect != nil:
+			return nil, fmt.Errorf("%s: %s succeeded but an error was expected", key, operation)
+		case err != nil:
+			if text, isText := expect.(string); isText && strings.Contains(err.Error(), text) {
+				answer = map[string]any{"error_contains": text, "code": errorCode(err), "error_type": errorType(err)}
+			} else {
+				answer = map[string]any{"error": err.Error(), "code": errorCode(err), "error_type": errorType(err)}
+			}
+		}
+		results[key] = answer
+		if record, isBool := step["record"].(bool); isBool && !record {
+			continue
+		}
+		fields, hasFields := step["fields"].([]any)
+		if hasFields && err == nil {
+			shown := map[string]any{}
+			for _, field := range fields {
+				shown[asString(field)] = sequenceField(answer, asString(field))
+			}
+			recorded[key] = shown
+		} else {
+			recorded[key] = answer
+		}
+	}
+	return recorded, nil
+}
+
 func runCase() (map[string]any, error) {
-	client, err := ish.NewClient()
+	client, err := newClient()
 	if err != nil {
 		return nil, err
 	}
@@ -719,7 +920,7 @@ func runCase() (map[string]any, error) {
 			"user_prompt": "Probe duplicate tool names.",
 		}
 		st := newAgentCallbackState(client, kind, nil)
-		tools := []ish.AgentTool{
+		tools := []AgentTool{
 			makeSDKTool(dupDef, st.onToolCall, true),
 			makeSDKTool(dupDef, st.onToolCall, true),
 		}
@@ -827,13 +1028,13 @@ func runCase() (map[string]any, error) {
 	}
 
 	var agentTraceHandle string
-	var agentTraceStore *ish.PersistenceStore
+	var agentTraceStore *gen.PersistenceStore
 	var agentTraceConnector *conformanceStorageConnector
 	if kind == "agent_trace_context" {
 		storageConnectorTest, _ := asBool(testCase["storage_connector_test"])
 		if storageConnectorTest {
 			agentTraceConnector = newConformanceStorageConnector()
-			store, err := ish.NewConnectorPersistenceStore(client, agentTraceConnector, "Memory", 1024, "Reject")
+			store, err := client.c.OpenStorageConnector(context.Background(), connectorOptions(), agentTraceConnector)
 			if err != nil {
 				return nil, err
 			}
@@ -1160,6 +1361,20 @@ func runCase() (map[string]any, error) {
 			isHost: true,
 		})
 	}
+	if kind == "tool_errors" {
+		configuredSpecs = append(configuredSpecs, rawToolSpec{
+			def: map[string]any{
+				"name":        "failing_lookup",
+				"description": "Look up a record; this one always fails.",
+				"parameters": map[string]any{
+					"type":       "object",
+					"properties": map[string]any{"value": map[string]any{"type": "string"}},
+					"required":   []string{"value"},
+				},
+			},
+			isHost: true,
+		})
+	}
 	if kind == "tool_array_fanout" || kind == "tool_array_fanout_limit" {
 		configuredSpecs = append(configuredSpecs, rawToolSpec{
 			def: map[string]any{
@@ -1186,6 +1401,16 @@ func runCase() (map[string]any, error) {
 		})
 	} else {
 		switch kind {
+		case "host_tool_unregistered":
+			// A descriptor with neither an operation nor a Go function: Rust rejects it before any model call.
+			configuredSpecs = append(configuredSpecs, rawToolSpec{
+				def: map[string]any{
+					"name":        "lookup",
+					"description": "Look up a record.",
+					"parameters":  map[string]any{"type": "object", "properties": map[string]any{}},
+				},
+				isHost: false,
+			})
 		case "tool_lifecycle",
 			"tool_input_guardrail",
 			"tool_input_guardrail_denied_command",
@@ -1239,7 +1464,7 @@ func runCase() (map[string]any, error) {
 		}
 	}
 	if planningHandle != "" {
-		res, err := invoke(client, "plan.markdown", map[string]any{"handle": planningHandle})
+		res, err := invoke(client, "plan.agent_tools", map[string]any{"handle": planningHandle})
 		if err != nil {
 			return nil, err
 		}
@@ -1461,7 +1686,8 @@ func runCase() (map[string]any, error) {
 	hasLifecycle := kind == "model_lifecycle" || kind == "tool_lifecycle" || kind == "before_model_failure" || kind == "provider_failure"
 
 	state := newAgentCallbackState(client, kind, toolFlags)
-	agentTools := make([]ish.AgentTool, 0, len(configuredSpecs))
+	state.configureHostSubagents(kind, client, agentReq["model"])
+	agentTools := make([]AgentTool, 0, len(configuredSpecs))
 	for _, sp := range configuredSpecs {
 		agentTools = append(agentTools, makeSDKTool(sp.def, state.onToolCall, sp.isHost))
 	}
@@ -1480,6 +1706,7 @@ func runCase() (map[string]any, error) {
 	var contextResultPublication any
 	var decisionResults any
 	var otelResolution any
+	var httpSocket map[string]any
 	var otelWrapperResolution any
 	var otelLifecycleSpans any
 	var otelNetworkExport any
@@ -1712,6 +1939,12 @@ func runCase() (map[string]any, error) {
 			"missing_reconcile_error_contains": recContains,
 		}
 
+	case kind == "http_server_socket":
+		httpSocket, err = httpSocketResults(client, asMap(testCase["socket"]))
+		if err != nil {
+			return nil, err
+		}
+
 	case kind == "otel_exporter_preset_resolution":
 		reqs := asSlice(testCase["otel_requests"])
 		resolutions := make([]any, 0, len(reqs))
@@ -1925,7 +2158,7 @@ func runCase() (map[string]any, error) {
 		if ra, exists := testCase["retry_attempts"]; exists && ra != nil {
 			req["retry_attempts"] = ra
 		}
-		decisions, _ := ish.NewDecisionsClient(client)
+		decisions := newDecisionsClient(client)
 		resp, decErr := decisions.Decide(req)
 		if decErr != nil {
 			failed = true
@@ -2018,6 +2251,7 @@ func runCase() (map[string]any, error) {
 		if runErr != nil {
 			failed = true
 			errorMessage = runErr.Error()
+			raisedRunErr = runErr
 		} else {
 			if kind == "agent_trace_context" {
 				tp := asString(asMap(testCase["trace_context"])["traceparent"])
@@ -2081,39 +2315,39 @@ func runCase() (map[string]any, error) {
 				traceContextResults = tr
 				if agentTraceStore != nil && agentTraceConnector != nil {
 					initialAt, updatedAt, staleAt := 1.0, 2.0, 3.0
-					if err := agentTraceStore.SaveSnapshot("connector-cas", map[string]any{"value": 1}, &initialAt); err != nil {
+					if err := agentTraceStore.SaveSnapshot(gen.PersistenceSnapshotSaveRequest{SnapshotId: ptr("connector-cas"), Payload: map[string]any{"value": 1}, UpdatedAt: &initialAt}); err != nil {
 						return nil, err
 					}
-					approvalClaimed, err := agentTraceStore.ClaimResume("connector-cas", 1, "connector-owner")
+					approvalClaimed, err := agentTraceStore.ClaimResume(gen.PersistenceSnapshotClaimResumeRequest{SnapshotId: "connector-cas", ExpectedRevision: 1, ClaimToken: "connector-owner"})
 					if err != nil {
 						return nil, err
 					}
-					first, err := agentTraceStore.SaveSnapshotClaimed("connector-cas", 1, "connector-owner", map[string]any{"value": 2}, &updatedAt)
+					first, err := agentTraceStore.SaveSnapshotClaimed(gen.PersistenceSnapshotSaveClaimedRequest{SnapshotId: "connector-cas", ExpectedRevision: 1, ClaimToken: "connector-owner", Payload: map[string]any{"value": 2}, UpdatedAt: &updatedAt})
 					if err != nil {
 						return nil, err
 					}
-					stale, err := agentTraceStore.SaveSnapshotClaimed("connector-cas", 1, "stale-owner", map[string]any{"value": 3}, &staleAt)
+					stale, err := agentTraceStore.SaveSnapshotClaimed(gen.PersistenceSnapshotSaveClaimedRequest{SnapshotId: "connector-cas", ExpectedRevision: 1, ClaimToken: "stale-owner", Payload: map[string]any{"value": 3}, UpdatedAt: &staleAt})
 					if err != nil {
 						return nil, err
 					}
-					approvalDuplicate, err := agentTraceStore.ClaimResume("connector-cas", 2, "approval-duplicate")
+					approvalDuplicate, err := agentTraceStore.ClaimResume(gen.PersistenceSnapshotClaimResumeRequest{SnapshotId: "connector-cas", ExpectedRevision: 2, ClaimToken: "approval-duplicate"})
 					if err != nil {
 						return nil, err
 					}
-					approvalFinished, err := agentTraceStore.FinishResume("connector-cas", "connector-owner", "completed")
+					approvalFinished, err := agentTraceStore.FinishResume(gen.PersistenceSnapshotFinishResumeRequest{SnapshotId: "connector-cas", ClaimToken: "connector-owner", Status: gen.PersistenceSnapshotFinishResumeRequestStatusCompleted})
 					if err != nil {
 						return nil, err
 					}
-					traces, err := agentTraceStore.ListTraces(nil)
+					traces, err := agentTraceStore.ListTraces(gen.PersistenceTraceListRequest{})
 					if err != nil {
 						return nil, err
 					}
-					storedSpans, err := agentTraceStore.ListSpans(traceID)
+					storedSpans, err := agentTraceStore.ListSpans(gen.PersistenceSpanListRequest{TraceId: traceID})
 					if err != nil {
 						return nil, err
 					}
 					sessionID := asString(asMap(testCase["agent_options"])["session_id"])
-					messages, err := agentTraceStore.GetSessionMessages(sessionID)
+					messages, err := agentTraceStore.GetSessionMessages(gen.PersistenceSessionGetMessagesRequest{SessionId: &sessionID})
 					if err != nil {
 						return nil, err
 					}
@@ -2135,7 +2369,7 @@ func runCase() (map[string]any, error) {
 					if err := agentTraceStore.Close(); err != nil {
 						return nil, err
 					}
-					_, postCloseErr := agentTraceStore.ListTraces(nil)
+					_, postCloseErr := agentTraceStore.ListTraces(gen.PersistenceTraceListRequest{})
 					storageConnectorResults.(map[string]any)["checkpoint_present"] = checkpointPresent
 					storageConnectorResults.(map[string]any)["checkpoint_digest_rejected"] = checkpointDigestRejected
 					storageConnectorResults.(map[string]any)["post_close_rejected"] = postCloseErr != nil
@@ -2203,9 +2437,20 @@ func runCase() (map[string]any, error) {
 		}
 	}
 
+	var hostSubagentResultsOut any
+	state.mu.Lock()
+	if state.hostSubagentResults != nil {
+		hostSubagentResultsOut = state.hostSubagentResults
+	}
+	state.mu.Unlock()
+
 	var toolMetadataResults any
 	if kind == "tool_metadata_batch" {
 		toolMetadataResults = map[string]any{"max_active_calls": toolMetaMax}
+	}
+	var toolErrorResultsOut any
+	if kind == "tool_errors" {
+		toolErrorResultsOut = toolErrorResults(raisedRunErr, state.toolError)
 	}
 
 	metricSrc := streamMetrics
@@ -2224,13 +2469,23 @@ func runCase() (map[string]any, error) {
 	if metricSrc != nil {
 		verification = metricSrc["verification"]
 	}
+	// The run result's trace id (Rust's default tr_ id when the case sets none).
+	traceID := metricSrc["trace_id"]
+	if result != nil && result["trace_id"] != nil {
+		traceID = result["trace_id"]
+	}
+	operationSequenceResults, err := runOperationSequence(client, testCase)
+	if err != nil {
+		return nil, err
+	}
 	abi, err := invoke(client, "abi.schema", map[string]any{})
 	if err != nil {
 		return nil, err
 	}
 
-	return map[string]any{
+	output := map[string]any{
 		"content":                             finalContent,
+		"trace_id":                            traceID,
 		"stream_summary":                      streamSummary,
 		"error":                               failed,
 		"error_message":                       errorMessage,
@@ -2242,6 +2497,7 @@ func runCase() (map[string]any, error) {
 		"storage_connector_results":           storageConnectorResults,
 		"checkpoint_results":                  checkpointResults,
 		"tool_metadata_results":               toolMetadataResults,
+		"tool_error_results":                  toolErrorResultsOut,
 		"prompt_tokens":                       metricOrZero("prompt_tokens"),
 		"completion_tokens":                   metricOrZero("completion_tokens"),
 		"total_tokens":                        metricOrZero("total_tokens"),
@@ -2268,6 +2524,7 @@ func runCase() (map[string]any, error) {
 		"prompt_results":                      sec.promptResults,
 		"data_plane_results":                  sec.dataPlaneResults,
 		"portable_helper_results":             sec.portableHelperResults,
+		"operation_sequence_results":          operationSequenceResults,
 		"abi_validation_probe_results":        sec.abiValidationProbeResults,
 		"security_results":                    sec.securityResults,
 		"plan_results":                        sec.planResults,
@@ -2279,11 +2536,20 @@ func runCase() (map[string]any, error) {
 		"persistence_results":                 sec.persistenceResults,
 		"persistence_limit_results":           sec.persistenceLimitResults,
 		"http_server_policy_results":          sec.httpServerPolicyResults,
+		"http_socket_results":                 httpSocket,
 		"host_model_results":                  sec.hostModelResults,
+		"host_subagent_results":               hostSubagentResultsOut,
 		"model_config_errors":                 modelConfigErrors,
 		"verification":                        verification,
 		"abi":                                 abi,
-	}, nil
+	}
+	for key, value := range uErrorResults(client, kind) {
+		output[key] = value
+	}
+	for key, value := range leftoverResults(client, kind) {
+		output[key] = value
+	}
+	return output, nil
 }
 
 func main() {

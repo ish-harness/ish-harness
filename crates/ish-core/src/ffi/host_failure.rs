@@ -1,0 +1,616 @@
+//! Identity of a failed host callback.
+//!
+//! Every host callback failure Rust receives gets a process-unique callback id: the request id of a
+//! completion-mode callback (`ish_ffi_callback_fail(id, ...)`), or the id a classic callback took
+//! from `ish_ffi_callback_failure_id()` on its own thread just before returning its failure status.
+//! Rust notes each failure (id, callback kind and callback name). When a native call fails because a
+//! host callback failed, its error envelope names that failure: `details.callback_id`,
+//! `details.callback_kind` and `details.callback_name`, and the code `host_callback_failed` when no
+//! more specific code applies. A host keeps its own error object per callback id and attaches
+//! exactly the one the envelope names; it never matches message text.
+//!
+//! # How the id reaches the envelope
+//!
+//! The id travels with the failure itself, never by comparing message text. Rust's errors are
+//! mostly `String`s that cross several crates (the agent engine, workflows, storage), so the error a
+//! failed callback produces carries the id in-band: [`ish_data_plane::callback_failure::tag`]
+//! appends a marker to the message. The marker goes wherever Rust propagates or wraps that error
+//! (`Step 'a' failed: <text>`, a saga's compensation summary, a typed run error's JSON), and
+//! [`super::error_envelope`] decodes it: the first marker in the error names the failure, and every
+//! marker is removed from the envelope's text ([`split_envelope_error`]).
+//!
+//! A failure Rust recovers from is never named, because its marker never reaches the envelope:
+//!
+//! * A failure is tagged only where it can end the call. A host tool's failure is tagged only when
+//!   Rust classifies it fatal (it ends the run); one the model sees is not. A transactional side
+//!   effect tags the call's error itself once its persisted intent recorded the untagged text.
+//! * Where Rust keeps or shows a failure's text it strips the marker
+//!   ([`ish_data_plane::callback_failure::strip`]): a recoverable tool failure shown to the model
+//!   (`ToolCallError::from_legacy` / `strip_recoverable`), a lifecycle context's error, a persisted
+//!   workflow step, a recorded async job result, and the handler failures a server, MCP or ACP
+//!   endpoint answers as a response.
+//! * A failed step Rust retries is replaced by the next attempt's result, so only the attempt that
+//!   ended the workflow can name its callback; an error whose text merely equals a recovered
+//!   failure's text carries no marker.
+//!
+//! A failed policy callback fails closed: Rust denies the access, and the denial carries the failed
+//! callback's id ([`ish_data_plane::callback_failure::carry`]), so the access-denied error names
+//! that policy callback.
+
+use parking_lot::Mutex;
+use serde_json::{json, Map, Value};
+use std::cell::Cell;
+use std::collections::VecDeque;
+
+pub(crate) use ish_data_plane::callback_failure::tag_optional as tag;
+use ish_data_plane::host_error::HostError;
+
+/// The error code of a native call that failed because a host callback failed (when no more specific
+/// code applies).
+pub(crate) const HOST_CALLBACK_FAILED: &str = "host_callback_failed";
+
+/// Noted failures kept for naming; older ones are dropped first.
+const CAPACITY: usize = 4096;
+
+/// What a host failure that ends the call makes of its envelope: the code the host reported (or
+/// Rust classified), optionally the whole error text, and details merged into the envelope's.
+#[derive(Clone, Debug)]
+pub(crate) struct Outcome {
+    pub(crate) code: String,
+    pub(crate) error: Option<String>,
+    pub(crate) details: Map<String, Value>,
+}
+
+struct Noted {
+    id: u64,
+    kind: &'static str,
+    name: Option<String>,
+    /// The host named this failure (its id is the host's callback id); otherwise Rust allocated the
+    /// id only to carry the outcome, and the envelope names no callback.
+    named: bool,
+    outcome: Option<Outcome>,
+    /// The error class the host reported (`ValueError`, `TypeError`, ...), when it was not plain text.
+    type_name: Option<String>,
+}
+
+static NOTED: Mutex<VecDeque<Noted>> = Mutex::new(VecDeque::new());
+
+std::thread_local! {
+    /// The callback id of the failure the callback running on this thread is about to report.
+    static PENDING: Cell<Option<u64>> = const { Cell::new(None) };
+}
+
+/// A fresh callback id for a classic callback that is about to fail; it names the failure this thread
+/// reports next (`ish_ffi_callback_failure_id`).
+pub(crate) fn new_failure_id() -> u64 {
+    let id = super::completion::allocate_id();
+    PENDING.with(|pending| pending.set(Some(id)));
+    id
+}
+
+/// The completion request `id` failed in the host: the callback this thread reports next is that one.
+pub(crate) fn mark_pending(id: u64) {
+    PENDING.with(|pending| pending.set(Some(id)));
+}
+
+/// Take the callback id of the failure this thread is reporting, if the host named one.
+pub(crate) fn take_pending() -> Option<u64> {
+    PENDING.with(Cell::take)
+}
+
+fn push(noted: Noted) {
+    let mut list = NOTED.lock();
+    if list.len() >= CAPACITY {
+        list.pop_front();
+    }
+    list.push_back(noted);
+}
+
+/// Note a host callback failure: callback `id` of `kind` (`name`, when the callback has one) failed.
+pub(crate) fn note(id: u64, kind: &'static str, name: Option<&str>) {
+    push(Noted {
+        id,
+        kind,
+        name: name.map(str::to_owned),
+        named: true,
+        outcome: None,
+        type_name: None,
+    });
+}
+
+/// Attach `outcome` to failure `failure` (noted already when the host named it); a failure the host
+/// did not name gets a Rust id that carries the outcome only. Returns the id to tag the error with.
+pub(crate) fn note_outcome(
+    failure: Option<u64>,
+    kind: &'static str,
+    name: Option<&str>,
+    outcome: Outcome,
+) -> u64 {
+    if let Some(id) = failure {
+        let mut list = NOTED.lock();
+        if let Some(entry) = list.iter_mut().rev().find(|noted| noted.id == id) {
+            entry.outcome = Some(outcome);
+            return id;
+        }
+        drop(list);
+        push(Noted {
+            id,
+            kind,
+            name: name.map(str::to_owned),
+            named: true,
+            outcome: Some(outcome),
+            type_name: None,
+        });
+        return id;
+    }
+    let id = super::completion::allocate_id();
+    push(Noted {
+        id,
+        kind,
+        name: name.map(str::to_owned),
+        named: false,
+        outcome: Some(outcome),
+        type_name: None,
+    });
+    id
+}
+
+/// Note `failure` (taken on the callback's thread with [`take_pending`]) and return it.
+pub(crate) fn noted(failure: Option<u64>, kind: &'static str, name: Option<&str>) -> Option<u64> {
+    if let Some(id) = failure {
+        note(id, kind, name);
+    }
+    failure
+}
+
+/// Note the failure this thread is reporting (when its host named the callback) and return its id;
+/// the caller tags the error with it ([`tag`]) only where the failure can end the call.
+pub(crate) fn take_noted(kind: &'static str, name: Option<&str>) -> Option<u64> {
+    noted(take_pending(), kind, name)
+}
+
+/// The error of a failed host callback from its report `raw` (see
+/// [`ish_data_plane::host_error`]): the host's message, tagged with the callback id; a code the host
+/// reported is kept for the envelope.
+fn reported(id: Option<u64>, kind: &'static str, name: Option<&str>, raw: String) -> String {
+    let (id, message) = parse_reported(id, kind, name, &raw);
+    tag(id, message)
+}
+
+/// The host's message in report `raw` of failure `id` (noted already, when the host named it), and
+/// the id that names the failure: a code the host reported is kept for the envelope (a failure the
+/// host did not name gets a Rust id for it). The caller tags the error where it can end the call.
+pub(crate) fn parse_reported(
+    id: Option<u64>,
+    kind: &'static str,
+    name: Option<&str>,
+    raw: &str,
+) -> (Option<u64>, String) {
+    let parsed = HostError::parse(raw);
+    let id = match parsed.code {
+        Some(code) => Some(note_outcome(
+            id,
+            kind,
+            name,
+            Outcome {
+                code,
+                error: None,
+                details: parsed.details.unwrap_or_default(),
+            },
+        )),
+        None => id,
+    };
+    // A typed host error keeps its class, so an endpoint that answers the failure (an ACP turn)
+    // reports the host's type; an unnamed failure gets a Rust id that carries only the type.
+    let id = if parsed.type_name == "Error" {
+        id
+    } else {
+        let id = id.unwrap_or_else(|| {
+            let id = super::completion::allocate_id();
+            push(Noted {
+                id,
+                kind,
+                name: name.map(str::to_owned),
+                named: false,
+                outcome: None,
+                type_name: None,
+            });
+            id
+        });
+        if let Some(entry) = NOTED.lock().iter_mut().rev().find(|noted| noted.id == id) {
+            entry.type_name = Some(parsed.type_name);
+        }
+        Some(id)
+    };
+    (id, parsed.message)
+}
+
+/// The failure report of the host failure the error `text` carries: the host's error class, its
+/// message (`text` without markers) and its code, as a host reports it to `ish_ffi_callback_fail`.
+pub(crate) fn report_of(text: &str) -> String {
+    let noted = ish_data_plane::callback_failure::first_id(text).and_then(|id| {
+        NOTED
+            .lock()
+            .iter()
+            .rev()
+            .find(|noted| noted.id == id)
+            .map(|noted| {
+                (
+                    noted.type_name.clone(),
+                    noted.outcome.as_ref().map(|o| o.code.clone()),
+                )
+            })
+    });
+    let (type_name, code) = noted.unwrap_or_default();
+    json!({
+        "type": type_name.unwrap_or_else(|| "Error".into()),
+        "message": ish_data_plane::callback_failure::strip(text),
+        "code": code,
+    })
+    .to_string()
+}
+
+/// Note the failure this thread is reporting and return its report `raw` as the error: the host's
+/// message, tagged with the callback id when the host named the callback or reported a code (see
+/// the module docs).
+pub(crate) fn record(kind: &'static str, name: Option<&str>, raw: String) -> String {
+    reported(take_noted(kind, name), kind, name, raw)
+}
+
+/// Note failure `id` (taken on the callback's thread with [`take_pending`]) and return its report
+/// `raw` as the error, as [`record`].
+pub(crate) fn record_taken(
+    id: Option<u64>,
+    kind: &'static str,
+    name: Option<&str>,
+    raw: String,
+) -> String {
+    reported(noted(id, kind, name), kind, name, raw)
+}
+
+/// The error of a host failure Rust classified fatal with `code`: `error` tagged with an id that
+/// carries the code, the whole error text and `details` to the envelope.
+pub(crate) fn fatal(
+    failure: Option<u64>,
+    kind: &'static str,
+    name: Option<&str>,
+    code: String,
+    error: String,
+    details: Map<String, Value>,
+) -> String {
+    let id = note_outcome(
+        failure,
+        kind,
+        name,
+        Outcome {
+            code,
+            error: Some(error.clone()),
+            details,
+        },
+    );
+    tag(Some(id), error)
+}
+
+/// The outcome (reported code and details) of the failure the error `text` carries, if any.
+pub(crate) fn outcome_of(text: &str) -> Option<Outcome> {
+    let id = ish_data_plane::callback_failure::first_id(text)?;
+    NOTED
+        .lock()
+        .iter()
+        .rev()
+        .find(|noted| noted.id == id)
+        .and_then(|noted| noted.outcome.clone())
+}
+
+/// A native call's error text without callback failure markers, and the failure it names.
+pub(crate) fn split_envelope_error(error: String) -> (String, Option<u64>) {
+    ish_data_plane::callback_failure::split(error)
+}
+
+/// Name failed host callback `failure` (the one the call's error carried) in its error envelope,
+/// and apply the code, text and details the failure reported.
+pub(crate) fn annotate(envelope: &mut Value, failure: Option<u64>) {
+    let Some(failure) = failure else {
+        return;
+    };
+    let found = NOTED
+        .lock()
+        .iter()
+        .rev()
+        .find(|noted| noted.id == failure)
+        .map(|noted| {
+            (
+                noted.id,
+                noted.kind,
+                noted.name.clone(),
+                noted.named,
+                noted.outcome.clone(),
+            )
+        });
+    let Some((id, kind, name, named, outcome)) = found else {
+        return;
+    };
+    if let Some(outcome) = outcome {
+        envelope["code"] = json!(outcome.code);
+        if let Some(error) = outcome.error {
+            envelope["error"] = json!(error);
+            envelope["details"] = Value::Object(outcome.details);
+        } else {
+            if !envelope["details"].is_object() {
+                envelope["details"] = json!({});
+            }
+            let details = envelope["details"]
+                .as_object_mut()
+                .expect("details is an object");
+            details.extend(outcome.details);
+        }
+    }
+    if !named {
+        return;
+    }
+    if envelope.get("code").is_none_or(Value::is_null) {
+        envelope["code"] = json!(HOST_CALLBACK_FAILED);
+    }
+    if !envelope["details"].is_object() {
+        let error = envelope["error"].clone();
+        envelope["details"] = json!({"message": error});
+    }
+    let details = envelope["details"]
+        .as_object_mut()
+        .expect("details is an object");
+    details.insert("callback_id".into(), json!(id));
+    details.insert("callback_kind".into(), json!(kind));
+    details.insert("callback_name".into(), json!(name));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ish_data_plane::callback_failure::tag as tagged;
+
+    fn envelope(error: String) -> Value {
+        super::super::error_envelope(error)
+    }
+
+    #[test]
+    fn an_envelope_names_the_failure_its_error_carries() {
+        note(9_000_001, "step", Some("a"));
+        note(9_000_002, "step", Some("b"));
+        // The error wraps the first failure; the second one's text is not what decides.
+        let error = format!("Step 'a' failed: {}", tagged(9_000_001, "first failure"));
+        let built = envelope(error);
+        assert_eq!(built["code"], HOST_CALLBACK_FAILED);
+        assert_eq!(built["error"], "Step 'a' failed: first failure");
+        assert_eq!(
+            built["details"],
+            json!({"message": "Step 'a' failed: first failure", "callback_id": 9_000_001,
+                   "callback_kind": "step", "callback_name": "a"})
+        );
+        // A more specific code is kept; the details gain the callback.
+        let coded = envelope(super::super::coded_error(
+            "lifecycle_hook_failed",
+            tagged(9_000_002, "second failure"),
+        ));
+        assert_eq!(coded["code"], "lifecycle_hook_failed");
+        assert_eq!(coded["error"], "second failure");
+        assert_eq!(coded["details"]["callback_id"], 9_000_002);
+        assert_eq!(coded["details"]["message"], "second failure");
+    }
+
+    #[test]
+    fn the_failure_is_named_even_when_the_error_text_does_not_contain_its_text() {
+        note(9_050_001, "model", None);
+        let built = envelope(tagged(9_050_001, "the run could not continue"));
+        assert_eq!(built["details"]["callback_id"], 9_050_001);
+        assert_eq!(built["details"]["callback_kind"], "model");
+        assert_eq!(built["error"], "the run could not continue");
+    }
+
+    #[test]
+    fn an_error_without_a_marker_names_no_callback_even_with_a_failed_callbacks_text() {
+        note(9_100_001, "tool", Some("t"));
+        // A recovered failure with this very text: the error carries no marker, so nothing is named.
+        let built = envelope("Tool failed: stale failure".to_string());
+        assert!(built.get("code").is_none(), "{built}");
+        assert!(built.get("details").is_none(), "{built}");
+        // A marker naming a failure Rust never noted names nothing, and is still removed.
+        let built = envelope(tagged(9_100_999, "unknown"));
+        assert_eq!(built, json!({"ok": false, "error": "unknown"}));
+    }
+
+    #[test]
+    fn record_tags_only_a_failure_the_host_named() {
+        assert_eq!(
+            record("model", None, "anonymous failure".into()),
+            "anonymous failure"
+        );
+        let id = new_failure_id();
+        let identified = record("model", None, "identified failure".into());
+        assert_eq!(take_pending(), None);
+        assert_eq!(
+            ish_data_plane::callback_failure::first_id(&identified),
+            Some(id)
+        );
+        let built = envelope(identified);
+        assert_eq!(built["details"]["callback_id"], json!(id));
+        assert_eq!(built["error"], "identified failure");
+    }
+}
+
+/// The error-code catalogue (`schemas/error-codes.json`) lists every code Rust emits.
+#[cfg(test)]
+mod catalogue_tests {
+    use serde_json::Value;
+
+    const CATALOGUE: &str = include_str!("../../schemas/error-codes.json");
+    /// Sources whose code literals reach an error envelope.
+    const SOURCES: &[&str] = &[
+        include_str!("../ffi.rs"),
+        include_str!("c_api.rs"),
+        include_str!("control_plane.rs"),
+        include_str!("host_failure.rs"),
+        include_str!("../../../ish-engine/src/errors.rs"),
+        include_str!("../../../ish-engine/src/subagents.rs"),
+    ];
+
+    fn catalogue() -> Value {
+        serde_json::from_str(CATALOGUE).expect("error-codes.json is JSON")
+    }
+
+    /// Code literals in the patterns that set an envelope's `code`.
+    fn emitted() -> std::collections::BTreeSet<String> {
+        let mut codes = std::collections::BTreeSet::new();
+        for source in SOURCES {
+            // `coded_error(\n    "code"` reads as `coded_error("code"`.
+            let mut source_text = String::with_capacity(source.len());
+            let mut after_paren = false;
+            for c in source.chars() {
+                if after_paren && c.is_whitespace() {
+                    continue;
+                }
+                after_paren = c == '(';
+                source_text.push(c);
+            }
+            let source = source_text.as_str();
+            for (pattern, quote_after) in [
+                ("coded_error(\"", true),
+                ("coded_error_with_details(\"", true),
+                ("        Some(\"", true),
+                ("            Some(\"", true),
+                ("                Some(\"", true),
+                ("pub const SUBAGENT_", false),
+                ("pub(crate) const HOST_CALLBACK_FAILED: &str = \"", true),
+                ("code: \"", true),
+                ("\"code\": \"", true),
+                ("\"code\":\"", true),
+            ] {
+                for (index, _) in source.match_indices(pattern) {
+                    let rest = &source[index + pattern.len()..];
+                    let rest = if quote_after {
+                        rest
+                    } else {
+                        match rest.split_once("&str = \"") {
+                            Some((_, after)) => after,
+                            None => continue,
+                        }
+                    };
+                    let code: String = rest
+                        .chars()
+                        .take_while(|c| c.is_ascii_lowercase() || *c == '_')
+                        .collect();
+                    if rest[code.len()..].starts_with('"') && code.contains('_') {
+                        codes.insert(code);
+                    }
+                }
+            }
+        }
+        codes
+    }
+
+    #[test]
+    fn every_emitted_code_is_catalogued() {
+        let catalogue = catalogue();
+        let codes = catalogue["codes"].as_object().unwrap();
+        // Literals in those patterns that are not envelope codes.
+        const NOT_CODES: &[&str] = &[
+            "source_register_resolution",
+            "host_handle_access",
+            "tool_dispatch",
+            "model_usage",
+            "policy_error",
+            "ambiguous_local",
+            "ambiguous_inherited",
+            "cartesian_product",
+            "fan_out_limit_exceeded",
+            "invalid_arguments",
+            "invalid_unfold_strategy",
+            "empty_unfold_array",
+            "unknown_tool",
+            "unpriced_cached_tokens",
+            "invalid_estimated_cost",
+            "missing_cost_provenance",
+            "invalid_cost_provenance",
+            "non_finite_aggregate_cost",
+            "invalid_options",
+            "missing_logger",
+            "max_turns",
+            "pending_approval",
+            "put_if",
+        ];
+        let missing: Vec<String> = emitted()
+            .into_iter()
+            .filter(|code| !codes.contains_key(code) && !NOT_CODES.contains(&code.as_str()))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "codes emitted by Rust but missing from schemas/error-codes.json: {missing:?}"
+        );
+    }
+
+    #[test]
+    fn every_entry_names_a_type_a_description_and_typed_details() {
+        let catalogue = catalogue();
+        assert_eq!(catalogue["error_codes_spec_version"], 1);
+        let kinds = [
+            "string", "integer", "number", "boolean", "object", "array", "null",
+        ];
+        let typed = |schema: &Value| match &schema["type"] {
+            Value::String(kind) => kinds.contains(&kind.as_str()),
+            Value::Array(list) => list
+                .iter()
+                .all(|kind| kind.as_str().is_some_and(|kind| kinds.contains(&kind))),
+            _ => false,
+        };
+        for (name, field) in catalogue["callback_details"].as_object().unwrap() {
+            assert!(typed(field), "callback_details.{name}");
+        }
+        for (code, entry) in catalogue["codes"].as_object().unwrap() {
+            let ty = entry["type"].as_str().unwrap_or_default();
+            assert!(
+                ty.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+                    && ty.chars().all(|c| c.is_ascii_alphanumeric()),
+                "{code}: type must be a PascalCase identifier"
+            );
+            assert!(
+                entry["description"]
+                    .as_str()
+                    .is_some_and(|text| !text.is_empty()),
+                "{code}: description"
+            );
+            for (name, field) in entry["details"].as_object().unwrap() {
+                assert!(typed(field), "{code}.details.{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn python_builtins_agree_per_type() {
+        // One Python class per type: every code of a type names the same builtin (or none).
+        let catalogue = catalogue();
+        let allowed = [
+            "ValueError",
+            "TypeError",
+            "KeyError",
+            "FileNotFoundError",
+            "PermissionError",
+            "NotImplementedError",
+        ];
+        let mut by_type = std::collections::HashMap::new();
+        for (code, entry) in catalogue["codes"].as_object().unwrap() {
+            for gone in ["python_class", "python_args", "python_attributes"] {
+                assert!(entry.get(gone).is_none(), "{code}.{gone}");
+            }
+            let builtin = entry["python_builtin"].as_str();
+            if let Some(builtin) = builtin {
+                assert!(allowed.contains(&builtin), "{code}: {builtin}");
+            }
+            let ty = entry["type"].as_str().unwrap().to_string();
+            let previous = by_type.entry(ty.clone()).or_insert(builtin);
+            assert_eq!(*previous, builtin, "{code}: type {ty}");
+        }
+        assert_eq!(
+            catalogue["codes"]["invalid_argument"]["python_builtin"],
+            "ValueError"
+        );
+    }
+}

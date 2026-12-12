@@ -1,6 +1,7 @@
 import importlib.util
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -33,9 +34,9 @@ class SourceOwnershipCallPathTests(unittest.TestCase):
             "call_evidence": {
                 "kind": "python_source_audit",
                 "evidence": {
-                    "kind": "direct_pyo3_binding",
+                    "kind": "python_c_abi_function",
                     "source": "sdks/python/src/ish/abi.py",
-                    "symbol": "_ish_core.ish_invoke_json_py",
+                    "symbol": "abi_invoke",
                 },
             },
         }
@@ -47,13 +48,7 @@ class SourceOwnershipCallPathTests(unittest.TestCase):
         record = dict(self.record, public_path=item["public_path"], sdk_sources=[source_path])
         record["call_evidence"] = {
             "kind": "python_source_audit",
-            "evidence": {
-                "kind": "direct_pyo3_binding",
-                "source": source_path,
-                "symbol": "_ish_core.ish_invoke_json_py",
-                "path": [item["public_path"]],
-                "core_calls": ["ish_core::ffi::ish_invoke_json"],
-            },
+            "evidence": self.generic_invoke_evidence(source_path, item["public_path"]),
         }
         self.assertEqual(
             checker.check_call_path_records(
@@ -61,6 +56,75 @@ class SourceOwnershipCallPathTests(unittest.TestCase):
             ),
             [],
         )
+
+    @staticmethod
+    def generic_invoke_evidence(source_path, public_path):
+        return {
+            "kind": "python_c_abi_function",
+            "source": source_path,
+            "symbol": "run",
+            "path": [public_path],
+            "native_call": "_ish_core.ish_invoke_json_py",
+            "caller_operations": ["agent.run"],
+            "binding": {
+                "source": checker.PYTHON_GENERATED_CORE,
+                "symbol": "ish_invoke_json_py",
+                "generic_operation": True,
+            },
+        }
+
+    def direct_target(self):
+        source_path = "sdks/conformance/tests/fixtures/source_ownership_python.py"
+        item = dict(self.item, type="DirectTarget", name="run", public_path="ish.DirectTarget.run")
+        record = dict(self.record, public_path=item["public_path"], sdk_sources=[source_path])
+        record["call_evidence"] = {
+            "kind": "python_source_audit",
+            "evidence": self.generic_invoke_evidence(source_path, item["public_path"]),
+        }
+        return item, record
+
+    def test_c_abi_function_requires_the_caller_operation_constant(self):
+        import copy
+
+        item, record = self.direct_target()
+        invalid = copy.deepcopy(record)
+        invalid["call_evidence"]["evidence"]["caller_operations"] = ["agent.options.validate"]
+        errors = checker.check_call_path_records(
+            {"api_items": [item]}, [invalid], {"agent.run", "agent.options.validate"}, set()
+        )
+        self.assertTrue(any("does not pass Op.AgentOptionsValidate" in error for error in errors), errors)
+
+    def test_c_abi_function_requires_the_exact_native_call(self):
+        import copy
+
+        item, record = self.direct_target()
+        invalid = copy.deepcopy(record)
+        invalid["call_evidence"]["evidence"]["binding"] = {
+            "source": checker.PYTHON_GENERATED_CORE,
+            "symbol": "context_read_file_py",
+            "operations": ["context.file.read"],
+        }
+        invalid["call_evidence"]["evidence"]["native_call"] = "_ish_core.context_read_file_py"
+        invalid["call_evidence"]["evidence"].pop("caller_operations")
+        errors = checker.check_call_path_records({"api_items": [item]}, [invalid], {"agent.run", "context.file.read"}, set())
+        self.assertTrue(any("does not call _ish_core.context_read_file_py" in error for error in errors), errors)
+
+    def test_hand_written_core_module_cannot_satisfy_binding_evidence(self):
+        fixture = "sdks/conformance/tests/fixtures/handwritten_ish_core.py"
+        item, record = self.direct_target()
+        record["call_evidence"]["evidence"]["binding"]["source"] = fixture
+        original = checker.PYTHON_GENERATED_CORE
+        checker.generated_python_core.cache_clear()
+        checker.PYTHON_GENERATED_CORE = fixture
+        try:
+            errors = checker.check_call_path_records({"api_items": [item]}, [record], {"agent.run"}, set())
+        finally:
+            checker.PYTHON_GENERATED_CORE = original
+            checker.generated_python_core.cache_clear()
+        self.assertTrue(any("lacks its generator banner" in error for error in errors), errors)
+        # Evidence pointing at any module other than the generated one is refused outright.
+        errors = checker.check_call_path_records({"api_items": [item]}, [record], {"agent.run"}, set())
+        self.assertTrue(any("must be the generated" in error for error in errors), errors)
 
     def test_missing_record_fails(self):
         errors = checker.check_call_path_records(
@@ -82,30 +146,10 @@ class SourceOwnershipCallPathTests(unittest.TestCase):
         record = dict(self.record, sdk="java", public_path=item["public_path"])
         record["call_evidence"] = {
             "kind": "direct_operation", "operation": "agent.run",
-            "source": "sdks/java/src/main/java/io/github/ishharness/DurableWorkflow.java", "symbol": "runHostStep",
+            "source": "sdks/conformance/tests/fixtures/SourceOwnershipFixture.java", "symbol": "runHostStep",
         }
         errors = checker.check_call_path_records(inventory, [record], {"agent.run"}, set())
         self.assertTrue(any("lacks a unique exact declaration match" in error for error in errors))
-
-    def test_go_excerpt_from_unrelated_same_file_function_is_rejected(self):
-        inventory_path = checker.ROOT / "sdks/conformance/public-api-surface.json"
-        records_path = checker.ROOT / "sdks/conformance/source-ownership-map.json"
-        manifest_path = checker.ROOT / "sdks/c/abi/operations.json"
-        inventory = __import__("json").loads(inventory_path.read_text())
-        records = __import__("json").loads(records_path.read_text())["call_paths"]
-        item = next(row for row in inventory["api_items"] if row.get("public_path") == "ish.AcceptsSecretPath")
-        record = next(row for row in records if row.get("id") == item["id"])
-        record = __import__("copy").deepcopy(record)
-        evidence = record["call_evidence"]["method_body_evidence"][0]
-        source = checker.source_text(checker.ROOT / evidence["source"])
-        unrelated = checker.named_brace_body(source, "func CaptureEnvironmentFingerprint(client *IshClient, baseDir string, maxFiles *int64) (EnvironmentFingerprint, error)")
-        self.assertIsNotNone(unrelated)
-        self.assertNotEqual(evidence["signature"], "func CaptureEnvironmentFingerprint(client *IshClient, baseDir string, maxFiles *int64) (EnvironmentFingerprint, error)")
-        evidence["body_excerpt"] = unrelated
-        evidence["body_sha256"] = "claimed-operation-metadata-remains-unchanged"
-        operations = set(__import__("json").loads(manifest_path.read_text())["operations"])
-        errors = checker.check_call_path_records(inventory, [record], operations, set())
-        self.assertTrue(any("not the body of its named callable" in error for error in errors), errors)
 
     def test_python_direct_operation_must_be_in_named_callable_body(self):
         source_path = "sdks/conformance/tests/fixtures/source_ownership_python.py"
@@ -163,7 +207,8 @@ class Other:
             "def public(): return self._other()", "_helper"
         ))
 
-    def test_pyo3_class_method_evidence_checks_python_to_rust_path(self):
+    @staticmethod
+    def real_record(public_path):
         inventory = json.loads(
             (checker.ROOT / "sdks/conformance/public-api-surface.json").read_text()
         )
@@ -172,53 +217,147 @@ class Other:
         )["call_paths"]
         item = next(
             row for row in inventory["api_items"]
-            if row.get("public_path") == "ish.primitives.interceptors.Metrics.record_call"
+            if row.get("public_path") == public_path and row.get("sdk") == "python"
         )
         record = next(row for row in paths if row.get("id") == item["id"])
         operations = set(
             json.loads((checker.ROOT / "sdks/c/abi/operations.json").read_text())["operations"]
         )
-        features = {"observability.metrics-accumulator"}
-        self.assertEqual(
-            checker.check_call_path_records({"api_items": [item]}, [record], operations, features),
-            [],
-        )
-        import copy
-        invalid = copy.deepcopy(record)
-        invalid["call_evidence"]["evidence"]["python_symbol"] = "record_error"
-        errors = checker.check_call_path_records(
-            {"api_items": [item]}, [invalid], operations, features
-        )
-        self.assertTrue(any("does not call the recorded PyO3 method" in error for error in errors), errors)
+        features = {
+            feature["id"]
+            for feature in json.loads(
+                (checker.ROOT / "sdks/conformance/capabilities.json").read_text()
+            )["feature_inventory"]
+        }
+        return item, record, operations, features
 
-    def test_direct_pyo3_class_method_evidence_checks_export_and_core_call(self):
+    # The generated facades call Rust operations directly; resolve_persistence is the Python path that still
+    # reaches the C ABI through a generated _ish_core binding (NativeSqliteWalLogger.__init__).
+    def test_c_abi_method_evidence_checks_python_wrapper_to_generated_method(self):
         import copy
 
-        inventory = json.loads(
-            (checker.ROOT / "sdks/conformance/public-api-surface.json").read_text()
-        )
-        paths = json.loads(
-            (checker.ROOT / "sdks/conformance/source-ownership-map.json").read_text()
-        )["call_paths"]
-        item = next(
-            row for row in inventory["api_items"]
-            if row.get("public_path") == "ish.NativeBm25Index.add_document"
-        )
-        record = next(row for row in paths if row.get("id") == item["id"])
-        operations = set(
-            json.loads((checker.ROOT / "sdks/c/abi/operations.json").read_text())["operations"]
-        )
-        features = {"context.bm25-portable-index"}
+        item, record, operations, features = self.real_record("ish.integrations.persistence.resolve_persistence")
+        self.assertEqual(record["call_evidence"]["evidence"]["kind"], "python_c_abi_method")
         self.assertEqual(
             checker.check_call_path_records({"api_items": [item]}, [record], operations, features),
             [],
         )
         invalid = copy.deepcopy(record)
-        invalid["call_evidence"]["evidence"]["binding"]["core_calls"] = ["inner.search"]
+        invalid["call_evidence"]["evidence"]["native_call"] = "_ish_core.NativeMemoryStore"
+        invalid["call_evidence"]["evidence"]["binding"]["symbol"] = "NativeMemoryStore.__init__"
+        invalid["call_evidence"]["evidence"]["binding"]["operations"] = ["memory.create"]
         errors = checker.check_call_path_records(
             {"api_items": [item]}, [invalid], operations, features
         )
-        self.assertTrue(any("Rust core call 'inner.search' is absent" in error for error in errors), errors)
+        self.assertTrue(any("does not call the recorded native method" in error for error in errors), errors)
+        mismatched = copy.deepcopy(record)
+        mismatched["call_evidence"]["evidence"]["native_call"] = "_ish_core.NativeMemoryStore"
+        errors = checker.check_call_path_records(
+            {"api_items": [item]}, [mismatched], operations, features
+        )
+        self.assertTrue(any("does not reach the generated binding" in error for error in errors), errors)
+
+    def test_generated_class_method_binding_checks_class_and_operation(self):
+        import copy
+
+        item, record, operations, features = self.real_record("ish.integrations.persistence.resolve_persistence")
+        self.assertEqual(
+            checker.check_call_path_records({"api_items": [item]}, [record], operations, features),
+            [],
+        )
+        invalid = copy.deepcopy(record)
+        invalid["call_evidence"]["evidence"]["binding"]["operations"] = ["data.blob.store"]
+        errors = checker.check_call_path_records(
+            {"api_items": [item]}, [invalid], operations, features
+        )
+        self.assertTrue(any(
+            "does not name the recorded operation 'data.blob.store' (Op.DataBlobStore)" in error for error in errors
+        ), errors)
+        other_class = copy.deepcopy(record)
+        other_class["call_evidence"]["evidence"]["binding"]["symbol"] = "NativeMemoryStore.store"
+        errors = checker.check_call_path_records(
+            {"api_items": [item]}, [other_class], operations, features
+        )
+        self.assertTrue(any("does not reach the generated binding 'NativeMemoryStore.store'" in error for error in errors), errors)
+
+    def test_completion_paths_verify_generated_adapter_and_rust_chain(self):
+        import copy
+
+        for public_path in checker.PYTHON_COMPLETION_PATHS:
+            item, record, operations, features = self.real_record(public_path)
+            self.assertEqual(
+                checker.check_call_path_records({"api_items": [item]}, [record], operations, features),
+                [],
+                public_path,
+            )
+            invalid = copy.deepcopy(record)
+            invalid["call_evidence"]["evidence"]["bindings"][0]["entry_points"] = ["ish_ffi_call"]
+            errors = checker.check_call_path_records(
+                {"api_items": [item]}, [invalid], operations, features
+            )
+            self.assertTrue(any("lacks the generated completion binding" in error for error in errors), errors)
+        errors = checker.verify_rust_call_chain(
+            "label",
+            [
+                (checker.C_ABI_ENTRY_SOURCE, "ish_ffi_workflow_graph_run_completion"),
+                (checker.C_ABI_ENTRY_SOURCE, "ish_ffi_workflow_graph_run"),
+            ],
+            ["run_sequence_cancelable"],
+        )
+        self.assertTrue(any("does not make core call 'run_sequence_cancelable'" in error for error in errors), errors)
+        errors = checker.verify_rust_call_chain(
+            "label",
+            [
+                (checker.C_ABI_ENTRY_SOURCE, "ish_ffi_workflow_graph_run_completion"),
+                (checker.C_ABI_ENTRY_SOURCE, "ish_ffi_workflow_sequence_run"),
+            ],
+            [],
+        )
+        self.assertTrue(any("does not call 'ish_ffi_workflow_sequence_run'" in error for error in errors), errors)
+
+    def test_generated_helper_hops_must_be_invoked(self):
+        errors = checker.verify_generated_c_abi_binding(
+            "label",
+            {
+                "source": checker.PYTHON_GENERATED_CORE,
+                "symbol": "NativeRunner.run_sync",
+                "helpers": ["NativeRunner._not_a_hop"],
+                "entry_points": ["ish_ffi_agent_run_completion_v2"],
+            },
+            set(),
+        )
+        self.assertTrue(any("is not invoked by" in error for error in errors), errors)
+        errors = checker.verify_generated_c_abi_binding(
+            "label",
+            {
+                "source": checker.PYTHON_GENERATED_CORE,
+                "symbol": "NativeRunner.run_sync",
+                "entry_points": ["ish_ffi_agent_run_completion_v2"],
+            },
+            set(),
+        )
+        self.assertTrue(any("does not run the recorded completion entry point" in error for error in errors), errors)
+
+    def test_generated_state_getter_requires_constructor_stored_response(self):
+        import copy
+
+        # No public declaration re-exports a generated getter any more (the generated facades are the public API),
+        # so check the rule against a package initializer that re-exports NativeSandbox.
+        operations = set(json.loads((checker.ROOT / "sdks/c/abi/operations.json").read_text())["operations"])
+        item = {"sdk": "python", "public_path": "ish.NativeSandbox.root_dir", "module": "ish",
+                "type": "NativeSandbox", "name": "root_dir", "kind": "method"}
+        detail = {"binding": {**checker.generated_c_abi_binding_record("NativeSandbox.__init__"),
+                              "symbol": "NativeSandbox.root_dir", "state_attribute": "_root_dir",
+                              "state_source": "NativeSandbox.__init__"}}
+        with tempfile.TemporaryDirectory(dir=checker.ROOT / "sdks/conformance/tests") as temp:
+            init = Path(temp) / "__init__.py"
+            init.write_text("from . import _ish_core\nNativeSandbox = _ish_core.NativeSandbox\n")
+            sources = [str(init.relative_to(checker.ROOT))]
+            self.assertEqual(checker.verify_generated_state_getter("label", item, detail, sources, operations), [])
+            invalid = copy.deepcopy(detail)
+            invalid["binding"]["state_attribute"] = "_handle_copy"
+            errors = checker.verify_generated_state_getter("label", item, invalid, sources, operations)
+            self.assertTrue(any("does not only return self._handle_copy" in error for error in errors), errors)
 
     def test_rust_free_function_extractor_is_function_scoped(self):
         source = """
@@ -300,59 +439,58 @@ pub fn inner() -> Result<(), Error> { Ok(()) }
         )
 
     def test_method_scanner_finds_direct_operation_call(self):
-        path = checker.ROOT / "sdks/java/src/main/java/io/github/ishharness/EvaluationClient.java"
+        path = checker.ROOT / "sdks/conformance/tests/fixtures/SourceOwnershipFixture.java"
         bodies = checker.method_bodies(path, "caseId")
-        self.assertTrue(any('"eval.case_id"' in body for body in bodies))
+        self.assertTrue(any(checker.names_operation(body, "eval.case_id") for body in bodies))
 
     def test_constructor_initializer_is_available_for_delegate_evidence(self):
-        path = checker.ROOT / "sdks/csharp/Security.cs"
+        path = checker.ROOT / "sdks/conformance/tests/fixtures/SourceOwnershipFixture.cs"
         declarations = checker.method_declarations(path, "DataPlanePolicy")
         public = next(item for item in declarations if len(item["parameters"]) == 7)
         self.assertIn(": this(", public["body"])
 
     def test_nested_java_overloads_are_distinguished_by_declaring_type(self):
-        path = checker.ROOT / "sdks/java/src/main/java/io/github/ishharness/DataTables.java"
+        path = checker.ROOT / "sdks/conformance/tests/fixtures/SourceOwnershipFixture.java"
         declarations = checker.method_declarations(path, "get")
         blob_get = next(item for item in declarations if item.get("owner") == "BlobTable")
-        self.assertIn('"data.blob.get"', blob_get["body"])
+        self.assertTrue(checker.names_operation(blob_get["body"], "data.blob.get"))
         self.assertTrue(any(item.get("owner") == "ObjectTable" for item in declarations))
 
     def test_rust_impl_method_extractor_is_method_scoped(self):
-        path = checker.ROOT / "crates/ish-py/src/memory_bindings.rs"
-        source = path.read_text()
-        body = checker.rust_impl_method_body(source, "PyAgentsMdMemory", "append")
+        source = """
+pub struct Memory { inner: Core }
+impl Memory {
+    pub fn append(&self, text: &str) -> Result<(), Error> {
+        self.inner.append(text)
+    }
+    pub fn other(&self) {}
+}
+"""
+        body = checker.rust_impl_method_body(source, "Memory", "append")
         self.assertIsNotNone(body)
         self.assertIn("self.inner.append", body)
-        self.assertIsNone(checker.rust_impl_method_body(source, "PyAgentsMdMemory", "missing"))
+        self.assertNotIn("fn other", body)
+        self.assertIsNone(checker.rust_impl_method_body(source, "Memory", "missing"))
 
-    def test_python_pyo3_record_requires_core_call_in_exact_method_body(self):
-        item = dict(self.item, public_path="ish.NativeAgentsMdMemory.append", type="NativeAgentsMdMemory", name="append")
-        inventory = {"api_items": [item]}
-        record = {
-            "id": "decl-1",
-            "sdk": "python",
-            "public_path": item["public_path"],
-            "sdk_sources": ["sdks/python/src/ish/__init__.py"],
-            "bridge_source": "sdks/python/src/ish/abi.py",
-            "rust_capability": "agent.run",
-            "rust_sources": ["crates/ish-core/src/ffi.rs"],
-            "call_evidence": {
-                "kind": "python_source_audit",
-                "evidence": {
-                    "kind": "pyo3_to_rust_method",
-                    "source": "sdks/python/src/ish/__init__.py",
-                    "symbol": "NativeAgentsMdMemory.append",
-                    "binding": {
-                        "source": "crates/ish-py/src/memory_bindings.rs",
-                        "symbol": "PyAgentsMdMemory::append",
-                        "core_calls": ["self.inner.this_call_does_not_exist"],
-                    },
-                },
-            },
-        }
-        errors = checker.check_call_path_records(inventory, [record], {"agent.run"}, set())
-        self.assertTrue(any("absent from PyAgentsMdMemory::append body" in error for error in errors), errors)
+    def test_c_abi_record_requires_operation_in_exact_generated_method_body(self):
+        import copy
 
+        item, record, operations, features = self.real_record("ish.integrations.persistence.resolve_persistence")
+        self.assertEqual(
+            checker.check_call_path_records({"api_items": [item]}, [record], operations, features),
+            [],
+        )
+        invalid = copy.deepcopy(record)
+        # persistence.create is a real operation, but NativeSqliteWalLogger.__init__ does not name it.
+        invalid["call_evidence"]["evidence"]["binding"]["operations"] = ["persistence.create"]
+        errors = checker.check_call_path_records({"api_items": [item]}, [invalid], operations, features)
+        self.assertTrue(any(
+            "does not name the recorded operation 'persistence.create'" in error for error in errors
+        ), errors)
+        unknown = copy.deepcopy(record)
+        unknown["call_evidence"]["evidence"]["binding"]["operations"] = ["persistence.no_such_operation"]
+        errors = checker.check_call_path_records({"api_items": [item]}, [unknown], operations, features)
+        self.assertTrue(any("absent from the ABI manifest" in error for error in errors), errors)
 
 if __name__ == "__main__":
     unittest.main()

@@ -210,6 +210,8 @@ jobs:
           github-token: ${{ github.token }}
 
       - name: Build only the Python source distribution
+        # The sdist is the pure-Python SDK without libish_core; installs from it need ISH_NATIVE_LIBRARY.
+        # The four platform wheels from CI bundle the library.
         run: |
           set -euo pipefail
           uv build --sdist --out-dir ../../dist/prepared/pypi
@@ -245,8 +247,7 @@ jobs:
           copy_runtime dist/ci-native/macos-arm64 libish_core.dylib sdks/csharp/runtimes/osx-arm64/native
           copy_runtime dist/ci-native/windows-x86_64 ish_core.dll sdks/csharp/runtimes/win-x64/native
 
-          dotnet pack sdks/csharp/Ish.csproj --configuration Release --output dist/prepared/nuget
-          dotnet pack sdks/csharp/aspnet/Ish.AspNetCore.csproj --configuration Release --output dist/prepared/nuget
+          dotnet pack sdks/csharp/Ish.Harness.csproj --configuration Release --output dist/prepared/nuget
 
       - name: Assemble and verify the Java bundle from CI native libraries
         shell: bash
@@ -273,7 +274,7 @@ jobs:
           from pathlib import Path
           from zipfile import ZipFile
 
-          jars = list(Path("sdks/java/target").glob("ish-harness-0.1.2.jar"))
+          jars = list(Path("sdks/java/target").glob("ish-harness-0.1.3.jar"))
           if len(jars) != 1:
               raise SystemExit(f"Expected one Java SDK jar, found {jars}")
           expected = {
@@ -289,10 +290,10 @@ jobs:
           print(f"Verified all {len(expected)} Rust runtime assets in {jars[0]}")
           PY
           mkdir -p dist/prepared/java
-          cp sdks/java/target/ish-harness-0.1.2.jar dist/prepared/java/
-          cp sdks/java/target/ish-harness-0.1.2-sources.jar dist/prepared/java/
-          cp sdks/java/target/ish-harness-0.1.2-javadoc.jar dist/prepared/java/
-          cp sdks/java/pom.xml dist/prepared/java/ish-harness-0.1.2.pom
+          cp sdks/java/target/ish-harness-0.1.3.jar dist/prepared/java/
+          cp sdks/java/target/ish-harness-0.1.3-sources.jar dist/prepared/java/
+          cp sdks/java/target/ish-harness-0.1.3-javadoc.jar dist/prepared/java/
+          cp sdks/java/pom.xml dist/prepared/java/ish-harness-0.1.3.pom
 
       - name: Verify prepared release set and write provenance manifest
         env:

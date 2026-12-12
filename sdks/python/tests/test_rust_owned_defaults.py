@@ -2,9 +2,11 @@ import json
 import asyncio
 
 import pytest
+from ish.errors import IshError
+from ish import IshClient
 
 from ish import _ish_core
-from ish.context import BM25Index, Context, SharedScratchpad, _invoke_core
+from ish.context import BM25Index, ContextStore, Scratchpad, _invoke_core
 from ish.events import EventBus
 from ish.integrations.sandbox import ProcessSandbox
 from ish.primitives.agent import RemoteAgent
@@ -21,6 +23,22 @@ def _capture_native_calls(monkeypatch):
         return original(operation, payload)
 
     monkeypatch.setattr(_ish_core, "ish_invoke_json_py", invoke)
+    kernel_call = _ish_core._kernel.call
+
+    def call(operation, payload=None):
+        calls.append((operation, payload))
+        return kernel_call(operation, payload)
+
+    monkeypatch.setattr(_ish_core._kernel, "call", call)
+    import ish.facades as facades
+
+    facade_call = facades._call
+
+    def facade_invoke(operation, payload):
+        calls.append((operation, facades._given(payload)))
+        return facade_call(operation, payload)
+
+    monkeypatch.setattr(facades, "_call", facade_invoke)
     return calls
 
 
@@ -28,7 +46,7 @@ def test_unset_constructor_defaults_are_left_to_rust(monkeypatch, tmp_path):
     calls = _capture_native_calls(monkeypatch)
 
     permissions = PermissionsManager()
-    context = Context()
+    context = ContextStore()
     events = EventBus()
     sandbox = ProcessSandbox(root_dir=tmp_path)
     try:
@@ -36,8 +54,7 @@ def test_unset_constructor_defaults_are_left_to_rust(monkeypatch, tmp_path):
         assert payloads["permissions.create"] == {}
         assert payloads["context.create"] == {}
         assert payloads["events.create"] == {}
-        assert payloads["sandbox.process.options"] == {}
-        assert permissions.default_mode is None
+        assert payloads["sandbox.create"] == {"root_dir": str(tmp_path), "process_sandbox": True}
         assert sandbox.default_timeout == 30.0
         assert sandbox.max_memory_bytes == 512 * 1024 * 1024
         assert sandbox.max_cpu_seconds == 15
@@ -52,10 +69,10 @@ def test_explicit_constructor_options_are_still_sent(monkeypatch, tmp_path):
     calls = _capture_native_calls(monkeypatch)
 
     permissions = PermissionsManager(
-        rules=[PermissionRule(paths=["src/**"], operations=["read"], mode="deny")],
+        rules=[dict(paths=["src/**"], operations=["read"], mode="deny")],
         default_mode="deny",
     )
-    events = EventBus(topic_grammar="mqtt", diagnostic_capacity=2)
+    events = EventBus(grammar="mqtt", diagnostic_capacity=2)
     sandbox = ProcessSandbox(
         root_dir=tmp_path,
         max_memory_bytes=0,
@@ -76,11 +93,14 @@ def test_explicit_constructor_options_are_still_sent(monkeypatch, tmp_path):
             "grammar": "mqtt",
             "diagnostic_capacity": 2,
         }
-        assert payloads["sandbox.process.options"] == {
+        assert payloads["sandbox.create"] == {
+            "root_dir": str(tmp_path),
+            "process_sandbox": True,
             "max_memory_bytes": 0,
             "max_cpu_seconds": 0,
             "default_timeout": 12.5,
         }
+        assert (sandbox.max_memory_bytes, sandbox.max_cpu_seconds) == (None, None)
     finally:
         permissions.close()
         _invoke_core("handle.close", {"handle": events._handle})
@@ -89,11 +109,11 @@ def test_explicit_constructor_options_are_still_sent(monkeypatch, tmp_path):
 
 def test_scratchpad_and_bm25_defaults_are_left_to_rust(monkeypatch):
     calls = _capture_native_calls(monkeypatch)
-    scratchpad = SharedScratchpad()
+    scratchpad = Scratchpad()
     index = BM25Index()
     try:
-        index.add_document("one two three")
-        index.search("one")
+        index.add_document(text="one two three")
+        index.search(query="one")
         payloads = [(operation, payload) for operation, payload in calls]
         assert ("scratchpad.create", {}) in payloads
         assert ("bm25.create", {}) in payloads
@@ -112,21 +132,21 @@ def test_remote_agent_forwards_url_and_omits_rust_defaults(monkeypatch):
     calls = []
 
     def invoke(operation, payload):
-        calls.append((operation, json.loads(payload)))
+        calls.append((operation, payload))
         return json.dumps({
             "ok": True,
             "data": {"result": {"trace_id": "trace", "content": "done", "history": []}},
         })
 
-    monkeypatch.setattr(_ish_core, "ish_invoke_json_py", invoke)
+    monkeypatch.setattr("ish._kernel.call_json", invoke)
     remote = RemoteAgent("https://example.test///")
-    result = asyncio.run(remote.run("task"))
+    result = remote.run("task")
 
     assert calls == [(
         "remote_agent.run",
         {"url": "https://example.test///", "prompt": "task"},
     )]
-    assert result.content == "done"
+    assert result["content"] == "done"
     assert not hasattr(remote, "name")
     assert not callable(remote)
 
@@ -158,11 +178,6 @@ def test_runner_omits_unset_source_dereference_overrides(monkeypatch):
         def __init__(self, **kwargs):
             captured.update(kwargs)
 
-        @classmethod
-        def _cached(cls, **kwargs):
-            captured.update(kwargs)
-            return cls()
-
         def close(self):
             pass
 
@@ -170,7 +185,7 @@ def test_runner_omits_unset_source_dereference_overrides(monkeypatch):
     runner = Runner(model=MockModel())
     try:
         runner._build_native_runner(False, [])
-        config = json.loads(captured["config_json"])
+        config = captured["config_json"]
         assert "resolve_source_data_in_rust" not in config
         assert "skip_rust_deref" not in config
     finally:
@@ -178,27 +193,24 @@ def test_runner_omits_unset_source_dereference_overrides(monkeypatch):
 
 
 def test_runner_forwards_timeout_override_to_rust_without_local_rewriting(monkeypatch):
-    from ish.integrations.models import OpenAICompatibleModel
     from ish.primitives.runner import Runner
 
     captured = {}
 
     class FakeNativeRunner:
-        @classmethod
-        def _cached(cls, **kwargs):
+        def __init__(self, **kwargs):
             captured.update(kwargs)
-            return cls()
 
         def close(self):
             pass
 
     monkeypatch.setattr(_ish_core, "NativeRunner", FakeNativeRunner)
-    provider = OpenAICompatibleModel(model="gpt-4o-mini", timeout=120)
+    provider = {"provider": "openai_chat", "model": "gpt-4o-mini", "timeout": 120}
     runner = Runner(model=provider, timeout=7.5)
     try:
         runner._build_native_runner(False, [], timeout=7.5)
         assert captured["model_timeout_override"] == 7.5
-        assert captured["model"]._ish_rust_model_config()["timeout"] == 120
+        assert captured["model"].inner["timeout"] == 120
     finally:
         runner.close()
 
@@ -213,11 +225,6 @@ def test_runner_omits_unfolded_call_default_for_rust(monkeypatch):
         def __init__(self, **kwargs):
             captured.update(kwargs)
 
-        @classmethod
-        def _cached(cls, **kwargs):
-            captured.update(kwargs)
-            return cls()
-
         def close(self):
             pass
 
@@ -225,7 +232,7 @@ def test_runner_omits_unfolded_call_default_for_rust(monkeypatch):
     runner = Runner(model=MockModel())
     try:
         runner._build_native_runner(False, [])
-        assert "max_unfolded_calls" not in json.loads(captured["config_json"])
+        assert "max_unfolded_calls" not in captured["config_json"]
     finally:
         runner.close()
 
@@ -240,11 +247,6 @@ def test_runner_omits_structured_output_retry_default_for_rust(monkeypatch):
         def __init__(self, **kwargs):
             captured.update(kwargs)
 
-        @classmethod
-        def _cached(cls, **kwargs):
-            captured.update(kwargs)
-            return cls()
-
         def close(self):
             pass
 
@@ -252,16 +254,16 @@ def test_runner_omits_structured_output_retry_default_for_rust(monkeypatch):
     runner = Runner(model=MockModel())
     try:
         runner._build_native_runner(False, [])
-        assert "structured_output_retries" not in json.loads(captured["config_json"])
+        assert "structured_output_retries" not in captured["config_json"]
 
         runner.structured_output_retries = 0
         runner._build_native_runner(False, [], structured_output_retries=0)
-        assert json.loads(captured["config_json"])["structured_output_retries"] == 0
+        assert captured["config_json"]["structured_output_retries"] == 0
     finally:
         runner.close()
 
 
-def test_native_runner_reuse_is_owned_by_the_rust_binding():
+def test_native_runner_is_not_cached_by_the_host():
     from mock_model import MockModel
     from ish.primitives.runner import Runner
 
@@ -269,9 +271,8 @@ def test_native_runner_reuse_is_owned_by_the_rust_binding():
     try:
         first = runner._build_native_runner(False, [])
         second = runner._build_native_runner(False, [])
-        assert first is second
-        assert not hasattr(runner, "_native_cache")
-        assert not hasattr(runner, "_native_cache_refs")
+        assert first is not second
+        assert not hasattr(_ish_core.NativeRunner, "_cache")
     finally:
         runner.close()
 
@@ -286,11 +287,6 @@ def test_runner_leaves_unset_sovereign_mode_to_rust(monkeypatch):
         def __init__(self, **kwargs):
             captured.update(kwargs)
 
-        @classmethod
-        def _cached(cls, **kwargs):
-            captured.update(kwargs)
-            return cls()
-
         def close(self):
             pass
 
@@ -298,11 +294,11 @@ def test_runner_leaves_unset_sovereign_mode_to_rust(monkeypatch):
     runner = Runner(model=MockModel())
     try:
         runner._build_native_runner(False, [])
-        assert "sovereign" not in json.loads(captured["config_json"])
+        assert "sovereign" not in captured["config_json"]
 
         runner.sovereign = False
         runner._build_native_runner(False, [])
-        assert json.loads(captured["config_json"])["sovereign"] is False
+        assert captured["config_json"]["sovereign"] is False
     finally:
         runner.close()
 
@@ -317,11 +313,6 @@ def test_runner_omits_policy_defaults_but_preserves_explicit_values(monkeypatch)
         def __init__(self, **kwargs):
             captured.update(kwargs)
 
-        @classmethod
-        def _cached(cls, **kwargs):
-            captured.update(kwargs)
-            return cls()
-
         def close(self):
             pass
 
@@ -329,7 +320,7 @@ def test_runner_omits_policy_defaults_but_preserves_explicit_values(monkeypatch)
     defaults = Runner(model=MockModel())
     try:
         defaults._build_native_runner(False, [])
-        config = json.loads(captured["config_json"])
+        config = captured["config_json"]
         for key in (
             "auto_virtualize",
             "virtualize_threshold",
@@ -363,7 +354,7 @@ def test_runner_omits_policy_defaults_but_preserves_explicit_values(monkeypatch)
     )
     try:
         overrides._build_native_runner(False, [])
-        config = json.loads(captured["config_json"])
+        config = captured["config_json"]
         assert config["auto_virtualize"] is False
         assert config["virtualize_threshold"] == 600
         assert config["tombstone_observations"] is False
@@ -384,11 +375,6 @@ def test_runner_preserves_explicit_policy_options(monkeypatch):
         def __init__(self, **kwargs):
             captured.update(kwargs)
 
-        @classmethod
-        def _cached(cls, **kwargs):
-            captured.update(kwargs)
-            return cls()
-
         def close(self):
             pass
 
@@ -405,7 +391,7 @@ def test_runner_preserves_explicit_policy_options(monkeypatch):
     )
     try:
         runner._build_native_runner(False, [])
-        config = json.loads(captured["config_json"])
+        config = captured["config_json"]
         assert config["sovereign"] is False
         assert config["speculative_gate"] == "read_only"
         assert config["sanitize_literal_arguments"] is False
@@ -428,11 +414,6 @@ def test_runner_preserves_explicit_artifact_options(monkeypatch):
     class FakeNativeRunner:
         def __init__(self, **kwargs):
             captured.update(kwargs)
-
-        @classmethod
-        def _cached(cls, **kwargs):
-            captured.update(kwargs)
-            return cls()
 
         def close(self):
             pass
@@ -463,11 +444,6 @@ def test_runner_does_not_gate_auto_virtualization_on_python_blob_table(monkeypat
         def __init__(self, **kwargs):
             captured.update(kwargs)
 
-        @classmethod
-        def _cached(cls, **kwargs):
-            captured.update(kwargs)
-            return cls()
-
         def close(self):
             pass
 
@@ -476,7 +452,7 @@ def test_runner_does_not_gate_auto_virtualization_on_python_blob_table(monkeypat
     runner.blob_table = None
     try:
         runner._build_native_runner(False, [])
-        config = json.loads(captured["config_json"])
+        config = captured["config_json"]
         assert config["auto_virtualize"] is True
     finally:
         runner.close()
@@ -494,5 +470,36 @@ def test_runner_worker_id_normalization_is_rust_owned():
     assert _ish_core.runner_worker_id_py(0) == 0
     assert _ish_core.runner_worker_id_py(-2) == -2
     for value in (True, 1.5, "2", 2**80):
-        with pytest.raises(ValueError, match="worker_id must be an integer or None"):
+        with pytest.raises(IshError, match="worker_id must be an integer or None"):
             _ish_core.runner_worker_id_py(value)
+
+
+def test_identity_and_exporter_defaults_come_from_rust():
+    from ish import Agent, OTelInterceptor
+
+    agent = Agent()
+    assert (agent.name, agent.max_depth) == ("agent", 3)
+    named = Agent(name="planner", max_depth=5)
+    assert (named.name, named.max_depth) == ("planner", 5)
+    exporter = OTelInterceptor(export_to_memory=True)
+    assert (exporter.service_name, exporter.trace_export_data) == ("ish-agent", "digest")
+    custom = OTelInterceptor(service_name="svc", trace_export_data="FULL", export_to_memory=True)
+    assert (custom.service_name, custom.trace_export_data) == ("svc", "full")
+
+
+async def test_http_server_bind_defaults_come_from_rust():
+    from ish.integrations.server import AgentHttpServer, HttpAgentAdapter
+
+    server = AgentHttpServer(IshClient(), HttpAgentAdapter(run=lambda prompt: prompt), {"port": 0})
+    assert (server.settings["host"], server.settings["port"]) == ("127.0.0.1", 0)
+    started = server.start()
+    try:
+        assert started["host"] == "127.0.0.1" and started["port"] > 0
+    finally:
+        await server.stop()
+
+
+def test_permission_rule_objects_are_sent_as_their_fields():
+    manager = PermissionsManager(default_mode="deny", rules=[PermissionRule(paths=["/tmp/**"], operations=["read"])])
+    assert manager.check(path="/tmp/a", operation="read") is True
+    assert manager.check(path="/etc/a", operation="read") is False

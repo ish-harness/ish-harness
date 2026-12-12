@@ -361,8 +361,8 @@ pub fn list_skill_subdir_files(skill_dir: &str, subdir: &str) -> Vec<String> {
 
 fn normalize_under(base: &Path, rel: &str) -> Result<PathBuf, String> {
     let joined = base.join(rel);
-    if let Ok(c) = fs::canonicalize(&joined) {
-        if !c.starts_with(base) {
+    if let Ok(c) = ish_data_plane::paths::canonicalize(&joined) {
+        if ish_data_plane::paths::strip_canonical_prefix(&c, base).is_none() {
             return Err(format!("Access denied: '{}' outside skill directory.", rel));
         }
         return Ok(c);
@@ -377,7 +377,7 @@ fn normalize_under(base: &Path, rel: &str) -> Result<PathBuf, String> {
             other => norm.push(other.as_os_str()),
         }
     }
-    if !norm.starts_with(base) {
+    if ish_data_plane::paths::strip_canonical_prefix(&norm, base).is_none() {
         return Err(format!("Access denied: '{}' outside skill directory.", rel));
     }
     Ok(norm)
@@ -388,7 +388,8 @@ pub fn read_skill_reference(
     skill_name: &str,
     rel_path: &str,
 ) -> Result<String, (String, String)> {
-    let base = fs::canonicalize(skill_dir).unwrap_or_else(|_| PathBuf::from(skill_dir));
+    let base =
+        ish_data_plane::paths::canonicalize(skill_dir).unwrap_or_else(|_| PathBuf::from(skill_dir));
     let candidates = [
         rel_path.to_string(),
         format!("references/{}", rel_path),

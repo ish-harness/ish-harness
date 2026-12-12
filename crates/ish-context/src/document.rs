@@ -9,14 +9,45 @@ use serde_json::Value;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-const MAX_OUTPUT_CHARS: usize = 9_000;
+/// Longest document tool output, in characters, when none is requested.
+pub const DEFAULT_DOCUMENT_MAX_OUTPUT_CHARS: usize = 9_000;
 const MAX_SNIPPET_CHARS: usize = MAX_INDEX_CHARS;
 const MAX_INDEX_CHARS: usize = 1_800;
 const INDEX_OVERLAP_CHARS: usize = 240;
 const MAX_COMPARE_QUERIES: usize = 8;
 const MAX_SEARCH_QUERY_CHARS: usize = 2_000;
-const MAX_READ_LINES: usize = 80;
-const FULL_READ_GUARD_CHARS: usize = 12_000;
+/// Most lines one document read returns when none is requested.
+pub const DEFAULT_DOCUMENT_MAX_READ_LINES: usize = 80;
+/// Largest source, in characters, a read without a range returns whole when none is requested.
+pub const DEFAULT_DOCUMENT_FULL_READ_CHARS: usize = 12_000;
+
+/// Output caps of the document tools (`context.create` / `document_index.create` fields). `None`
+/// keeps the Rust default.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DocumentLimits {
+    pub max_output_chars: Option<usize>,
+    pub max_read_lines: Option<usize>,
+    pub full_read_chars: Option<usize>,
+}
+
+impl DocumentLimits {
+    pub fn max_output_chars(&self) -> usize {
+        self.max_output_chars
+            .unwrap_or(DEFAULT_DOCUMENT_MAX_OUTPUT_CHARS)
+            .max(1)
+    }
+
+    pub fn max_read_lines(&self) -> usize {
+        self.max_read_lines
+            .unwrap_or(DEFAULT_DOCUMENT_MAX_READ_LINES)
+            .max(1)
+    }
+
+    pub fn full_read_chars(&self) -> usize {
+        self.full_read_chars
+            .unwrap_or(DEFAULT_DOCUMENT_FULL_READ_CHARS)
+    }
+}
 
 #[derive(Clone, Debug)]
 struct Passage {
@@ -46,9 +77,22 @@ pub struct DocumentIndex {
     passages: Arc<Vec<Passage>>,
     bm25: Bm25Index,
     stats: Arc<RetrievalStats>,
+    limits: DocumentLimits,
 }
 
 impl DocumentIndex {
+    /// An index whose tool outputs use `limits` instead of the Rust defaults.
+    pub fn with_limits(source: &str, format_hint: Option<&str>, limits: DocumentLimits) -> Self {
+        let mut index = Self::new(source, format_hint);
+        index.limits = limits;
+        index
+    }
+
+    /// The output caps this index applies.
+    pub fn limits(&self) -> DocumentLimits {
+        self.limits
+    }
+
     pub fn new(source: &str, format_hint: Option<&str>) -> Self {
         let source = source.to_string();
         let lines = source.lines().map(str::to_string).collect::<Vec<_>>();
@@ -78,6 +122,7 @@ impl DocumentIndex {
             passages: Arc::new(passages),
             bm25,
             stats: Arc::new(RetrievalStats::default()),
+            limits: DocumentLimits::default(),
         }
     }
 
@@ -126,7 +171,7 @@ impl DocumentIndex {
 
     pub fn search(&self, query: &str, limit: usize) -> String {
         self.stats.search_calls.fetch_add(1, Ordering::Relaxed);
-        let output = self.search_output(query, limit, MAX_OUTPUT_CHARS);
+        let output = self.search_output(query, limit, self.limits.max_output_chars());
         self.finish(output)
     }
 
@@ -173,7 +218,8 @@ impl DocumentIndex {
 
         let selected = queries.iter().take(MAX_COMPARE_QUERIES).collect::<Vec<_>>();
         let label_overhead = 40usize;
-        let per_query_limit = (MAX_OUTPUT_CHARS / selected.len()).saturating_sub(label_overhead);
+        let per_query_limit =
+            (self.limits.max_output_chars() / selected.len()).saturating_sub(label_overhead);
         let per_query_limit = per_query_limit.max(256);
         let limit_each = limit_each.clamp(1, 3);
         self.stats
@@ -196,7 +242,10 @@ impl DocumentIndex {
                 queries.len()
             ));
         }
-        self.finish(bounded(&output.join("\n\n"), MAX_OUTPUT_CHARS))
+        self.finish(bounded(
+            &output.join("\n\n"),
+            self.limits.max_output_chars(),
+        ))
     }
 
     pub fn read(
@@ -228,7 +277,7 @@ impl DocumentIndex {
             }
             return Ok(self.finish(format!(
                 "path={path}\n{}",
-                bounded(&current.to_string(), MAX_OUTPUT_CHARS)
+                bounded(&current.to_string(), self.limits.max_output_chars())
             )));
         }
 
@@ -243,17 +292,22 @@ impl DocumentIndex {
                 .fetch_add(total_chars as u64, Ordering::Relaxed);
             return Ok(self.source.as_str().to_string());
         }
-        if !full && total_chars > FULL_READ_GUARD_CHARS && start_line <= 1 && end_line.is_none() {
+        if !full
+            && total_chars > self.limits.full_read_chars()
+            && start_line <= 1
+            && end_line.is_none()
+        {
             return Ok(self.finish(format!(
                 "This source has {total_chars} characters; large reads are progressive by default. Use search, a JSON/YAML path, or a bounded line range. Set full=true only when a deliberate complete read is necessary."
             )));
         }
 
         let start = start_line.max(1);
-        let requested_end = end_line.unwrap_or(start.saturating_add(MAX_READ_LINES - 1));
+        let requested_end =
+            end_line.unwrap_or(start.saturating_add(self.limits.max_read_lines() - 1));
         let end = requested_end
             .min(self.lines.len())
-            .min(start.saturating_add(MAX_READ_LINES - 1));
+            .min(start.saturating_add(self.limits.max_read_lines() - 1));
         if start > self.lines.len() || start > end {
             return Ok(self.finish(format!(
                 "Requested line range {start}-{requested_end} is outside the source ({} lines).",
@@ -272,7 +326,7 @@ impl DocumentIndex {
                 self.lines.len(),
                 self.format
             ),
-            MAX_OUTPUT_CHARS,
+            self.limits.max_output_chars(),
         )))
     }
 
@@ -293,7 +347,7 @@ impl DocumentIndex {
     }
 
     fn finish(&self, output: impl Into<String>) -> String {
-        let output = bounded(&output.into(), MAX_OUTPUT_CHARS);
+        let output = bounded(&output.into(), self.limits.max_output_chars());
         self.record_return(&output);
         output
     }

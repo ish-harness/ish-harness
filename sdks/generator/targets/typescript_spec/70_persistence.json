@@ -1,0 +1,97 @@
+{
+ "items": [
+  {
+   "decl": "WorkflowPersistenceAdapter",
+   "exported": true,
+   "text": [
+    "",
+    "",
+    "/** Typed access to Rust-owned traces, spans, sessions, and workflow persistence. */",
+    "/** Host storage callbacks; Rust owns replay, claims and completion decisions. */",
+    "export interface WorkflowPersistenceAdapter {",
+    "  getStepResult(request: JsonObject): JsonObject | null | Promise<JsonObject | null>;",
+    "  claimWorkflowStep(request: JsonObject): boolean | Promise<boolean>;",
+    "  saveStepResult(request: JsonObject): void | Promise<void>;",
+    "}"
+   ]
+  },
+  {
+   "decl": "WorkflowCondition",
+   "exported": true,
+   "text": [
+    "",
+    "",
+    "export type WorkflowCondition = JsonObject;"
+   ]
+  },
+  {
+   "decl": "WorkflowBranch",
+   "exported": true,
+   "text": [
+    "",
+    "export interface WorkflowBranch { when: WorkflowCondition; to: string }"
+   ]
+  },
+  {
+   "decl": "workflowCondition",
+   "exported": true,
+   "text": [
+    "",
+    "",
+    "/** Construct condition DTOs for the shared Rust graph evaluator. */",
+    "export const workflowCondition = {",
+    "  eq: (path: string, value: JsonValue): WorkflowCondition => ({ op: \"eq\", path, value }),",
+    "  ne: (path: string, value: JsonValue): WorkflowCondition => ({ op: \"ne\", path, value }),",
+    "  gt: (path: string, value: JsonValue): WorkflowCondition => ({ op: \"gt\", path, value }),",
+    "  gte: (path: string, value: JsonValue): WorkflowCondition => ({ op: \"gte\", path, value }),",
+    "  lt: (path: string, value: JsonValue): WorkflowCondition => ({ op: \"lt\", path, value }),",
+    "  lte: (path: string, value: JsonValue): WorkflowCondition => ({ op: \"lte\", path, value }),",
+    "  contains: (path: string, value: JsonValue): WorkflowCondition => ({ op: \"contains\", path, value }),",
+    "  in: (path: string, values: JsonValue): WorkflowCondition => ({ op: \"in\", path, value: values }),",
+    "  notIn: (path: string, values: JsonValue): WorkflowCondition => ({ op: \"not_in\", path, value: values }),",
+    "  startsWith: (path: string, value: JsonValue): WorkflowCondition => ({ op: \"starts_with\", path, value }),",
+    "  exists: (path: string): WorkflowCondition => ({ op: \"exists\", path }),",
+    "  isEmpty: (path: string): WorkflowCondition => ({ op: \"is_empty\", path }),",
+    "  all: (...conditions: WorkflowCondition[]): WorkflowCondition => ({ all: conditions as unknown as JsonValue }),",
+    "  any: (...conditions: WorkflowCondition[]): WorkflowCondition => ({ any: conditions as unknown as JsonValue }),",
+    "  not: (condition: WorkflowCondition): WorkflowCondition => ({ not: condition as unknown as JsonValue }),",
+    "};"
+   ]
+  },
+  {
+   "decl": "SideEffectStatus",
+   "exported": true,
+   "text": [
+    "",
+    "",
+    "export type SideEffectStatus =",
+    "  | \"PendingIntent\"",
+    "  | \"CommittedIntent\"",
+    "  | \"Executed\"",
+    "  | \"Completed\"",
+    "  | \"Failed\"",
+    "  | \"ManualReconciliationRequired\";"
+   ]
+  },
+  {
+   "decl": "SideEffectIntent",
+   "exported": true,
+   "text": [
+    "",
+    "export interface SideEffectIntent extends JsonObject {",
+    "  intent_id: string;",
+    "  step_id: string;",
+    "  idempotency_key: string;",
+    "  tool_name: string;",
+    "  arguments_json: string;",
+    "  capability_tier: SideEffectCapabilityTier;",
+    "  status: SideEffectStatus;",
+    "  created_at: number;",
+    "  updated_at: number;",
+    "  result_json?: string | null;",
+    "  error_message?: string | null;",
+    "}"
+   ]
+  }
+ ]
+}

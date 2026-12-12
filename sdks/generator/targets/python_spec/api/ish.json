@@ -1,0 +1,233 @@
+{
+  "module": "ish",
+  "path": "__init__.py",
+  "items": [
+    {
+      "stmt": [
+        "\"\"\"Ish Agent Harness - Lightweight, High-Performance Rust-Backed Multi-Agent Engine.\"\"\""
+      ]
+    },
+    {
+      "stmt": [
+        "from ish._ops_gen import Op as _Op"
+      ]
+    },
+    {
+      "stmt": [
+        "from typing import Any"
+      ]
+    },
+    {
+      "stmt": [
+        "from . import _ish_core, primitives, context, memory, events, skills, integrations"
+      ]
+    },
+    {
+      "stmt": [
+        "from .facades import (",
+        "    ApprovalResumeSession,",
+        "    BoundedMailbox,",
+        "    ContextOffloader,",
+        "    ContextStore,",
+        "    ControlPlaneServer,",
+        "    DataPlanePolicy,",
+        "    DecisionsClient,",
+        "    DocumentIndex,",
+        "    DurableWorkflow,",
+        "    EvaluationClient,",
+        "    HttpServerPolicy,",
+        "    McpClient,",
+        "    McpToolSet,",
+        "    MemoryStore,",
+        "    MetricsInterceptor,",
+        "    ModelProviders,",
+        "    OTelInterceptor,",
+        "    PermissionsManager,",
+        "    PersistenceStore,",
+        "    ProgressiveContext,",
+        "    PromptCache,",
+        "    RemoteAgent,",
+        "    RunnerCheckpointStore,",
+        "    Sandbox,",
+        "    SkillCatalog,",
+        "    ToolDefinitions,",
+        "    CodeEvaluator,",
+        "    CycleDetector,",
+        "    GuardrailChecker,",
+        "    ObjectTable,",
+        "    PromptAssembler,",
+        "    Scratchpad,",
+        "    SecurityClient,",
+        "    SubagentSupport,",
+        "    TransactionalSideEffect,",
+        "    WebTools,",
+        "    WorkflowGraphBuilder,",
+        ")"
+      ]
+    },
+    {
+      "stmt": [
+        "from .client import AgentRequest, CancellationToken, IshClient"
+      ]
+    },
+    {
+      "stmt": [
+        "from .dto import ModelConfig"
+      ]
+    },
+    {
+      "stmt": [
+        "from .primitives import (",
+        "    Agent,",
+        "    AgentResult,",
+        "    ApprovalRequiredError,",
+        "    AsyncJob,",
+        "    AsyncJobStore,",
+        "    AsyncDelegationFleet,",
+        "    BasePrimitive,",
+        "    BudgetExceededError,",
+        "    ChatMessage,",
+        "    CircularDelegationError,",
+        "    DataPlanePolicyError,",
+        "    DataPlanePolicyViolationError,",
+        "    EntityType,",
+        "    GuardrailViolationError,",
+        "    LifecycleContext,",
+        "    LifecycleObserver,",
+        "    ModelResponse,",
+        "    PermissionRule,",
+        "    Plan,",
+        "    PolicyDecision,",
+        "    RecursionDepthExceededError,",
+        "    RegisterAccessRule,",
+        "    Runner,",
+        "    SecretMasker,",
+        "    StreamEvent,",
+        "    Subagent,",
+        "    SubagentDefinition,",
+        "    Tool,",
+        "    ToolCall,",
+        "    Workflow,",
+        "    Condition,",
+        "    condition,",
+        "    subagent,",
+        "    tool,",
+        "    workflow,",
+        "    delegation_from_context,",
+        "    with_delegation,",
+        ")"
+      ]
+    },
+    {
+      "stmt": [
+        "from .context import (",
+        "    BM25Index,",
+        "    BlobTable,",
+        "    ContextCompactor,",
+        "    ContextEntry,",
+        "    mark_prompt_cacheable,",
+        ")"
+      ]
+    },
+    {
+      "stmt": [
+        "from .memory import AgentsMdMemory"
+      ]
+    },
+    {
+      "stmt": [
+        "from .events import (",
+        "    DurableMailbox,",
+        "    EventBus,",
+        "    MessageClass,",
+        ")"
+      ]
+    },
+    {
+      "stmt": [
+        "from .skills import (",
+        "    Skill,",
+        "    SkillActivation,",
+        "    SkillLoadResult,",
+        ")"
+      ]
+    },
+    {
+      "stmt": [
+        "from .integrations import (",
+        "    A2ARouter,",
+        "    ACPMessage,",
+        "    ACPServer,",
+        "    AGUIEvent,",
+        "    AGUIStream,",
+        "    EnvironmentDriftError,",
+        "    HostModelProvider,",
+        "    HostModelRequest,",
+        "    AgentHttpServer,",
+        "    HttpAgentAdapter,",
+        "    HttpServerOptions,",
+        "    open_storage_connector,",
+        "    open_workflow_adapter,",
+        "    KernelSandbox,",
+        "    LocalSandbox,",
+        "    MCPProtocol,",
+        "    McpServer,",
+        "    ModelCascade,",
+        "    ModelProvider,",
+        "    PersistenceProvider,",
+        "    ProcessSandbox,",
+        "    StorageConnector,",
+        "    assess_sandbox_profile,",
+        "    capture_environment_fingerprint,",
+        "    filesystem_tools,",
+        "    resolve_persistence,",
+        "    run_wasi_module,",
+        "    verify_environment_integrity,",
+        ")"
+      ]
+    },
+    {
+      "stmt": [
+        "from .evaluation import (",
+        "    CaseResult,",
+        "    EvalCase,",
+        "    EvalSuiteResult,",
+        "    aggregate_eval_artifact_by_tag,",
+        "    build_eval_artifact,",
+        "    diff_eval_artifacts,",
+        "    evaluate_eval_quality_gate,",
+        "    replay_eval_artifact,",
+        ")"
+      ]
+    },
+    {
+      "stmt": [
+        "__version__, HAS_RUST_CORE = (\"0.1.3\", True)"
+      ]
+    },
+    {
+      "def": "model_supports_temperature",
+      "sig": "(model)",
+      "body": [
+        "return abi_invoke(_Op.ModelSupportsTemperature, {\"model\": model})[\"supported\"]"
+      ]
+    },
+    {
+      "stmt": [
+        "from .crypto import crypto_info, sha256"
+      ]
+    },
+    {
+      "stmt": [
+        "from .abi import abi_invoke, abi_schema, abi_validate"
+      ]
+    },
+    {
+      "def": "__getattr__",
+      "sig": "(name: str) -> Any",
+      "body": [
+        "raise AttributeError(f\"module 'ish' has no attribute '{name}'\")"
+      ]
+    }
+  ]
+}

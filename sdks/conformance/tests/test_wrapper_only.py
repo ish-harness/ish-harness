@@ -184,21 +184,77 @@ class WrapperOnlyRuleTests(unittest.TestCase):
             self.assertEqual(checker.module_mutable_state_names(source, "typescript"), ["clientHandles"])
 
     def test_python_snapshot_property_projection_is_a_native_accessor(self):
-        item = {
-            "sdk": "python",
-            "public_path": "ish.primitives.interceptors.MetricsInterceptor.call_counts",
-        }
-        body = (
-            "sdks/python/src/ish/primitives/interceptors.py",
-            "def call_counts(self):\n    return self.metrics['calls']",
+        source = (
+            "class Counters:\n"
+            "    @property\n"
+            "    def metrics(self):\n"
+            "        return self._native.snapshot()\n"
+            "    def call_counts(self):\n"
+            "        return self.metrics['calls']\n"
         )
-        self.assertTrue(checker.python_accessor_projects_rust_value(item, body))
-        self.assertFalse(
-            checker.python_accessor_projects_rust_value(
-                item, (body[0], "def call_counts(self):\n    return self.local_cache['calls']")
+        with tempfile.NamedTemporaryFile("w", suffix=".py", dir=checker.ROOT / "sdks/conformance/tests") as module:
+            module.write(source)
+            module.flush()
+            path = str(Path(module.name).relative_to(checker.ROOT))
+            item = {"sdk": "python", "public_path": "ish.counters.Counters.call_counts"}
+            body = (path, "def call_counts(self):\n    return self.metrics['calls']")
+            self.assertTrue(checker.python_accessor_projects_rust_value(item, body))
+            self.assertFalse(
+                checker.python_accessor_projects_rust_value(
+                    item, (body[0], "def call_counts(self):\n    return self.local_cache['calls']")
+                )
             )
-        )
 
+
+    def test_generated_native_method_is_a_c_abi_binding_only_when_it_reaches_the_abi(self):
+        source = checker.load_source_checker()
+
+        def item(owner, name):
+            return {"sdk": "python", "type": owner, "name": name, "module": "ish"}
+
+        # The package no longer re-exports the generated Native* classes (the generated facades are the public
+        # API), so none of them is a public binding of the real package.
+        self.assertFalse(checker.has_direct_c_abi_binding(item("NativeMemoryStore", "search"), source))
+        # Against a package initializer that re-exports them, the generated methods are bindings.
+        original_root = checker.ROOT
+        with tempfile.TemporaryDirectory() as temp:
+            init = Path(temp) / "sdks/python/src/ish/__init__.py"
+            init.parent.mkdir(parents=True)
+            init.write_text(
+                "from . import _ish_core\n"
+                "NativeMemoryStore = _ish_core.NativeMemoryStore\n"
+                "NativeRunner = _ish_core.NativeRunner\n"
+                "NativeSandbox = _ish_core.NativeSandbox\n"
+            )
+            # Everything except the package initializer is the real repository.
+            (Path(temp) / "sdks/c").symlink_to(original_root / "sdks/c")
+            (Path(temp) / "crates").symlink_to(original_root / "crates")
+            checker.ROOT = Path(temp)
+            try:
+                # Names its operation through Op in the exact generated method.
+                self.assertTrue(checker.has_direct_c_abi_binding(item("NativeMemoryStore", "search"), source))
+                # Runs a Rust-exported completion entry point through its generated helper.
+                self.assertTrue(checker.has_direct_c_abi_binding(item("NativeRunner", "run_sync"), source))
+                # Only returns state its generated constructor stored from sandbox.create.
+                self.assertTrue(checker.has_direct_c_abi_binding(item("NativeSandbox", "root_dir"), source))
+                # Absent methods and non-generated classes are never bindings.
+                self.assertFalse(checker.has_direct_c_abi_binding(item("NativeMemoryStore", "no_such_method"), source))
+                self.assertFalse(checker.has_direct_c_abi_binding(item("NativeNotGenerated", "search"), source))
+            finally:
+                checker.ROOT = original_root
+
+    def test_c_abi_binding_requires_the_generator_banner(self):
+        source = checker.load_source_checker()
+        original = source.PYTHON_GENERATED_CORE
+        source.generated_python_core.cache_clear()
+        source.PYTHON_GENERATED_CORE = "sdks/conformance/tests/fixtures/handwritten_ish_core.py"
+        try:
+            self.assertFalse(checker.has_direct_c_abi_binding(
+                {"sdk": "python", "type": "NativeMemoryStore", "name": "search", "module": "ish"}, source
+            ))
+        finally:
+            source.PYTHON_GENERATED_CORE = original
+            source.generated_python_core.cache_clear()
 
 if __name__ == "__main__":
     unittest.main()

@@ -12,8 +12,8 @@ use crate::protocols::{
     validate_http_server_bind, A2AMessageLog, AcpSessionManager,
 };
 use crate::runner::{
-    assemble_system_prompt, CoreRunner, PlanState, RunnerCheckpointOptions, RunnerConfig,
-    ToolBackend,
+    assemble_system_prompt, CoreRunner, PlanState, PreparedToolInvocation, RunnerCheckpointOptions,
+    RunnerConfig, ToolBackend, ToolCallError,
 };
 use crate::search::{capture_environment_fingerprint, verify_environment_integrity, Bm25Index};
 use async_trait::async_trait;
@@ -24,6 +24,7 @@ use std::ffi::{CStr, CString};
 use std::future::Future;
 use std::os::raw::{c_char, c_void};
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
@@ -33,6 +34,8 @@ const DEFAULT_HTTP_MAX_BODY_BYTES: usize = 1_048_576;
 fn shared_ffi_runtime() -> &'static tokio::runtime::Runtime {
     static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
     RUNTIME.get_or_init(|| {
+        // Its worker threads outlive every call: the library must not be unmapped under them.
+        pin::pin_library();
         tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
@@ -62,13 +65,61 @@ where
 /// callbacks on Windows, where host callback activity can interleave with
 /// synchronous FFI calls. Waiting on the spawned task with a plain executor
 /// keeps the caller thread outside Tokio while Rust workers drive the task.
+///
+/// When the calling thread runs an operation under a call cancellation token (see
+/// [`with_call_cancellation`]), cancelling that token aborts the task, which drops its future
+/// (an MCP request is abandoned, a child process is killed), and the call fails with
+/// `operation cancelled`.
 fn run_on_shared_ffi_runtime_no_enter<T, F>(future: F) -> Result<T, String>
 where
     T: Send + 'static,
     F: Future<Output = T> + Send + 'static,
 {
-    futures::executor::block_on(shared_ffi_runtime().spawn(future))
-        .map_err(|error| format!("Tokio FFI task failed: {error}"))
+    let task = shared_ffi_runtime().spawn(future);
+    let Some(token) = call_cancellation() else {
+        return futures::executor::block_on(task)
+            .map_err(|error| format!("Tokio FFI task failed: {error}"));
+    };
+    let abort = task.abort_handle();
+    let cancelled = Box::pin(token.cancelled_owned());
+    match futures::executor::block_on(futures::future::select(task, cancelled)) {
+        futures::future::Either::Left((result, _)) => {
+            result.map_err(|error| format!("Tokio FFI task failed: {error}"))
+        }
+        futures::future::Either::Right(((), _)) => {
+            abort.abort();
+            Err(OPERATION_CANCELLED.to_string())
+        }
+    }
+}
+
+/// The error of an operation stopped by its call cancellation token.
+const OPERATION_CANCELLED: &str = "operation cancelled";
+
+thread_local! {
+    /// The cancellation token of the catalog operation the current thread runs through
+    /// `ish_ffi_call_with_completion_handlers` (none for a plain `ish_ffi_call`).
+    static CALL_CANCELLATION: std::cell::RefCell<Option<CancellationToken>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Run `f` with `token` as the calling thread's call cancellation token: long-running operations
+/// it dispatches (`sandbox.process.execute`, `mcp.transport.*`) stop when the token is cancelled.
+fn with_call_cancellation<T>(token: Option<CancellationToken>, f: impl FnOnce() -> T) -> T {
+    let previous = CALL_CANCELLATION.with(|slot| slot.replace(token));
+    struct Restore(Option<CancellationToken>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            let previous = self.0.take();
+            CALL_CANCELLATION.with(|slot| *slot.borrow_mut() = previous);
+        }
+    }
+    let _restore = Restore(previous);
+    f()
+}
+
+fn call_cancellation() -> Option<CancellationToken> {
+    CALL_CANCELLATION.with(|slot| slot.borrow().clone())
 }
 
 /// Run callback-driven workflow execution on a dedicated Rust-owned runtime
@@ -222,19 +273,45 @@ fn normalize_webhook_timeout_seconds(timeout_seconds: Option<f64>) -> Result<f64
 use uuid::Uuid;
 
 mod agent_request;
+#[cfg(test)]
+mod agent_run_host_tests;
 mod agui;
+mod async_fleet;
 mod async_jobs;
+mod completion;
+#[cfg(test)]
+mod completion_abi_tests;
+#[cfg(test)]
+mod completion_v2_tests;
 mod context_memory;
+mod control_plane;
 mod eval;
 mod events;
 pub mod handles;
+mod host_failure;
+mod host_ops;
+mod host_persistence;
+mod host_runner;
+mod http_listener;
 mod lifecycle;
 mod mcp;
+mod overrides;
 mod permissions;
 mod persistence;
 mod persistence_snapshots;
+mod pin;
+mod portable_helpers;
+mod pump;
+pub use pump::{
+    ish_ffi_pump_create, ish_ffi_pump_next, ish_ffi_pump_release, ish_ffi_pump_route,
+    ish_ffi_pump_spawn,
+};
+#[cfg(test)]
+mod portable_helpers_tests;
 mod sandbox_fs;
+mod server_host;
 mod ssrf;
+mod stream;
 mod workflow;
 use handles::close_registered_handle;
 pub use handles::{global_registry, EventSubscription, UniversalHandleRegistry};
@@ -324,12 +401,32 @@ pub fn configure_agent_handles(
     configure_agent_lifecycle_observers(args, reg, config)
 }
 
+/// The warning for an `on_budget_exceeded` other than `raise` or `summarize_and_exit`. As in 0.1.2
+/// such a value is not an error: an exceeded budget then neither raises nor ends the run.
+pub fn on_budget_exceeded_warning(args: &Value) -> Option<String> {
+    let value = args
+        .get("on_budget_exceeded")
+        .filter(|value| !value.is_null())?;
+    let valid = value
+        .as_str()
+        .is_some_and(|behavior| matches!(behavior, "raise" | "summarize_and_exit"));
+    (!valid).then(|| {
+        format!(
+            "on_budget_exceeded should be 'raise' or 'summarize_and_exit', got {value}: an exceeded budget neither raises nor ends the run"
+        )
+    })
+}
+
 /// Apply shared request defaults and validation before any language binding
 /// constructs a runner. This keeps presets and cost controls consistent.
 pub fn normalize_agent_request(args: &Value) -> Result<Value, String> {
     let mut normalized = args.clone();
     validate_shared_agent_options(&normalized)?;
+    if let Some(warning) = on_budget_exceeded_warning(&normalized) {
+        tracing::warn!("{warning}");
+    }
     crate::engine::agent_presets::apply_agent_preset(&mut normalized)?;
+    apply_agent_reasoning_effort(&mut normalized)?;
     // The output limit is provider configuration, so derive the compaction
     // reply reserve here for every binding that enters through the shared
     // request normalizer. An explicit internal value remains authoritative.
@@ -347,18 +444,30 @@ pub fn normalize_agent_request(args: &Value) -> Result<Value, String> {
 /// Validate option values whose policy is shared by all host-language agent
 /// builders. Bindings may call this during construction for early feedback;
 /// agent execution calls it again through `normalize_agent_request`.
+/// The agent name Rust uses when a host leaves it unset (or empty).
+pub(crate) const DEFAULT_AGENT_NAME: &str = "agent";
+/// The delegation depth bound Rust uses when a host leaves `max_depth` unset.
+pub(crate) const DEFAULT_MAX_DELEGATION_DEPTH: i64 = 3;
+
+/// The agent name an options object resolves to: its non-empty `agent_name`, else [`DEFAULT_AGENT_NAME`].
+pub(crate) fn resolved_agent_name(options: &Value) -> &str {
+    options
+        .get("agent_name")
+        .and_then(Value::as_str)
+        .filter(|name| !name.is_empty())
+        .unwrap_or(DEFAULT_AGENT_NAME)
+}
+
+/// The delegation depth bound an options object resolves to: its integer `max_depth`, else
+/// [`DEFAULT_MAX_DELEGATION_DEPTH`].
+pub(crate) fn resolved_max_depth(options: &Value) -> i64 {
+    options
+        .get("max_depth")
+        .and_then(Value::as_i64)
+        .unwrap_or(DEFAULT_MAX_DELEGATION_DEPTH)
+}
+
 pub fn validate_shared_agent_options(args: &Value) -> Result<(), String> {
-    if let Some(value) = args
-        .get("on_budget_exceeded")
-        .filter(|value| !value.is_null())
-    {
-        if !value
-            .as_str()
-            .is_some_and(|behavior| matches!(behavior, "raise" | "summarize_and_exit"))
-        {
-            return Err("on_budget_exceeded must be 'raise' or 'summarize_and_exit'".into());
-        }
-    }
     if let Some(value) = args
         .get("context_window_tokens")
         .filter(|value| !value.is_null())
@@ -379,6 +488,51 @@ pub fn validate_shared_agent_options(args: &Value) -> Result<(), String> {
             .is_none_or(|number| number > usize::MAX as u64)
         {
             return Err("max_unfolded_calls must be a non-negative integer".into());
+        }
+    }
+    overrides::positive_usize(args, "circuit_breaker_threshold")?;
+    Ok(())
+}
+
+/// The agent-level `reasoning_effort` of a run: a non-null string replaces the model
+/// configuration's `reasoning_effort` for this run, on the single provider or on every member of
+/// a `providers` cascade (a run without a model gets a model object carrying only it). Absent or
+/// null keeps the model configuration's own value. The field is consumed here, so the rest of
+/// the run sees only the model configuration.
+fn apply_agent_reasoning_effort(request: &mut Value) -> Result<(), String> {
+    let Some(object) = request.as_object_mut() else {
+        return Ok(());
+    };
+    let effort = match object.remove("reasoning_effort") {
+        None | Some(Value::Null) => return Ok(()),
+        Some(Value::String(effort)) => effort,
+        Some(_) => {
+            return Err(invalid_argument(
+                "reasoning_effort must be a string or None",
+            ))
+        }
+    };
+    let model = object
+        .entry("model")
+        .and_modify(|model| {
+            if model.is_null() {
+                *model = json!({});
+            }
+        })
+        .or_insert_with(|| json!({}));
+    let Some(model) = model.as_object_mut() else {
+        return Err(invalid_argument(
+            "reasoning_effort needs an object model configuration",
+        ));
+    };
+    match model.get_mut("providers").and_then(Value::as_array_mut) {
+        Some(providers) => {
+            for provider in providers.iter_mut().filter_map(Value::as_object_mut) {
+                provider.insert("reasoning_effort".into(), json!(effort));
+            }
+        }
+        None => {
+            model.insert("reasoning_effort".into(), json!(effort));
         }
     }
     Ok(())
@@ -473,12 +627,21 @@ pub fn parse_agent_trace_context(
     match args.get("trace_context") {
         None | Some(Value::Null) => Ok(None),
         Some(value) => {
+            // The same header rule as every native runner (TraceContext::parse_headers).
+            if value.as_object().is_some_and(|object| {
+                object
+                    .keys()
+                    .any(|key| !matches!(key.as_str(), "traceparent" | "tracestate"))
+            }) {
+                return Err("trace_context only accepts traceparent and tracestate".into());
+            }
             let traceparent = value
                 .get("traceparent")
                 .and_then(Value::as_str)
                 .ok_or("trace_context.traceparent is required and must be a string")?;
             let tracestate = value
                 .get("tracestate")
+                .filter(|value| !value.is_null())
                 .map(|value| {
                     value
                         .as_str()
@@ -528,14 +691,13 @@ pub fn validate_runner_execution_options(
     Ok(())
 }
 
-/// Convert the optional OTel timeout field to the seconds expected by reqwest.
-/// TypeScript supplies milliseconds; existing ABI clients may supply seconds.
+/// Convert the optional OTel `export_timeout_ms` field (the one unit every SDK sends) to the
+/// seconds expected by reqwest.
 fn otel_exporter_timeout_seconds(args: &Value) -> f64 {
     let timeout_seconds = args
         .get("export_timeout_ms")
         .and_then(Value::as_f64)
         .map(|milliseconds| milliseconds / 1000.0)
-        .or_else(|| args.get("export_timeout").and_then(Value::as_f64))
         .filter(|seconds| seconds.is_finite() && *seconds > 0.0)
         .unwrap_or(5.0);
     timeout_seconds.min(300.0)
@@ -586,21 +748,7 @@ fn abi_operation_schemas() -> &'static Value {
     })
 }
 
-fn strip_provider_annotations(value: Value) -> Value {
-    match value {
-        Value::Object(object) => Value::Object(
-            object
-                .into_iter()
-                .filter(|(key, _)| key != "x-ish-unfoldable" && key != "x-ish-unfold-strategy")
-                .map(|(key, value)| (key, strip_provider_annotations(value)))
-                .collect(),
-        ),
-        Value::Array(items) => {
-            Value::Array(items.into_iter().map(strip_provider_annotations).collect())
-        }
-        other => other,
-    }
-}
+use ish_models::schema_annotations::strip_provider_annotations;
 
 /// JSON-configured tool adapter for language-neutral agent calls. A host SDK
 /// can describe tools using a Rust core operation and schema without moving
@@ -611,6 +759,7 @@ struct JsonOperationTool {
     operation: String,
     result_text_field: Option<String>,
     base_payload: Value,
+    arguments_field: Option<String>,
     schema: Value,
     secret_paths: Vec<String>,
     approval_required: bool,
@@ -624,6 +773,75 @@ struct JsonOperationTool {
     unfoldable: bool,
     unfold_strategy: Option<String>,
     skill_gate: Option<(crate::skills::SkillCatalog, String)>,
+}
+
+/// The operation payload of an operation-backed tool call: the model's object arguments (anything
+/// else counts as no arguments) with the descriptor's fixed `base_payload` merged over them. Fixed
+/// host configuration (for example a sandbox handle) takes precedence over model-generated values.
+///
+/// With an `arguments_field` (a dotted path such as `params.arguments`) the model's arguments are
+/// not merged: they are placed, as one object, at that path inside a copy of `base_payload`. That
+/// keeps model argument names from colliding with the fixed fields (an MCP tool may well take a
+/// `name` or `handle` argument).
+pub(crate) fn operation_tool_payload(
+    base_payload: &Value,
+    arguments_field: Option<&str>,
+    arguments: &Value,
+) -> Value {
+    let arguments = arguments.as_object().cloned().unwrap_or_default();
+    let base = base_payload.as_object().cloned().unwrap_or_default();
+    let Some(field) = arguments_field.filter(|field| !field.is_empty()) else {
+        let mut payload = arguments;
+        payload.extend(base);
+        return Value::Object(payload);
+    };
+    let mut payload = Value::Object(base);
+    let mut slot = &mut payload;
+    for part in field.split('.') {
+        if !slot.is_object() {
+            *slot = json!({});
+        }
+        slot = slot
+            .as_object_mut()
+            .expect("slot was just made an object")
+            .entry(part.to_string())
+            .or_insert(Value::Null);
+    }
+    *slot = Value::Object(arguments);
+    payload
+}
+
+/// The tool result text of an operation-backed tool: the `result_text_field` string of the
+/// operation's data when the descriptor names one, otherwise the data as JSON text.
+pub(crate) fn operation_tool_result_text(
+    field: Option<&str>,
+    data: &Value,
+) -> Result<String, String> {
+    match field {
+        Some(field) => data
+            .get(field)
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .ok_or_else(|| format!("Core tool operation omitted text result field '{field}'")),
+        None => Ok(data.to_string()),
+    }
+}
+
+/// The operation an operation-backed tool descriptor runs; `agent.run` and `workflow.run_step` are
+/// rejected because a tool cannot recursively start an agent run or a workflow step.
+pub(crate) fn operation_tool_operation(spec: &Value) -> Result<&str, String> {
+    let name = spec.get("name").and_then(Value::as_str).unwrap_or("");
+    let operation = spec
+        .get("operation")
+        .and_then(Value::as_str)
+        .filter(|operation| !operation.is_empty())
+        .ok_or_else(|| format!("Rust operation tool '{name}' requires an operation"))?;
+    if matches!(operation, "agent.run" | "workflow.run_step") {
+        return Err(format!(
+            "{operation} cannot recursively invoke itself as a tool"
+        ));
+    }
+    Ok(operation)
 }
 
 /// Construct the shared Rust operation-backed tool used by every language
@@ -645,16 +863,7 @@ pub fn json_operation_tool_with_skill_gate(
         .and_then(Value::as_str)
         .filter(|name| !name.is_empty())
         .ok_or("Rust operation tool requires a non-empty name")?;
-    let operation = spec
-        .get("operation")
-        .and_then(Value::as_str)
-        .filter(|operation| !operation.is_empty())
-        .ok_or_else(|| format!("Rust operation tool '{name}' requires an operation"))?;
-    if matches!(operation, "agent.run" | "workflow.run_step") {
-        return Err(format!(
-            "{operation} cannot recursively invoke itself as a tool"
-        ));
-    }
+    let operation = operation_tool_operation(spec)?;
     let secret_paths = spec
         .get("secret_inputs")
         .and_then(Value::as_array)
@@ -689,6 +898,10 @@ pub fn json_operation_tool_with_skill_gate(
             .get("base_payload")
             .cloned()
             .unwrap_or_else(|| json!({})),
+        arguments_field: spec
+            .get("arguments_field")
+            .and_then(Value::as_str)
+            .map(str::to_string),
         schema: spec
             .get("parameters")
             .cloned()
@@ -711,16 +924,33 @@ pub fn json_operation_tool_with_skill_gate(
             .unwrap_or(false),
         parallel_safe: metadata.parallel_safe.unwrap_or(metadata.read_only),
         mutates: metadata.mutates,
-        unfoldable: spec
-            .get("unfoldable")
-            .and_then(Value::as_bool)
-            .unwrap_or(false),
-        unfold_strategy: spec
-            .get("unfold_strategy")
-            .and_then(Value::as_str)
-            .map(str::to_string),
+        unfoldable: descriptor_unfoldable(spec),
+        unfold_strategy: descriptor_unfold_strategy(spec),
         skill_gate,
     }))
+}
+
+/// A tool descriptor's `unfoldable`: the explicit boolean when set, otherwise the
+/// `x-ish-unfoldable` marker of its `parameters` schema (the 0.1.2 adapters read the marker too).
+fn descriptor_unfoldable(spec: &Value) -> bool {
+    spec.get("unfoldable")
+        .and_then(Value::as_bool)
+        .unwrap_or_else(|| {
+            spec.get("parameters")
+                .is_some_and(ish_data_plane::tool_backend::schema_marks_unfoldable)
+        })
+}
+
+/// A tool descriptor's `unfold_strategy`: the explicit string when set, otherwise the
+/// `x-ish-unfold-strategy` marker of its `parameters` schema.
+fn descriptor_unfold_strategy(spec: &Value) -> Option<String> {
+    spec.get("unfold_strategy")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .or_else(|| {
+            spec.get("parameters")
+                .and_then(ish_data_plane::tool_backend::schema_unfold_strategy)
+        })
 }
 
 /// Adapter for a tool implemented in the host SDK. The callback contract is
@@ -745,11 +975,479 @@ struct HostCallbackTool {
     unfold_strategy: Option<String>,
     skill_gate: Option<(crate::skills::SkillCatalog, String)>,
     approved_arguments: Arc<ParkingMutex<Vec<Value>>>,
+    /// Set when the run declared `registered_tools`: a nonzero status with an
+    /// empty result then reports the Rust-owned missing-callback text.
+    rust_owned_missing_callback_error: bool,
+    /// The host drives the staged lifecycle (`"staged": true`): every stage is one callback
+    /// under [`TOOL_STAGE_CALLBACK_NAME`].
+    staged: bool,
+    /// The run's `tool_errors` is `"raise"`: every failure the host reports ends the run and names
+    /// its callback, so the SDK raises the host's own exception. `"report"` (the default) shows a
+    /// failure to the model unless Rust classifies it fatal.
+    raise_errors: bool,
+    /// An agent-callable workflow (agent.run `workflows`): its lifecycle events have entity type
+    /// `workflow`.
+    workflow: bool,
+}
+
+/// Reserved host tool callback / completion handler name of one stage of a staged host tool.
+pub const TOOL_STAGE_CALLBACK_NAME: &str = "__ish_tool_stage";
+
+/// Classify the failure report `output` of host tool `tool` (callback `failure`, when the host named
+/// it), once for every SDK and both plain and staged tools: see
+/// [`ish_data_plane::host_error::classify_tool_failure`]. A request Rust abandoned because the run
+/// was cancelled (`operation cancelled`, no host failure) ends the run with `stream_cancelled`.
+pub(crate) fn classify_host_tool_failure(
+    tool: &str,
+    output: &str,
+    failure: Option<u64>,
+    raise: bool,
+) -> ToolCallError {
+    use ish_data_plane::host_error::{classify_tool_failure, HostError, ToolFailure};
+    let mut parsed = HostError::parse(output);
+    if failure.is_none() && parsed.code.is_none() && parsed.message == completion::CANCELLED {
+        parsed.code = Some(ish_data_plane::host_error::STREAM_CANCELLED.into());
+    }
+    match classify_tool_failure(tool, &parsed, raise) {
+        ToolFailure::Recoverable(_) => ToolCallError::Recoverable(parsed.message),
+        ToolFailure::Fatal {
+            code,
+            error,
+            details,
+        } => ToolCallError::Fatal(host_failure::fatal(
+            failure,
+            "tool",
+            Some(tool),
+            code,
+            error,
+            details,
+        )),
+    }
+}
+
+impl HostCallbackTool {
+    /// The error of a failed host tool callback: its report `output` parsed and classified once
+    /// ([`ish_data_plane::host_error`]). A failure the model sees is its message (the runner shows
+    /// `Error executing tool '<name>': <message>`); a fatal one carries its code, text and details to
+    /// the run's envelope through its callback id (see [`host_failure`]).
+    fn host_failure(&self, output: &str, failure: Option<u64>) -> ToolCallError {
+        classify_host_tool_failure(&self.name, output, failure, self.raise_errors)
+    }
+
+    /// One stage request. A nonzero host status is classified as every host tool failure.
+    async fn stage(
+        &self,
+        stage: &str,
+        invocation: Option<&PreparedToolInvocation>,
+        arguments: Option<&Value>,
+        extra: Option<(&str, Value)>,
+    ) -> Result<String, ToolCallError> {
+        let mut request = json!({
+            "stage": stage,
+            "tool": self.name,
+            "token": invocation.and_then(|i| i.adapter_token.clone()),
+            "arguments": arguments
+                .or(invocation.map(|i| &i.arguments))
+                .cloned()
+                .unwrap_or(Value::Null),
+        });
+        if let Some((key, value)) = extra {
+            request[key] = value;
+        }
+        let (status, output, failure) = call_host_tool_callback(
+            self.callback,
+            self.release,
+            self.user_data,
+            TOOL_STAGE_CALLBACK_NAME,
+            request.to_string(),
+            true,
+        )
+        .await
+        .map_err(ToolCallError::Fatal)?;
+        if status == 0 {
+            Ok(output)
+        } else {
+            Err(self.host_failure(&output, failure))
+        }
+    }
+
+    fn stage_output(text: &str) -> Result<String, ToolCallError> {
+        match serde_json::from_str::<Value>(text) {
+            Ok(Value::Object(map)) => match map.get("output") {
+                Some(Value::String(output)) => Ok(output.clone()),
+                _ => Err(ToolCallError::Fatal(
+                    "Staged host tool stage result must be {\"output\": <string>}".into(),
+                )),
+            },
+            Ok(Value::String(output)) => Ok(output),
+            _ => Err(ToolCallError::Fatal(
+                "Staged host tool stage result must be {\"output\": <string>}".into(),
+            )),
+        }
+    }
 }
 
 // The C ABI contract requires callback state to be safe for concurrent calls.
 unsafe impl Send for HostCallbackTool {}
 unsafe impl Sync for HostCallbackTool {}
+
+/// Reserved host tool callback name for host-executed subagents.
+pub use crate::engine::subagents::HOST_SUBAGENT_CALLBACK_NAME;
+
+/// Reserved host tool callback name of one host persistence hook call (`host_persistence`).
+pub(crate) const HOST_PERSISTENCE_CALLBACK_NAME: &str = "__ish_host_persistence";
+/// One error text for native subagents combined with a host `task` tool.
+pub use crate::engine::subagents::MIXED_SUBAGENTS_ERROR;
+
+/// Whether a run's `tool_errors` is `"raise"`: a failed host tool then ends the run and the SDK
+/// raises the host's own exception. `"report"`, the default for every SDK, shows the failure to
+/// the model as the tool result.
+fn raise_tool_errors(request: &Value) -> Result<bool, String> {
+    match request.get("tool_errors") {
+        None | Some(Value::Null) => Ok(false),
+        Some(Value::String(mode)) if mode == "report" => Ok(false),
+        Some(Value::String(mode)) if mode == "raise" => Ok(true),
+        Some(_) => Err("tool_errors must be \"report\" or \"raise\"".into()),
+    }
+}
+
+/// Error text for a tool descriptor the host callback cannot service.
+pub fn missing_tool_callback_error(name: &str) -> String {
+    format!("no callback registered for tool '{name}'")
+}
+
+/// Prefix of a refused-delegation error; `error_envelope` turns the JSON that
+/// follows into `error`, `code` and `details`.
+const SUBAGENT_GUARD_ERROR_PREFIX: &str = "ISH_SUBAGENT_GUARD:";
+
+fn delegation_refusal_error(refusal: &crate::engine::subagents::DelegationRefusal) -> String {
+    format!(
+        "{SUBAGENT_GUARD_ERROR_PREFIX}{}",
+        serde_json::to_string(refusal).unwrap_or_default()
+    )
+}
+
+/// Call the host tool callback once on a dedicated native thread and copy its
+/// result. Returns the callback status, the result text and, for a failure the host
+/// named, its callback id (noted, not yet attached to the text: the caller tags the
+/// error only where the failure can end the call; see [`host_failure`]).
+async fn call_host_tool_callback(
+    callback: IshToolCallCallback,
+    release: IshToolResultFreeCallback,
+    user_data: usize,
+    name: &str,
+    arguments: String,
+    awaited_through_cancel: bool,
+) -> Result<(i32, String, Option<u64>), String> {
+    let kind = if name == HOST_SUBAGENT_CALLBACK_NAME {
+        "host_subagent"
+    } else {
+        "tool"
+    };
+    let tool_name = name.to_owned();
+    let name = CString::new(name).map_err(|error| format!("Invalid host tool name: {error}"))?;
+    let arguments =
+        CString::new(arguments).map_err(|error| format!("Invalid host tool arguments: {error}"))?;
+    // Keep foreign host callbacks off Tokio workers. A dedicated native
+    // thread also avoids leaving Tokio runtime TLS attached to threads that
+    // a host runtime (notably Go's cgo bridge on Windows) temporarily adopts.
+    run_on_host_callback_thread("ish-host-tool-callback", move || {
+        // A completion-mode host keeps waiting for this request after the run's token fires.
+        completion::AWAITED_THROUGH_CANCEL.with(|flag| flag.set(awaited_through_cancel));
+        let mut result = std::ptr::null();
+        // SAFETY: the ABI contract requires callback state to outlive the
+        // run, and the blocking task is joined before this call completes.
+        let status = unsafe {
+            callback(
+                name.as_ptr(),
+                arguments.as_ptr(),
+                &mut result,
+                user_data as *mut c_void,
+            )
+        };
+        if result.is_null() {
+            return Err("Host tool callback returned a null result".to_string());
+        }
+        // SAFETY: the host owns the NUL-terminated result until release.
+        let output = unsafe { CStr::from_ptr(result) }
+            .to_string_lossy()
+            .into_owned();
+        // SAFETY: release receives the exact pointer returned by callback.
+        unsafe { release(result, user_data as *mut c_void) };
+        let failure = if status == 0 {
+            None
+        } else {
+            host_failure::take_noted(kind, Some(&tool_name))
+        };
+        Ok((status, output, failure))
+    })
+    .await?
+}
+
+/// Runs a host-executed subagent through the host tool callback under
+/// [`HOST_SUBAGENT_CALLBACK_NAME`].
+struct CHostSubagentInvoker {
+    callback: IshToolCallCallback,
+    release: IshToolResultFreeCallback,
+    user_data: usize,
+}
+
+// The C ABI contract requires callback state to be safe for concurrent calls.
+unsafe impl Send for CHostSubagentInvoker {}
+unsafe impl Sync for CHostSubagentInvoker {}
+
+#[async_trait]
+impl crate::engine::subagents::HostSubagentInvoker for CHostSubagentInvoker {
+    async fn invoke(
+        &self,
+        invocation: crate::engine::subagents::HostSubagentInvocation,
+    ) -> Result<String, String> {
+        // A delegation that closes a cycle is refused before the host runs anything, and the
+        // refusal (code subagent_cycle) ends every enclosing run, as a refused depth does.
+        let delegation = &invocation.delegation;
+        let guard = crate::engine::subagents::check_recursion_guard(
+            &invocation.subagent_name,
+            delegation.depth,
+            &delegation.chain,
+            i64::MAX,
+        );
+        if let Some(refusal) = crate::engine::subagents::delegation_refusal(
+            &guard,
+            delegation.max_depth,
+            &invocation.subagent_name,
+        ) {
+            let mut details = json!({"depth": refusal.depth, "max_depth": refusal.max_depth, "chain": refusal.chain});
+            if let Some(target_agent) = &refusal.target_agent {
+                details["target_agent"] = json!(target_agent);
+            }
+            let report = json!({"type": "Error", "message": refusal.message, "code": refusal.code, "details": details});
+            return match classify_host_tool_failure(
+                HOST_SUBAGENT_CALLBACK_NAME,
+                &report.to_string(),
+                None,
+                false,
+            ) {
+                ToolCallError::Fatal(error) => Err(format!("FATAL: {error}")),
+                ToolCallError::Recoverable(message)
+                | ToolCallError::RecoverableObservation(message) => Err(message),
+            };
+        }
+        let arguments = serde_json::to_string(&invocation).map_err(|error| error.to_string())?;
+        let (status, output, failure) = call_host_tool_callback(
+            self.callback,
+            self.release,
+            self.user_data,
+            HOST_SUBAGENT_CALLBACK_NAME,
+            arguments,
+            false,
+        )
+        .await?;
+        if status == 0 {
+            Ok(output)
+        } else {
+            // Classified as every host tool failure; the `task` tool reads a fatal one by its
+            // `FATAL:` prefix (the envelope takes the classified text, code and details).
+            match classify_host_tool_failure(HOST_SUBAGENT_CALLBACK_NAME, &output, failure, false) {
+                ToolCallError::Fatal(error) => Err(format!("FATAL: {error}")),
+                ToolCallError::Recoverable(message)
+                | ToolCallError::RecoverableObservation(message) => Err(message),
+            }
+        }
+    }
+}
+
+/// An agent run request after shared planning.
+pub struct PlannedAgentRun {
+    /// The request with `tools`, `subagents` and `system_prompt` replaced by
+    /// the planned values.
+    pub request: Value,
+    /// The `host_subagents` descriptors when the request declares any. Its
+    /// presence selects Rust-owned host subagent dispatch for the `task` tool.
+    pub host_subagents: Option<Value>,
+    /// This run's position in the delegation chain.
+    pub delegation: crate::engine::subagents::DelegationState,
+}
+
+impl PlannedAgentRun {
+    /// Whether the planned descriptor is the Rust-dispatched host `task` tool.
+    pub fn is_host_dispatch_tool(&self, tool: &Value) -> bool {
+        self.host_subagents.is_some()
+            && tool.get("name").and_then(Value::as_str) == Some("task")
+            && tool
+                .get("operation")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .is_empty()
+    }
+
+    /// Build the host `task` dispatch tool for the planned descriptor.
+    pub fn host_dispatch_tool(
+        &self,
+        tool: &Value,
+        invoker: Arc<dyn crate::engine::subagents::HostSubagentInvoker>,
+    ) -> Result<Arc<dyn ToolBackend>, String> {
+        let descriptors = self
+            .host_subagents
+            .as_ref()
+            .ok_or("This run declares no host subagents")?;
+        let options = crate::engine::subagents::HostDispatchToolOptions::from_descriptor(
+            tool,
+            self.request
+                .get("approved_actions")
+                .and_then(Value::as_array)
+                .map(Vec::as_slice)
+                .unwrap_or_default(),
+        )?;
+        crate::engine::subagents::build_host_dispatch_tool(
+            descriptors,
+            invoker,
+            &self.delegation,
+            self.request
+                .get("pass_by_reference")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            options,
+        )?
+        .ok_or_else(|| "This run declares no host subagents".to_string())
+    }
+}
+
+/// Plan an agent request exactly as `agent.request.plan` does. Bindings that
+/// build their own runner call this instead of re-entering the JSON ABI.
+pub fn plan_agent_run_request(
+    args: &Value,
+    reg: &UniversalHandleRegistry,
+) -> Result<Value, String> {
+    agent_request::plan_agent_request(args, reg)
+}
+
+/// The request with `operation`, `base_payload`, `arguments_field` and `result_text_field` removed from every tool
+/// whose name is listed in `registered_tools`; `None` when no tool is affected.
+fn host_served_operation_tools(args: &Value) -> Option<Value> {
+    let registered: Vec<&str> = args
+        .get("registered_tools")?
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let is_host_served = |tool: &Value| {
+        tool.get("operation")
+            .and_then(Value::as_str)
+            .is_some_and(|operation| !operation.is_empty())
+            && tool
+                .get("name")
+                .and_then(Value::as_str)
+                .is_some_and(|name| registered.contains(&name))
+    };
+    if !args.get("tools")?.as_array()?.iter().any(is_host_served) {
+        return None;
+    }
+    let mut stripped = args.clone();
+    for tool in stripped["tools"].as_array_mut()?.iter_mut() {
+        if is_host_served(tool) {
+            if let Some(object) = tool.as_object_mut() {
+                for key in [
+                    "operation",
+                    "base_payload",
+                    "arguments_field",
+                    "result_text_field",
+                ] {
+                    object.remove(key);
+                }
+            }
+        }
+    }
+    Some(stripped)
+}
+
+/// The JSON-RPC answer to an ACP prompt whose agent turn failed: an Internal error
+/// (-32603) naming the failure, so the host writes it and keeps serving. `error` is the host's
+/// failure report (`{type, message, code?, details?}`, or plain text): the message names the
+/// failure; `data` carries the host error's type and its catalogue code (`host_callback_failed`
+/// when the host error has none), the same in every SDK.
+pub(crate) fn acp_turn_failed(id: Value, session_id: Value, error: &str) -> Value {
+    let failure = ish_data_plane::host_error::HostError::parse(error);
+    json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "error": {
+            "code": -32603,
+            "message": format!("Agent turn failed: {}", failure.message),
+            "data": {
+                "sessionId": session_id,
+                "type": failure.type_name,
+                "code": failure.code.as_deref().unwrap_or(ish_data_plane::host_error::HOST_CALLBACK_FAILED),
+            },
+        },
+    })
+}
+
+/// Plan a normalised `agent.run` request and apply the checks that precede the
+/// first model call: `registered_tools` and `delegation`. Shared by the C ABI,
+/// the Node addon and the Python extension.
+pub fn plan_agent_run(
+    normalized_args: &Value,
+    reg: &UniversalHandleRegistry,
+) -> Result<PlannedAgentRun, String> {
+    // A tool the host lists in `registered_tools` is served by the host even when its
+    // descriptor also names a Rust `operation`: the operation is dropped, so a host may forward
+    // descriptors untouched.
+    let host_served = host_served_operation_tools(normalized_args);
+    let normalized_args = host_served.as_ref().unwrap_or(normalized_args);
+    let planned = agent_request::plan_agent_request(normalized_args, reg)?;
+    let mut request = normalized_args.clone();
+    if let Some(object) = request.as_object_mut() {
+        object.insert("tools".into(), planned["tools"].clone());
+        object.insert("subagents".into(), planned["subagents"].clone());
+        object.insert("system_prompt".into(), planned["system_prompt"].clone());
+        // The planned tools already carry the workflows (entity type `workflow`).
+        object.remove("workflows");
+    }
+    let host_subagents = request
+        .get("host_subagents")
+        .filter(|value| value.as_array().is_some_and(|items| !items.is_empty()))
+        .cloned();
+    if let Some(registered) = request
+        .get("registered_tools")
+        .filter(|value| !value.is_null())
+    {
+        let registered = registered
+            .as_array()
+            .and_then(|items| items.iter().map(Value::as_str).collect::<Option<Vec<_>>>())
+            .ok_or("registered_tools must be an array of strings")?;
+        for tool in request
+            .get("tools")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let name = tool.get("name").and_then(Value::as_str).unwrap_or("");
+            let has_operation = tool
+                .get("operation")
+                .and_then(Value::as_str)
+                .is_some_and(|operation| !operation.is_empty());
+            let host_dispatch = host_subagents.is_some() && name == "task";
+            if !has_operation && !host_dispatch && !registered.contains(&name) {
+                return Err(missing_tool_callback_error(name));
+            }
+        }
+    }
+    let agent_name = request
+        .get("agent_name")
+        .and_then(Value::as_str)
+        .unwrap_or(DEFAULT_AGENT_NAME);
+    let delegation = crate::engine::subagents::run_delegation_state(
+        agent_name,
+        request.get("delegation"),
+        request.get("max_depth").and_then(Value::as_i64),
+    )
+    .map_err(|refusal| delegation_refusal_error(&refusal))?;
+    Ok(PlannedAgentRun {
+        request,
+        host_subagents,
+        delegation,
+    })
+}
 
 #[async_trait]
 impl ToolBackend for HostCallbackTool {
@@ -767,6 +1465,13 @@ impl ToolBackend for HostCallbackTool {
     }
     fn return_direct(&self) -> bool {
         self.return_direct
+    }
+    fn lifecycle_entity(&self) -> crate::interceptors::LifecycleEntity {
+        if self.workflow {
+            crate::interceptors::LifecycleEntity::Workflow
+        } else {
+            crate::interceptors::LifecycleEntity::Tool
+        }
     }
     fn exposed_to_model(&self) -> bool {
         self.exposed
@@ -812,49 +1517,186 @@ impl ToolBackend for HostCallbackTool {
     fn unfold_strategy(&self) -> Option<String> {
         self.unfold_strategy.clone()
     }
+    /// A cancelled run stops waiting for an in-flight read-only host tool (the 0.1.2 rule:
+    /// `read_only && !staged`); the host still receives the cancellation (the run's token, or
+    /// `__ish_cancel` for the pending completion-mode request) and the late result is discarded.
+    /// A staged tool keeps its lifecycle, so its stages always run to completion.
     fn cancellation_interrupts_in_flight(&self) -> bool {
-        false
+        self.read_only && !self.staged
+    }
+
+    fn uses_staged_invocation(&self) -> bool {
+        self.staged
+    }
+
+    async fn prepare_invocation(
+        &self,
+        arguments: Value,
+    ) -> Result<PreparedToolInvocation, ToolCallError> {
+        if !self.staged {
+            return Ok(PreparedToolInvocation {
+                arguments,
+                adapter_token: None,
+            });
+        }
+        let text = self.stage("prepare", None, Some(&arguments), None).await?;
+        let reply = serde_json::from_str::<Value>(&text).unwrap_or(Value::Null);
+        Ok(PreparedToolInvocation {
+            arguments: reply.get("arguments").cloned().unwrap_or(arguments),
+            adapter_token: reply
+                .get("token")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+        })
+    }
+
+    async fn normalize_invocation(
+        &self,
+        invocation: &PreparedToolInvocation,
+    ) -> Result<(), ToolCallError> {
+        if self.staged {
+            self.stage("normalize", Some(invocation), None, None)
+                .await?;
+        }
+        Ok(())
+    }
+
+    async fn before_invocation(
+        &self,
+        invocation: &PreparedToolInvocation,
+    ) -> Result<(), ToolCallError> {
+        if self.staged {
+            self.stage("before", Some(invocation), None, None).await?;
+        }
+        Ok(())
+    }
+
+    async fn invoke_prepared(
+        &self,
+        invocation: &PreparedToolInvocation,
+    ) -> Result<String, ToolCallError> {
+        if !self.staged {
+            return self.call_classified(invocation.arguments.clone()).await;
+        }
+        let text = self.stage("invoke", Some(invocation), None, None).await?;
+        Self::stage_output(&text)
+    }
+
+    async fn after_invocation(
+        &self,
+        invocation: &PreparedToolInvocation,
+        output: String,
+    ) -> Result<String, ToolCallError> {
+        if !self.staged {
+            return Ok(output);
+        }
+        let text = self
+            .stage(
+                "after",
+                Some(invocation),
+                None,
+                Some(("output", Value::String(output))),
+            )
+            .await?;
+        Self::stage_output(&text)
+    }
+
+    async fn discard_invocation(&self, invocation: &PreparedToolInvocation) {
+        if self.staged {
+            let _ = self.stage("discard", Some(invocation), None, None).await;
+        }
+    }
+
+    async fn finish_tool_output(&self, publish: bool) -> Result<(), String> {
+        if self.staged {
+            self.stage(
+                "finish",
+                None,
+                None,
+                Some(("publish", Value::Bool(publish))),
+            )
+            .await
+            .map_err(|error| match error {
+                ToolCallError::Recoverable(m)
+                | ToolCallError::RecoverableObservation(m)
+                | ToolCallError::Fatal(m) => m,
+            })?;
+        }
+        Ok(())
     }
 
     async fn call(&self, arguments: Value) -> Result<String, String> {
-        let name = CString::new(self.name.as_str())
-            .map_err(|error| format!("Invalid host tool name: {error}"))?;
-        let arguments = CString::new(arguments.to_string())
-            .map_err(|error| format!("Invalid host tool arguments: {error}"))?;
-        let callback = self.callback;
-        let release = self.release;
-        let user_data = self.user_data;
-        // Keep foreign host callbacks off Tokio workers. A dedicated native
-        // thread also avoids leaving Tokio runtime TLS attached to threads that
-        // a host runtime (notably Go's cgo bridge on Windows) temporarily adopts.
-        let (status, output) = run_on_host_callback_thread("ish-host-tool-callback", move || {
-            let mut result = std::ptr::null();
-            // SAFETY: the ABI contract requires callback state to outlive the
-            // run, and the blocking task is joined before this call completes.
-            let status = unsafe {
-                callback(
-                    name.as_ptr(),
-                    arguments.as_ptr(),
-                    &mut result,
-                    user_data as *mut c_void,
-                )
+        if self.staged {
+            let run = async {
+                let invocation = self.prepare_invocation(arguments).await?;
+                let result = async {
+                    self.normalize_invocation(&invocation).await?;
+                    self.before_invocation(&invocation).await?;
+                    let output = self.invoke_prepared(&invocation).await?;
+                    self.after_invocation(&invocation, output).await
+                }
+                .await;
+                if result.is_err() {
+                    self.discard_invocation(&invocation).await;
+                }
+                result
             };
-            if result.is_null() {
-                return Err("Host tool callback returned a null result".to_string());
+            return run.await.map_err(|error| match error {
+                ToolCallError::Recoverable(m)
+                | ToolCallError::RecoverableObservation(m)
+                | ToolCallError::Fatal(m) => m,
+            });
+        }
+        self.call_plain(arguments)
+            .await
+            .map_err(|error| match error {
+                ToolCallError::Recoverable(m)
+                | ToolCallError::RecoverableObservation(m)
+                | ToolCallError::Fatal(m) => m,
+            })
+    }
+
+    async fn call_classified(&self, arguments: Value) -> Result<String, ToolCallError> {
+        if self.staged {
+            let invocation = self.prepare_invocation(arguments).await?;
+            let result = async {
+                self.normalize_invocation(&invocation).await?;
+                self.before_invocation(&invocation).await?;
+                let output = self.invoke_prepared(&invocation).await?;
+                self.after_invocation(&invocation, output).await
             }
-            // SAFETY: the host owns the NUL-terminated result until release.
-            let output = unsafe { CStr::from_ptr(result) }
-                .to_string_lossy()
-                .into_owned();
-            // SAFETY: release receives the exact pointer returned by callback.
-            unsafe { release(result, user_data as *mut c_void) };
-            Ok((status, output))
-        })
-        .await??;
+            .await;
+            if result.is_err() {
+                self.discard_invocation(&invocation).await;
+            }
+            return result;
+        }
+        self.call_plain(arguments).await
+    }
+}
+
+impl HostCallbackTool {
+    /// One plain (unstaged) tool callback. A nonzero status is a host tool failure, classified once
+    /// ([`classify_host_tool_failure`]).
+    async fn call_plain(&self, arguments: Value) -> Result<String, ToolCallError> {
+        let (status, output, failure) = call_host_tool_callback(
+            self.callback,
+            self.release,
+            self.user_data,
+            &self.name,
+            arguments.to_string(),
+            !self.cancellation_interrupts_in_flight(),
+        )
+        .await
+        .map_err(ToolCallError::Fatal)?;
         if status == 0 {
             Ok(output)
+        } else if output.is_empty() && self.rust_owned_missing_callback_error {
+            Err(ToolCallError::Recoverable(missing_tool_callback_error(
+                &self.name,
+            )))
         } else {
-            Err(output)
+            Err(self.host_failure(&output, failure))
         }
     }
 }
@@ -862,6 +1704,74 @@ impl ToolBackend for HostCallbackTool {
 #[cfg(test)]
 mod host_tool_callback_tests {
     use super::*;
+
+    #[test]
+    fn host_tool_failures_are_classified_from_the_structured_report() {
+        // Report mode: the message only; the runner adds `Error executing tool '<name>': `.
+        assert_eq!(
+            classify_host_tool_failure(
+                "t",
+                r#"{"type":"ValueError","message":"no such file 'x'"}"#,
+                None,
+                false
+            ),
+            ToolCallError::Recoverable("no such file 'x'".into())
+        );
+        // Class names in plain text are never markers.
+        for text in [
+            "PermissionError: Port 80 is restricted",
+            "FatalPythonError: x",
+            "ApprovalRequired: y",
+        ] {
+            assert_eq!(
+                classify_host_tool_failure("t", text, None, false),
+                ToolCallError::Recoverable(text.into())
+            );
+        }
+        // A cancelled request Rust abandoned ends the run as cancelled.
+        let ToolCallError::Fatal(cancelled) =
+            classify_host_tool_failure("t", completion::CANCELLED, None, false)
+        else {
+            panic!("cancelled is fatal");
+        };
+        let envelope = error_envelope(cancelled);
+        assert_eq!(envelope["code"], "stream_cancelled", "{envelope}");
+        assert!(
+            envelope["details"].get("callback_id").is_none(),
+            "{envelope}"
+        );
+        // A host approval request ends the run with the host's details and the callback.
+        host_failure::note(9_300_001, "tool", Some("ship"));
+        let ToolCallError::Fatal(approval) = classify_host_tool_failure(
+            "ship",
+            r#"{"type":"ApprovalRequiredError","message":"Approval required: needs sign-off","code":"approval_required","details":{"reason":"needs sign-off"}}"#,
+            Some(9_300_001),
+            false,
+        ) else {
+            panic!("approval is fatal");
+        };
+        let envelope = error_envelope(format!("ToolExecutionError: {approval}"));
+        assert_eq!(envelope["code"], "approval_required", "{envelope}");
+        assert_eq!(envelope["error"], "Approval required: needs sign-off");
+        assert_eq!(envelope["details"]["reason"], "needs sign-off");
+        assert_eq!(envelope["details"]["kind"], "approval_required");
+        assert_eq!(envelope["details"]["callback_id"], 9_300_001);
+        assert_eq!(envelope["details"]["callback_name"], "ship");
+        // Raise mode: host_callback_failed with the report text.
+        host_failure::note(9_300_002, "tool", Some("t"));
+        let ToolCallError::Fatal(raised) = classify_host_tool_failure(
+            "t",
+            r#"{"type":"ValueError","message":"bad"}"#,
+            Some(9_300_002),
+            true,
+        ) else {
+            panic!("raise is fatal");
+        };
+        let envelope = error_envelope(raised);
+        assert_eq!(envelope["code"], "host_callback_failed");
+        assert_eq!(envelope["error"], "Error executing tool 't': bad");
+        assert_eq!(envelope["details"]["callback_id"], 9_300_002);
+    }
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
@@ -871,10 +1781,20 @@ mod host_tool_callback_tests {
             &json!({"context_window_tokens": 1, "max_unfolded_calls": 0, "on_budget_exceeded":"raise"})
         )
         .is_ok());
-        assert_eq!(
-            validate_shared_agent_options(&json!({"on_budget_exceeded":"ignore"})).unwrap_err(),
-            "on_budget_exceeded must be 'raise' or 'summarize_and_exit'"
+        assert!(validate_shared_agent_options(&json!({"on_budget_exceeded":"ignore"})).is_ok());
+        assert!(
+            on_budget_exceeded_warning(&json!({"on_budget_exceeded":"ignore"}))
+                .unwrap()
+                .starts_with(
+                    "on_budget_exceeded should be 'raise' or 'summarize_and_exit', got \"ignore\""
+                )
         );
+        assert_eq!(
+            on_budget_exceeded_warning(&json!({"on_budget_exceeded":"raise"})),
+            None
+        );
+        let normalized = normalize_agent_request(&json!({"on_budget_exceeded":"ignore"})).unwrap();
+        assert_eq!(normalized["on_budget_exceeded"], "ignore");
         assert_eq!(
             validate_shared_agent_options(&json!({"context_window_tokens": 0})).unwrap_err(),
             "context_window_tokens must be a positive integer or None"
@@ -891,6 +1811,43 @@ mod host_tool_callback_tests {
             validate_shared_agent_options(&json!({"max_unfolded_calls": true})).unwrap_err(),
             "max_unfolded_calls must be a non-negative integer"
         );
+    }
+
+    #[test]
+    fn agent_reasoning_effort_replaces_the_model_configuration_value() {
+        let single = normalize_agent_request(&json!({
+            "reasoning_effort": "high",
+            "model": {"provider": "openai_chat", "reasoning_effort": "low"}
+        }))
+        .unwrap();
+        assert_eq!(single["model"]["reasoning_effort"], "high");
+        assert!(single.get("reasoning_effort").is_none());
+        let cascade = normalize_agent_request(&json!({
+            "reasoning_effort": "medium",
+            "model": {"providers": [{"provider": "openai_chat", "reasoning_effort": "low"},
+                                    {"provider": "anthropic"}]}
+        }))
+        .unwrap();
+        assert_eq!(
+            cascade["model"]["providers"][0]["reasoning_effort"],
+            "medium"
+        );
+        assert_eq!(
+            cascade["model"]["providers"][1]["reasoning_effort"],
+            "medium"
+        );
+        assert!(cascade["model"].get("reasoning_effort").is_none());
+        let unset = normalize_agent_request(&json!({
+            "reasoning_effort": null,
+            "model": {"reasoning_effort": "low"}
+        }))
+        .unwrap();
+        assert_eq!(unset["model"]["reasoning_effort"], "low");
+        let without_model = normalize_agent_request(&json!({"reasoning_effort": "low"})).unwrap();
+        assert_eq!(without_model["model"], json!({"reasoning_effort": "low"}));
+        assert!(normalize_agent_request(&json!({"reasoning_effort": 3}))
+            .unwrap_err()
+            .contains("reasoning_effort must be a string or None"));
     }
 
     #[test]
@@ -1004,6 +1961,10 @@ mod host_tool_callback_tests {
             unfold_strategy: Some("zip".into()),
             skill_gate: None,
             approved_arguments: Arc::new(ParkingMutex::new(Vec::new())),
+            rust_owned_missing_callback_error: false,
+            staged: false,
+            raise_errors: false,
+            workflow: false,
         };
 
         assert!(tool.is_unfoldable());
@@ -1039,6 +2000,10 @@ mod host_tool_callback_tests {
             unfold_strategy: None,
             skill_gate: None,
             approved_arguments: Arc::new(ParkingMutex::new(Vec::new())),
+            rust_owned_missing_callback_error: false,
+            staged: false,
+            raise_errors: false,
+            workflow: false,
         };
         let first = make_tool("first");
         let second = make_tool("second");
@@ -1067,6 +2032,62 @@ mod host_tool_callback_tests {
         .unwrap();
         assert!(tool.is_unfoldable());
         assert_eq!(tool.unfold_strategy().as_deref(), Some("cartesian_product"));
+    }
+
+    #[test]
+    fn unset_unfoldable_falls_back_to_the_schema_marker() {
+        let marked = json!({
+            "name": "lookup_many",
+            "operation": "memory.search",
+            "parameters": {"type": "object", "x-ish-unfold-strategy": "zip",
+                "properties": {"keys": {"type": "array", "x-ish-unfoldable": true}}}
+        });
+        let tool = json_operation_tool(&marked, &[]).unwrap();
+        assert!(tool.is_unfoldable());
+        assert_eq!(tool.unfold_strategy().as_deref(), Some("zip"));
+        // An explicit descriptor value wins over the marker.
+        let mut explicit = marked.clone();
+        explicit["unfoldable"] = json!(false);
+        explicit["unfold_strategy"] = json!("cartesian_product");
+        let tool = json_operation_tool(&explicit, &[]).unwrap();
+        assert!(!tool.is_unfoldable());
+        assert_eq!(tool.unfold_strategy().as_deref(), Some("cartesian_product"));
+        assert!(super::descriptor_unfoldable(&marked));
+        assert!(!super::descriptor_unfoldable(
+            &json!({"name": "plain", "parameters": {"type": "object"}})
+        ));
+    }
+
+    #[test]
+    fn host_tool_cancellation_interrupts_only_read_only_unstaged_tools() {
+        let make = |read_only: bool, staged: bool| HostCallbackTool {
+            name: "probe".into(),
+            description: String::new(),
+            schema: json!({"type":"object"}),
+            callback: concurrent_tool_callback,
+            release: release_concurrent_result,
+            user_data: 0,
+            read_only,
+            return_direct: false,
+            exposed: true,
+            approval_required: false,
+            secret_paths: Vec::new(),
+            raw_handles: false,
+            parallel_safe: read_only,
+            mutates: !read_only,
+            unfoldable: false,
+            unfold_strategy: None,
+            skill_gate: None,
+            approved_arguments: Arc::new(ParkingMutex::new(Vec::new())),
+            rust_owned_missing_callback_error: false,
+            staged,
+            raise_errors: false,
+            workflow: false,
+        };
+        assert!(make(true, false).cancellation_interrupts_in_flight());
+        assert!(!make(true, true).cancellation_interrupts_in_flight());
+        assert!(!make(false, false).cancellation_interrupts_in_flight());
+        assert!(!make(false, true).cancellation_interrupts_in_flight());
     }
 
     #[test]
@@ -1194,29 +2215,17 @@ impl ToolBackend for JsonOperationTool {
     }
 
     async fn call(&self, arguments: Value) -> Result<String, String> {
-        let mut payload = arguments.as_object().cloned().unwrap_or_default();
-        // Fixed host configuration (for example a sandbox handle) takes
-        // precedence over values supplied by model-generated arguments.
-        if let Some(base) = self.base_payload.as_object() {
-            payload.extend(base.clone());
-        }
-        let response: Value = serde_json::from_str(&ish_invoke_json(
-            &self.operation,
-            &Value::Object(payload.clone()).to_string(),
-        ))
-        .map_err(|e| format!("Invalid core operation response: {e}"))?;
+        let payload = operation_tool_payload(
+            &self.base_payload,
+            self.arguments_field.as_deref(),
+            &arguments,
+        );
+        let response: Value =
+            serde_json::from_str(&ish_invoke_json(&self.operation, &payload.to_string()))
+                .map_err(|e| format!("Invalid core operation response: {e}"))?;
         if response.get("ok").and_then(Value::as_bool) == Some(true) {
             let data = response.get("data").cloned().unwrap_or(Value::Null);
-            if let Some(field) = &self.result_text_field {
-                return data
-                    .get(field)
-                    .and_then(Value::as_str)
-                    .map(str::to_string)
-                    .ok_or_else(|| {
-                        format!("Core tool operation omitted text result field '{field}'")
-                    });
-            }
-            Ok(data.to_string())
+            operation_tool_result_text(self.result_text_field.as_deref(), &data)
         } else {
             Err(response
                 .get("error")
@@ -1227,61 +2236,584 @@ impl ToolBackend for JsonOperationTool {
     }
 }
 
+/// The flow-control limits a mailbox was opened with, defaults included.
+pub(super) fn quota_json(quota: &FlowControlQuota) -> Value {
+    json!({
+        "max_queue_messages": quota.max_queue_messages,
+        "max_queue_bytes": quota.max_queue_bytes,
+        "max_message_bytes": quota.max_message_bytes,
+        "max_tenant_backlog_bytes": quota.max_tenant_backlog_bytes,
+    })
+}
+
 pub(super) fn next_handle(prefix: &str) -> String {
     format!("{}_{}", prefix, &Uuid::new_v4().simple().to_string()[..8])
 }
 
+/// Marks an error as a rejected argument: `error_envelope` strips the prefix and sets the
+/// stable code `invalid_argument`, so the envelope text is the bare message.
+pub(crate) const INVALID_ARGUMENT_PREFIX: &str = "ISH_INVALID_ARGUMENT:";
+
+/// Leading text of the error of a side effect whose intent needs manual reconciliation; the
+/// envelope then carries `code: "manual_reconciliation_required"`.
+pub(crate) const MANUAL_RECONCILIATION_PREFIX: &str = "ManualReconciliationRequired:";
+
+/// An OTel exporter's resolved settings (`otel.exporter.create`, `otel.exporter.describe`): Rust's
+/// defaults applied; credentials appear only inside the resolved headers.
+fn otel_exporter_settings(exporter: &handles::OTelExporter) -> Value {
+    json!({
+        "endpoint": exporter.endpoint,
+        "headers": exporter.headers,
+        "service_name": exporter.service_name,
+        "trace_export_data": exporter.mode,
+        "export_to_memory": exporter.export_to_memory,
+        "disabled": exporter.disabled,
+        "genai": exporter.genai,
+        "preset": exporter.preset,
+        "export_timeout": exporter.export_timeout,
+    })
+}
+
+/// `model.config`: the agent.run `model` configuration for one provider. A per-provider
+/// constructor names the provider; without one Rust resolves it from the model name and endpoint
+/// (`model.provider.resolve`), and `openai_compatible` is `openai_chat` at a required `base_url`.
+/// The configuration carries only what the caller gave (the model name as `name`): every default
+/// stays Rust's, applied when the model runs. It is checked against the request schema and built
+/// once as a provider, so an invalid value fails here rather than at the first model call.
+fn model_config(args: &Value) -> Result<Value, String> {
+    if let Some(schema) = abi_operation_schemas()
+        .get("operations")
+        .and_then(|operations| operations.get("model.config"))
+        .and_then(|entry| entry.get("request_schema"))
+    {
+        let errors = crate::data_plane::abi::validate_catalog_json(args, schema);
+        if !errors.is_empty() {
+            return Err(invalid_argument(format!(
+                "Invalid model.config request: {}",
+                errors.join("; ")
+            )));
+        }
+    }
+    let mut config = args.as_object().cloned().unwrap_or_default();
+    config.retain(|_, value| !value.is_null());
+    let model = config.remove("model");
+    let base_url = config.get("base_url").and_then(Value::as_str);
+    // The OpenAI chat wire at a caller-chosen base_url.
+    const OPENAI_COMPATIBLE: &str = "openai_compatible";
+    let provider = match config.get("provider").and_then(Value::as_str) {
+        Some(OPENAI_COMPATIBLE) => {
+            if base_url.is_none_or(str::is_empty) {
+                return Err(invalid_argument(
+                    "model.config: openai_compatible requires base_url",
+                ));
+            }
+            "openai_chat"
+        }
+        Some(provider) => crate::models::config::resolve_provider(Some(provider), "", None)
+            .map_err(invalid_argument)?,
+        None => {
+            let name = model.as_ref().and_then(Value::as_str).ok_or_else(|| {
+                invalid_argument("model.config: resolving a provider requires model")
+            })?;
+            let configured = base_url.map(str::to_owned).or_else(|| {
+                std::env::var("OPENAI_BASE_URL")
+                    .ok()
+                    .filter(|value| !value.is_empty())
+            });
+            crate::models::config::resolve_provider(None, name, configured.as_deref())?
+        }
+    };
+    config.insert("provider".into(), json!(provider));
+    if let Some(model) = model {
+        config.insert("name".into(), model);
+    }
+    let config = Value::Object(config);
+    crate::models::config::model_backend_from_config(&config, None).map_err(invalid_argument)?;
+    Ok(json!({ "config": config }))
+}
+
+/// Default of the process-level approval webhook in-flight limit (`server.configure_webhooks`).
+const DEFAULT_WEBHOOK_MAX_IN_FLIGHT: usize = 16;
+/// The approval webhooks `server.notify_webhook` may have in flight at once (process-level).
+static WEBHOOK_MAX_IN_FLIGHT: AtomicUsize = AtomicUsize::new(DEFAULT_WEBHOOK_MAX_IN_FLIGHT);
+/// The approval webhooks in flight now.
+static WEBHOOK_IN_FLIGHT: AtomicUsize = AtomicUsize::new(0);
+
+/// One in-flight approval webhook; dropping it frees its slot.
+struct WebhookPermit;
+
+impl WebhookPermit {
+    /// A slot under the current limit, or None when the limit is reached (the webhook is refused).
+    fn acquire() -> Option<Self> {
+        WEBHOOK_IN_FLIGHT
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |current| {
+                (current < WEBHOOK_MAX_IN_FLIGHT.load(Ordering::SeqCst)).then_some(current + 1)
+            })
+            .ok()
+            .map(|_| Self)
+    }
+}
+
+impl Drop for WebhookPermit {
+    fn drop(&mut self) {
+        WEBHOOK_IN_FLIGHT.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Tags `message` so the error envelope carries `code: "invalid_argument"` (once: a tagged
+/// message is returned as it is).
+pub(crate) fn invalid_argument(message: impl std::fmt::Display) -> String {
+    let message = message.to_string();
+    if message.starts_with(INVALID_ARGUMENT_PREFIX) {
+        message
+    } else {
+        format!("{INVALID_ARGUMENT_PREFIX}{message}")
+    }
+}
+
+/// The code of a refused persistence backend (a DSN whose scheme is not SQLite): the feature is
+/// not implemented in Rust, and a host may plug in its own persistence object instead.
+pub(crate) const NOT_IMPLEMENTED: &str = "not_implemented";
+
+/// Parse a persistence DSN; a non-SQLite backend is refused with [`NOT_IMPLEMENTED`].
+pub(crate) fn parse_persistence_dsn(dsn: &str) -> Result<(String, Option<String>), String> {
+    crate::persistence::parse_sqlite_dsn(dsn).map_err(|error| coded_error(NOT_IMPLEMENTED, error))
+}
+
+/// Whether a persistence path or DSN selects in-memory storage; a non-SQLite backend is refused
+/// with [`NOT_IMPLEMENTED`].
+pub(crate) fn persistence_path_is_memory(path: Option<&str>) -> Result<bool, String> {
+    crate::persistence::sqlite_path_is_memory(path)
+        .map_err(|error| coded_error(NOT_IMPLEMENTED, error))
+}
+
+/// Marks an error with a stable code: `error_envelope` strips `ISH_ERROR_CODE:<code>:` and sets `code`.
+pub(crate) const CODED_ERROR_PREFIX: &str = "ISH_ERROR_CODE:";
+
+/// Tags `message` so the error envelope carries `code` (one of the codes listed in
+/// schemas/error-codes.json); the envelope text is `message`.
+pub(crate) fn coded_error(code: &str, message: impl std::fmt::Display) -> String {
+    format!("{CODED_ERROR_PREFIX}{code}:{message}")
+}
+
+/// Tags `message` with a stable `code` and `details` (one of the codes listed in
+/// schemas/error-codes.json); the envelope text is `message`. `details.message`, when set, is the text a host raises as
+/// its own exception type for that code.
+pub(crate) fn coded_error_with_details(
+    code: &str,
+    message: impl std::fmt::Display,
+    details: Value,
+) -> String {
+    format!(
+        "{TYPED_RUNNER_ERROR_PREFIX}{}",
+        json!({"message": message.to_string(), "code": code, "details": details})
+    )
+}
+
+/// A request value of the wrong JSON type (`code: "invalid_type"`). The envelope text keeps its historical
+/// `TypeError: ` prefix; `details.message` is the bare message a host raises as its own type error.
+pub(crate) fn invalid_type(message: impl std::fmt::Display) -> String {
+    coded_error("invalid_type", format!("TypeError: {message}"))
+}
+
+/// A JSON request field as the text a store keeps: `<field>_text` verbatim (non-JSON text and exact
+/// formatting survive, as a host's raw JSON-text argument did in 0.1.2), else the JSON encoding of
+/// `<field>`; `None` when both are absent or null. The two fields are mutually exclusive.
+pub(crate) fn json_or_text_field(args: &Value, field: &str) -> Result<Option<String>, String> {
+    let text_field = format!("{field}_text");
+    match (args.get(&text_field), args.get(field)) {
+        (Some(Value::Null) | None, None | Some(Value::Null)) => Ok(None),
+        (Some(Value::Null) | None, Some(value)) => Ok(Some(value.to_string())),
+        (Some(Value::String(text)), None | Some(Value::Null)) => Ok(Some(text.clone())),
+        (Some(Value::String(_)), Some(_)) => Err(invalid_argument(format!(
+            "{field} and {text_field} are mutually exclusive"
+        ))),
+        (Some(other), _) => Err(invalid_type(format!(
+            "{text_field} must be a string, got {}",
+            c_api::json_type_name(other)
+        ))),
+    }
+}
+
+/// Prefix of an agent run error that carries its typed `CoreRunnerError` data; `error_envelope`
+/// turns the JSON that follows into `error`, `code` and `details`.
+const TYPED_RUNNER_ERROR_PREFIX: &str = "ISH_RUNNER_ERROR:";
+
+/// Encode a typed run error for [`error_envelope`]: its display text (`Approval required: <reason>`,
+/// `Budget exceeded: <reason> (tokens: <n>, cost: $<x.xxxx>)`, ...), code and details (approval
+/// details carry the full field set: history and the source-data registers too).
+fn typed_runner_error_text(error: &crate::runner::CoreRunnerError) -> String {
+    let message = error.to_string();
+    let (code, details) = error.abi_error_details();
+    format!(
+        "{TYPED_RUNNER_ERROR_PREFIX}{}",
+        json!({"message": message, "code": code, "details": details})
+    )
+}
+
+/// The error envelope of a failed native call. An error that came from a failed host callback
+/// carries its id; the envelope names that callback and its text loses the marker (see
+/// [`host_failure`]).
 fn error_envelope(error: String) -> Value {
-    if let Some(payload) = error.strip_prefix("ISH_APPROVAL_REQUIRED:") {
-        if let Ok(details) = serde_json::from_str::<Value>(payload) {
+    let (error, failure) = host_failure::split_envelope_error(error);
+    let mut envelope = coded_error_envelope(error);
+    host_failure::annotate(&mut envelope, failure);
+    if envelope.get("code").is_none_or(Value::is_null) {
+        if let Some(message) = envelope["error"].as_str() {
+            if is_request_decode_error(message) {
+                envelope["code"] = json!("invalid_argument");
+            }
+        }
+    }
+    // Every failed envelope has a non-empty `error`; hosts use it verbatim.
+    if envelope["error"]
+        .as_str()
+        .is_none_or(|text| text.trim().is_empty())
+    {
+        let text = match envelope["code"].as_str() {
+            Some(code) => format!("native call failed with code {code}"),
+            None => "native call failed".to_string(),
+        };
+        envelope["error"] = json!(text);
+    }
+    envelope
+}
+
+/// The message of a request that does not decode (serde's decode error text): code
+/// `invalid_argument`.
+fn is_request_decode_error(message: &str) -> bool {
+    message.starts_with("Invalid JSON payload: ")
+        || [
+            "invalid type: ",
+            "missing field `",
+            "unknown variant `",
+            "unknown field `",
+            "invalid length ",
+            "invalid value: ",
+        ]
+        .iter()
+        .any(|pattern| message.contains(pattern))
+}
+
+/// The message of a request payload with a bare `NaN`, `Infinity` or `-Infinity` token.
+pub(crate) const NON_FINITE_PAYLOAD: &str =
+    "payload contains a non-finite number (NaN or Infinity)";
+
+/// Whether `text` has a `NaN` / `Infinity` token outside JSON strings.
+pub(crate) fn has_non_finite_token(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let mut in_string = false;
+    let mut escaped = false;
+    let mut index = 0;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == b'"' {
+                in_string = false;
+            }
+        } else if byte == b'"' {
+            in_string = true;
+        } else if bytes[index..].starts_with(b"NaN") || bytes[index..].starts_with(b"Infinity") {
+            return true;
+        }
+        index += 1;
+    }
+    false
+}
+
+/// Decode a request payload: invalid JSON is code `invalid_argument` (a bare non-finite number
+/// with the message [`NON_FINITE_PAYLOAD`]).
+pub(crate) fn parse_request_json(text: &str) -> Result<Value, String> {
+    serde_json::from_str(text).map_err(|error| {
+        if has_non_finite_token(text) {
+            invalid_argument(NON_FINITE_PAYLOAD)
+        } else {
+            invalid_argument(format!("Invalid JSON payload: {error}"))
+        }
+    })
+}
+
+fn coded_error_envelope(error: String) -> Value {
+    if let Some(payload) = error.strip_prefix(TYPED_RUNNER_ERROR_PREFIX) {
+        if let Ok(typed) = serde_json::from_str::<Value>(payload) {
+            let mut message = typed["message"].as_str().unwrap_or_default().to_string();
+            // A coded error (a failing lifecycle hook) keeps its code and bare message.
+            let coded = message
+                .strip_prefix(CODED_ERROR_PREFIX)
+                .and_then(|rest| rest.split_once(':'))
+                .map(|(code, text)| (code.to_string(), text.to_string()));
+            if let Some((_, text)) = &coded {
+                message = text.clone();
+            }
+            // Existing stable codes (cancellation, timeouts, ...) keep their meaning.
+            let code = stable_error_code(&message)
+                .map(str::to_string)
+                .or_else(|| coded.as_ref().map(|(code, _)| code.clone()))
+                .or_else(|| typed["code"].as_str().map(str::to_string));
+            let details = match &coded {
+                Some((code, _)) => json!({"kind": code, "message": message}),
+                None => typed["details"].clone(),
+            };
+            let mut envelope = json!({"ok": false, "error": message, "details": details});
+            if let Some(code) = code {
+                envelope["code"] = json!(code);
+            }
+            return envelope;
+        }
+    }
+    if let Some(message) = error.strip_prefix(INVALID_ARGUMENT_PREFIX) {
+        return json!({"ok": false, "error": message, "code": "invalid_argument"});
+    }
+    if let Some((code, message)) = error
+        .strip_prefix(CODED_ERROR_PREFIX)
+        .and_then(|rest| rest.split_once(':'))
+    {
+        let mut envelope = json!({"ok": false, "error": message, "code": code});
+        if code == "invalid_type" {
+            envelope["details"] =
+                json!({"message": message.strip_prefix("TypeError: ").unwrap_or(message)});
+        }
+        return envelope;
+    }
+    if let Some(payload) = error.strip_prefix(SUBAGENT_GUARD_ERROR_PREFIX) {
+        if let Ok(refusal) =
+            serde_json::from_str::<crate::engine::subagents::DelegationRefusal>(payload)
+        {
+            let mut details = json!({
+                "depth": refusal.depth,
+                "max_depth": refusal.max_depth,
+                "chain": refusal.chain,
+            });
+            if let Some(target_agent) = refusal.target_agent {
+                details["target_agent"] = json!(target_agent);
+            }
             return json!({
                 "ok": false,
-                "error": "Approval required",
-                "code": "approval_required",
+                "error": refusal.message,
+                "code": refusal.code,
                 "details": details,
             });
         }
     }
+    if let Some(code) = stable_error_code(&error) {
+        return json!({"ok": false, "error": error, "code": code});
+    }
     json!({"ok": false, "error": error})
 }
 
-pub type IshPolicyCheckCallback = unsafe extern "C" fn(*const c_char, *mut c_void) -> i32;
-pub type IshStreamEventCallback = unsafe extern "C" fn(*const c_char, *mut c_void);
-/// Host policy callback that writes a borrowed JSON decision through `result`.
-/// Return 0 on success; the matching free callback releases the result.
-pub type IshPolicyDecisionCallback =
-    unsafe extern "C" fn(*const c_char, *mut *const c_char, *mut c_void) -> i32;
-pub type IshPolicyDecisionFreeCallback = unsafe extern "C" fn(*const c_char, *mut c_void);
-/// Lifecycle callback. The borrowed JSON request contains `event`, `context`,
-/// and optional `chunk`. Return 0 and write a JSON `LifecycleContext` through
-/// `result` to apply mutations; return 1 for no changes; other values fail.
-pub type IshLifecycleCallback =
-    unsafe extern "C" fn(*const c_char, *mut *const c_char, *mut c_void) -> i32;
-pub type IshLifecycleResultFreeCallback = unsafe extern "C" fn(*const c_char, *mut c_void);
-/// Host-language tool callback. Status 0 means success; a nonzero status turns
-/// the result text into a recoverable tool error. The matching release callback
-/// is invoked after Rust copies the result.
-pub type IshToolCallCallback =
-    unsafe extern "C" fn(*const c_char, *const c_char, *mut *const c_char, *mut c_void) -> i32;
-pub type IshToolResultFreeCallback = unsafe extern "C" fn(*const c_char, *mut c_void);
+/// Machine codes for failures hosts must be able to recognise without matching message text.
+/// Every code is also listed in `schemas/error-codes.json`.
+///
+/// * `invalid_argument`: a request argument was rejected (invalid capacity, limit, persistence
+///   mode or overflow policy); the text is the validation message.
+/// * `invalid_type` (via [`invalid_type`]): a request value has the wrong JSON type; `details.message`.
+/// * `revision_conflict` (via [`coded_error`]): a context write lost an optimistic-concurrency race.
+/// * `security_policy_violation` (via [`coded_error`]): secret unmasking was refused by the security policy.
+/// * `manual_reconciliation_required`: a side effect intent is unreconciled and needs a person.
+/// * `stream_cancelled`: the run or call was cancelled (a cancellation token fired, also before
+///   the call started; a workflow run or step stopped by its token).
+/// * `host_callback_not_registered`: a tool or side effect needs a host callback the host did
+///   not register.
+/// * `status_lookup_not_provided`: a `StatusLookup` side effect needs a status lookup callback.
+/// * `stream_handler_failed`: the host reported through `ish_ffi_cancellation_token_fail` that a
+///   stream or event handler failed.
+/// * `handler_timeout`: a completion-mode host callback did not complete within its deadline.
+/// * `catalog_page_limit` / `catalog_cursor_repeated`: an MCP catalog's pagination reached its page limit or
+///   repeated a cursor.
+fn stable_error_code(error: &str) -> Option<&'static str> {
+    if error.starts_with(completion::STREAM_HANDLER_FAILED_PREFIX) {
+        Some("stream_handler_failed")
+    } else if error.starts_with(completion::HANDLER_TIMEOUT_PREFIX) {
+        Some("handler_timeout")
+    } else if error.contains("StreamCancelled:")
+        || matches!(
+            error,
+            "operation cancelled"
+                | "workflow graph cancelled"
+                | "workflow sequence cancelled"
+                | "workflow step cancelled"
+        )
+    {
+        Some("stream_cancelled")
+    } else if error.starts_with("no callback registered for ") {
+        Some("host_callback_not_registered")
+    } else if error.starts_with(MANUAL_RECONCILIATION_PREFIX) {
+        Some("manual_reconciliation_required")
+    } else if error.contains("Status lookup required but not provided") {
+        Some("status_lookup_not_provided")
+    } else if error.starts_with(crate::caps::mcp::CATALOG_PAGE_LIMIT_ERROR_PREFIX) {
+        Some("catalog_page_limit")
+    } else if error == crate::caps::mcp::CATALOG_REPEATED_CURSOR_ERROR {
+        Some("catalog_cursor_repeated")
+    } else {
+        None
+    }
+}
+
+/// The JSON error envelope the C ABI returns for an agent run error. Bindings
+/// that build their own runner use it to report the same `error`, `code` and
+/// `details` (approval required, refused delegation).
+pub fn agent_run_error_envelope(error: String) -> Value {
+    error_envelope(error)
+}
+
+#[doc(alias = "ish_stream_callback")]
+pub type IshStreamEventCallback =
+    unsafe extern "C" fn(event_json: *const c_char, user_data: *mut c_void);
+/// Host tool callback receives an invocation JSON object containing `name` and
+/// `arguments`. It returns status 0 for success or nonzero for tool failure,
+/// and sets result_utf8 to a NUL-terminated UTF-8 result owned by the host.
+/// Rust copies the result before calling release_result exactly once. Both
+/// callbacks and user_data must remain valid and thread-safe for the run.
+///
+/// Tool names beginning `__ish_` are reserved for Rust-defined invocations.
+/// When an agent request declares `host_subagents`, Rust owns the model-facing
+/// `task` tool: it normalises the model's arguments, answers unknown names
+/// itself, refuses circular delegation, and calls this callback with
+/// tool_name `__ish_host_subagent` and arguments_json
+/// {subagent_name,prompt,context,prepared_prompt,source_data,delegation}.
+/// The result text becomes the `task` tool result. Pass `delegation`
+/// unchanged on a nested agent run so Rust can apply the depth guard.
+/// When an agent request declares `host_persistence` (true, or {"hooks":[...]}),
+/// Rust calls this callback with tool_name `__ish_host_persistence` and
+/// arguments_json {"hook": start_trace | get_session_history | log_span |
+/// end_trace | save_session_message, ...fields} for each declared hook, at the
+/// points of the run it decides (callbacks.host_persistence); the result is
+/// the hook's JSON value (the session's messages for get_session_history).
+/// When an agent request lists `registered_tools`, Rust fails the run with
+/// "no callback registered for tool '<name>'" before the first model call for
+/// any planned host tool that is not listed, and reports the same text when
+/// the callback returns a nonzero status with an empty result. The contract is
+/// published in crates/ish-core/schemas/host-callbacks.json
+/// (entry_point_families.agent_run, callbacks.host_subagent, callbacks.host_persistence).
+///
+/// Host-language tool callback. Status 0 means success; a nonzero status makes
+/// the result text the failure report: compact JSON {"type", "message"} plus
+/// "code" and "details" for a typed ISH error (plain text reads as
+/// {"type": "Error", "message": text}). Rust classifies it once: code
+/// approval_required and the fatal codes end the run with that code,
+/// tool_errors "raise" ends it with host_callback_failed, otherwise the model
+/// sees "Error executing tool '<name>': <message>". The matching release
+/// callback is invoked after Rust copies the result.
+#[doc(alias = "ish_tool_callback")]
+pub type IshToolCallCallback = unsafe extern "C" fn(
+    tool_name: *const c_char,
+    arguments_json: *const c_char,
+    result_utf8: *mut *const c_char,
+    user_data: *mut c_void,
+) -> i32;
+pub type IshToolResultFreeCallback =
+    unsafe extern "C" fn(result_utf8: *const c_char, user_data: *mut c_void);
+/// Storage callback responses are raw JSON values: get returns a record or
+/// null, put any JSON value, put_if/delete booleans, and query an array.
+/// The host callback and result-free callback must be thread-safe.
+///
 /// Host storage operation callback. It receives one JSON request and writes
 /// one JSON response. The response is copied before its release callback runs.
-pub type IshStorageCallback =
-    unsafe extern "C" fn(*const c_char, *mut *const c_char, *mut c_void) -> i32;
-pub type IshStorageResultFreeCallback = unsafe extern "C" fn(*const c_char, *mut c_void);
+pub type IshStorageCallback = unsafe extern "C" fn(
+    request_json: *const c_char,
+    response_json: *mut *const c_char,
+    user_data: *mut c_void,
+) -> i32;
+pub type IshStorageResultFreeCallback =
+    unsafe extern "C" fn(response_json: *const c_char, user_data: *mut c_void);
 /// Called exactly once when the last Rust reference to a registered connector
 /// is dropped after its persistence handle is closed.
-pub type IshStorageCloseCallback = unsafe extern "C" fn(*mut c_void);
-/// Host model callback. Receives a serialized HostModelRequest and writes a
-/// serialized ModelResponse. Status zero means success; the paired release
-/// callback is invoked after Rust copies the response. It may be called on a
-/// native callback thread and concurrently with other callbacks.
-pub type IshModelCallCallback =
-    unsafe extern "C" fn(*const c_char, *mut *const c_char, *mut c_void) -> i32;
-pub type IshModelResultFreeCallback = unsafe extern "C" fn(*const c_char, *mut c_void);
+pub type IshStorageCloseCallback = unsafe extern "C" fn(user_data: *mut c_void);
+/// Lifecycle request JSON contains {event, context, chunk}. Return 0 and set
+/// result_context_json to a host-owned, NUL-terminated LifecycleContext JSON
+/// value to apply mutations; return 1 for no change; any other status fails
+/// the run (a non-null result_context_json is then the failure text). Rust
+/// calls release_context exactly once for each non-null result.
+pub type IshLifecycleCallback = unsafe extern "C" fn(
+    request_json: *const c_char,
+    result_context_json: *mut *const c_char,
+    user_data: *mut c_void,
+) -> i32;
+pub type IshLifecycleResultFreeCallback =
+    unsafe extern "C" fn(context_json: *const c_char, user_data: *mut c_void);
+/// Host model callback receives HostModelRequest JSON (messages, tool schemas,
+/// output_schema, and model options) and returns ModelResponse JSON. Return 0
+/// on success; Rust calls release_model exactly once for each non-null result.
+/// It may be called on a native callback thread and concurrently with other callbacks.
+#[doc(alias = "ish_model_callback")]
+pub type IshModelCallCallback = unsafe extern "C" fn(
+    request_json: *const c_char,
+    response_json: *mut *const c_char,
+    user_data: *mut c_void,
+) -> i32;
+pub type IshModelResultFreeCallback =
+    unsafe extern "C" fn(response_json: *const c_char, user_data: *mut c_void);
+pub type IshPolicyCheckCallback =
+    unsafe extern "C" fn(request_json: *const c_char, user_data: *mut c_void) -> i32;
+/// Decision callback returns a JSON bool or {"allowed":bool,"reason":string,
+/// "sanitized_payload":string|null}. Rust validates the result and applies
+/// sanitized replacements to resolved source references. The free callback
+/// releases result_json after Rust copies it. Both callbacks and user_data must
+/// remain valid and thread-safe for the duration of the run.
+///
+/// Host policy callback that writes a borrowed JSON decision through `result`.
+/// Return 0 on success; the matching free callback releases the result.
+pub type IshPolicyDecisionCallback = unsafe extern "C" fn(
+    request_json: *const c_char,
+    result_json: *mut *const c_char,
+    user_data: *mut c_void,
+) -> i32;
+pub type IshPolicyDecisionFreeCallback =
+    unsafe extern "C" fn(result_json: *const c_char, user_data: *mut c_void);
+/// Completion-based host callbacks. In this mode Rust never blocks inside a
+/// host function pointer. When it needs a handler or tool it calls `notify`
+/// with a pending request (id, name, args_json) and waits on that id only; the
+/// host returns from `notify` at once (it must not block or call back into the
+/// same run synchronously) and completes the id later, from any thread, with
+/// ish_ffi_callback_complete, ish_ffi_callback_fail or ish_ffi_callback_cancel.
+/// Several requests of one run can be outstanding at the same time, so
+/// asynchronous host handlers run concurrently and one handler may wait on
+/// another. `name` and `args_json` are borrowed for the duration of `notify`
+/// and must be copied. Ids are process-wide, start at 1 and are never reused.
+/// The reserved name "__ish_cancel" with id 0 and {"id","reason"} tells the
+/// host that pending request `id` was abandoned (reason "cancelled" or
+/// "timeout"); no completion is expected for id 0 and a late completion of the
+/// abandoned id returns status 2. The ish_ffi_callback_* functions return 0 on
+/// success, 1 if the id was never issued, 2 if it already finished (completed,
+/// cancelled, timed out or abandoned) and 3 for a NULL or non-UTF-8 string; they
+/// are safe for any id. Completion text is a JSON text for named handlers and
+/// the tool result text for agent tools; ish_ffi_callback_fail is the handler's
+/// error (a nonzero status of the synchronous callbacks).
+///
+/// Completion-mode host callback notification `(id, name, args_json, user_data)`. The strings are
+/// borrowed for the call. The host must return promptly and later complete `id` from any thread
+/// with `ish_ffi_callback_complete`, `ish_ffi_callback_fail` or `ish_ffi_callback_cancel`.
+pub type IshCompletionCallback = unsafe extern "C" fn(
+    id: u64,
+    name: *const c_char,
+    args_json: *const c_char,
+    user_data: *mut c_void,
+);
 /// Opaque, thread-safe cancellation handle for a Rust-owned agent stream.
 pub struct IshCancellationToken {
     token: CancellationToken,
+    failure: Arc<ParkingMutex<Option<String>>>,
+}
+
+/// The cancellation token of a run together with the failure slot of its host handlers.
+#[derive(Clone)]
+pub(crate) struct RunCancellation {
+    pub(crate) token: CancellationToken,
+    pub(crate) failure: Arc<ParkingMutex<Option<String>>>,
+}
+
+impl IshCancellationToken {
+    pub(crate) fn run_cancellation(&self) -> RunCancellation {
+        RunCancellation {
+            token: self.token.clone(),
+            failure: self.failure.clone(),
+        }
+    }
 }
 
 struct CDataPlaneAccessControl {
@@ -1313,13 +2845,20 @@ impl crate::permissions::DataPlaneAccessControl for CDataPlaneAccessControl {
             .map_err(|error| format!("Invalid policy request JSON: {error}"))?;
         let callback = self.callback;
         let user_data = self.user_data;
-        let decision = run_on_host_callback_thread_sync("ish-policy-callback", move || unsafe {
-            callback(request.as_ptr(), user_data as *mut c_void)
-        })?;
+        let (decision, failure) =
+            run_on_host_callback_thread_sync("ish-policy-callback", move || {
+                let decision = unsafe { callback(request.as_ptr(), user_data as *mut c_void) };
+                (decision, host_failure::take_pending())
+            })?;
         match decision {
             1 => Ok(true),
             0 => Ok(false),
-            _ => Err("C policy callback returned an invalid decision; expected 0 or 1".into()),
+            _ => Err(host_failure::record_taken(
+                failure,
+                "policy",
+                None,
+                "C policy callback returned an invalid decision; expected 0 or 1".into(),
+            )),
         }
     }
 }
@@ -1344,26 +2883,31 @@ impl CJsonDataPlaneAccessControl {
         let callback = self.callback;
         let release = self.release;
         let user_data = self.user_data;
-        let (status, result_text) =
+        let (status, result_text, failure) =
             run_on_host_callback_thread_sync("ish-policy-decision-callback", move || {
                 let mut result_ptr = std::ptr::null();
                 let status = unsafe {
                     callback(request.as_ptr(), &mut result_ptr, user_data as *mut c_void)
                 };
+                let failure = (status != 0).then(host_failure::take_pending).flatten();
                 if result_ptr.is_null() {
-                    return Ok((status, None));
+                    return Ok((status, None, failure));
                 }
                 let result_text = unsafe { CStr::from_ptr(result_ptr) }
                     .to_str()
                     .map(str::to_owned)
                     .map_err(|error| format!("C policy callback returned invalid UTF-8: {error}"));
                 unsafe { release(result_ptr, user_data as *mut c_void) };
-                result_text.map(|text| (status, Some(text)))
+                result_text.map(|text| (status, Some(text), failure))
             })??;
         if status != 0 {
-            return Err(format!(
-                "C policy decision callback failed with status {status}"
-            ));
+            // The host's failure report, when it left one, is the failure's message.
+            let report = result_text
+                .filter(|text| !text.trim().is_empty())
+                .unwrap_or_else(|| {
+                    format!("C policy decision callback failed with status {status}")
+                });
+            return Err(host_failure::record_taken(failure, "policy", None, report));
         }
         let result_text = result_text
             .ok_or_else(|| format!("C policy decision callback failed with status {status}"))?;
@@ -1450,21 +2994,24 @@ impl crate::interceptors::LifecycleObserver for CJsonLifecycleObserver {
         let callback = self.callback;
         let release = self.release;
         let user_data = self.user_data;
-        let (status, result_text) =
+        let (status, result_text, failure) =
             run_on_host_callback_thread("ish-lifecycle-callback", move || {
                 let mut result_ptr = std::ptr::null();
                 let status = unsafe {
                     callback(request.as_ptr(), &mut result_ptr, user_data as *mut c_void)
                 };
+                let failure = (status != 0 && status != 1)
+                    .then(host_failure::take_pending)
+                    .flatten();
                 if result_ptr.is_null() {
-                    return Ok((status, None));
+                    return Ok((status, None, failure));
                 }
                 let text = unsafe { CStr::from_ptr(result_ptr) }
                     .to_str()
                     .map(str::to_owned)
                     .map_err(|error| format!("Lifecycle context is not UTF-8: {error}"));
                 unsafe { release(result_ptr, user_data as *mut c_void) };
-                text.map(|text| (status, Some(text)))
+                text.map(|text| (status, Some(text), failure))
             })
             .await??;
         if status == 0 {
@@ -1477,7 +3024,21 @@ impl crate::interceptors::LifecycleObserver for CJsonLifecycleObserver {
             if status == 1 {
                 Ok(())
             } else {
-                Err(format!("C lifecycle callback failed with status {status}"))
+                // A failing host may leave its error text in the result: the run fails with that text
+                // as its message and code `lifecycle_hook_failed`, like a failing model handler.
+                let event = Some(event.as_str());
+                match result_text.filter(|text| !text.trim().is_empty()) {
+                    Some(cause) => Err(coded_error(
+                        "lifecycle_hook_failed",
+                        host_failure::record_taken(failure, "lifecycle", event, cause),
+                    )),
+                    None => Err(host_failure::record_taken(
+                        failure,
+                        "lifecycle",
+                        event,
+                        format!("C lifecycle callback failed with status {status}"),
+                    )),
+                }
             }
         }
     }
@@ -1517,6 +3078,110 @@ impl crate::interceptors::LifecycleObserver for CJsonLifecycleObserver {
     }
 }
 
+fn coerce_host_model_response_types(object: &mut serde_json::Map<String, Value>) {
+    const COUNTS: [&str; 6] = [
+        "prompt_tokens",
+        "completion_tokens",
+        "cached_prompt_tokens",
+        "cache_write_tokens",
+        "reasoning_tokens",
+        "total_tokens",
+    ];
+    if object
+        .get("content")
+        .is_some_and(|content| !content.is_string())
+    {
+        object.insert("content".into(), Value::Null);
+    }
+    for name in COUNTS {
+        match object.get(name) {
+            Some(Value::Bool(flag)) => {
+                let count = u64::from(*flag);
+                object.insert(name.into(), json!(count));
+            }
+            Some(count) if count.as_u64().is_none() => {
+                object.remove(name);
+            }
+            _ => {}
+        }
+    }
+    for name in ["provider", "model"] {
+        if object.get(name).is_some_and(|field| !field.is_string()) {
+            object.remove(name);
+        }
+    }
+    for name in ["estimated_cost_usd", "latency_ms"] {
+        let valid = |field: &Value| {
+            field.is_null() || field.as_f64().is_some_and(|n| n.is_finite() && n >= 0.0)
+        };
+        if object.get(name).is_some_and(|field| !valid(field)) {
+            object.remove(name);
+        }
+    }
+    if object
+        .get("cost_rate_provenance")
+        .filter(|field| !field.is_null())
+        .is_some_and(|field| {
+            serde_json::from_value::<crate::types::CostRateProvenance>(field.clone()).is_err()
+        })
+    {
+        object.remove("cost_rate_provenance");
+    }
+    match object.get_mut("tool_calls") {
+        Some(Value::Array(calls)) => {
+            for call in calls.iter_mut() {
+                if !call.is_object() {
+                    *call = json!({});
+                }
+                let call = call.as_object_mut().expect("a tool call is an object here");
+                if call
+                    .get("id")
+                    .is_some_and(|id| !id.is_null() && !id.is_string())
+                {
+                    call.remove("id");
+                }
+                if call
+                    .get("name")
+                    .is_some_and(|name| !name.is_null() && !name.is_string())
+                {
+                    call.remove("name");
+                }
+            }
+        }
+        Some(Value::Null) | None => {}
+        Some(_) => {
+            object.remove("tool_calls");
+        }
+    }
+}
+
+/// JSON text a host callback returned, read as JSON; a bare `NaN`, `Infinity` or `-Infinity` (which
+/// hosts such as Python write for non-finite floats) is read as null, as the 0.1.2 bindings did.
+pub(crate) fn parse_host_json(text: &str) -> Result<Value, serde_json::Error> {
+    serde_json::from_str(text).or_else(|error| {
+        let mut out = String::with_capacity(text.len());
+        let (mut in_string, mut escaped, mut rest) = (false, false, text);
+        while let Some(ch) = rest.chars().next() {
+            if in_string {
+                in_string = escaped || ch != '"';
+                escaped = !escaped && ch == '\\';
+            } else if ch == '"' {
+                in_string = true;
+            } else if let Some(token) = ["-Infinity", "Infinity", "NaN"]
+                .into_iter()
+                .find(|token| rest.starts_with(token))
+            {
+                out.push_str("null");
+                rest = &rest[token.len()..];
+                continue;
+            }
+            out.push(ch);
+            rest = &rest[ch.len_utf8()..];
+        }
+        serde_json::from_str(&out).map_err(|_| error)
+    })
+}
+
 /// Synchronous C-ABI adapter for host model providers. The Rust model trait is
 /// async, while the callback stays synchronous so C-ABI hosts share one buffer
 /// ownership and lifetime contract.
@@ -1528,8 +3193,52 @@ struct CHostModelCallback {
 
 /// Fill optional host-model response fields with the shared defaults before
 /// deserializing into the engine's required ModelResponse representation.
+/// A host may report an absent field as null or an empty string: both take the default. Each tool
+/// call gets the defaults a host object without that attribute reads as (`id` "tc_0", `name` "",
+/// `arguments` {}).
+///
+/// A field of the wrong type also takes its default instead of failing the response (as the
+/// 0.1.2 bindings read host objects): non-string `content`, an empty or non-string `provider` /
+/// `model`, a token count that is not a non-negative integer (a boolean counts as 0 or 1), an
+/// `estimated_cost_usd` / `latency_ms` that is not a finite non-negative number, a
+/// `cost_rate_provenance` that does not parse, a non-array `tool_calls`, and a tool call's
+/// non-string `id` / `name` (a non-object call reads as a call with every default).
 pub fn normalize_host_model_response(value: &mut Value) {
     if let Some(object) = value.as_object_mut() {
+        coerce_host_model_response_types(object);
+        // `content` keeps an empty string: that is a real (empty) answer.
+        const DEFAULTED: [&str; 11] = [
+            "tool_calls",
+            "prompt_tokens",
+            "completion_tokens",
+            "cached_prompt_tokens",
+            "cache_write_tokens",
+            "reasoning_tokens",
+            "provider",
+            "model",
+            "estimated_cost_usd",
+            "cost_rate_provenance",
+            "latency_ms",
+        ];
+        object.retain(|key, field| {
+            !(DEFAULTED.contains(&key.as_str()) && (field.is_null() || field.as_str() == Some("")))
+        });
+        if let Some(Value::Array(calls)) = object.get_mut("tool_calls") {
+            for call in calls.iter_mut().filter_map(Value::as_object_mut) {
+                if call
+                    .get("id")
+                    .is_none_or(|id| id.is_null() || id.as_str() == Some(""))
+                {
+                    call.insert("id".into(), json!("tc_0"));
+                }
+                if call.get("name").is_none_or(Value::is_null) {
+                    call.insert("name".into(), json!(""));
+                }
+                if call.get("arguments").is_none_or(Value::is_null) {
+                    call.insert("arguments".into(), json!({}));
+                }
+            }
+        }
         object.entry("content").or_insert(Value::Null);
         object.entry("tool_calls").or_insert_with(|| json!([]));
         object.entry("prompt_tokens").or_insert_with(|| json!(0));
@@ -1577,32 +3286,104 @@ mod host_model_response_tests {
         assert_eq!(response["provider"], "host");
         assert_eq!(response["model"], "custom");
     }
+
+    #[test]
+    fn null_and_empty_host_fields_take_the_defaults() {
+        let mut response: Value = json!({
+            "content": "", "provider": "", "model": null, "prompt_tokens": null, "estimated_cost_usd": null,
+            "tool_calls": [{"id": null, "name": null, "arguments": null}, {"id": "", "name": "t"}],
+        });
+        normalize_host_model_response(&mut response);
+        assert_eq!(response["content"], "");
+        assert_eq!(response["provider"], "host");
+        assert_eq!(response["model"], "custom");
+        assert_eq!(response["prompt_tokens"], 0);
+        assert!(response.get("estimated_cost_usd").is_none());
+        assert_eq!(
+            response["tool_calls"],
+            json!([{"id": "tc_0", "name": "", "arguments": {}}, {"id": "tc_0", "name": "t", "arguments": {}}])
+        );
+    }
+
+    #[test]
+    fn negative_or_non_finite_host_cost_is_dropped() {
+        for raw in [
+            r#"{"estimated_cost_usd": -0.5}"#,
+            r#"{"estimated_cost_usd": Infinity}"#,
+            r#"{"estimated_cost_usd": NaN}"#,
+            r#"{"estimated_cost_usd": "1.0"}"#,
+        ] {
+            let mut response = super::parse_host_json(raw).unwrap();
+            normalize_host_model_response(&mut response);
+            assert!(response.get("estimated_cost_usd").is_none(), "{raw}");
+            serde_json::from_value::<crate::types::ModelResponse>(response).unwrap();
+        }
+        let mut kept = json!({"estimated_cost_usd": 0.25});
+        normalize_host_model_response(&mut kept);
+        assert_eq!(kept["estimated_cost_usd"], 0.25);
+    }
+
+    #[test]
+    fn wrongly_typed_host_fields_take_the_defaults() {
+        let mut response = super::parse_host_json(
+            r#"{"content": 5, "prompt_tokens": 2.0, "completion_tokens": true, "reasoning_tokens": -1,
+                "provider": 7, "estimated_cost_usd": NaN, "latency_ms": -Infinity,
+                "cost_rate_provenance": "x", "tool_calls": [3, {"id": 9, "name": [], "arguments": {"a": Infinity}}],
+                "note": "NaN stays text"}"#,
+        )
+        .unwrap();
+        normalize_host_model_response(&mut response);
+        assert_eq!(response["content"], Value::Null);
+        assert_eq!(response["prompt_tokens"], 0);
+        assert_eq!(response["completion_tokens"], 1);
+        assert_eq!(response["reasoning_tokens"], 0);
+        assert_eq!(response["total_tokens"], 1);
+        assert_eq!(response["provider"], "host");
+        assert!(response.get("estimated_cost_usd").is_none());
+        assert_eq!(response["latency_ms"], 0.0);
+        assert!(response.get("cost_rate_provenance").is_none());
+        assert_eq!(response["note"], "NaN stays text");
+        assert_eq!(
+            response["tool_calls"],
+            json!([{"id": "tc_0", "name": "", "arguments": {}}, {"id": "tc_0", "name": "", "arguments": {"a": null}}])
+        );
+        serde_json::from_value::<crate::types::ModelResponse>(response).unwrap();
+        let mut not_a_list = json!({"content": "x", "tool_calls": {"id": "c"}});
+        normalize_host_model_response(&mut not_a_list);
+        assert_eq!(not_a_list["tool_calls"], json!([]));
+        assert!(super::parse_host_json("NaN-ish").is_err());
+    }
 }
 
 unsafe impl Send for CHostModelCallback {}
 unsafe impl Sync for CHostModelCallback {}
 
-#[async_trait]
-impl crate::models::HostModelCallback for CHostModelCallback {
-    async fn generate(
+impl CHostModelCallback {
+    /// One host model call with the request JSON `request`; `chunks` receives the partial output a
+    /// completion-mode host delivers with `ish_ffi_callback_chunk`.
+    async fn call(
         &self,
-        request: crate::models::HostModelRequest,
+        request: Value,
+        chunks: Option<completion::ChunkSink>,
     ) -> Result<crate::types::ModelResponse, String> {
-        let request = CString::new(
-            serde_json::to_string(&request)
-                .map_err(|error| format!("Could not serialize host model request: {error}"))?,
-        )
-        .map_err(|error| format!("Host model request contains a null byte: {error}"))?;
+        let request = CString::new(request.to_string())
+            .map_err(|error| format!("Host model request contains a null byte: {error}"))?;
         let callback = self.callback;
         let release = self.release;
         let user_data = self.user_data;
         let response_text = run_on_host_callback_thread("ish-host-model-callback", move || {
             let user_data = user_data as *mut c_void;
             let mut response_ptr = std::ptr::null();
-            let status = unsafe { callback(request.as_ptr(), &mut response_ptr, user_data) };
+            let mut invoke = || unsafe { callback(request.as_ptr(), &mut response_ptr, user_data) };
+            let status = match chunks {
+                Some(sink) => completion::with_chunk_sink(sink, invoke),
+                None => invoke(),
+            };
             if response_ptr.is_null() {
-                return Err(format!(
-                    "Host model callback returned no response (status {status})"
+                return Err(host_failure::record(
+                    "model",
+                    None,
+                    format!("Host model callback returned no response (status {status})"),
                 ));
             }
             let response_text = unsafe { CStr::from_ptr(response_ptr) }
@@ -1612,18 +3393,79 @@ impl crate::models::HostModelCallback for CHostModelCallback {
             let response_text = response_text
                 .map_err(|error| format!("Host model callback returned invalid UTF-8: {error}"))?;
             if status != 0 {
-                return Err(response_text);
+                return Err(host_failure::record("model", None, response_text));
             }
             Ok(response_text)
         })
         .await??;
-        let mut value: Value = serde_json::from_str(&response_text)
+        let mut value: Value = parse_host_json(&response_text)
             .map_err(|error| format!("Host model callback returned invalid JSON: {error}"))?;
         normalize_host_model_response(&mut value);
         serde_json::from_value(value).map_err(|error| {
             format!("Host model callback returned an invalid ModelResponse: {error}")
         })
     }
+}
+
+#[async_trait]
+impl crate::models::HostModelCallback for CHostModelCallback {
+    async fn generate(
+        &self,
+        request: crate::models::HostModelRequest,
+    ) -> Result<crate::types::ModelResponse, String> {
+        let request = serde_json::to_value(&request)
+            .map_err(|error| format!("Could not serialize host model request: {error}"))?;
+        self.call(request, None).await
+    }
+
+    /// A streaming request carries `"stream": true`; a completion-mode host may answer it with
+    /// text chunks (`ish_ffi_callback_chunk`) before the response. Without chunks the whole
+    /// content is one chunk, as for a host that does not stream.
+    async fn generate_stream(
+        &self,
+        request: crate::models::HostModelRequest,
+        on_chunk: &mut (dyn FnMut(String) + Send),
+    ) -> Result<crate::types::ModelResponse, String> {
+        let mut request = serde_json::to_value(&request)
+            .map_err(|error| format!("Could not serialize host model request: {error}"))?;
+        request["stream"] = Value::Bool(true);
+        let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel::<String>();
+        let sink: completion::ChunkSink = Arc::new(move |text| {
+            let _ = sender.send(text);
+        });
+        let call = self.call(request, Some(sink));
+        tokio::pin!(call);
+        let mut streamed = false;
+        let response = loop {
+            tokio::select! {
+                response = &mut call => break response,
+                Some(text) = receiver.recv() => {
+                    streamed = true;
+                    on_chunk(text);
+                }
+            }
+        };
+        while let Ok(text) = receiver.try_recv() {
+            streamed = true;
+            on_chunk(text);
+        }
+        let response = response?;
+        if !streamed {
+            if let Some(content) = response.content.as_ref().filter(|text| !text.is_empty()) {
+                on_chunk(content.clone());
+            }
+        }
+        Ok(response)
+    }
+}
+
+/// Completion-mode features of one `agent.run`: staged host tools and a host draft model.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct HostRunExtras {
+    /// Handler bit 8: `"staged": true` host tools are served stage by stage.
+    pub(crate) staged_tools: bool,
+    /// Handler bit 16: the `speculative_draft_model: {"host": true}` model callback.
+    pub(crate) draft_model: Option<(IshModelCallCallback, IshModelResultFreeCallback, usize)>,
 }
 
 #[allow(clippy::too_many_arguments)] // The internal adapter keeps distinct FFI callback families explicit.
@@ -1636,6 +3478,7 @@ fn run_agent(
     host_tool_callbacks: Option<(IshToolCallCallback, IshToolResultFreeCallback, usize)>,
     lifecycle_callbacks: Option<(IshLifecycleCallback, IshLifecycleResultFreeCallback, usize)>,
     host_model_callbacks: Option<(IshModelCallCallback, IshModelResultFreeCallback, usize)>,
+    extras: HostRunExtras,
 ) -> Result<Value, String> {
     if let Some(value) = args
         .get("approved_actions")
@@ -1646,17 +3489,23 @@ fn run_agent(
             .ok_or("approved_actions must be an array or None")?;
         ish_data_plane::approvals::validate_approved_actions(actions)?;
     }
-    let mut normalized_args = normalize_agent_request(args)?;
-    let planned_request = agent_request::plan_agent_request(&normalized_args, reg)?;
-    if let Some(object) = normalized_args.as_object_mut() {
-        object.insert("tools".into(), planned_request["tools"].clone());
-        object.insert("subagents".into(), planned_request["subagents"].clone());
-        object.insert(
-            "system_prompt".into(),
-            planned_request["system_prompt"].clone(),
-        );
-    }
-    let args = &normalized_args;
+    // worker_id and timeout follow the same rule for a run and a stream in every SDK.
+    let timeout = match args.get("timeout").filter(|value| !value.is_null()) {
+        Some(value) => Some(
+            (!value.is_boolean())
+                .then(|| value.as_f64())
+                .flatten()
+                .ok_or("timeout must be a positive finite number")?,
+        ),
+        None => None,
+    };
+    validate_runner_execution_options(args.get("worker_id").unwrap_or(&Value::Null), timeout)?;
+    let planned_run = plan_agent_run(&normalize_agent_request(args)?, reg)?;
+    let args = &planned_run.request;
+    let rust_owned_missing_callback_error = args
+        .get("registered_tools")
+        .is_some_and(|value| !value.is_null());
+    let raise_errors = raise_tool_errors(args)?;
     let model_cfg = args.get("model").cloned().unwrap_or_else(|| json!({}));
     let skill_catalog_handle = args
         .get("skill_catalog_handle")
@@ -1740,7 +3589,25 @@ fn run_agent(
                         "Tool '{name}' has no Rust operation; this run requires a host tool callback"
                     ));
                 };
+                let staged = tool.get("staged").and_then(Value::as_bool).unwrap_or(false);
+                if staged && !extras.staged_tools {
+                    return Err(format!(
+                        "Tool '{name}' is staged, which requires the tool-stage handler (bit 8 of the completion `handlers` mask)"
+                    ));
+                }
+                if planned_run.is_host_dispatch_tool(tool) {
+                    return planned_run.host_dispatch_tool(
+                        tool,
+                        Arc::new(CHostSubagentInvoker {
+                            callback,
+                            release,
+                            user_data,
+                        }),
+                    );
+                }
                 return Ok(Arc::new(HostCallbackTool {
+                    workflow: tool.get("entity_type").and_then(Value::as_str)
+                        == Some(agent_request::WORKFLOW_ENTITY),
                     name: name.clone(),
                     description: tool.get("description").and_then(Value::as_str).unwrap_or("").to_string(),
                     schema,
@@ -1755,8 +3622,8 @@ fn run_agent(
                     raw_handles: tool.get("raw_handles").and_then(Value::as_bool).unwrap_or(false),
                     parallel_safe: metadata.parallel_safe.unwrap_or(metadata.read_only),
                     mutates: metadata.mutates,
-                    unfoldable: tool.get("unfoldable").and_then(Value::as_bool).unwrap_or(false),
-                    unfold_strategy: tool.get("unfold_strategy").and_then(Value::as_str).map(str::to_string),
+                    unfoldable: descriptor_unfoldable(tool),
+                    unfold_strategy: descriptor_unfold_strategy(tool),
                     skill_gate,
                     approved_arguments: Arc::new(ParkingMutex::new(
                         args.get("approved_actions")
@@ -1769,6 +3636,9 @@ fn run_agent(
                             .filter_map(|action| action.get("arguments").cloned())
                             .collect(),
                     )),
+                    rust_owned_missing_callback_error,
+                    staged,
+                    raise_errors,
                 }) as Arc<dyn ToolBackend>);
             }
             json_operation_tool_with_skill_gate(
@@ -1782,18 +3652,51 @@ fn run_agent(
         })
         .collect::<Result<Vec<_>, String>>()?;
 
-    let max_turns = args
-        .get("max_turns")
-        .and_then(Value::as_u64)
-        .unwrap_or(20)
-        .clamp(1, 256) as usize;
+    // 0 runs no model turn (an empty result), as the 0.1.2 runners did; at most 256.
+    let max_turns = match args.get("max_turns") {
+        None | Some(Value::Null) => 20,
+        Some(value) => value.as_u64().ok_or_else(|| {
+            invalid_argument(format!(
+                "max_turns must be a non-negative integer, got {value}"
+            ))
+        })?,
+    }
+    .min(256) as usize;
     let agent_name = args
         .get("agent_name")
         .and_then(Value::as_str)
-        .unwrap_or("agent")
+        .unwrap_or(DEFAULT_AGENT_NAME)
         .to_string();
-    let mut config = RunnerConfig::from_json(&args.to_string());
-    config.agent_name = agent_name;
+    let host_draft = args
+        .get("speculative_draft_model")
+        .and_then(|value| value.get("host"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let mut config = if host_draft {
+        let Some((callback, release, user_data)) = extras.draft_model else {
+            return Err("speculative_draft_model {\"host\": true} requires the draft-model handler (bit 16 of the completion `handlers` mask)".into());
+        };
+        let mut without_draft = args.clone();
+        if let Some(object) = without_draft.as_object_mut() {
+            object.remove("speculative_draft_model");
+        }
+        let mut config = RunnerConfig::from_json(&without_draft.to_string());
+        config.speculative_draft_model =
+            Some(Arc::new(crate::models::HostModelBackend::with_options(
+                Arc::new(CHostModelCallback {
+                    callback,
+                    release,
+                    user_data,
+                }),
+                args.get("speculative_draft_model")
+                    .cloned()
+                    .unwrap_or_default(),
+            )));
+        config
+    } else {
+        RunnerConfig::from_json(&args.to_string())
+    };
+    config.agent_name = agent_name.clone();
     config.data_plane_access_control = access_control;
     config.lifecycle_observer = lifecycle_callbacks.map(|(callback, release, user_data)| {
         Arc::new(CJsonLifecycleObserver {
@@ -1821,7 +3724,10 @@ fn run_agent(
         };
     let mut tools = tools;
     if let Some(definitions) = args.get("subagents") {
-        let max_depth = args.get("max_depth").and_then(Value::as_i64).unwrap_or(3);
+        let max_depth = args
+            .get("max_depth")
+            .and_then(Value::as_i64)
+            .unwrap_or(DEFAULT_MAX_DELEGATION_DEPTH);
         let pass_by_reference = args
             .get("pass_by_reference")
             .and_then(Value::as_bool)
@@ -1838,9 +3744,7 @@ fn run_agent(
             0,
         )? {
             if tools.iter().any(|tool| tool.name() == "task") {
-                return Err(
-                    "agent.run cannot mix native subagents with a host tool named 'task'".into(),
-                );
+                return Err(MIXED_SUBAGENTS_ERROR.into());
             }
             tools.push(dispatch);
         }
@@ -1852,8 +3756,9 @@ fn run_agent(
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
+    // The default trace id is `tr_` and 32 hex digits for every SDK (the 0.1.2 TypeScript format).
     let trace_id = if trace_id.is_empty() {
-        Uuid::new_v4().to_string()
+        format!("tr_{}", Uuid::new_v4().simple())
     } else {
         trace_id
     };
@@ -1874,14 +3779,26 @@ fn run_agent(
         .get("session_id")
         .and_then(Value::as_str)
         .map(str::to_string);
+    let host_persistence =
+        host_persistence::HostPersistence::from_request(args, host_tool_callbacks)?;
     // The generic ABI owns provider configuration, so derive a stable
     // fingerprint while excluding credentials. Hosts with opaque callbacks
     // should supply execution_fingerprint explicitly.
     let checkpoint = runner_checkpoint_options(args)?;
     ensure_outside_tokio_runtime()?;
-    let result = if let Some(parent_context) = parent_context {
-        run_on_shared_ffi_runtime(runner.run_with_trace_context(
-            parent_context,
+    // Streaming runs always carry a cancellation token; plain runs keep it optional.
+    let cancellation = if stream_callback.is_some() {
+        Some(cancellation.unwrap_or_default())
+    } else {
+        cancellation
+    };
+    let trace_id = parent_context
+        .as_ref()
+        .map(|context| context.traceparent.trace_id.clone())
+        .unwrap_or(trace_id);
+    let Some(host_persistence) = host_persistence else {
+        let result = run_on_shared_ffi_runtime(runner.run_with_history_events_typed(
+            trace_id,
             system_prompt,
             user_prompt,
             history,
@@ -1889,76 +3806,84 @@ fn run_agent(
             stream_callback,
             cancellation,
             checkpoint,
-        ))??
-    } else if let Some(on_event) = stream_callback {
-        if let Some(cancellation) = cancellation {
-            if checkpoint.is_some() {
-                run_on_shared_ffi_runtime(runner.run_with_session_history_streaming_checkpoint(
-                    trace_id,
-                    system_prompt,
-                    user_prompt,
-                    history,
-                    session_id,
-                    on_event,
-                    cancellation,
-                    checkpoint,
-                ))??
-            } else {
-                run_on_shared_ffi_runtime(runner.run_with_session_history_streaming(
-                    trace_id,
-                    system_prompt,
-                    user_prompt,
-                    history,
-                    session_id,
-                    on_event,
-                    cancellation,
-                ))??
-            }
-        } else {
-            if checkpoint.is_some() {
-                run_on_shared_ffi_runtime(runner.run_with_session_history_streaming_checkpoint(
-                    trace_id,
-                    system_prompt,
-                    user_prompt,
-                    history,
-                    session_id,
-                    on_event,
-                    CancellationToken::default(),
-                    checkpoint,
-                ))??
-            } else {
-                run_on_shared_ffi_runtime(runner.run_with_session_history_streaming(
-                    trace_id,
-                    system_prompt,
-                    user_prompt,
-                    history,
-                    session_id,
-                    on_event,
-                    CancellationToken::default(),
-                ))??
-            }
-        }
-    } else if checkpoint.is_some() {
-        run_on_shared_ffi_runtime(runner.run_with_session_history_checkpoint_cancellable(
-            trace_id,
-            system_prompt,
-            user_prompt,
-            history,
-            session_id,
-            checkpoint,
-            cancellation,
-        ))??
-    } else {
-        run_on_shared_ffi_runtime(runner.run_with_session_history_cancellable(
-            trace_id,
-            system_prompt,
-            user_prompt,
-            history,
-            session_id,
-            cancellation,
-        ))??
+            parent_context,
+        ))?
+        .map_err(|error| typed_runner_error_text(&error))?;
+        return serde_json::to_value(result).map_err(|e| e.to_string());
     };
-    serde_json::to_value(result).map_err(|e| e.to_string())
+    // A host persistence object owns the session: the runner gets the loaded history and no
+    // session id (it has no Rust store to append to).
+    let caller_history = history.clone().unwrap_or_default();
+    let (history, persisted) = host_persistence.begin(
+        &trace_id,
+        &agent_name,
+        &user_prompt,
+        session_id.as_deref(),
+        history,
+    )?;
+    let history_before_run = history.clone().unwrap_or_default();
+    let streaming = stream_callback.is_some();
+    let result = run_on_shared_ffi_runtime(runner.run_with_history_events_typed(
+        trace_id.clone(),
+        system_prompt,
+        user_prompt.clone(),
+        history,
+        None,
+        stream_callback,
+        cancellation,
+        checkpoint,
+        parent_context,
+    ))?
+    .map_err(|error| {
+        let text = typed_runner_error_text(&error);
+        if streaming && stable_error_code(&text) == Some("stream_cancelled") {
+            host_persistence.cancelled(&trace_id);
+        }
+        text
+    })?;
+    let result = serde_json::to_value(result).map_err(|e| e.to_string())?;
+    host_persistence.finish(
+        &trace_id,
+        &result,
+        &history_before_run,
+        &user_prompt,
+        session_id.as_deref(),
+        &persisted,
+        &caller_history,
+    )?;
+    Ok(result)
+}
+
+/// `persistence.plan_run_spans`: the spans a host persistence store records for a run's new
+/// messages. Model usages beyond the assistant messages (turns removed by history compaction)
+/// come first as `compacted_<i>` model spans; then one model span per assistant message (with its
+/// usage) and one tool span per tool message, indexed by message position.
+pub(crate) fn plan_run_spans(history: &[Value], usages: &[Value]) -> Vec<Value> {
+    let assistant_count = history
+        .iter()
+        .filter(|item| item.get("role").and_then(Value::as_str) == Some("assistant"))
+        .count();
+    let missing = usages.len().saturating_sub(assistant_count);
+    let mut spans = Vec::new();
+    for (index, usage) in usages.iter().take(missing).enumerate() {
+        spans.push(json!({"entity_type":"model","entity_name":"model_generate","output":{"usage":usage,"history_compacted":true},"index":format!("compacted_{index}")}));
+    }
+    let mut model_index = missing;
+    for (index, message) in history.iter().enumerate() {
+        match message.get("role").and_then(Value::as_str).unwrap_or("") {
+            "assistant" => {
+                let usage = usages
+                    .get(model_index)
+                    .cloned()
+                    .unwrap_or_else(|| json!({"prompt_tokens":0,"completion_tokens":0}));
+                model_index += 1;
+                spans.push(json!({"entity_type":"model","entity_name":"model_generate","output":{"content":message.get("content").cloned().unwrap_or(Value::Null),"tool_calls":message.get("tool_calls").cloned().unwrap_or_else(|| json!([])),"usage":usage},"index":index}));
+            }
+            "tool" => spans.push(json!({"entity_type":"tool","entity_name":message.get("name").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("tool"),"output":{"result":message.get("content").cloned().unwrap_or(Value::Null)},"index":index})),
+            _ => {}
+        }
+    }
+    spans
 }
 
 fn validate_cost_configuration(args: &Value) -> Result<(), String> {
@@ -2018,10 +3943,198 @@ fn validate_cost_configuration(args: &Value) -> Result<(), String> {
     Ok(())
 }
 
+/// Test-only hook: operations named (comma separated) in `ISH_ABI_FAULT_INJECT` fail.
+/// `check_wrapper_fault_injection.py` uses it to prove SDK results come from Rust: if a
+/// case still passes while Rust fails an operation, the SDK computed that result itself.
+#[doc(hidden)]
+pub fn abi_fault_injected(op: &str) -> bool {
+    static FAULTS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    FAULTS
+        .get_or_init(|| {
+            std::env::var("ISH_ABI_FAULT_INJECT")
+                .map(|value| {
+                    value
+                        .split(',')
+                        .map(|name| name.trim().to_string())
+                        .filter(|name| !name.is_empty())
+                        .collect()
+                })
+                .unwrap_or_default()
+        })
+        .iter()
+        .any(|name| name == op)
+}
+
+/// Appends `operation<TAB>compact request JSON` to the file named by `ISH_ABI_TRACE_FILE`, when set.
+/// Conformance uses it to prove every ABI operation is exercised by a case.
+#[doc(hidden)]
+pub fn trace_abi_operation(op: &str, payload_json: &str) {
+    use std::io::Write;
+    static TRACE_FILE: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
+    let Some(path) = TRACE_FILE
+        .get_or_init(|| std::env::var_os("ISH_ABI_TRACE_FILE").map(std::path::PathBuf::from))
+    else {
+        return;
+    };
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        let compact = serde_json::from_str::<Value>(payload_json)
+            .map(|value| value.to_string())
+            .unwrap_or_else(|_| payload_json.replace('\n', " "));
+        let _ = writeln!(file, "{op}\t{compact}");
+    }
+}
+
+/// Appends `operation<TAB>compact response envelope` to the file named by
+/// `ISH_ABI_RESPONSE_TRACE_FILE`, when set. The response-schema audit
+/// (`sdks/conformance/check_response_schemas.py`) validates what Rust really returned against the
+/// closed response schemas.
+#[doc(hidden)]
+pub fn trace_abi_response(op: &str, response_json: &str) {
+    use std::io::Write;
+    static TRACE_FILE: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
+    let Some(path) = TRACE_FILE.get_or_init(|| {
+        std::env::var_os("ISH_ABI_RESPONSE_TRACE_FILE").map(std::path::PathBuf::from)
+    }) else {
+        return;
+    };
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        let compact = serde_json::from_str::<Value>(response_json)
+            .map(|value| value.to_string())
+            .unwrap_or_else(|_| response_json.replace('\n', " "));
+        let _ = writeln!(file, "{op}\t{compact}");
+    }
+}
+
 /// JSON-in / JSON-out entry point for language bindings.
 /// Operations are added here when they can be expressed across language boundaries;
 /// host callbacks and language-specific transports belong in the binding layer.
 pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
+    let response = ish_invoke_json_unmutated(op, payload_json);
+    trace_abi_response(op, &response);
+    if abi_response_mutated(op) {
+        let mutated = mutate_abi_response(&response);
+        if mutated == response || abi_response_is_acknowledgement(&response) {
+            // Nothing in the answer could be poisoned (an acknowledgement or an error); the
+            // sweep treats that pair as vacuous instead of a survivor.
+            trace_abi_operation(&format!("~nochange:{op}"), "{}");
+        }
+        return mutated;
+    }
+    response
+}
+
+/// Test hook: `ISH_ABI_MUTATE=op1,op2` poisons the successful response of those operations.
+/// `check_wrapper_mutation.py` uses it to prove SDK results are Rust's data: a wrapper that
+/// computes or fills in the value itself keeps passing when Rust's answer is altered.
+fn abi_response_mutated(op: &str) -> bool {
+    static MUTATIONS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    MUTATIONS
+        .get_or_init(|| {
+            std::env::var("ISH_ABI_MUTATE")
+                .map(|value| {
+                    value
+                        .split(',')
+                        .map(|name| name.trim().to_string())
+                        .filter(|name| !name.is_empty())
+                        .collect()
+                })
+                .unwrap_or_default()
+        })
+        .iter()
+        .any(|name| name == op)
+}
+
+/// True when a successful answer carries nothing but booleans (`{"cleared":true}`): an
+/// acknowledgement, not data. Wrappers over such operations return no value, so their only
+/// Rust-derived behaviour is success or failure, which the fault-injection check covers.
+fn abi_response_is_acknowledgement(response: &str) -> bool {
+    fn only_flags(value: &Value) -> bool {
+        match value {
+            Value::Bool(_) | Value::Null => true,
+            Value::Object(map) => !map.is_empty() && map.values().all(only_flags),
+            _ => false,
+        }
+    }
+    serde_json::from_str::<Value>(response)
+        .ok()
+        .filter(|envelope| envelope.get("ok").and_then(Value::as_bool) == Some(true))
+        .and_then(|envelope| envelope.get("data").map(only_flags))
+        .unwrap_or(false)
+}
+
+fn poison(value: &mut Value) {
+    match value {
+        Value::String(text) => *text = "~MUTATED".to_string(),
+        Value::Number(number) => {
+            if let Some(int) = number.as_i64() {
+                *value = json!(int.wrapping_add(7919));
+            } else if let Some(float) = number.as_f64() {
+                *value = json!(float + 7919.5);
+            }
+        }
+        Value::Bool(flag) => *flag = !*flag,
+        Value::Array(items) => items.iter_mut().for_each(poison),
+        Value::Object(map) => map.values_mut().for_each(poison),
+        Value::Null => {}
+    }
+}
+
+fn value_is_acknowledgement(value: &Value) -> bool {
+    match value {
+        Value::Bool(_) | Value::Null => true,
+        Value::Object(map) => !map.is_empty() && map.values().all(value_is_acknowledgement),
+        _ => false,
+    }
+}
+
+/// Test hook for native paths that bypass `ish_invoke_json` (handler and completion entry
+/// points): poisons `value` in place
+/// when `ISH_ABI_MUTATE` selects `op`, exactly as the dispatcher poisons a successful answer.
+/// Returns true when the value changed. Emits the `~nochange:<op>` trace line when nothing could
+/// be poisoned or the value is an acknowledgement.
+#[doc(hidden)]
+pub fn mutate_abi_value(op: &str, value: &mut Value) -> bool {
+    if !abi_response_mutated(op) {
+        return false;
+    }
+    let before = value.clone();
+    poison(value);
+    let changed = *value != before;
+    if !changed || value_is_acknowledgement(&before) {
+        trace_abi_operation(&format!("~nochange:{op}"), "{}");
+    }
+    changed
+}
+
+fn mutate_abi_response(response: &str) -> String {
+    let Ok(mut envelope) = serde_json::from_str::<Value>(response) else {
+        return response.to_string();
+    };
+    if envelope.get("ok").and_then(Value::as_bool) != Some(true) {
+        return response.to_string();
+    }
+    if let Some(data) = envelope.get_mut("data") {
+        poison(data);
+    }
+    envelope.to_string()
+}
+
+fn ish_invoke_json_unmutated(op: &str, payload_json: &str) -> String {
+    trace_abi_operation(op, payload_json);
+    if abi_fault_injected(op) {
+        return error_envelope(format!(
+            "fault injected into operation '{op}' by ISH_ABI_FAULT_INJECT"
+        ))
+        .to_string();
+    }
     const MAX_EVAL_DIFF_REQUEST_BYTES: usize =
         crate::eval_diff::MAX_EVAL_ARTIFACT_JSON_BYTES * 4 + 4 * 1024;
     const MAX_WASM_REQUEST_BYTES: usize = 34 * 1024 * 1024;
@@ -2053,11 +4166,13 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
         ))
         .to_string();
     }
-    let args: Value = match serde_json::from_str(payload_json) {
+    let args: Value = match parse_request_json(payload_json) {
         Ok(value) => value,
         Err(error) => {
-            return json!({"ok": false, "error": format!("Invalid JSON payload: {error}")})
-                .to_string()
+            if op == "agent.run" {
+                stream::abandon_unattached_in(payload_json);
+            }
+            return error_envelope(error).to_string();
         }
     };
     if op == "abi.validate" {
@@ -2066,7 +4181,7 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
             .and_then(|operations| operations.get("abi.validate"))
             .and_then(|entry| entry.get("request_schema"));
         if let Some(schema) = schema {
-            let errors = crate::abi::validate_json(&args, schema);
+            let errors = crate::abi::validate_catalog_json(&args, schema);
             if !errors.is_empty() {
                 return error_envelope(format!(
                     "Invalid abi.validate request: {}",
@@ -2082,14 +4197,21 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
         .or_else(|| agui::dispatch(op, &args, reg))
         .or_else(|| eval::dispatch(op, &args, reg))
         .or_else(|| mcp::dispatch(op, &args, reg))
+        .or_else(|| host_ops::dispatch(op, &args, reg, &host_ops::NoHost))
         .or_else(|| workflow::dispatch(op, &args, reg))
         .or_else(|| events::dispatch(op, &args, reg))
         .or_else(|| context_memory::dispatch(op, &args, reg))
         .or_else(|| persistence_snapshots::dispatch(op, &args, reg))
         .or_else(|| persistence::dispatch(op, &args, reg))
         .or_else(|| async_jobs::dispatch(op, &args, reg))
+        .or_else(|| async_fleet::dispatch(op, &args, reg))
         .or_else(|| sandbox_fs::dispatch(op, &args, reg))
         .or_else(|| permissions::dispatch(op, &args, reg))
+        .or_else(|| portable_helpers::dispatch(op, &args, reg))
+        .or_else(|| host_runner::dispatch(op, &args, reg))
+        .or_else(|| control_plane::dispatch(op, &args))
+        .or_else(|| stream::dispatch(op, &args))
+        .or_else(|| http_listener::dispatch(op, &args))
     {
         Some(result) => result,
         None => (|| match op {
@@ -2098,60 +4220,106 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
                     .get("schema")
                     .cloned()
                     .ok_or("schema.provider.normalize requires schema")?;
+                // `minify: true` first applies schema.minify (the model-facing form of a tool schema).
+                let schema = if args.get("minify").and_then(Value::as_bool) == Some(true) {
+                    crate::schema::minify_json_schema(&schema)
+                } else {
+                    schema
+                };
                 Ok(json!({"schema": strip_provider_annotations(schema)}))
             }
-            "persistence.plan_run_spans" => {
-                let history = args
-                    .get("history")
-                    .and_then(Value::as_array)
-                    .cloned()
-                    .unwrap_or_default();
-                let usages = args
-                    .get("model_usages")
-                    .and_then(Value::as_array)
-                    .cloned()
-                    .unwrap_or_default();
-                let assistant_count = history
-                    .iter()
-                    .filter(|item| item.get("role").and_then(Value::as_str) == Some("assistant"))
-                    .count();
-                let missing = usages.len().saturating_sub(assistant_count);
-                let mut spans = Vec::new();
-                for (index, usage) in usages.iter().take(missing).enumerate() {
-                    spans.push(json!({"entity_type":"model","entity_name":"model_generate","output":{"usage":usage,"history_compacted":true},"index":format!("compacted_{index}")}));
-                }
-                let mut model_index = missing;
-                for (index, message) in history.iter().enumerate() {
-                    match message.get("role").and_then(Value::as_str).unwrap_or("") {
-                        "assistant" => {
-                            let usage = usages.get(model_index).cloned().unwrap_or_else(|| json!({"prompt_tokens":0,"completion_tokens":0}));
-                            model_index += 1;
-                            spans.push(json!({"entity_type":"model","entity_name":"model_generate","output":{"content":message.get("content").cloned().unwrap_or(Value::Null),"tool_calls":message.get("tool_calls").cloned().unwrap_or_else(|| json!([])),"usage":usage},"index":index}));
-                        }
-                        "tool" => spans.push(json!({"entity_type":"tool","entity_name":message.get("name").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("tool"),"output":{"result":message.get("content").cloned().unwrap_or(Value::Null)},"index":index})),
-                        _ => {}
+            "tool.openai_tool" => {
+                // A tool definition as an OpenAI function tool: the parameters are the provider form
+                // of the schema (schema.provider.normalize, minified unless minify is false).
+                let name = args
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .filter(|name| !name.is_empty())
+                    .ok_or_else(|| {
+                        invalid_argument("tool.openai_tool requires a non-empty name")
+                    })?;
+                let mut function = json!({"name": name});
+                match args.get("description") {
+                    None | Some(Value::Null) => {}
+                    Some(Value::String(description)) => {
+                        function["description"] = json!(description);
+                    }
+                    Some(other) => {
+                        return Err(invalid_type(format!(
+                            "description must be a string, got {}",
+                            c_api::json_type_name(other)
+                        )))
                     }
                 }
-                Ok(json!({"spans":spans}))
+                match args.get("parameters_schema") {
+                    None | Some(Value::Null) => {}
+                    Some(schema @ Value::Object(_)) => {
+                        let schema = if args.get("minify").and_then(Value::as_bool) != Some(false) {
+                            crate::schema::minify_json_schema(schema)
+                        } else {
+                            schema.clone()
+                        };
+                        function["parameters"] = strip_provider_annotations(schema);
+                    }
+                    Some(other) => {
+                        return Err(invalid_type(format!(
+                            "parameters_schema must be an object, got {}",
+                            c_api::json_type_name(other)
+                        )))
+                    }
+                }
+                Ok(json!({"tool": {"type": "function", "function": function}}))
+            }
+            "persistence.plan_run_spans" => {
+                let field = |name: &str| {
+                    args.get(name)
+                        .and_then(Value::as_array)
+                        .cloned()
+                        .unwrap_or_default()
+                };
+                Ok(json!({"spans": plan_run_spans(&field("history"), &field("model_usages"))}))
+            }
+            "server.configure_webhooks" => {
+                // A process-level setting: how many approval webhooks may be in flight at once.
+                match args.get("max_in_flight") {
+                    None | Some(Value::Null) => {}
+                    Some(value) => {
+                        let max = value
+                            .as_u64()
+                            .filter(|max| (1..=4096).contains(max))
+                            .ok_or_else(|| {
+                                invalid_argument(
+                                    "max_in_flight must be an integer between 1 and 4096",
+                                )
+                            })?;
+                        WEBHOOK_MAX_IN_FLIGHT.store(max as usize, Ordering::SeqCst);
+                    }
+                }
+                Ok(json!({
+                    "max_in_flight": WEBHOOK_MAX_IN_FLIGHT.load(Ordering::SeqCst),
+                    "in_flight": WEBHOOK_IN_FLIGHT.load(Ordering::SeqCst),
+                }))
             }
             "server.notify_webhook" => {
-                const MAX_WEBHOOK_IN_FLIGHT: usize = 16;
-                static WEBHOOK_SEMAPHORE: OnceLock<Arc<tokio::sync::Semaphore>> = OnceLock::new();
                 const MAX_WEBHOOK_REDIRECTS: usize = 5;
                 let url = args
                     .get("url")
                     .and_then(Value::as_str)
                     .filter(|s| !s.is_empty())
-                    .ok_or_else(|| "server.notify_webhook requires url".to_string())?;
-                let url = reqwest::Url::parse(url)
-                    .map_err(|error| format!("server.notify_webhook URL is invalid: {error}"))?;
+                    .ok_or_else(|| invalid_argument("server.notify_webhook requires url"))?;
+                let url = reqwest::Url::parse(url).map_err(|error| {
+                    invalid_argument(format!("server.notify_webhook URL is invalid: {error}"))
+                })?;
                 let allow_private_hosts = match args.get("allow_private_hosts") {
                     None | Some(Value::Null) => false,
                     Some(Value::Bool(value)) => *value,
-                    Some(_) => return Err("allow_private_hosts must be a boolean".into()),
+                    Some(_) => {
+                        return Err(invalid_argument("allow_private_hosts must be a boolean"))
+                    }
                 };
-                let target = ssrf::validate_target(url, allow_private_hosts)
-                    .map_err(|error| format!("server.notify_webhook target rejected: {error}"))?;
+                let target = ssrf::validate_target(url, allow_private_hosts).map_err(|error| {
+                    invalid_argument(format!("server.notify_webhook target rejected: {error}"))
+                })?;
                 let timeout = normalize_webhook_timeout_seconds(
                     args.get("timeout_seconds").and_then(Value::as_f64),
                 )?;
@@ -2161,9 +4329,9 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
                     .map(|value| usize::try_from(value).unwrap_or(usize::MAX))
                     .unwrap_or(MAX_WEBHOOK_REDIRECTS);
                 if max_redirects > MAX_WEBHOOK_REDIRECTS {
-                    return Err(format!(
+                    return Err(invalid_argument(format!(
                         "server.notify_webhook max_redirects must be between 0 and {MAX_WEBHOOK_REDIRECTS}"
-                    ));
+                    )));
                 }
                 let initial_client = ssrf::pin_builder(
                     reqwest::Client::builder()
@@ -2173,9 +4341,7 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
                 )
                 .build()
                 .map_err(|error| format!("server.notify_webhook client error: {error}"))?;
-                let semaphore = WEBHOOK_SEMAPHORE
-                    .get_or_init(|| Arc::new(tokio::sync::Semaphore::new(MAX_WEBHOOK_IN_FLIGHT)));
-                let Ok(permit) = semaphore.clone().try_acquire_owned() else {
+                let Some(permit) = WebhookPermit::acquire() else {
                     return Ok(json!({"accepted":false,"reason":"saturated"}));
                 };
                 let base = crate::http_server::webhook_approval_base(&args);
@@ -2262,6 +4428,20 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
                 let schema = args.get("schema");
                 let path = args.get("path").and_then(Value::as_str).unwrap_or("");
                 Ok(json!({"accepted": crate::runner::accepts_secret_at_path(&paths, schema, path)}))
+            }
+            "host.blocking_call_in_async_context" => {
+                let call = args.get("call").and_then(Value::as_str).unwrap_or("");
+                if call.is_empty() {
+                    return Err(coded_error(
+                        "invalid_argument",
+                        "host.blocking_call_in_async_context needs the refused call's name",
+                    ));
+                }
+                Err(coded_error_with_details(
+                    ish_data_plane::host_error::BLOCKING_CALL_IN_ASYNC_CONTEXT,
+                    ish_data_plane::host_error::blocking_call_in_async_context_message(call),
+                    json!({"call": call}),
+                ))
             }
             "model.supports_temperature" => {
                 let model = args.get("model").and_then(Value::as_str).unwrap_or("");
@@ -2357,7 +4537,7 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
                     .and_then(|entry| entry.get("request_schema"));
                 match schema {
                     Some(schema) => {
-                        let errors = crate::abi::validate_json(payload, schema);
+                        let errors = crate::abi::validate_catalog_json(payload, schema);
                         Ok(json!({
                             "operation": operation,
                             "schema_available": true,
@@ -2373,7 +4553,59 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
                     })),
                 }
             }
-            "agent.run" => run_agent(&args, reg, None, None, None, None, None, None),
+            "agent.run" => match stream::stream_handle(&args)? {
+                None => run_agent(
+                    &args,
+                    reg,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    HostRunExtras::default(),
+                ),
+                Some(handle) => {
+                    // Stream mode through the plain operation (see `stream`).
+                    let parent = call_cancellation().map(|token| RunCancellation {
+                        token,
+                        failure: Arc::new(ParkingMutex::new(None)),
+                    });
+                    let (stream, run) = stream::attach(handle, parent.as_ref())?;
+                    let outcome = (|| {
+                        stream.wait_started();
+                        if run.token.is_cancelled() {
+                            return Err(completion::CANCELLED.to_string());
+                        }
+                        let sink = stream.clone();
+                        let mut emit = move |event: crate::types::StreamEvent| {
+                            if let Ok(value) = serde_json::to_value(&event) {
+                                sink.push(value);
+                            }
+                        };
+                        run_agent(
+                            &args,
+                            reg,
+                            Some(&mut emit),
+                            None,
+                            Some(run.token.clone()),
+                            None,
+                            None,
+                            None,
+                            HostRunExtras::default(),
+                        )
+                    })();
+                    stream.finish_and_wait_drained();
+                    let failure = run.failure.lock().clone();
+                    match failure {
+                        Some(message) => Err(format!(
+                            "{}{message}",
+                            completion::STREAM_HANDLER_FAILED_PREFIX
+                        )),
+                        None => outcome,
+                    }
+                }
+            },
             "runner.checkpoint.get" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
                 let run_id = args.get("run_id").and_then(Value::as_str).unwrap_or("");
@@ -2426,9 +4658,19 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
             }
             // 1. Sandbox
             "data.object.create" => {
+                // Unset keeps Rust's default retention bound (64 MiB); 0 means unbounded.
+                let table = match overrides::nonnegative_u64(&args, "capacity_bytes")? {
+                    None => ObjectTable::new(),
+                    Some(bytes) => {
+                        ObjectTable::with_capacity(usize::try_from(bytes).map_err(|_| {
+                            invalid_argument("capacity_bytes must be a non-negative integer")
+                        })?)
+                    }
+                };
+                let capacity_bytes = table.capacity();
                 let id = next_handle("obj");
-                reg.object_tables.insert(id.clone(), ObjectTable::new());
-                Ok(json!({"handle": id}))
+                reg.object_tables.insert(id.clone(), table);
+                Ok(json!({"handle": id, "capacity_bytes": capacity_bytes}))
             }
             "data.object.store" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
@@ -2579,7 +4821,9 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
                     .blob_tables
                     .get(handle)
                     .ok_or("Invalid blob table handle")?;
-                let bytes = table.get(reference).ok_or("Blob reference not found")?;
+                let bytes = table
+                    .get(reference)
+                    .ok_or_else(|| coded_error("blob_not_found", "Blob reference not found"))?;
                 Ok(json!({"bytes": bytes, "text": String::from_utf8(bytes).ok()}))
             }
             "data.blob.delete" => {
@@ -2685,13 +4929,14 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
                     "Block" => EventOverflowPolicy::Block,
                     _ => EventOverflowPolicy::DropOldest,
                 };
+                let quota_echo = quota_json(&quota);
                 let id = next_handle("mailbox");
                 let mailbox = match args.get("tenant_id").and_then(Value::as_str) {
                     Some(tenant_id) => BoundedMailbox::new_for_tenant(quota, policy, tenant_id),
                     None => BoundedMailbox::new(quota, policy),
                 };
                 reg.mailboxes.insert(id.clone(), mailbox);
-                Ok(json!({"handle": id}))
+                Ok(json!({"handle": id, "quota": quota_echo}))
             }
             "events.mailbox.send" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
@@ -2722,7 +4967,15 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
             "events.mailbox.stats" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
                 let mailbox = reg.mailboxes.get(handle).ok_or("Invalid mailbox handle")?;
-                Ok(json!({"len": mailbox.len(), "current_bytes": mailbox.current_bytes()}))
+                // One snapshot of the queue: len, is_empty and current_bytes always agree.
+                let (len, current_bytes) = mailbox.stats();
+                Ok(json!({
+                    "len": len,
+                    "is_empty": len == 0,
+                    "current_bytes": current_bytes,
+                    "quota": quota_json(&mailbox.quota),
+                    "overflow_policy": format!("{:?}", mailbox.overflow_policy),
+                }))
             }
             "events.mailbox.delivery_gaps" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
@@ -2767,7 +5020,9 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
                             .as_u64()
                             .and_then(|number| usize::try_from(number).ok())
                             .ok_or_else(|| {
-                                format!("{name} must be a non-negative integer in range")
+                                invalid_argument(format!(
+                                    "{name} must be a non-negative integer in range"
+                                ))
                             }),
                     }
                 };
@@ -2783,14 +5038,25 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
                         defaults.max_tenant_backlog_bytes,
                     )?,
                 };
+                let quota_echo = quota_json(&quota);
+                // Unset keeps Rust's default SQLite synchronous setting (FULL).
+                let synchronous = overrides::sqlite_synchronous(&args, "sqlite_synchronous")?;
                 let mailbox = match args.get("tenant_id").and_then(Value::as_str) {
-                    Some(tenant_id) => SqliteMailbox::open_for_tenant(path, quota, tenant_id),
-                    None => SqliteMailbox::open(path, quota),
+                    Some(tenant_id) => SqliteMailbox::open_for_tenant_with_synchronous(
+                        path,
+                        quota,
+                        tenant_id,
+                        synchronous,
+                    ),
+                    None => SqliteMailbox::open_with_synchronous(path, quota, synchronous),
                 }
                 .map_err(|e| e.to_string())?;
+                let sqlite_synchronous = mailbox.sqlite_synchronous().map_err(|e| e.to_string())?;
                 let handle = next_handle("durable_mailbox");
                 reg.durable_mailboxes.insert(handle.clone(), mailbox);
-                Ok(json!({"handle": handle}))
+                Ok(
+                    json!({"handle": handle, "quota": quota_echo, "sqlite_synchronous": sqlite_synchronous}),
+                )
             }
             "events.durable_mailbox.send" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
@@ -2852,9 +5118,12 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
                     .durable_mailboxes
                     .get(handle)
                     .ok_or("Invalid durable mailbox handle")?;
+                let len = mailbox.len().map_err(|e| e.to_string())?;
                 Ok(json!({
-                    "len": mailbox.len().map_err(|e| e.to_string())?,
-                    "current_bytes": mailbox.current_bytes().map_err(|e| e.to_string())?
+                    "len": len,
+                    "is_empty": len == 0,
+                    "current_bytes": mailbox.current_bytes().map_err(|e| e.to_string())?,
+                    "quota": quota_json(mailbox.quota())
                 }))
             }
             "events.durable_mailbox.close" => {
@@ -2931,6 +5200,11 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
                     .collect();
                 Ok(json!({"steps": steps}))
             }
+            "plan.agent_tools" => {
+                let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
+                reg.plans.get(handle).ok_or("Invalid plan handle")?;
+                Ok(json!({"tools": [crate::update_plan_tool_descriptor(handle)]}))
+            }
             "plan.markdown" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
                 let plan = reg.plans.get(handle).ok_or("Invalid plan handle")?;
@@ -3000,11 +5274,8 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
                     .unwrap_or("raise");
                 let (cycle, repeated_calls, record) =
                     detector.record_and_check_payload(name, &payload);
-                let message = if action == "warn" {
-                    format!("Warning: Tool '{name}' invoked {repeated_calls} times identically.")
-                } else {
-                    format!("Infinite cycle detected: Tool '{name}' invoked {repeated_calls} times with identical arguments.")
-                };
+                let message =
+                    crate::interceptors::cycle_detection_message(name, repeated_calls, action);
                 Ok(
                     json!({"cycle":cycle,"repeated_calls":repeated_calls,"record":record,"message":message}),
                 )
@@ -3051,6 +5322,7 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
                 let metrics = reg.metrics.get(handle).ok_or("Invalid metrics handle")?;
                 serde_json::to_value(metrics.snapshot()).map_err(|error| error.to_string())
             }
+            "metrics.observer" => lifecycle::observer_descriptor("metrics", &args, reg),
             "guardrail.create" => {
                 let strings = |key: &str| {
                     args.get(key)
@@ -3248,8 +5520,11 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
                 } else {
                     args.get("id").cloned().unwrap_or(Value::Null)
                 };
-                let response = args.get("response").cloned().unwrap_or(Value::Null);
                 let session_id = args.get("session_id").cloned().unwrap_or(Value::Null);
+                if let Some(error) = args.get("error").and_then(Value::as_str) {
+                    return Ok(acp_turn_failed(id, session_id, error));
+                }
+                let response = args.get("response").cloned().unwrap_or(Value::Null);
                 Ok(
                     json!({"jsonrpc":"2.0","id":id,"result":{"response":response,"sessionId":session_id}}),
                 )
@@ -3354,6 +5629,12 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
                     .get("providers")
                     .and_then(Value::as_array)
                     .ok_or("model.cascade.normalize requires providers array")?;
+                // A null entry is a host provider without a Rust model configuration.
+                if providers.iter().any(Value::is_null) {
+                    return Err(invalid_type(
+                        "ModelCascade members must be Rust-backed provider models",
+                    ));
+                }
                 if providers.is_empty() {
                     return Err("ModelCascade requires at least one provider".into());
                 }
@@ -3393,10 +5674,11 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
                         .filter(|value| !value.is_empty())
                         .map(str::to_owned)
                 };
-                let (default_model, default_url, env_model, env_url, env_key): (
+                // The API key is never read here: Rust reads the provider's key variables when the
+                // model runs (ish_models::config::default_api_key), the same for every SDK.
+                let (default_model, default_url, env_model, env_url): (
                     &str,
                     &str,
-                    &[&str],
                     &[&str],
                     &[&str],
                 ) = match provider {
@@ -3405,44 +5687,22 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
                         "https://api.openai.com/v1",
                         &["OPENAI_MODEL", "AZURE_AI_MODEL"],
                         &["OPENAI_BASE_URL", "AZURE_AI_ENDPOINT"],
-                        &["OPENAI_API_KEY", "AZURE_AI_KEY"],
                     ),
                     "anthropic" => (
                         "claude-3-5-sonnet",
                         "https://api.anthropic.com/v1",
                         &["ANTHROPIC_MODEL"],
                         &["ANTHROPIC_BASE_URL"],
-                        &["ANTHROPIC_API_KEY"],
                     ),
                     "gemini" => (
                         "gemini-2.5-flash",
                         "https://generativelanguage.googleapis.com/v1beta",
                         &["GEMINI_MODEL"],
                         &["GEMINI_BASE_URL"],
-                        &["GEMINI_API_KEY"],
                     ),
                     _ => return Err(format!("Unsupported model provider '{provider}'")),
                 };
                 let mut result = args.as_object().cloned().unwrap_or_default();
-                let current_tokens = result
-                    .get("max_output_tokens")
-                    .filter(|value| !value.is_null())
-                    .cloned();
-                let legacy_tokens = result
-                    .get("max_tokens")
-                    .filter(|value| !value.is_null())
-                    .cloned();
-                if current_tokens.is_some() && legacy_tokens.is_some() {
-                    return Err(
-                        "TypeError: Specify only one of max_output_tokens or max_tokens".into(),
-                    );
-                }
-                if current_tokens.is_none() {
-                    if let Some(value) = legacy_tokens {
-                        result.insert("max_output_tokens".into(), value);
-                    }
-                }
-                result.remove("max_tokens");
                 let defer_runtime_validation = args
                     .get("defer_runtime_validation")
                     .and_then(Value::as_bool)
@@ -3460,11 +5720,7 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
                 );
                 result.insert(
                     "api_key".into(),
-                    Value::String(
-                        supplied("api_key")
-                            .or_else(|| env_value(env_key))
-                            .unwrap_or_default(),
-                    ),
+                    supplied("api_key").map_or(Value::Null, Value::String),
                 );
                 if let Some(value) = result.get("max_output_tokens").filter(|v| !v.is_null()) {
                     if value.as_i64().is_none() && value.as_u64().is_none() {
@@ -3508,14 +5764,40 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
                         }
                     }
                 }
+                // Provider options a host validates when it builds a provider.
+                if let Some(value) = result.get("temperature").filter(|v| !v.is_null()) {
+                    if !value.as_f64().is_some_and(f64::is_finite) {
+                        return Err(invalid_argument("temperature must be finite"));
+                    }
+                }
+                // Transport overrides; unset keeps Rust's defaults (15 s connect timeout,
+                // 0.5 s backoff doubling up to 60 s, 16 MiB SSE lines).
+                let options = Value::Object(result.clone());
+                for field in ["connect_timeout", "retry_backoff_base", "retry_backoff_max"] {
+                    overrides::positive_f64(&options, field)?;
+                }
+                overrides::positive_usize(&options, "sse_max_line_bytes")?;
+                for field in [
+                    "store",
+                    "anthropic_prompt_caching",
+                    "stream_options_include_usage",
+                ] {
+                    if result
+                        .get(field)
+                        .is_some_and(|value| !value.is_null() && !value.is_boolean())
+                    {
+                        return Err(invalid_type(format!("{field} must be a boolean")));
+                    }
+                }
                 Ok(Value::Object(result))
             }
+            "model.config" => model_config(&args),
             "sqlite.dsn.parse" => {
                 let dsn = args
                     .get("dsn")
                     .and_then(Value::as_str)
                     .ok_or("dsn must be a string")?;
-                let (scheme, path) = crate::persistence::parse_sqlite_dsn(dsn)?;
+                let (scheme, path) = parse_persistence_dsn(dsn)?;
                 Ok(json!({"scheme": scheme, "path": path}))
             }
             "statistics.percentiles" => {
@@ -3667,6 +5949,16 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
                     .build()
                     .map_err(|error| error.to_string())?;
                 let handle = next_handle("otel_exporter");
+                let service_name = args
+                    .get("service_name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("ish-agent")
+                    .to_owned();
+                let mode = args
+                    .get("trace_export_data")
+                    .and_then(Value::as_str)
+                    .unwrap_or("digest")
+                    .to_lowercase();
                 reg.otel_exporters.insert(
                     handle.clone(),
                     Arc::new(ParkingMutex::new(handles::OTelExporter {
@@ -3676,16 +5968,8 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
                             .unwrap_or_default()
                             .to_owned(),
                         headers: headers.clone(),
-                        service_name: args
-                            .get("service_name")
-                            .and_then(Value::as_str)
-                            .unwrap_or("ish-agent")
-                            .to_owned(),
-                        mode: args
-                            .get("trace_export_data")
-                            .and_then(Value::as_str)
-                            .unwrap_or("digest")
-                            .to_lowercase(),
+                        service_name: service_name.clone(),
+                        mode: mode.clone(),
                         export_to_memory: args
                             .get("export_to_memory")
                             .and_then(Value::as_bool)
@@ -3695,6 +5979,11 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
                             .and_then(Value::as_bool)
                             .unwrap_or(false),
                         genai: args.get("genai").and_then(Value::as_bool).unwrap_or(false),
+                        preset: args
+                            .get("preset")
+                            .and_then(Value::as_str)
+                            .map(str::to_owned),
+                        export_timeout: timeout_seconds,
                         client,
                         spans: Vec::new(),
                         in_flight: Arc::new(tokio::sync::Semaphore::new(
@@ -3703,9 +5992,14 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
                         cancellation: CancellationToken::new(),
                     })),
                 );
-                Ok(
-                    json!({"handle": handle, "endpoint": resolved.get("endpoint"), "headers": headers}),
-                )
+                let exporter = reg
+                    .otel_exporters
+                    .get(&handle)
+                    .ok_or("Invalid OTel exporter handle")?;
+                let mut created = otel_exporter_settings(&exporter.lock());
+                drop(exporter);
+                created["handle"] = json!(handle);
+                Ok(created)
             }
             "otel.exporter.on_lifecycle" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
@@ -3726,6 +6020,16 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
                     .get(handle)
                     .ok_or("Invalid OTel exporter handle")?;
                 Ok(json!({"spans": exporter.lock().spans.clone()}))
+            }
+            "otel.exporter.observer" => lifecycle::observer_descriptor("otel_exporter", &args, reg),
+            "otel.exporter.describe" => {
+                let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
+                let exporter = reg
+                    .otel_exporters
+                    .get(handle)
+                    .ok_or("Invalid OTel exporter handle")?;
+                let settings = otel_exporter_settings(&exporter.lock());
+                Ok(settings)
             }
             "otel.project" => {
                 let val = args.get("value").cloned().unwrap_or(Value::Null);
@@ -4024,39 +6328,11 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
             "subagent.task.schema" => {
                 let host_descriptors = args
                     .get("host_subagents")
-                    .and_then(Value::as_array)
-                    .map(|items| {
-                        items
-                            .iter()
-                            .map(|item| {
-                                let name = item
-                                    .get("name")
-                                    .and_then(Value::as_str)
-                                    .filter(|name| !name.trim().is_empty())
-                                    .ok_or_else(|| {
-                                        "host subagent descriptors require a non-empty name"
-                                            .to_string()
-                                    })?;
-                                let description = item
-                                    .get("description")
-                                    .and_then(Value::as_str)
-                                    .unwrap_or("");
-                                Ok((
-                                    name.to_string(),
-                                    description.to_string(),
-                                    item.get("return_direct").and_then(Value::as_bool)
-                                        == Some(true),
-                                    item.get("requires_approval").and_then(Value::as_bool)
-                                        == Some(true),
-                                ))
-                            })
-                            .collect::<Result<Vec<_>, String>>()
-                    })
+                    .filter(|value| value.is_array())
+                    .map(crate::subagents::parse_host_subagent_descriptors)
                     .transpose()?;
                 if args.get("standalone").and_then(Value::as_bool) == Some(true) {
-                    let Some([(name, description, return_direct, requires_approval)]) =
-                        host_descriptors.as_deref()
-                    else {
+                    let Some([descriptor]) = host_descriptors.as_deref() else {
                         return Err(
                             "A standalone host subagent tool requires one descriptor".into()
                         );
@@ -4072,27 +6348,22 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
                     return Ok(json!({
                         "parameters": parameters,
                         "tool": {
-                            "name": name,
-                            "description": description,
+                            "name": descriptor.name,
+                            "description": descriptor.description,
                             "parameters": parameters,
-                            "return_direct": return_direct,
-                            "requires_approval": requires_approval
+                            "return_direct": descriptor.return_direct,
+                            "requires_approval": descriptor.requires_approval
                         }
                     }));
                 }
                 let (agents, host_metadata) = if let Some(descriptors) = host_descriptors {
-                    let mut names = HashSet::new();
-                    for (name, _, _, _) in &descriptors {
-                        if !names.insert(name.as_str()) {
-                            return Err(format!(
-                                "host subagent names must be unique: duplicate '{name}'"
-                            ));
-                        }
-                    }
+                    crate::subagents::ensure_unique_host_subagent_names(&descriptors)?;
                     (
                         descriptors
                             .iter()
-                            .map(|(name, description, _, _)| (name.clone(), description.clone()))
+                            .map(|descriptor| {
+                                (descriptor.name.clone(), descriptor.description.clone())
+                            })
                             .collect::<Vec<_>>(),
                         Some(descriptors),
                     )
@@ -4108,14 +6379,7 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
                     .iter()
                     .map(|(name, _)| name.as_str())
                     .collect::<Vec<_>>();
-                let quoted = names
-                    .iter()
-                    .map(|name| format!("'{name}'"))
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                let description = format!(
-                    "Delegate a task to a specialized autonomous subagent ({quoted}). Provide subagent_name and prompt."
-                );
+                let description = crate::subagents::host_task_tool_description(&names);
                 let mut result = json!({
                     "parameters": crate::subagents::task_tool_parameters_schema(&agents),
                 });
@@ -4123,14 +6387,15 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
                     result["description"] = json!(description);
                 }
                 if let Some(name) = args.get("unknown_name").and_then(Value::as_str) {
-                    result["unknown_message"] = json!(format!(
-                        "Error: Unknown subagent '{name}'. Available: {}",
-                        names.join(", ")
-                    ));
+                    result["unknown_message"] = json!(
+                        crate::subagents::unknown_host_subagent_message(name, &names)
+                    );
                 }
                 if let Some(descriptors) = host_metadata {
-                    let return_direct = descriptors.len() == 1 && descriptors[0].2;
-                    let requires_approval = descriptors.iter().any(|descriptor| descriptor.3);
+                    let return_direct = descriptors.len() == 1 && descriptors[0].return_direct;
+                    let requires_approval = descriptors
+                        .iter()
+                        .any(|descriptor| descriptor.requires_approval);
                     result["tool"] = json!({
                         "name": "task",
                         "description": description,
@@ -4283,46 +6548,45 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
                 let chain: Vec<String> =
                     serde_json::from_value(args.get("chain").cloned().unwrap_or_else(|| json!([])))
                         .map_err(|error| format!("Invalid delegation chain: {error}"))?;
-                Ok(crate::subagents::check_recursion_guard(
-                    target_agent,
-                    depth,
-                    &chain,
-                    max_depth,
-                ))
-            }
-            "server.validate_bind" => {
-                let host = match args.get("host") {
-                    None => "127.0.0.1",
+                let decision =
+                    crate::subagents::check_recursion_guard(target_agent, depth, &chain, max_depth);
+                // `enforce`: a refusal is the call's error (code subagent_cycle or
+                // subagent_depth_exceeded, Rust's text and details), as agent.run reports it.
+                let enforce = match args.get("enforce") {
+                    None | Some(Value::Null) => false,
                     Some(value) => value
-                        .as_str()
-                        .ok_or_else(|| "server.validate_bind host must be a string".to_string())?,
+                        .as_bool()
+                        .ok_or_else(|| invalid_type("enforce must be a boolean"))?,
                 };
+                match crate::subagents::delegation_refusal(&decision, max_depth, target_agent) {
+                    Some(refusal) if enforce => {
+                        let details = serde_json::to_value(&refusal).unwrap_or(Value::Null);
+                        Err(coded_error_with_details(
+                            &refusal.code,
+                            &refusal.message,
+                            details,
+                        ))
+                    }
+                    _ => Ok(decision),
+                }
+            }
+            "server.validate_bind" => (|| {
+                if matches!(args.get("host"), Some(Value::Null)) {
+                    return Err("server.validate_bind host must be a string".to_string());
+                }
                 let has_auth_token = match args.get("has_auth_token") {
                     None => false,
                     Some(value) => value.as_bool().ok_or_else(|| {
                         "server.validate_bind has_auth_token must be a boolean".to_string()
                     })?,
                 };
-                validate_http_server_bind(host, has_auth_token)?;
-                let request_timeout_seconds = match args.get("request_timeout_seconds") {
-                    None | Some(Value::Null) => 15.0,
-                    Some(value) => value.as_f64().ok_or_else(|| {
-                        "server.validate_bind request_timeout_seconds must be a finite number"
-                            .to_string()
-                    })?,
-                };
-                if !request_timeout_seconds.is_finite() {
-                    return Err(
-                        "server.validate_bind request_timeout_seconds must be a finite number"
-                            .into(),
-                    );
-                }
-                Ok(json!({
-                    "allowed": true,
-                    "request_timeout_seconds": request_timeout_seconds.max(0.1),
-                    "max_body_bytes": DEFAULT_HTTP_MAX_BODY_BYTES
-                }))
-            }
+                let bind = server_host::BindSettings::parse(&args, "server.validate_bind ")?;
+                validate_http_server_bind(&bind.host, has_auth_token)?;
+                let mut resolved = bind.to_json();
+                resolved["allowed"] = json!(true);
+                Ok(resolved)
+            })()
+            .map_err(invalid_argument),
             "server.validate_request" => {
                 let token = match args.get("auth_token") {
                     None | Some(Value::Null) => None,
@@ -4409,16 +6673,14 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
                         "server.sse_frame event_type must be a string or null".to_string()
                     })?),
                 };
-                let data = args
-                    .get("data")
-                    .ok_or_else(|| "server.sse_frame requires data".to_string())?;
+                // An omitted `data` is JSON null: hosts never send an unset field.
+                let data = args.get("data").unwrap_or(&Value::Null);
                 let frame = crate::http_server::format_sse_frame(event_type, data)?;
                 Ok(json!({"frame": frame}))
             }
             "server.json_body" => {
-                let data = args
-                    .get("data")
-                    .ok_or_else(|| "server.json_body requires data".to_string())?;
+                // An omitted `data` is JSON null: hosts never send an unset field.
+                let data = args.get("data").unwrap_or(&Value::Null);
                 let body = crate::http_server::format_json_response_body(data)?;
                 Ok(json!({"body": body, "content_type": "application/json; charset=utf-8"}))
             }
@@ -4433,9 +6695,8 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
                     let status = status.as_i64().ok_or_else(|| {
                         "server.response_plan status must be an integer".to_string()
                     })?;
-                    let data = args
-                        .get("data")
-                        .ok_or_else(|| "server.response_plan requires data".to_string())?;
+                    // An omitted `data` is JSON null: hosts never send an unset field.
+                    let data = args.get("data").unwrap_or(&Value::Null);
                     crate::http_server::response_plan_for_status(status, data)
                 }
                 _ => Err(
@@ -4472,9 +6733,8 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
                         "server.stream_record event_source must be a string or null".to_string()
                     })?),
                 };
-                let data = args
-                    .get("data")
-                    .ok_or_else(|| "server.stream_record requires data".to_string())?;
+                // An omitted `data` is JSON null: hosts never send an unset field.
+                let data = args.get("data").unwrap_or(&Value::Null);
                 let record = crate::http_server::format_stream_record(
                     format,
                     event_type,
@@ -4482,154 +6742,35 @@ pub fn ish_invoke_json(op: &str, payload_json: &str) -> String {
                     data,
                     comment,
                 )?;
+                // `chunked`: the record as one HTTP/1.1 transfer chunk (a socket host's NDJSON stream).
+                let chunked = match args.get("chunked") {
+                    None | Some(Value::Null) => false,
+                    Some(Value::Bool(value)) => *value,
+                    Some(_) => return Err("server.stream_record chunked must be a boolean".into()),
+                };
+                if chunked {
+                    return Ok(json!({"record": crate::http_server::http_chunk(&record)}));
+                }
                 Ok(json!({"record": record}))
             }
             "crypto.sha256" => {
+                if let Some(detailed) = portable_helpers::sha256_bytes(&args)? {
+                    return Ok(detailed);
+                }
                 let data = args.get("text").and_then(Value::as_str).unwrap_or("");
                 Ok(json!({"sha256": crate::crypto::hash_sha256(data.as_bytes())}))
             }
-            "crypto.info" => Ok(json!({
-                "backend": crate::crypto::active_backend_name(),
-                "cpu_features": crate::crypto::detect_cpu_features(),
-            })),
-            "model.decide" => {
-                let provider = args
-                    .get("provider")
-                    .and_then(Value::as_str)
-                    .unwrap_or("openai");
-                let model = args
-                    .get("model")
-                    .and_then(Value::as_str)
-                    .unwrap_or("gpt-4o-mini");
-                let base_url = args
-                    .get("base_url")
-                    .and_then(Value::as_str)
-                    .map(str::to_string);
-                let api_key = args
-                    .get("api_key")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_string();
-                let input = args
-                    .get("input")
-                    .and_then(Value::as_str)
-                    .ok_or("model.decide requires an 'input' string")?;
-                let raw_questions = args
-                    .get("questions")
-                    .and_then(Value::as_array)
-                    .ok_or("model.decide requires a 'questions' array")?;
-
-                let questions: Vec<ish_models::DecisionQuestion> =
-                    serde_json::from_value(Value::Array(raw_questions.clone()))
-                        .map_err(|e| format!("Invalid decision questions schema: {e}"))?;
-
-                #[cfg(test)]
-                let mock_response = args.get("mock_response");
-                #[cfg(test)]
-                if let Some(mock_val) = mock_response {
-                    let parsed = ish_models::DecisionsClient::parse_mock_response(
-                        provider, model, &questions, mock_val,
-                    )?;
-                    return serde_json::to_value(parsed).map_err(|e| e.to_string());
-                }
-
-                let mut client = ish_models::DecisionsClient::new(
-                    provider.to_string(),
-                    model.to_string(),
-                    base_url,
-                    api_key,
-                );
-                if let Some(seconds) = args.get("timeout").and_then(Value::as_f64) {
-                    let seconds = if seconds.is_finite() {
-                        seconds.clamp(0.1, 86_400.0)
-                    } else {
-                        60.0
-                    };
-                    client.timeout = std::time::Duration::from_secs_f64(seconds);
-                }
-                client.retry_attempts = match args.get("retry_attempts") {
-                    None | Some(Value::Null) => client.retry_attempts,
-                    Some(serde_json::Value::Number(value)) if value.is_f64() => {
-                        return Err(
-                            "ModelConfigurationError: retry_attempts must be an integer".into()
-                        );
-                    }
-                    Some(value) => value
-                        .as_u64()
-                        .unwrap_or(client.retry_attempts as u64)
-                        .min(10) as u32,
-                };
-                match args.get("max_tokens") {
-                    None | Some(Value::Null) => {}
-                    Some(value) => {
-                        let tokens = value
-                            .as_u64()
-                            .filter(|v| *v >= 1 && *v <= u32::MAX as u64)
-                            .ok_or("ModelConfigurationError: max_tokens must be a positive 32-bit integer")?;
-                        client.max_tokens = tokens as u32;
-                    }
-                }
-                match args.get("temperature") {
-                    None | Some(Value::Null) => {}
-                    Some(value) => {
-                        let temp = value
-                            .as_f64()
-                            .filter(|v| v.is_finite())
-                            .ok_or("ModelConfigurationError: temperature must be finite")?;
-                        client.temperature = temp;
-                    }
-                }
-                match args.get("anthropic_version") {
-                    None | Some(Value::Null) => {}
-                    Some(value) => {
-                        let version = value
-                            .as_str()
-                            .map(str::trim)
-                            .filter(|s| !s.is_empty())
-                            .ok_or(
-                            "ModelConfigurationError: anthropic_version must be a non-empty string",
-                        )?;
-                        client.anthropic_version = version.to_string();
-                    }
-                }
-                match args.get("extra_headers") {
-                    None | Some(Value::Null) => {}
-                    Some(Value::Object(entries)) => {
-                        for (raw_name, raw_value) in entries {
-                            let value_str = raw_value.as_str().ok_or_else(|| {
-                                format!("ModelConfigurationError: extra_headers['{raw_name}'] must be a string")
-                            })?;
-                            let header_name =
-                                reqwest::header::HeaderName::from_bytes(raw_name.as_bytes())
-                                    .map_err(|e| {
-                                        format!("ModelConfigurationError: invalid header name '{raw_name}': {e}")
-                                    })?;
-                            let header_value = reqwest::header::HeaderValue::from_str(value_str)
-                                .map_err(|e| {
-                                    format!("ModelConfigurationError: invalid header value for '{raw_name}': {e}")
-                                })?;
-                            client.extra_headers.insert(header_name, header_value);
-                        }
-                    }
-                    Some(_) => {
-                        return Err(
-                            "ModelConfigurationError: extra_headers must be a JSON object".into(),
-                        );
-                    }
-                }
-                let rt = tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()
-                    .map_err(|e| format!("Failed to create async runtime: {e}"))?;
-                let resp = rt.block_on(client.decide(input, &questions))?;
-                serde_json::to_value(resp).map_err(|e| e.to_string())
-            }
+            "crypto.info" => crate::crypto::info_from_args(&args),
+            "model.decide" => ish_models::decide_from_args(&args),
             "handle.close" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
+                if let Some(stopped) = http_listener::close(handle) {
+                    return Ok(json!({"closed": stopped}));
+                }
                 let removed = close_registered_handle(reg, handle)?;
                 Ok(json!({"closed": removed}))
             }
-            _ => Err(format!("Unknown operation '{}'", op)),
+            _ => Err(invalid_argument(format!("Unknown operation '{}'", op))),
         })(),
     };
 
@@ -5178,29 +7319,134 @@ mod model_provider_alias_tests {
     use serde_json::Value;
 
     #[test]
-    fn legacy_max_tokens_alias_is_normalized_by_rust() {
+    fn max_tokens_is_not_an_alias_of_max_output_tokens() {
         let response: Value = serde_json::from_str(&ish_invoke_json(
             "model.provider.normalize",
-            r#"{"provider":"openai_chat","model":"gpt-test","max_tokens":123}"#,
+            r#"{"provider":"openai_chat","model":"gpt-test","max_tokens":123,"max_output_tokens":200}"#,
         ))
         .unwrap();
         assert_eq!(response["ok"], true, "{response}");
-        assert_eq!(response["data"]["max_output_tokens"], 123);
-        assert!(response["data"].get("max_tokens").is_none());
+        assert_eq!(response["data"]["max_output_tokens"], 200);
     }
 
     #[test]
-    fn conflicting_token_limit_aliases_are_rejected_by_rust() {
+    fn non_boolean_provider_flags_are_invalid_type() {
         let response: Value = serde_json::from_str(&ish_invoke_json(
             "model.provider.normalize",
-            r#"{"provider":"openai_chat","max_tokens":100,"max_output_tokens":200}"#,
+            r#"{"provider":"openai_chat","store":"yes"}"#,
         ))
         .unwrap();
-        assert_eq!(response["ok"], false);
-        assert!(response["error"]
+        assert_eq!(response["error"], "TypeError: store must be a boolean");
+        assert_eq!(response["code"], "invalid_type");
+        assert_eq!(response["details"]["message"], "store must be a boolean");
+    }
+}
+
+#[cfg(test)]
+mod host_error_code_tests {
+    use super::ish_invoke_json;
+    use serde_json::Value;
+
+    fn call(op: &str, payload: String) -> Value {
+        serde_json::from_str(&ish_invoke_json(op, &payload)).unwrap()
+    }
+
+    fn create(op: &str, payload: &str) -> String {
+        call(op, payload.to_string())["data"]["handle"]
             .as_str()
             .unwrap()
-            .starts_with("TypeError:"));
+            .to_string()
+    }
+
+    #[test]
+    fn unknown_mcp_handles_and_sandbox_escapes_carry_stable_codes() {
+        let mcp = call(
+            "mcp.transport.call",
+            r#"{"handle":"mcp_missing","action":"list_tools"}"#.to_string(),
+        );
+        assert_eq!(mcp["code"], "missing_handle", "{mcp}");
+        let root = tempfile::tempdir().unwrap();
+        let sandbox = create(
+            "sandbox.create",
+            &serde_json::json!({"root_dir": root.path()}).to_string(),
+        );
+        let escape = call(
+            "sandbox.read_file",
+            serde_json::json!({"handle": sandbox, "path": "../outside.txt"}).to_string(),
+        );
+        assert_eq!(escape["code"], "permission_denied", "{escape}");
+    }
+
+    #[test]
+    fn absent_values_and_missing_files_carry_stable_codes() {
+        let blobs = create("data.blob.create", "{}");
+        let missing = call(
+            "data.blob.get",
+            format!(r#"{{"handle":"{blobs}","reference":"nope"}}"#),
+        );
+        assert_eq!(missing["error"], "Blob reference not found");
+        assert_eq!(missing["code"], "blob_not_found");
+
+        let context = create("context.create", "{}");
+        for op in ["context.read_formatted", "context.search_formatted"] {
+            let response = call(
+                op,
+                format!(r#"{{"handle":"{context}","key":"gone","query":"x"}}"#),
+            );
+            assert_eq!(response["error"], "Key 'gone' not found in context store");
+            assert_eq!(response["code"], "context_key_not_found");
+            assert_eq!(response["details"]["message"], "Key 'gone' not found.");
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_str().unwrap().replace('\\', "/");
+        let file = call(
+            "context.file.read",
+            format!(r#"{{"storage_dir":"{root}","filename":"absent.txt"}}"#),
+        );
+        assert_eq!(file["error"], "Artifact 'absent.txt' not found.");
+        assert_eq!(file["code"], "file_not_found");
+        assert_eq!(file["details"]["message"], file["error"]);
+
+        std::fs::create_dir_all(dir.path().join("skill/references")).unwrap();
+        let skill = format!("{root}/skill");
+        let reference = call(
+            "skills.read_reference",
+            format!(r#"{{"skill_dir":"{skill}","skill_name":"skill","relative_path":"none.md"}}"#),
+        );
+        assert!(reference["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("FileNotFoundError: "));
+        assert_eq!(reference["code"], "file_not_found");
+        assert_eq!(
+            format!(
+                "FileNotFoundError: {}",
+                reference["details"]["message"].as_str().unwrap()
+            ),
+            reference["error"].as_str().unwrap()
+        );
+        let escape = call(
+            "skills.read_reference",
+            format!(
+                r#"{{"skill_dir":"{skill}","skill_name":"skill","relative_path":"../../outside.md"}}"#
+            ),
+        );
+        assert_eq!(escape["code"], "permission_denied");
+        assert!(escape["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("PermissionError: "));
+
+        let mailbox = call(
+            "events.durable_mailbox.open",
+            format!(r#"{{"path":"{root}/m.db","max_queue_messages":-1}}"#),
+        );
+        assert_eq!(
+            mailbox["error"],
+            "max_queue_messages must be a non-negative integer in range"
+        );
+        assert_eq!(mailbox["code"], "invalid_argument");
     }
 }
 
@@ -5241,22 +7487,1110 @@ mod otel_exporter_timeout_tests {
     use serde_json::json;
 
     #[test]
-    fn normalizes_milliseconds_and_seconds_in_rust() {
+    fn normalizes_milliseconds_in_rust() {
         assert_eq!(
             otel_exporter_timeout_seconds(&json!({"export_timeout_ms": 2500})),
             2.5
         );
-        assert_eq!(
-            otel_exporter_timeout_seconds(&json!({"export_timeout": 3})),
-            3.0
-        );
+        assert_eq!(otel_exporter_timeout_seconds(&json!({})), 5.0);
         assert_eq!(
             otel_exporter_timeout_seconds(&json!({"export_timeout_ms": 0})),
             5.0
         );
         assert_eq!(
-            otel_exporter_timeout_seconds(&json!({"export_timeout": 900})),
+            otel_exporter_timeout_seconds(&json!({"export_timeout_ms": 900_000})),
             300.0
+        );
+    }
+}
+
+#[cfg(test)]
+mod host_subagent_run_tests {
+    use super::*;
+    use std::collections::VecDeque;
+    use std::time::Duration;
+
+    type ToolHandler = Box<dyn Fn(&str, &Value) -> (i32, String) + Send + Sync>;
+
+    /// Scripted model and recording tool callback shared through `user_data`.
+    struct Harness {
+        script: ParkingMutex<VecDeque<Value>>,
+        model_requests: ParkingMutex<Vec<Value>>,
+        tool_calls: ParkingMutex<Vec<(String, Value)>>,
+        tool_handler: ToolHandler,
+    }
+
+    impl Harness {
+        fn new(script: Vec<Value>, tool_handler: ToolHandler) -> Self {
+            Self {
+                script: ParkingMutex::new(script.into()),
+                model_requests: ParkingMutex::new(Vec::new()),
+                tool_calls: ParkingMutex::new(Vec::new()),
+                tool_handler,
+            }
+        }
+
+        fn run(&self, request: &Value) -> Result<Value, String> {
+            let user_data = self as *const Harness as usize;
+            run_agent(
+                request,
+                global_registry(),
+                None,
+                None,
+                None,
+                Some((tool_callback, release_text, user_data)),
+                None,
+                Some((model_callback, release_text, user_data)),
+                HostRunExtras::default(),
+            )
+        }
+
+        /// Content of the tool messages the model saw in its last request.
+        fn last_tool_messages(&self) -> Vec<String> {
+            self.model_requests
+                .lock()
+                .last()
+                .and_then(|request| request["messages"].as_array().cloned())
+                .unwrap_or_default()
+                .iter()
+                .filter(|message| message["role"] == "tool")
+                .filter_map(|message| message["content"].as_str().map(str::to_string))
+                .collect()
+        }
+    }
+
+    unsafe extern "C" fn model_callback(
+        request: *const c_char,
+        result: *mut *const c_char,
+        user_data: *mut c_void,
+    ) -> i32 {
+        let harness = &*(user_data as *const Harness);
+        let request: Value =
+            serde_json::from_str(&CStr::from_ptr(request).to_string_lossy()).unwrap();
+        harness.model_requests.lock().push(request);
+        let response = harness
+            .script
+            .lock()
+            .pop_front()
+            .unwrap_or_else(|| json!({"content": "script exhausted"}));
+        *result = CString::new(response.to_string()).unwrap().into_raw();
+        0
+    }
+
+    unsafe extern "C" fn tool_callback(
+        name: *const c_char,
+        arguments: *const c_char,
+        result: *mut *const c_char,
+        user_data: *mut c_void,
+    ) -> i32 {
+        let harness = &*(user_data as *const Harness);
+        let name = CStr::from_ptr(name).to_string_lossy().into_owned();
+        let arguments: Value =
+            serde_json::from_str(&CStr::from_ptr(arguments).to_string_lossy()).unwrap();
+        harness
+            .tool_calls
+            .lock()
+            .push((name.clone(), arguments.clone()));
+        let (status, text) = (harness.tool_handler)(&name, &arguments);
+        *result = CString::new(text).unwrap().into_raw();
+        status
+    }
+
+    unsafe extern "C" fn release_text(result: *const c_char, _user_data: *mut c_void) {
+        drop(CString::from_raw(result as *mut c_char));
+    }
+
+    fn task_call(arguments: Value) -> Value {
+        json!({"tool_calls": [{"id": "call_1", "name": "task", "arguments": arguments}]})
+    }
+
+    fn reviewer(return_direct: bool) -> Value {
+        json!({
+            "name": "reviewer",
+            "description": "Reviews an API",
+            "return_direct": return_direct,
+            "requires_approval": false
+        })
+    }
+
+    #[test]
+    fn host_subagent_receives_normalised_arguments_under_the_reserved_name() {
+        let harness = Harness::new(
+            vec![task_call(json!({
+                "subagent_type": "reviewer",
+                "description": "Inspect the shared API.",
+                "context": "ticket T-42",
+                "extra": "legacy variadic field"
+            }))],
+            Box::new(|_, _| (0, "host-child-result".into())),
+        );
+        let result = harness
+            .run(&json!({
+                "user_prompt": "Inspect the shared API.",
+                "host_subagents": [reviewer(true)],
+                "registered_tools": []
+            }))
+            .unwrap();
+        assert_eq!(result["content"], "host-child-result");
+        assert_eq!(harness.model_requests.lock().len(), 1);
+        let model_request = harness.model_requests.lock()[0].clone();
+        let tools = model_request["tools"].to_string();
+        assert!(tools.contains("\"task\""), "tools={tools}");
+        assert!(
+            !tools.contains(HOST_SUBAGENT_CALLBACK_NAME),
+            "tools={tools}"
+        );
+        assert!(model_request["messages"][0]["content"]
+            .as_str()
+            .unwrap()
+            .contains("- `reviewer`: Reviews an API"));
+        assert_eq!(
+            *harness.tool_calls.lock(),
+            vec![(
+                "__ish_host_subagent".to_string(),
+                json!({
+                    "subagent_name": "reviewer",
+                    "prompt": "Inspect the shared API.",
+                    "context": "ticket T-42",
+                    "prepared_prompt": "Inspect the shared API.",
+                    "source_data": {},
+                    "delegation": {"depth": 1, "max_depth": 3, "chain": ["agent"]}
+                })
+            )]
+        );
+    }
+
+    #[test]
+    fn unknown_host_subagent_is_answered_by_rust_without_calling_the_host() {
+        let harness = Harness::new(
+            vec![
+                task_call(json!({"subagent_name": "missing", "prompt": "x"})),
+                json!({"content": "recovered"}),
+            ],
+            Box::new(|_, _| (0, "must not run".into())),
+        );
+        let result = harness
+            .run(&json!({
+                "user_prompt": "Inspect the shared API.",
+                "host_subagents": [reviewer(false), {"name": "auditor"}]
+            }))
+            .unwrap();
+        assert_eq!(result["content"], "recovered");
+        assert!(harness.tool_calls.lock().is_empty());
+        assert_eq!(
+            harness.last_tool_messages(),
+            vec!["Error: Unknown subagent 'missing'. Available: reviewer, auditor"]
+        );
+    }
+
+    #[test]
+    fn nested_host_run_is_refused_by_the_forwarded_delegation() {
+        // The host child `reviewer` starts a nested run with its own
+        // max_depth=1 and forwards the delegation it received.
+        let nested_error = Arc::new(ParkingMutex::new(None::<Value>));
+        let seen = Arc::clone(&nested_error);
+        let harness = Harness::new(
+            vec![
+                task_call(json!({"subagent_name": "reviewer", "prompt": "Inspect"})),
+                json!({"content": "outer done"}),
+            ],
+            Box::new(move |name, arguments| {
+                assert_eq!(name, HOST_SUBAGENT_CALLBACK_NAME);
+                let envelope: Value = serde_json::from_str(&ish_invoke_json(
+                    "agent.run",
+                    &json!({
+                        "agent_name": "reviewer",
+                        "user_prompt": arguments["prepared_prompt"],
+                        "max_depth": 1,
+                        "delegation": arguments["delegation"],
+                        "host_subagents": [{"name": "auditor"}]
+                    })
+                    .to_string(),
+                ))
+                .unwrap();
+                *seen.lock() = Some(envelope.clone());
+                (1, envelope["error"].as_str().unwrap_or("").to_string())
+            }),
+        );
+        let result = harness
+            .run(&json!({"user_prompt": "Inspect", "host_subagents": [reviewer(false)]}))
+            .unwrap();
+        assert_eq!(result["content"], "outer done");
+        // Only the outer run reached the model: the nested run failed first.
+        assert_eq!(harness.model_requests.lock().len(), 2);
+        assert_eq!(
+            nested_error.lock().clone().unwrap(),
+            json!({
+                "ok": false,
+                "error": "Subagent recursion depth 2 exceeded max_depth=1. Delegation chain: agent -> reviewer",
+                "code": "subagent_depth_exceeded",
+                "details": {"depth": 2, "max_depth": 1, "chain": ["agent", "reviewer"]}
+            })
+        );
+        let tool_messages = harness.last_tool_messages();
+        assert_eq!(tool_messages.len(), 1);
+        assert!(
+            tool_messages[0].contains("Subagent recursion depth 2 exceeded max_depth=1"),
+            "{tool_messages:?}"
+        );
+    }
+
+    #[test]
+    fn nested_run_uses_its_own_max_depth_and_detects_cycles() {
+        let run = |payload: Value| -> Value {
+            serde_json::from_str(&ish_invoke_json("agent.run", &payload.to_string())).unwrap()
+        };
+        // The forwarded limit applies when the nested run states none.
+        let inherited = run(json!({
+            "agent_name": "reviewer",
+            "delegation": {"depth": 1, "max_depth": 1, "chain": ["agent"]}
+        }));
+        assert_eq!(inherited["code"], "subagent_depth_exceeded");
+        let cycle = run(json!({
+            "agent_name": "agent",
+            "delegation": {"depth": 2, "max_depth": 5, "chain": ["agent", "reviewer"]}
+        }));
+        assert_eq!(cycle["code"], "subagent_cycle");
+        assert_eq!(
+            cycle["error"],
+            "Circular subagent delegation detected: agent -> reviewer"
+        );
+        assert_eq!(
+            cycle["details"],
+            json!({"depth": 3, "max_depth": 5, "chain": ["agent", "reviewer"], "target_agent": "agent"})
+        );
+
+        // An admitted nested run hands its own extended state to its children.
+        let harness = Harness::new(
+            vec![task_call(
+                json!({"subagent_name": "auditor", "prompt": "Audit"}),
+            )],
+            Box::new(|_, _| (0, "audited".into())),
+        );
+        harness
+            .run(&json!({
+                "agent_name": "reviewer",
+                "user_prompt": "Audit",
+                "max_depth": 4,
+                "delegation": {"depth": 1, "max_depth": 1, "chain": ["agent"]},
+                "host_subagents": [{"name": "auditor", "return_direct": true}]
+            }))
+            .unwrap();
+        assert_eq!(
+            harness.tool_calls.lock()[0].1["delegation"],
+            json!({"depth": 2, "max_depth": 4, "chain": ["agent", "reviewer"]})
+        );
+    }
+
+    #[test]
+    fn host_subagent_named_like_a_running_agent_is_a_cycle() {
+        let harness = Harness::new(
+            vec![
+                task_call(json!({"subagent_name": "agent", "prompt": "loop"})),
+                json!({"content": "stopped"}),
+            ],
+            Box::new(|_, _| (0, "must not run".into())),
+        );
+        let error = harness
+            .run(&json!({"user_prompt": "go", "host_subagents": [{"name": "agent"}]}))
+            .unwrap_err();
+        assert!(harness.tool_calls.lock().is_empty());
+        let envelope = super::agent_run_error_envelope(error);
+        assert_eq!(envelope["code"], "subagent_cycle", "{envelope}");
+        assert_eq!(
+            envelope["error"], "Circular subagent delegation detected: agent",
+            "{envelope}"
+        );
+    }
+
+    #[test]
+    fn unregistered_tool_fails_before_the_first_model_call() {
+        let harness = Harness::new(Vec::new(), Box::new(|_, _| (0, "unused".into())));
+        let error = harness
+            .run(&json!({
+                "user_prompt": "go",
+                "tools": [{"name": "known"}, {"name": "lookup"}],
+                "registered_tools": ["known"]
+            }))
+            .unwrap_err();
+        assert_eq!(error, "no callback registered for tool 'lookup'");
+        assert!(harness.model_requests.lock().is_empty());
+        assert_eq!(
+            harness
+                .run(&json!({"tools": [{"name": "lookup"}], "registered_tools": "lookup"}))
+                .unwrap_err(),
+            "registered_tools must be an array of strings"
+        );
+    }
+
+    #[test]
+    fn empty_host_failure_reports_the_missing_callback_text_only_with_registered_tools() {
+        let run = |registered: Value| {
+            let harness = Harness::new(
+                vec![
+                    json!({"tool_calls": [{"id": "call_1", "name": "lookup", "arguments": {}}]}),
+                    json!({"content": "done"}),
+                ],
+                Box::new(|_, _| (1, String::new())),
+            );
+            let mut request = json!({"user_prompt": "go", "tools": [{"name": "lookup"}]});
+            if !registered.is_null() {
+                request["registered_tools"] = registered;
+            }
+            harness.run(&request).unwrap();
+            harness.last_tool_messages().join("\n")
+        };
+        assert!(run(json!(["lookup"])).contains("no callback registered for tool 'lookup'"));
+        assert!(!run(Value::Null).contains("no callback registered"));
+    }
+
+    #[test]
+    fn tool_errors_report_by_default_and_raise_names_the_failed_callback() {
+        // `lookup` fails for "bad"; the call is unfolded over ["bad", "good"] and run alone.
+        let run = |tool_errors: Value, arguments: Value| {
+            let ids = Arc::new(ParkingMutex::new(Vec::new()));
+            let seen = ids.clone();
+            let harness = Harness::new(
+                vec![
+                    json!({"tool_calls": [{"id": "call_1", "name": "lookup", "arguments": arguments}]}),
+                    json!({"content": "done"}),
+                ],
+                Box::new(move |_, args| {
+                    if args["value"] == "bad" {
+                        seen.lock().push(c_api::ish_ffi_callback_failure_id());
+                        (1, "ValueError: cannot process bad value".into())
+                    } else {
+                        (0, format!("processed {}", args["value"]))
+                    }
+                }),
+            );
+            let mut request = json!({"user_prompt": "go", "tools": [{
+                "name": "lookup", "unfoldable": true,
+                "parameters": {"type": "object", "properties": {"value": {"type": "string"}}}
+            }]});
+            if !tool_errors.is_null() {
+                request["tool_errors"] = tool_errors;
+            }
+            let outcome = harness.run(&request);
+            let ids = ids.lock().clone();
+            (outcome, harness.last_tool_messages().join("\n"), ids)
+        };
+        for arguments in [json!({"value": "bad"}), json!({"value": ["bad", "good"]})] {
+            for mode in [Value::Null, json!("report")] {
+                let (outcome, messages, _) = run(mode, arguments.clone());
+                assert_eq!(outcome.unwrap()["content"], "done");
+                assert!(messages.contains("cannot process bad value"), "{messages}");
+            }
+            let (outcome, _, ids) = run(json!("raise"), arguments.clone());
+            let envelope = error_envelope(outcome.unwrap_err());
+            assert_eq!(envelope["code"], "host_callback_failed", "{envelope}");
+            assert_eq!(envelope["details"]["callback_id"], ids[0], "{envelope}");
+            assert_eq!(envelope["details"]["callback_kind"], "tool", "{envelope}");
+            assert_eq!(
+                envelope["error"],
+                "Error executing tool 'lookup': ValueError: cannot process bad value",
+                "{envelope}"
+            );
+        }
+        assert_eq!(
+            run(json!("ignore"), json!({"value": "bad"})).0.unwrap_err(),
+            "tool_errors must be \"report\" or \"raise\""
+        );
+    }
+
+    fn one_tool_call_script() -> Vec<Value> {
+        vec![
+            json!({"tool_calls": [{"id": "call_1", "name": "failing_lookup", "arguments": {}}]}),
+            json!({"content": "done"}),
+        ]
+    }
+
+    #[test]
+    fn a_reported_host_tool_failure_is_the_exact_model_text_and_approval_ends_the_run() {
+        let request = json!({"user_prompt": "go", "tools": [{"name": "failing_lookup"}]});
+        let harness = Harness::new(
+            one_tool_call_script(),
+            Box::new(|_, _| {
+                (
+                    1,
+                    r#"{"type":"ValueError","message":"conformance tool failure"}"#.into(),
+                )
+            }),
+        );
+        assert_eq!(harness.run(&request).unwrap()["content"], "done");
+        assert_eq!(
+            harness.last_tool_messages(),
+            ["Error executing tool 'failing_lookup': conformance tool failure"]
+        );
+        let ids = Arc::new(ParkingMutex::new(Vec::new()));
+        let seen = ids.clone();
+        let harness = Harness::new(
+            one_tool_call_script(),
+            Box::new(move |_, _| {
+                seen.lock().push(c_api::ish_ffi_callback_failure_id());
+                (
+                    1,
+                    json!({"type": "ApprovalRequiredError", "message": "Approval required: needs sign-off",
+                           "code": "approval_required", "details": {"reason": "needs sign-off"}})
+                    .to_string(),
+                )
+            }),
+        );
+        let envelope = error_envelope(harness.run(&request).unwrap_err());
+        assert_eq!(envelope["code"], "approval_required", "{envelope}");
+        assert_eq!(envelope["error"], "Approval required: needs sign-off");
+        assert_eq!(envelope["details"]["reason"], "needs sign-off");
+        assert_eq!(envelope["details"]["callback_id"], ids.lock()[0]);
+        assert_eq!(envelope["details"]["callback_name"], "failing_lookup");
+        // The model never saw the approval as a tool result.
+        assert_eq!(harness.model_requests.lock().len(), 1);
+    }
+
+    fn run_v3(
+        request: &Value,
+        harness: &Harness,
+        token: Option<*const IshCancellationToken>,
+    ) -> Value {
+        let payload = CString::new(request.to_string()).unwrap();
+        let user_data = harness as *const Harness as *mut c_void;
+        let response = unsafe {
+            match token {
+                Some(token) => c_api::ish_ffi_agent_run_callbacks_v3_cancelable(
+                    payload.as_ptr(),
+                    None,
+                    None,
+                    None,
+                    Some(tool_callback),
+                    Some(release_text),
+                    None,
+                    None,
+                    Some(model_callback),
+                    Some(release_text),
+                    user_data,
+                    token,
+                ),
+                None => c_api::ish_ffi_agent_run_callbacks_v3(
+                    payload.as_ptr(),
+                    None,
+                    None,
+                    None,
+                    Some(tool_callback),
+                    Some(release_text),
+                    None,
+                    None,
+                    Some(model_callback),
+                    Some(release_text),
+                    user_data,
+                ),
+            }
+        };
+        let text = unsafe { CStr::from_ptr(response).to_string_lossy().into_owned() };
+        unsafe { c_api::ish_ffi_free(response) };
+        serde_json::from_str(&text).unwrap()
+    }
+
+    fn invoke(op: &str, payload: Value) -> Value {
+        serde_json::from_str(&ish_invoke_json(op, &payload.to_string())).unwrap()
+    }
+
+    #[test]
+    fn a_stream_handle_streams_a_run_from_its_first_pull() {
+        let harness = Arc::new(Harness::new(
+            one_tool_call_script(),
+            Box::new(|_, _| (0, "found".into())),
+        ));
+        let stream = invoke("agent.stream.open", json!({}))["data"]["stream"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let request = json!({"user_prompt": "go", "tools": [{"name": "failing_lookup"}],
+                             "stream_handle": stream});
+        let runner = {
+            let harness = harness.clone();
+            let request = request.clone();
+            std::thread::spawn(move || run_v3(&request, &harness, None))
+        };
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(
+            harness.model_requests.lock().is_empty(),
+            "the run starts at the first pull"
+        );
+        let mut types = Vec::new();
+        loop {
+            let page = invoke("agent.stream.next", json!({"stream": stream}));
+            assert_eq!(page["ok"], true, "{page}");
+            for event in page["data"]["events"].as_array().unwrap() {
+                types.push(event["type"].as_str().unwrap_or_default().to_string());
+            }
+            if page["data"]["done"] == true {
+                break;
+            }
+        }
+        let outcome = runner.join().unwrap();
+        assert_eq!(outcome["ok"], true, "{outcome}");
+        assert!(!types.is_empty());
+        assert_eq!(
+            invoke("handle.close", json!({"handle": stream}))["data"]["closed"],
+            true
+        );
+
+        // Early stop: one pull, then close; the run ends cancelled and next reports done.
+        let harness = Arc::new(Harness::new(
+            one_tool_call_script(),
+            Box::new(|_, _| {
+                std::thread::sleep(Duration::from_millis(100));
+                (0, "slow".into())
+            }),
+        ));
+        let stream = invoke("agent.stream.open", json!({}))["data"]["stream"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let mut request = request;
+        request["stream_handle"] = json!(stream);
+        let runner = {
+            let harness = harness.clone();
+            std::thread::spawn(move || run_v3(&request, &harness, None))
+        };
+        let first = invoke(
+            "agent.stream.next",
+            json!({"stream": stream, "max_events": 1}),
+        );
+        assert_eq!(first["data"]["events"].as_array().unwrap().len(), 1);
+        invoke("agent.stream.close", json!({"stream": stream}));
+        let last = invoke("agent.stream.next", json!({"stream": stream}));
+        assert_eq!(last["data"], json!({"events": [], "done": true}));
+        let outcome = runner.join().unwrap();
+        assert_eq!(outcome["code"], "stream_cancelled", "{outcome}");
+        invoke("handle.close", json!({"handle": stream}));
+    }
+
+    #[test]
+    fn a_token_cancelled_before_the_run_starts_is_stream_cancelled() {
+        let harness = Harness::new(one_tool_call_script(), Box::new(|_, _| (0, "x".into())));
+        let token = c_api::ish_ffi_cancellation_token_new();
+        unsafe { c_api::ish_ffi_cancellation_token_cancel(token) };
+        let outcome = run_v3(&json!({"user_prompt": "go"}), &harness, Some(token));
+        unsafe { c_api::ish_ffi_cancellation_token_free(token) };
+        assert_eq!(outcome["code"], "stream_cancelled", "{outcome}");
+        assert!(harness.model_requests.lock().is_empty());
+    }
+
+    #[test]
+    fn pre_planned_request_without_host_subagents_keeps_the_plain_task_callback() {
+        // What an SDK built before ABI 1.101 does: plan first, then run the
+        // planned descriptors without `host_subagents`.
+        let planned = agent_request::plan_agent_request(
+            &json!({"host_subagents": [reviewer(true)], "instructions": "Base"}),
+            global_registry(),
+        )
+        .unwrap();
+        assert_eq!(
+            planned,
+            json!({
+                "system_prompt": planned["system_prompt"],
+                "tools": [{
+                    "name": "task",
+                    "description": "Delegate a task to a specialized autonomous subagent ('reviewer'). Provide subagent_name and prompt.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "subagent_name": {"type": "string", "enum": ["reviewer"]},
+                            "prompt": {"type": "string"},
+                            "context": {"type": "string"}
+                        },
+                        "required": ["subagent_name", "prompt"],
+                        "additionalProperties": false
+                    },
+                    "return_direct": true,
+                    "requires_approval": false
+                }],
+                "subagents": [],
+                "host_subagent_names": ["reviewer"],
+                "context_tool_names": []
+            })
+        );
+        let raw_arguments = json!({"subagent_type": "missing", "description": "raw text"});
+        let harness = Harness::new(
+            vec![task_call(raw_arguments.clone())],
+            Box::new(|_, _| (0, "sdk-handled".into())),
+        );
+        let result = harness
+            .run(&json!({
+                "user_prompt": "go",
+                "system_prompt": planned["system_prompt"],
+                "tools": planned["tools"],
+                "subagents": planned["subagents"]
+            }))
+            .unwrap();
+        assert_eq!(result["content"], "sdk-handled");
+        // The host still gets the model's raw arguments under the name `task`.
+        assert_eq!(
+            *harness.tool_calls.lock(),
+            vec![("task".to_string(), raw_arguments)]
+        );
+        assert_eq!(
+            harness.model_requests.lock()[0]["messages"][0]["content"],
+            planned["system_prompt"]
+        );
+    }
+
+    #[test]
+    fn native_and_host_subagents_together_fail_with_the_shared_text() {
+        let harness = Harness::new(Vec::new(), Box::new(|_, _| (0, "unused".into())));
+        let error = harness
+            .run(&json!({
+                "user_prompt": "go",
+                "subagents": [{"name": "native", "instructions": "Work"}],
+                "host_subagents": [reviewer(false)]
+            }))
+            .unwrap_err();
+        assert_eq!(
+            error,
+            "agent.run cannot mix native subagents with a host tool named 'task'"
+        );
+        assert_eq!(error, MIXED_SUBAGENTS_ERROR);
+    }
+
+    /// Records the calls a fleet's job threads make to the host.
+    struct FleetHost {
+        calls: ParkingMutex<Vec<String>>,
+    }
+
+    impl host_ops::HostCall for FleetHost {
+        fn call(&self, name: &str, _args: &Value) -> Result<Value, String> {
+            self.calls.lock().push(name.to_string());
+            Ok(json!("worker finished"))
+        }
+    }
+
+    #[test]
+    fn fleet_descriptors_run_inside_agent_run_without_a_host_round_trip() {
+        let registry = global_registry();
+        let host = Arc::new(FleetHost {
+            calls: ParkingMutex::new(Vec::new()),
+        });
+        let opened = async_fleet::open_fleet(
+            registry,
+            &json!({"subagents": ["worker"]}),
+            host.clone(),
+            Box::new(|| {}),
+        )
+        .unwrap();
+        let fleet = opened["handle"].as_str().unwrap().to_string();
+        let definitions: Value = serde_json::from_str(&ish_invoke_json(
+            "async_fleet.tool_definitions",
+            &json!({"handle": fleet}).to_string(),
+        ))
+        .unwrap();
+        // The descriptors go to agent.run exactly as Rust returned them.
+        let tools = definitions["data"]["tools"].clone();
+        let harness = Harness::new(
+            vec![
+                json!({"tool_calls": [{"id": "call_1", "name": "launch_subagent",
+                    "arguments": {"subagent_name": "worker", "prompt": "build"}}]}),
+                json!({"content": "launched"}),
+            ],
+            Box::new(|_, _| (1, "the host must not be called".into())),
+        );
+        let result = harness
+            .run(&json!({"user_prompt": "go", "tools": tools}))
+            .unwrap();
+        assert_eq!(result["content"], "launched");
+        assert!(harness.tool_calls.lock().is_empty());
+        let tool_messages = harness.last_tool_messages();
+        assert_eq!(tool_messages.len(), 1, "{tool_messages:?}");
+        assert!(!tool_messages[0].contains("the host must not be called"));
+        let drained: Value = serde_json::from_str(&ish_invoke_json(
+            "async_fleet.drain",
+            &json!({"handle": fleet, "timeout_seconds": 10}).to_string(),
+        ))
+        .unwrap();
+        assert_eq!(drained["data"]["idle"], true, "{drained}");
+        assert_eq!(*host.calls.lock(), vec!["worker".to_string()]);
+        ish_invoke_json("async_fleet.close", &json!({"handle": fleet}).to_string());
+    }
+
+    #[test]
+    fn a_registered_tool_is_served_by_the_host_even_when_it_names_an_operation() {
+        let tools = json!([{
+            "name": "lookup",
+            "operation": "no.such_operation",
+            "base_payload": {"handle": "nope"},
+            "result_text_field": "text"
+        }]);
+        let script = || {
+            vec![
+                json!({"tool_calls": [{"id": "call_1", "name": "lookup", "arguments": {"q": 1}}]}),
+                json!({"content": "done"}),
+            ]
+        };
+        let host_served = Harness::new(script(), Box::new(|_, _| (0, "from the host".into())));
+        host_served
+            .run(&json!({"user_prompt": "go", "tools": tools, "registered_tools": ["lookup"]}))
+            .unwrap();
+        assert_eq!(
+            *host_served.tool_calls.lock(),
+            vec![("lookup".to_string(), json!({"q": 1}))]
+        );
+        assert_eq!(host_served.last_tool_messages(), vec!["from the host"]);
+        // Not listed: the operation is Rust's and the host is never called.
+        let rust_served = Harness::new(script(), Box::new(|_, _| (0, "from the host".into())));
+        rust_served
+            .run(&json!({"user_prompt": "go", "tools": tools}))
+            .unwrap();
+        assert!(rust_served.tool_calls.lock().is_empty());
+        assert!(!rust_served.last_tool_messages()[0].contains("from the host"));
+    }
+
+    #[test]
+    fn duplicate_tool_names_are_rejected_with_rusts_wording() {
+        let harness = Harness::new(Vec::new(), Box::new(|_, _| (0, "unused".into())));
+        let error = harness
+            .run(
+                &json!({"user_prompt": "go", "tools": [{"name": "a"}, {"name": "a"}],
+                "registered_tools": ["a"]}),
+            )
+            .unwrap_err();
+        assert_eq!(error, "Duplicate tool name: a");
+        assert!(harness.model_requests.lock().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod host_contract_tests {
+    use super::*;
+
+    fn invoke(op: &str, payload: Value) -> Value {
+        serde_json::from_str(&ish_invoke_json(op, &payload.to_string())).unwrap()
+    }
+
+    #[test]
+    fn validate_bind_returns_the_resolved_settings() {
+        let defaults = invoke("server.validate_bind", json!({}));
+        assert_eq!(defaults["ok"], true, "{defaults}");
+        assert_eq!(
+            defaults["data"],
+            json!({
+                "allowed": true, "request_timeout_seconds": 15.0, "max_body_bytes": 1048576,
+                "host": "127.0.0.1", "port": 8000, "public_base_url": null,
+                "webhook_url": null, "handler_timeout_ms": 0, "handler_deadline_ms": 15000,
+                "keepalive_seconds": 15.0
+            })
+        );
+        let custom = invoke(
+            "server.validate_bind",
+            json!({"host": "0.0.0.0", "has_auth_token": true, "port": 0, "max_body_bytes": 0,
+                "webhook_url": "", "public_base_url": "https://x.test", "handler_timeout_ms": 1500}),
+        );
+        let data = &custom["data"];
+        assert_eq!(data["port"], 0);
+        assert_eq!(data["max_body_bytes"], 0);
+        assert_eq!(data["webhook_url"], Value::Null);
+        assert_eq!(data["public_base_url"], "https://x.test");
+        assert_eq!(data["handler_timeout_ms"], 1500);
+        // An explicit handler timeout replaces the default deadline (the request timeout).
+        assert_eq!(data["handler_deadline_ms"], 0);
+        let tuned = invoke(
+            "server.validate_bind",
+            json!({"request_timeout_seconds": 2.5, "keepalive_seconds": 0.25}),
+        );
+        assert_eq!(tuned["data"]["handler_deadline_ms"], 2500, "{tuned}");
+        assert_eq!(tuned["data"]["keepalive_seconds"], 0.25, "{tuned}");
+        let disabled = invoke("server.validate_bind", json!({"handler_timeout_ms": 0}));
+        assert_eq!(disabled["data"]["handler_timeout_ms"], 0);
+        assert_eq!(disabled["data"]["handler_deadline_ms"], 0);
+        for bad in [
+            json!({"keepalive_seconds": -1}),
+            json!({"keepalive_seconds": "5"}),
+            json!({"request_timeout_seconds": "5"}),
+            json!({"max_body_bytes": -1}),
+            json!({"port": 70000}),
+            json!({"port": -1}),
+            json!({"handler_timeout_ms": -5}),
+            json!({"host": null}),
+            json!({"host": "0.0.0.0"}),
+        ] {
+            let response = invoke("server.validate_bind", bad.clone());
+            assert_eq!(response["ok"], false, "{bad}");
+        }
+    }
+
+    #[test]
+    fn cancellation_and_missing_callbacks_carry_stable_codes() {
+        for (error, code) in [
+            ("StreamCancelled: execution cancelled", "stream_cancelled"),
+            ("operation cancelled", "stream_cancelled"),
+            (
+                "no callback registered for tool 'x'",
+                "host_callback_not_registered",
+            ),
+            (
+                "Status lookup required but not provided",
+                "status_lookup_not_provided",
+            ),
+            (
+                "StreamHandlerFailed: on_event raised",
+                "stream_handler_failed",
+            ),
+            ("HandlerTimeout: 'run' exceeded 5 ms", "handler_timeout"),
+        ] {
+            let envelope = error_envelope(error.to_string());
+            assert_eq!(envelope["code"], code, "{error}");
+            assert_eq!(envelope["error"], error);
+        }
+        // Ordinary failures keep the bare envelope Python and TypeScript already see.
+        assert_eq!(
+            error_envelope("boom".into()),
+            json!({"ok": false, "error": "boom"})
+        );
+    }
+
+    #[test]
+    fn mcp_server_identity_defaults_when_empty() {
+        let initialize = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"protocolVersion": "2024-11-05"}});
+        let info = |extra: Value| {
+            let mut request = json!({"request": initialize});
+            for (key, value) in extra.as_object().unwrap() {
+                request[key] = value.clone();
+            }
+            let response = invoke("mcp.server.handle", request);
+            assert_eq!(response["ok"], true, "{response}");
+            response["data"]["response"]["result"]["serverInfo"].clone()
+        };
+        let default = info(json!({}));
+        assert_eq!(default["name"], "ish-mcp-server");
+        assert_eq!(default["version"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(
+            info(json!({"server_name": "", "server_version": ""})),
+            default
+        );
+        assert_eq!(
+            info(json!({"server_name": "mine", "server_version": "9"})),
+            json!({"name": "mine", "version": "9"})
+        );
+    }
+
+    #[test]
+    fn a_blank_json_rpc_line_is_a_parse_error_from_rust() {
+        for line in ["", "   ", "\t"] {
+            let response = invoke("mcp.server.handle", json!({"request": line}));
+            assert_eq!(
+                response["data"]["response"]["error"]["code"], -32700,
+                "{line:?}: {response}"
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod stable_error_code_tests {
+    use super::ish_invoke_json;
+    use serde_json::{json, Value};
+
+    fn call(op: &str, payload: Value) -> Value {
+        serde_json::from_str(&ish_invoke_json(op, &payload.to_string())).unwrap()
+    }
+
+    #[test]
+    fn undecodable_requests_and_unknown_operations_are_invalid_arguments() {
+        for (op, payload, message) in [
+            ("crypto.sha256", "{not json", None),
+            (
+                "crypto.sha256",
+                r#"{"text": NaN}"#,
+                Some("payload contains a non-finite number (NaN or Infinity)"),
+            ),
+            (
+                "crypto.sha256",
+                r#"{"a": [1, -Infinity]}"#,
+                Some("payload contains a non-finite number (NaN or Infinity)"),
+            ),
+            ("no.such.operation", "{}", None),
+        ] {
+            let envelope: Value = serde_json::from_str(&ish_invoke_json(op, payload)).unwrap();
+            assert_eq!(
+                envelope["code"], "invalid_argument",
+                "{payload}: {envelope}"
+            );
+            assert!(!envelope["error"].as_str().unwrap().is_empty());
+            if let Some(message) = message {
+                assert_eq!(envelope["error"], message);
+            }
+        }
+        // NaN inside a string is text.
+        let envelope: Value =
+            serde_json::from_str(&ish_invoke_json("crypto.sha256", r#"{"text": "NaN"}"#)).unwrap();
+        assert_eq!(envelope["ok"], true, "{envelope}");
+        // A serde decode failure of a request carries invalid_argument; an empty error gets text.
+        let decoded = super::error_envelope("invalid type: string \"x\", expected u64".into());
+        assert_eq!(decoded["code"], "invalid_argument");
+        let empty = super::error_envelope(String::new());
+        assert!(!empty["error"].as_str().unwrap().is_empty(), "{empty}");
+    }
+
+    #[test]
+    fn budget_and_approval_texts_are_rusts() {
+        use crate::runner::CoreRunnerError;
+        let budget =
+            CoreRunnerError::BudgetExceeded(crate::engine::errors::BudgetExceededDetails {
+                reason: "token budget".into(),
+                total_tokens: 12,
+                total_cost_usd: 0.5,
+            });
+        assert_eq!(
+            budget.to_string(),
+            "Budget exceeded: token budget (tokens: 12, cost: $0.5000)"
+        );
+    }
+
+    #[test]
+    fn context_revision_conflicts_and_integer_arguments_carry_codes() {
+        let handle = call("context.create", json!({}))["data"]["handle"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let first = call(
+            "context.set",
+            json!({"handle": handle, "key": "k", "value": 1}),
+        );
+        assert_eq!(first["ok"], true, "{first}");
+        let conflict = call(
+            "context.set",
+            json!({"handle": handle, "key": "k", "value": 2, "expected_rev": 7}),
+        );
+        assert_eq!(conflict["ok"], false);
+        assert_eq!(conflict["code"], "revision_conflict", "{conflict}");
+        assert!(conflict["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("Conflict on key 'k'"));
+        let negative = call(
+            "context.set",
+            json!({"handle": handle, "key": "k", "value": 2, "expected_rev": -1}),
+        );
+        assert_eq!(negative["code"], "invalid_argument", "{negative}");
+        assert_eq!(
+            negative["error"],
+            "expected_rev must be a non-negative integer"
+        );
+        let missing = call("context.get", json!({"handle": "missing", "key": "k"}));
+        assert_eq!(missing["ok"], false);
+        assert!(missing.get("code").is_none(), "{missing}");
+        call("handle.close", json!({"handle": handle}));
+    }
+
+    #[test]
+    fn secret_policy_refusals_carry_a_code() {
+        let masker = call("security.masker.create", json!({}));
+        let handle = masker["data"]["handle"].as_str().unwrap().to_string();
+        let forged = call(
+            "security.masker.unmask_nested_host",
+            json!({"handle": handle, "fail_closed": true, "value": ["[SECRET:forged-token]"]}),
+        );
+        assert_eq!(forged["code"], "security_policy_violation", "{forged}");
+        assert!(forged["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("SecurityPolicyError: Forged or unissued secret reference"));
+        assert_eq!(forged["details"]["message"], forged["error"]);
+        call("handle.close", json!({"handle": handle}));
+    }
+
+    #[test]
+    fn eval_case_id_keeps_an_explicit_id() {
+        let derived = call("eval.case_id", json!({"input": "hello"}));
+        assert_eq!(
+            call("eval.case_id", json!({"input": "hello", "id": ""}))["data"]["id"],
+            derived["data"]["id"]
+        );
+        assert_eq!(
+            call("eval.case_id", json!({"input": "hello", "id": "case-1"}))["data"]["id"],
+            "case-1"
+        );
+    }
+}
+
+#[cfg(test)]
+mod schema_provider_normalize_tests {
+    use serde_json::{json, Value};
+
+    #[test]
+    fn minify_applies_schema_minify_before_stripping_provider_annotations() {
+        let schema = json!({"type": "object", "description": "Arguments", "properties": {
+            "q": {"type": "string", "description": "Query"}}});
+        let call = |payload: Value| -> Value {
+            serde_json::from_str(&super::ish_invoke_json(
+                "schema.provider.normalize",
+                &payload.to_string(),
+            ))
+            .unwrap()
+        };
+        let minified = call(json!({"schema": schema, "minify": true}));
+        let expected =
+            super::ish_invoke_json("schema.minify", &json!({"schema": schema}).to_string());
+        let expected: Value = serde_json::from_str(&expected).unwrap();
+        assert_eq!(minified["data"]["schema"], expected["data"]["schema"]);
+        assert_eq!(call(json!({"schema": schema}))["data"]["schema"], schema);
+    }
+}
+
+#[cfg(test)]
+mod model_cascade_normalize_tests {
+    use serde_json::{json, Value};
+
+    #[test]
+    fn a_null_provider_is_a_type_error() {
+        let envelope: Value = serde_json::from_str(&super::ish_invoke_json(
+            "model.cascade.normalize",
+            &json!({"providers": [{"model": "gpt-4o"}, null]}).to_string(),
+        ))
+        .unwrap();
+        assert_eq!(envelope["code"], "invalid_type");
+        assert_eq!(
+            envelope["details"]["message"],
+            "ModelCascade members must be Rust-backed provider models"
+        );
+    }
+}
+
+#[cfg(test)]
+mod subagent_guard_enforce_tests {
+    use super::ish_invoke_json;
+    use serde_json::{json, Value};
+
+    fn guard(request: Value) -> Value {
+        serde_json::from_str(&ish_invoke_json(
+            "subagent.guard.check",
+            &request.to_string(),
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn an_enforced_refusal_is_the_coded_error_agent_run_reports() {
+        let cycle = json!({"target_agent": "lead", "depth": 1, "max_depth": 3, "chain": ["lead"]});
+        assert_eq!(guard(cycle.clone())["data"]["allowed"], false);
+        let mut enforced = cycle;
+        enforced["enforce"] = json!(true);
+        let refused = guard(enforced);
+        assert_eq!(refused["code"], "subagent_cycle");
+        assert_eq!(
+            refused["error"],
+            "Circular subagent delegation detected: lead"
+        );
+        assert_eq!(refused["details"]["target_agent"], "lead");
+        let deep = guard(json!({"target_agent": "b", "depth": 2, "max_depth": 2,
+                                "chain": ["a"], "enforce": true}));
+        assert_eq!(deep["code"], "subagent_depth_exceeded");
+        assert_eq!(deep["details"]["max_depth"], 2);
+        let allowed = guard(json!({"target_agent": "b", "depth": 0, "max_depth": 2,
+                                   "chain": ["a"], "enforce": true}));
+        assert_eq!(allowed["data"]["allowed"], true);
+        assert_eq!(
+            guard(json!({"target_agent": "b", "depth": 0, "max_depth": 2, "enforce": 1}))["code"],
+            "invalid_type"
         );
     }
 }

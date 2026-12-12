@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 const sdkDirectory = fileURLToPath(new URL("../", import.meta.url));
 const nativeDirectory = join(sdkDirectory, "native");
-for (const filename of ["dist/index.js", "dist/index.d.ts"]) {
+for (const filename of ["dist/index.js", "dist/index.d.ts", "dist/kernel.js", "dist/generated/native.js"]) {
   const path = join(sdkDirectory, filename);
   try {
     const metadata = await stat(path);
@@ -29,7 +29,7 @@ for (const platform of platforms) {
     : platform.startsWith("win32-")
       ? "ish_core.dll"
       : "libish_core.so";
-  for (const filename of ["ish_node.node", coreName]) {
+  for (const filename of [coreName]) {
     const path = join(directory, filename);
     try {
       await access(path);
@@ -47,4 +47,4 @@ for (const platform of platforms) {
   }
 }
 
-console.log("TypeScript package contains native addon and Rust core artifacts for all supported platforms.");
+console.log("TypeScript package contains libish_core artifacts for all supported platforms.");

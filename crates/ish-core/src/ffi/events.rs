@@ -2,6 +2,30 @@ use super::{handles::UniversalHandleRegistry, next_handle};
 use crate::events::EventBus;
 use serde_json::{json, Value};
 
+/// The stored payload text of one event: `payload_text` verbatim, or the compact JSON of
+/// `payload` (null when absent). The two are mutually exclusive.
+fn event_payload_text(event: &Value) -> Result<String, String> {
+    Ok(super::json_or_text_field(event, "payload")?.unwrap_or_else(|| "null".into()))
+}
+
+/// A subscription id of `events.poll` / `events.unsubscribe` must belong to the bus named by the
+/// optional `handle` (the bus handle a handle-scoped facade sends).
+fn check_subscription_bus(
+    args: &Value,
+    reg: &UniversalHandleRegistry,
+    subscription: &str,
+) -> Result<(), String> {
+    let Some(handle) = args.get("handle").and_then(Value::as_str) else {
+        return Ok(());
+    };
+    match reg.event_subscriptions.get(subscription) {
+        Some(entry) if entry.0 != handle => {
+            Err("event subscription does not belong to this event bus handle".into())
+        }
+        _ => Ok(()),
+    }
+}
+
 pub(super) fn dispatch(
     op: &str,
     args: &Value,
@@ -49,10 +73,13 @@ pub(super) fn dispatch(
             if capacity == 0 {
                 return Err("diagnostic_capacity must be at least 1".into());
             }
-            reg.event_buses.insert(
-                id.clone(),
-                EventBus::with_grammar(grammar.parse().unwrap_or_default()),
-            );
+            // Unset keeps Rust's default buffer of 1024 messages per subscription.
+            let mut bus = EventBus::with_grammar(grammar.parse().unwrap_or_default());
+            if let Some(buffer) = super::overrides::positive_usize(args, "subscription_buffer")? {
+                bus = bus.with_subscription_buffer(buffer);
+            }
+            let subscription_buffer = bus.subscription_buffer();
+            reg.event_buses.insert(id.clone(), bus);
             reg.event_failures.insert(
                 id.clone(),
                 std::sync::Arc::new(parking_lot::Mutex::new(
@@ -66,7 +93,12 @@ pub(super) fn dispatch(
                 Some(crate::events::TopicGrammar::Mqtt) => "mqtt",
                 _ => "fnmatch",
             };
-            Ok(json!({"handle": id, "grammar": grammar_name}))
+            Ok(json!({
+                "handle": id,
+                "grammar": grammar_name,
+                "diagnostic_capacity": capacity,
+                "subscription_buffer": subscription_buffer
+            }))
         }
         "events.agent_tools" => {
             let agent_name = args.get("agent_name").and_then(Value::as_str);
@@ -76,6 +108,24 @@ pub(super) fn dispatch(
             ];
             if agent_name.is_some_and(|name| !name.is_empty()) {
                 tools.push(json!({"name":"check_inbox","description":"Check for unread messages addressed to this agent.","parameters":{"type":"object","properties":{}}}));
+            }
+            // With a bus handle every tool is operation-backed: Rust runs events.tool_action on that bus
+            // (the model's arguments in `arguments`), so hosts bind the tools without a callback of their own.
+            if let Some(handle) = args.get("handle").and_then(Value::as_str) {
+                if !reg.event_buses.contains_key(handle) {
+                    return Err("Invalid event bus handle".into());
+                }
+                for tool in &mut tools {
+                    let name = tool["name"].clone();
+                    let object = tool.as_object_mut().expect("tool descriptors are objects");
+                    object.insert("operation".into(), json!("events.tool_action"));
+                    object.insert("arguments_field".into(), json!("arguments"));
+                    object.insert("result_text_field".into(), json!("text"));
+                    object.insert(
+                        "base_payload".into(),
+                        json!({"handle": handle, "name": name, "agent_name": agent_name}),
+                    );
+                }
             }
             Ok(json!({"tools": tools}))
         }
@@ -247,11 +297,7 @@ pub(super) fn dispatch(
                 .get(handle)
                 .ok_or("Invalid event bus handle")?;
             let topic = args.get("topic").and_then(Value::as_str).unwrap_or("");
-            let payload = args
-                .get("payload")
-                .cloned()
-                .unwrap_or(Value::Null)
-                .to_string();
+            let payload = event_payload_text(args)?;
             let source = args
                 .get("source")
                 .and_then(Value::as_str)
@@ -273,15 +319,15 @@ pub(super) fn dispatch(
             let owned = events
                 .iter()
                 .map(|e| {
-                    (
+                    Ok((
                         e.get("topic")
                             .and_then(Value::as_str)
                             .unwrap_or("")
                             .to_string(),
-                        e.get("payload").cloned().unwrap_or(Value::Null).to_string(),
-                    )
+                        event_payload_text(e)?,
+                    ))
                 })
-                .collect::<Vec<_>>();
+                .collect::<Result<Vec<_>, String>>()?;
             let refs = owned
                 .iter()
                 .map(|(topic, payload)| (topic.as_str(), payload.as_str()))
@@ -320,6 +366,7 @@ pub(super) fn dispatch(
                 .get("subscription")
                 .and_then(Value::as_str)
                 .unwrap_or("");
+            check_subscription_bus(args, reg, subscription)?;
             let receiver = reg
                 .event_subscriptions
                 .get(subscription)
@@ -334,18 +381,63 @@ pub(super) fn dispatch(
                     .ok_or_else(|| "limit must be a non-negative integer".to_string())?,
             }
             .clamp(1, 1000);
+            // `wait_ms` lets a host block in Rust until an event arrives (or the wait
+            // elapses) instead of running its own poll/sleep loop.
+            let wait = std::time::Duration::from_millis(
+                super::overrides::nonnegative_u64(args, "wait_ms")?
+                    .unwrap_or(0)
+                    .min(60_000),
+            );
+            // `cancellation_token` (an id from `ish_ffi_cancellation_token_create`) or the call's own
+            // token ends the wait with `stream_cancelled`.
+            let token = match args.get("cancellation_token") {
+                None | Some(Value::Null) => None,
+                Some(value) => {
+                    let id = value.as_u64().ok_or_else(|| {
+                        super::invalid_type("cancellation_token must be a token id (integer)")
+                    })?;
+                    Some(
+                        super::c_api::token_by_id(id)
+                            .map_err(|_| {
+                                super::invalid_argument(format!(
+                                    "unknown or released cancellation_token {id}"
+                                ))
+                            })?
+                            .run_cancellation()
+                            .token,
+                    )
+                }
+            };
+            let call_token = super::call_cancellation();
+            let cancelled = || {
+                token.as_ref().is_some_and(|t| t.is_cancelled())
+                    || call_token.as_ref().is_some_and(|t| t.is_cancelled())
+            };
+            if cancelled() {
+                return Err(super::completion::CANCELLED.into());
+            }
+            let deadline = std::time::Instant::now() + wait;
             let mut messages = Vec::new();
             let mut lagged = 0_u64;
             let mut receiver = receiver.lock();
-            for _ in 0..limit {
-                match receiver.try_recv() {
-                    Ok(payload) => messages.push(payload),
-                    Err(tokio::sync::broadcast::error::TryRecvError::Lagged(n)) => lagged += n,
-                    Err(
-                        tokio::sync::broadcast::error::TryRecvError::Empty
-                        | tokio::sync::broadcast::error::TryRecvError::Closed,
-                    ) => break,
+            loop {
+                for _ in 0..limit {
+                    match receiver.try_recv() {
+                        Ok(payload) => messages.push(payload),
+                        Err(tokio::sync::broadcast::error::TryRecvError::Lagged(n)) => lagged += n,
+                        Err(
+                            tokio::sync::broadcast::error::TryRecvError::Empty
+                            | tokio::sync::broadcast::error::TryRecvError::Closed,
+                        ) => break,
+                    }
                 }
+                if !messages.is_empty() || std::time::Instant::now() >= deadline {
+                    break;
+                }
+                if cancelled() {
+                    return Err(super::completion::CANCELLED.into());
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
             }
             Ok(json!({"messages": messages, "lagged": lagged}))
         }
@@ -391,6 +483,7 @@ pub(super) fn dispatch(
                 .get("subscription")
                 .and_then(Value::as_str)
                 .unwrap_or("");
+            check_subscription_bus(args, reg, subscription)?;
             let removed = reg.event_subscriptions.remove(subscription);
             let unsubscribed = if let Some((_, (bus_handle, subscriber_id, _))) = removed {
                 reg.event_buses
@@ -504,6 +597,36 @@ mod tests {
     }
 
     #[test]
+    fn publish_payload_text_is_stored_verbatim() {
+        let registry = UniversalHandleRegistry::default();
+        let created = dispatch_ok("events.create", json!({}), &registry);
+        let bus = created["handle"].as_str().expect("bus handle");
+        let published = dispatch_ok(
+            "events.publish",
+            json!({"handle": bus, "topic": "t", "payload_text": "not  json {"}),
+            &registry,
+        );
+        assert_eq!(published["event"]["payload"], "not  json {");
+        let batch = dispatch_ok(
+            "events.publish_batch",
+            json!({"handle": bus, "events": [
+                {"topic": "t", "payload_text": "{\"a\":  1}"},
+                {"topic": "t", "payload": {"a": 1}},
+            ]}),
+            &registry,
+        );
+        assert_eq!(batch["events"][0]["payload"], "{\"a\":  1}");
+        assert_eq!(batch["events"][1]["payload"], "{\"a\":1}");
+        let both = dispatch(
+            "events.publish",
+            &json!({"handle": bus, "topic": "t", "payload": 1, "payload_text": "x"}),
+            &registry,
+        )
+        .unwrap();
+        assert!(both.unwrap_err().contains("mutually exclusive"));
+    }
+
+    #[test]
     fn event_bus_dispatch_supports_publish_batch_poll_history_and_closeout() {
         let registry = UniversalHandleRegistry::default();
         let created = dispatch_ok("events.create", json!({}), &registry);
@@ -574,6 +697,95 @@ mod tests {
             false
         );
         assert!(dispatch("events.unknown", &json!({}), &registry).is_none());
+    }
+
+    #[test]
+    fn a_waiting_poll_ends_with_stream_cancelled_when_its_token_fires() {
+        let registry = UniversalHandleRegistry::default();
+        let bus = dispatch_ok("events.create", json!({}), &registry)["handle"].clone();
+        let subscription = dispatch_ok("events.subscribe", json!({"handle": bus}), &registry)
+            ["subscription"]
+            .clone();
+        let token = crate::ffi::c_api::ish_ffi_cancellation_token_create();
+        let canceller = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            crate::ffi::c_api::ish_ffi_cancellation_token_cancel_id(token);
+        });
+        let started = std::time::Instant::now();
+        let error = dispatch(
+            "events.poll",
+            &json!({"subscription": subscription, "wait_ms": 10_000, "cancellation_token": token}),
+            &registry,
+        )
+        .unwrap()
+        .unwrap_err();
+        canceller.join().unwrap();
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+        assert_eq!(
+            crate::ffi::agent_run_error_envelope(error)["code"],
+            "stream_cancelled"
+        );
+        // Already cancelled: no wait at all; an unknown token id is an invalid argument.
+        let error = dispatch(
+            "events.poll",
+            &json!({"subscription": subscription, "cancellation_token": token}),
+            &registry,
+        )
+        .unwrap()
+        .unwrap_err();
+        assert_eq!(error, "operation cancelled");
+        crate::ffi::c_api::ish_ffi_cancellation_token_release(token);
+        let error = dispatch(
+            "events.poll",
+            &json!({"subscription": subscription, "cancellation_token": token}),
+            &registry,
+        )
+        .unwrap()
+        .unwrap_err();
+        assert_eq!(
+            crate::ffi::agent_run_error_envelope(error)["code"],
+            "invalid_argument"
+        );
+    }
+
+    #[test]
+    fn poll_and_unsubscribe_accept_the_owning_bus_handle_only() {
+        let registry = UniversalHandleRegistry::default();
+        let bus = dispatch_ok("events.create", json!({}), &registry)["handle"].clone();
+        let other = dispatch_ok("events.create", json!({}), &registry)["handle"].clone();
+        let subscription = dispatch_ok("events.subscribe", json!({"handle": bus}), &registry)
+            ["subscription"]
+            .clone();
+        dispatch_ok(
+            "events.publish",
+            json!({"handle": bus, "topic": "t", "payload": 1}),
+            &registry,
+        );
+        for op in ["events.poll", "events.unsubscribe"] {
+            let refused = dispatch(
+                op,
+                &json!({"handle": other, "subscription": subscription}),
+                &registry,
+            )
+            .unwrap()
+            .unwrap_err();
+            assert_eq!(
+                refused,
+                "event subscription does not belong to this event bus handle"
+            );
+        }
+        let polled = dispatch_ok(
+            "events.poll",
+            json!({"handle": bus, "subscription": subscription}),
+            &registry,
+        );
+        assert_eq!(polled["messages"].as_array().unwrap().len(), 1);
+        let gone = dispatch_ok(
+            "events.unsubscribe",
+            json!({"handle": bus, "subscription": subscription}),
+            &registry,
+        );
+        assert_eq!(gone["unsubscribed"], true);
     }
 
     #[test]

@@ -1,0 +1,41 @@
+{
+ "items": [
+  {
+   "decl": "DurableStepOptions",
+   "exported": true,
+   "text": [
+    "",
+    "",
+    "export interface DurableStepOptions {",
+    "  stepName: string;",
+    "  operation: string;",
+    "  input: JsonValue;",
+    "  position?: number;",
+    "  stepKey?: string;",
+    "  basePayload?: JsonObject;",
+    "  requiresApproval?: boolean;",
+    "  retries?: number;",
+    "  backoffSeconds?: number;",
+    "  backoffFactor?: number;",
+    "}"
+   ]
+  },
+  {
+   "decl": "HostDurableStepOptions",
+   "exported": true,
+   "text": [
+    "",
+    "",
+    "export interface HostDurableStepOptions {",
+    "  position?: number;",
+    "  stepKey?: string;",
+    "  requiresApproval?: boolean;",
+    "  retries?: number;",
+    "  backoffSeconds?: number;",
+    "  backoffFactor?: number;",
+    "  signal?: AbortSignal;",
+    "}"
+   ]
+  }
+ ]
+}

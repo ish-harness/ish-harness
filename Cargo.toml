@@ -5,7 +5,7 @@ members = [
 resolver = "2"
 
 [workspace.package]
-version = "0.1.2"
+version = "0.1.3"
 edition = "2021"
 rust-version = "1.97"
 authors = ["Harish Mashetty"]
@@ -38,8 +38,6 @@ regex = "1.10"
 tracing = "0.1"
 wasmtime = { version = "50.0.3", default-features = false, features = ["cranelift", "runtime", "std", "wat"] }
 wasmtime-wasi = { version = "50.0.3", default-features = false, features = ["p1"] }
-pyo3 = { version = "0.30", features = ["abi3-py311"] }
-pyo3-async-runtimes = { version = "0.30", features = ["tokio-runtime"] }
 pythonize = "0.30"
 
 [profile.release]

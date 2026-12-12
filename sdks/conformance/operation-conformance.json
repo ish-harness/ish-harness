@@ -1,0 +1,3184 @@
+{
+  "schema_version": 1,
+  "operations": {
+    "a2a.clear": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "a2a.create": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "a2a.endpoint.register": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "a2a.endpoint.unregister": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "a2a.history": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "a2a.limits": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "a2a.message.append": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "a2a.message.create": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "a2a.message.route": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "a2a.message.send": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "a2a.stats": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "abi.schema": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "abi.validate": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "acp.complete_turn": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "acp.create": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "acp.handle_rpc": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "acp.serve_rpc": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "acp.session_status": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "agent.host_runner.prepare": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "agent.options.validate": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "agent.request.plan": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "agent.resume.plan": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "agent.run": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "agent.stream.close": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "agent.stream.next": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "agent.stream.open": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "agents_md.append": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "agents_md.append_pitfall": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "agents_md.create": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "agents_md.load": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "agui.event.sse": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "agui.event.validate": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "agui.stream.close": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "agui.stream.create": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "agui.stream.emit": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "agui.stream.receive": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "approval.actions.index": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "approval.actions.validate": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "approval.resume.begin": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "approval.resume.finish": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "approval.resume.history": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "approval.resume.inspect": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "approval.resume.persist_reapproval": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "approval.resume.save_progress": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "approval.resume.session.begin": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "approval.resume.session.finish": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "approval.resume.session.inspect": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "approval.resume.session.save_progress": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "approval.resume.session.settle": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "approval.resume.session.state": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "approval.resume.settle": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "approval.snapshot.prepare": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "async_fleet.cancel": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "async_fleet.close": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "async_fleet.drain": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "async_fleet.get": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "async_fleet.launch": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "async_fleet.list": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "async_fleet.register_subagent": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "async_fleet.tool_action": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "async_fleet.tool_definitions": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "async_job.format": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "async_job.tool_definitions": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "async_jobs.callback_result": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "async_jobs.cancel": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "async_jobs.cancel_claimed": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "async_jobs.claim": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "async_jobs.complete": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "async_jobs.complete_claimed": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "async_jobs.create": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "async_jobs.fail": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "async_jobs.fail_claimed": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "async_jobs.get": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "async_jobs.launch": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "async_jobs.list": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "async_jobs.reconcile": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "async_jobs.release": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "async_jobs.renew": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "async_jobs.tool_action": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "async_jobs.update": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "async_jobs.update_claimed": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "bm25.add": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "bm25.create": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "bm25.num_docs": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "bm25.search": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "bm25.tokenize": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "context.agent_tools": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "context.append": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "context.blackboard.action": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "context.check_storage_path": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "context.clear": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "context.compact_messages": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "context.create": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "context.delete": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "context.document.compare": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "context.document.inspect": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "context.document.read": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "context.document.search": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "context.document.stats": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "context.file.read": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "context.file.write": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "context.format_host_entries": [],
+    "context.get": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "context.grep": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "context.has": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "context.list": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "context.list_formatted": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "context.offload_output": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "context.patch": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "context.project": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "context.prompt": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "context.prompt_projection": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "context.read_bytes": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "context.read_formatted": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "context.read_lines": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "context.replace_lines": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "context.search_formatted": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "context.section": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "context.sections": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "context.set": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "context.storage.create": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "context.tool_action": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "control_plane.start": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "control_plane.status": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "control_plane.stop": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "crypto.info": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "crypto.sha256": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "cycle_detector.before_tool": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "cycle_detector.create": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "cycle_detector.history": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "cycle_detector.record": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "cycle_detector.record_event": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "data.blob.cache_stats": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "data.blob.clear": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "data.blob.clear_cache": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "data.blob.contains": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "data.blob.create": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "data.blob.delete": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "data.blob.get": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "data.blob.len": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "data.blob.metadata": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "data.blob.path": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "data.blob.purge": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "data.blob.store": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "data.object.clear": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "data.object.contains": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "data.object.create": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "data.object.delete": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "data.object.get": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "data.object.get_str": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "data.object.len": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "data.object.store": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "data_policy.check": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "data_policy.create": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "data_policy.describe": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "data_policy.engine.check": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "data_policy.engine.sanitize": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "data_policy.engine.unmask": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "data_policy.normalize_callback_result": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "data_policy.payload_length": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "data_policy.sanitize": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "data_policy.sanitize_nested": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "document_index.compare": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "document_index.create": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "document_index.inspect": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "document_index.read": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "document_index.search": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "document_index.stats": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "env.fingerprint": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "env.verify": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "eval.aggregate": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "eval.aggregate_by_tag": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "eval.assert": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "eval.case": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "eval.case_id": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "eval.diff": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "eval.format_scoreboard": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "eval.normalize_concurrency": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "eval.parse_jsonl": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "eval.quality_gate": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "eval.replay_artifact": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "eval.run.claim": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "eval.run.finish": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "eval.run.get": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "eval.run.list": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "eval.run.prepare": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "eval.run.record_case": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "eval.run.release": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "eval.run.save": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "eval.run.save_claimed": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "eval.suite": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "eval.validate_cases": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "events.agent_tools": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "events.callback.failure": [],
+    "events.callback.plan": [],
+    "events.callback.register": [],
+    "events.callback.unregister": [],
+    "events.clear_failures": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "events.clear_history": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "events.create": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "events.durable_mailbox.ack": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "events.durable_mailbox.claim": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "events.durable_mailbox.close": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "events.durable_mailbox.open": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "events.durable_mailbox.pop": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "events.durable_mailbox.send": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "events.durable_mailbox.stats": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "events.failures": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "events.history": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "events.inbox": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "events.mailbox.create": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "events.mailbox.delivery_gaps": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "events.mailbox.pop": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "events.mailbox.send": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "events.mailbox.stats": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "events.mailbox.telemetry_tags": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "events.matches_topic": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "events.poll": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "events.publish": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "events.publish_batch": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "events.record_failure": [
+      "csharp"
+    ],
+    "events.subscribe": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "events.tool_action": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "events.unsubscribe": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "guardrail.check": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "guardrail.check_all": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "guardrail.create": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "handle.close": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "host.blocking_call_in_async_context": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "http_server.address": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "http_server.start": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "http_server.stop": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "id.generate": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "mcp.client.catalog": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "mcp.client.catalog_continue": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "mcp.client.catalog_page": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "mcp.client.notification": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "mcp.client.request": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "mcp.client.result": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "mcp.client.route_response": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "mcp.client.tool_text": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "mcp.client.tools": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "mcp.server.complete_result": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "mcp.server.complete_tool": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "mcp.server.dispatch": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "mcp.server.error": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "mcp.server.handle": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "mcp.server.serve_stdio": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "mcp.transport.agent_tools": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "mcp.transport.call": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "mcp.transport.call_tool": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "mcp.transport.close": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "mcp.transport.get_prompt": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "mcp.transport.list_prompts": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "mcp.transport.list_resources": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "mcp.transport.list_tools": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "mcp.transport.notify": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "mcp.transport.read_resource": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "mcp.transport.request": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "mcp.transport.start": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "mcp.transport.start_http": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "mcp.transport.start_stdio": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "memory.agent_tools": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "memory.clear": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "memory.create": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "memory.get": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "memory.prompt": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "memory.recall": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "memory.search": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "memory.store": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "metrics.create": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "metrics.observer": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "metrics.on_lifecycle": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "metrics.record_call": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "metrics.record_error": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "metrics.snapshot": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "model.cacheable_text": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "model.cascade.normalize": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "model.config": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "model.decide": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "model.generate": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "model.provider.normalize": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "model.provider.resolve": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "model.supports_temperature": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "otel.build_span": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "otel.export_payload": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "otel.exporter.create": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "otel.exporter.describe": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "otel.exporter.observer": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "otel.exporter.on_lifecycle": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "otel.exporter.spans": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "otel.hex": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "otel.lifecycle_span": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "otel.project": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "otel.resolve_exporter": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "output.extract_structured_json": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "permissions.check": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "permissions.check_file_tool": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "permissions.check_tool_call": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "permissions.create": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "permissions.describe": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "permissions.explain_file_tool": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "permissions.remove": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "persistence.await_durable_ack": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "persistence.create": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "persistence.flush": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "persistence.info": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "persistence.intent.claim_irreversible": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "persistence.intent.get": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "persistence.intent.get_by_key": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "persistence.intent.save": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "persistence.intent.update": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "persistence.latency_samples": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "persistence.plan_run_spans": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "persistence.resolve": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "persistence.ring_buffer_stats": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "persistence.session.get_messages": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "persistence.session.save_message": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "persistence.side_effect.finish": [
+      "csharp"
+    ],
+    "persistence.side_effect.prepare": [
+      "csharp"
+    ],
+    "persistence.side_effect.resolve_status": [],
+    "persistence.snapshot.claim_resume": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "persistence.snapshot.finish_resume": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "persistence.snapshot.get": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "persistence.snapshot.get_resume_claim": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "persistence.snapshot.reconcile_resume": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "persistence.snapshot.save": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "persistence.snapshot.save_claimed": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "persistence.span.list": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "persistence.span.list_all": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "persistence.span.log": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "persistence.step.get": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "persistence.step.result": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "persistence.step.save": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "persistence.telemetry": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "persistence.trace.finish": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "persistence.trace.list": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "persistence.trace.start": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "persistence.workflow.list": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "persistence.workflow.steps": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "plan.agent_tools": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "plan.create": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "plan.markdown": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "plan.steps": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "plan.update": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "prompt.assemble": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "remote_agent.run": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "runner.checkpoint.fingerprint": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "runner.checkpoint.get": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "runner.checkpoint.reconcile": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "runner.checkpoint.validate_controls": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "runner.options.validate": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "runner.transcript.after_persisted_prefix": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "runner.transcript.new_run_messages": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "sandbox.assess": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "sandbox.create": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "sandbox.delete": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "sandbox.edit_file": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "sandbox.eval_expression": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "sandbox.execute": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "sandbox.glob": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "sandbox.grep": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "sandbox.ls": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "sandbox.process.execute": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "sandbox.process.format": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "sandbox.process.options": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "sandbox.read_file": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "sandbox.resolve": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "sandbox.tools": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "sandbox.wasm.execute": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "sandbox.write_file": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "schema.minify": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "schema.provider.normalize": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "scratchpad.create": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "scratchpad.export": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "scratchpad.get": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "scratchpad.merge": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "scratchpad.normalize_entries": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "scratchpad.set": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "security.check_domain": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "security.find_forged_secret": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "security.masker.create": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "security.masker.has": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "security.masker.info": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "security.masker.mask": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "security.masker.register": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "security.masker.register_capability": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "security.masker.resolve": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "security.masker.revoke": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "security.masker.unmask": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "security.masker.unmask_nested": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "security.masker.unmask_nested_host": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "security.masker.valid": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "security.sanitize": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "server.configure_webhooks": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "server.json_body": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "server.notify_webhook": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "server.response_plan": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "server.route": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "server.sse_frame": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "server.stream_plan": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "server.stream_record": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "server.validate_bind": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "server.validate_request": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "skills.activate": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "skills.activate_stateless": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "skills.activation.format": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "skills.activation.transition": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "skills.active": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "skills.add_search_path": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "skills.agent_tools": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "skills.attach_prompt": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "skills.bind_tool": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "skills.create": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "skills.deactivate": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "skills.get": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "skills.list": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "skills.list_files": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "skills.parse_markdown": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "skills.prompt": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "skills.read_reference": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "skills.register": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "skills.remove": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "skills.search": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "sqlite.dsn.parse": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "sqlite.path_is_memory": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "statistics.percentiles": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "subagent.guard.check": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "subagent.task.format_report": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "subagent.task.normalize": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "subagent.task.prepare": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "subagent.task.schema": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "subagent.task.virtualization_plan": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "subagent.task.virtualized_reference": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "tool.accepts_secret_path": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "tool.execution_metadata.normalize": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "tool.names.validate": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "tool.openai_tool": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "tool.operation.request": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "tool.operation.result": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "tool.schema_from_signature": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "trace.context.child": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "trace.context.format": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "trace.context.parse": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "trace.context.parse_headers": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "web.fetch_page": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "web.tools": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "workflow.approve": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "workflow.callback_step.finish": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "workflow.callback_step.prepare": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "workflow.graph.validate": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "workflow.positions.create": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "workflow.positions.next": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "workflow.reconcile_claim": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "workflow.reject": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "workflow.retry_policy": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "workflow.run_step": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "workflow.step_cache_key": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "workflow.step_decision": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "workflow.step_input_matches": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "workflow.step_key": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ]
+  }
+}

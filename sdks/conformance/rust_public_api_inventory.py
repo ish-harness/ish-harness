@@ -136,7 +136,7 @@ def main() -> None:
                 "documentation_present": bool(item.get("docs")),
             })
 
-    rows.sort(key=lambda row: (row["crate"], row["source"], row["kind"], row["name"] or ""))
+    rows.sort(key=lambda row: (row["crate"], row["source"], row["kind"], row["name"] or "", row["id"]))
     ids = [row["id"] for row in rows]
     if len(ids) != len(set(ids)):
         raise RuntimeError("Rust public API inventory generated duplicate stable IDs")

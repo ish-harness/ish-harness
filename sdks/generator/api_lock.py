@@ -1,0 +1,337 @@
+#!/usr/bin/env python3
+"""Public API lock for the generated Go, C#, Java, Python and TypeScript SDKs.
+
+Extracts every public declaration (types, functions, methods, constructors, fields with their Go json tags, embedded Go
+fields, record components, constants, interface methods and enum members) from the SDK sources, normalised to one line each, and compares it with the checked-in lock in api/<lang>.txt.
+
+  * a declaration that disappeared or changed is BREAKING (needs a major version);
+  * a new declaration is ADDITIVE (minor version).
+Any difference fails until the lock is updated with --update, which prints the classification so the reviewer can pick
+the version bump. Regenerating the SDK from unchanged Rust specs must never change the lock.
+
+TypeScript: the declarations of the emitted `index.d.ts` (compiled in memory from sdks/typescript/src with the SDK's own
+TypeScript compiler, so `npm ci` in sdks/typescript is a prerequisite): every exported type, interface, class, function and
+constant, and every non-private member of an exported class or interface (a member line carries its owner).
+
+Python declarations come from the generated `ish` package (ast): public module-level functions, classes (with bases and
+decorators), public methods and dunders, class-level fields, public module-level names and package re-exports. Python
+default values are part of the API (removing one breaks callers), so they are kept.
+
+Usage: api_lock.py [--update] [--lang go|csharp|java|python|typescript]
+"""
+
+from __future__ import annotations
+
+import ast
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+LOCK_DIR = Path(__file__).resolve().parent / "api"
+SOURCES = {
+    "go": [ROOT / "sdks/go/ish", ROOT / "sdks/go/kernel"],
+    "csharp": [ROOT / "sdks/csharp/ish", ROOT / "sdks/csharp/kernel"],
+    "java": [ROOT / "sdks/java/src/main/java/io/github/ishharness"],
+    "python": [ROOT / "sdks/python/src/ish"],
+    "typescript": [ROOT / "sdks/typescript/src"],
+}
+EXT = {"go": "*.go", "csharp": "*.cs", "java": "*.java", "python": "*.py", "typescript": "*.ts"}
+TS_DIR = ROOT / "sdks/typescript"
+# Emits index.d.ts in memory and prints one JSON row per public declaration: [owner or null, declaration text].
+TS_DECLARATIONS = r"""
+import ts from "./node_modules/typescript/lib/typescript.js";
+const config = ts.getParsedCommandLineOfConfigFile("tsconfig.json", {}, { ...ts.sys, onUnRecoverableConfigFileDiagnostic: () => {} });
+const options = { ...config.options, declaration: true, emitDeclarationOnly: true, noEmit: false };
+let dts = null;
+const program = ts.createProgram(config.fileNames, options);
+program.emit(undefined, (name, text) => { if (name.endsWith("/index.d.ts")) dts = text; }, undefined, true);
+if (dts === null) throw new Error("index.d.ts was not emitted");
+const source = ts.createSourceFile("index.d.ts", dts, ts.ScriptTarget.Latest, true);
+const hidden = (node) => node.modifiers?.some((m) => m.kind === ts.SyntaxKind.PrivateKeyword) || (node.name && ts.isPrivateIdentifier(node.name));
+const rows = [];
+for (const statement of source.statements) {
+  if (!statement.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) continue;
+  if (ts.isClassDeclaration(statement) || ts.isInterfaceDeclaration(statement)) {
+    const text = statement.getText(source);
+    rows.push([null, text.slice(0, text.indexOf("{")).trim()]);
+    for (const member of statement.members) if (!hidden(member)) rows.push([statement.name.text, member.getText(source)]);
+  } else {
+    rows.push([null, statement.getText(source)]);
+  }
+}
+process.stdout.write(JSON.stringify(rows));
+"""
+
+
+def typescript_api() -> list[str]:
+    if not (TS_DIR / "node_modules/typescript").is_dir():
+        raise SystemExit("api_lock.py: run `npm ci` in sdks/typescript first (the TypeScript lock is read from index.d.ts)")
+    out = subprocess.run(["node", "--input-type=module", "-e", TS_DECLARATIONS], cwd=TS_DIR, capture_output=True, text=True)
+    if out.returncode:
+        raise SystemExit(f"api_lock.py: emitting index.d.ts failed:\n{out.stderr}")
+    return sorted({squash(f"index: {owner + '.' if owner else ''}{text.rstrip(';')}") for owner, text in json.loads(out.stdout)})
+
+
+def python_api(path: Path) -> list[str]:
+    rel = path.relative_to(ROOT / "sdks/python/src").with_suffix("")
+    parts = list(rel.parts)
+    package = parts[-1] == "__init__"
+    if package:
+        parts.pop()
+    if any(p.startswith("_") for p in parts[1:]):  # private modules (_kernel, _ish_core, _ops_gen) are not public API
+        return []
+    mod = ".".join(parts)
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    out: list[str] = []
+
+    def public(name: str) -> bool:
+        return not name.startswith("_") or (name.startswith("__") and name.endswith("__"))
+
+    def deco(node) -> str:
+        return "".join(f"@{ast.unparse(d)} " for d in node.decorator_list)
+
+    def func(node, owner: str) -> str:
+        head = "async def" if isinstance(node, ast.AsyncFunctionDef) else "def"
+        returns = f" -> {ast.unparse(node.returns)}" if node.returns else ""
+        return f"{mod}: {deco(node)}{head} {owner}{node.name}({ast.unparse(node.args)}){returns}"
+
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and public(node.name):
+            out.append(func(node, ""))
+        elif isinstance(node, ast.ClassDef) and public(node.name):
+            bases = ", ".join(ast.unparse(b) for b in [*node.bases, *node.keywords])
+            out.append(f"{mod}: {deco(node)}class {node.name}({bases})")
+            for member in node.body:
+                if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)) and public(member.name):
+                    out.append(func(member, f"{node.name}."))
+                elif isinstance(member, ast.AnnAssign) and isinstance(member.target, ast.Name) and public(member.target.id):
+                    value = f" = {ast.unparse(member.value)}" if member.value is not None else ""
+                    out.append(f"{mod}: field {node.name}.{member.target.id}: {ast.unparse(member.annotation)}{value}")
+                elif isinstance(member, ast.Assign):
+                    for target in member.targets:
+                        for name in ast.walk(target):
+                            if isinstance(name, ast.Name) and public(name.id):
+                                out.append(f"{mod}: attribute {node.name}.{name.id}")
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            value = node.value
+            for target in targets:
+                for name in ast.walk(target):
+                    if isinstance(name, ast.Name) and public(name.id) and name.id != "__all__":
+                        alias = f" = {ast.unparse(value)}" if isinstance(value, (ast.Name, ast.Attribute)) else ""
+                        out.append(f"{mod}: name {name.id}{alias}")
+            if any(isinstance(x, ast.Name) and x.id == "__all__" for x in targets) and isinstance(value, (ast.List, ast.Tuple)):
+                out.extend(f"{mod}: __all__ {ast.literal_eval(e)}" for e in value.elts)
+        elif package and isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                name = alias.asname or alias.name
+                if public(name):
+                    out.append(f"{mod}: export {name} from {'.' * node.level}{node.module or ''}.{alias.name}")
+    return [squash(line) for line in out]
+
+
+def squash(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def go_api(path: Path) -> list[str]:
+    pkg = path.parent.name
+    out: list[str] = []
+    lines = path.read_text(encoding="utf-8").splitlines()
+    current_type = None
+    block = None  # "struct" | "const" | "var" | "interface"
+    for raw in lines:
+        line = raw.rstrip()
+        if block:
+            if line.startswith(")") or line == "}":
+                block, current_type = None, None
+                continue
+            owner = f"{pkg}.{current_type}." if current_type else f"{pkg}."
+            m = re.match(r"^\t(\*?)([A-Z][\w.]*)\s*(`[^`]*`)?\s*(//.*)?$", line)
+            if m and block in ("field", "method"):
+                # An embedded field (or an embedded interface): the type name alone, no field name.
+                out.append(squash(f"embedded {owner}{m.group(1)}{m.group(2)} {m.group(3) or ''}"))
+                continue
+            m = re.match(r"^\t([A-Z]\w*)\b(.*)$", line)
+            if m:
+                body = m.group(2)
+                tag = re.search(r"`[^`]*`", body)
+                body = re.sub(r"`[^`]*`", "", body).split("//")[0]
+                out.append(squash(f"{block} {owner}{m.group(1)}{body} {tag.group(0) if tag else ''}"))
+            continue
+        m = re.match(r"^func (\([^)]*\) )?([A-Z]\w*)(.*)\{?\s*$", line)
+        if m:
+            recv = re.sub(r"\(\w+ ", "(", m.group(1) or "")
+            out.append(squash(f"func {pkg}.{recv}{m.group(2)}{m.group(3).rstrip('{').rstrip()}"))
+            continue
+        m = re.match(r"^type ([A-Z]\w*)(\[[^\]]*\])? (struct|interface) \{\s*$", line)
+        if m:
+            out.append(squash(f"type {pkg}.{m.group(1)}{m.group(2) or ''} {m.group(3)}"))
+            block, current_type = ("field" if m.group(3) == "struct" else "method"), m.group(1)
+            continue
+        m = re.match(r"^type ([A-Z]\w*)(.*)$", line)
+        if m:
+            out.append(squash(f"type {pkg}.{m.group(1)}{m.group(2)}"))
+            continue
+        m = re.match(r"^(const|var) \($", line)
+        if m:
+            block = m.group(1)
+            continue
+        m = re.match(r"^(const|var) ([A-Z]\w*)(.*)$", line)
+        if m:
+            out.append(squash(f"{m.group(1)} {pkg}.{m.group(2)}{m.group(3)}"))
+    return out
+
+
+TYPE_DECL = re.compile(r"^(?:@\S+\s+)*(?:(public|protected|private|internal)\s+)?(?:(?:sealed|static|abstract|final|partial|readonly|unsafe|new)\s+)*"
+                       r"(interface|enum|class|record|struct)\s+(\w+)")
+
+
+def expand_record(decl: str) -> list[str]:
+    """A Java record header becomes one line per component, so adding an optional component (a new schema field) is
+    additive. The canonical constructor is not locked: callers build records through their generated Builder, which
+    keeps working when a component is added. Removing or retyping a component is still breaking."""
+    m = re.match(r"^(\S+: (?:public |protected )?(?:static |final )*record (\w+))\((.*)\)(.*)$", decl)
+    if not m:
+        return [decl]
+    params, depth, current = [], 0, ""
+    for ch in m.group(3):
+        depth += ch in "<(" ; depth -= ch in ">)"
+        if ch == "," and depth == 0:
+            params.append(current.strip()); current = ""
+        else:
+            current += ch
+    if current.strip():
+        params.append(current.strip())
+    head = squash(m.group(1) + m.group(4))
+    return [head] + [squash(f"{m.group(1).split(':')[0]}: record-component {m.group(2)}: {p}") for p in params]
+
+
+def brace_api(path: Path, lang: str) -> list[str]:
+    """C# and Java: public declarations, with record/constructor headers joined across lines. Members of a public
+    interface and the constants of a public enum are public without a modifier and are recorded too."""
+    text = path.read_text(encoding="utf-8")
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    text = re.sub(r"//[^\n]*", "", text)
+    out: list[str] = []
+    ns = path.stem
+    pending = ""
+    stack: list[tuple[str, str, bool, bool]] = []  # (kind, name, public, constants still open)
+    declared = None  # a type declaration waiting for its opening brace
+    for raw in text.splitlines():
+        line = raw.strip()
+        if pending:
+            pending += " " + line
+            if pending.count("(") <= pending.count(")"):
+                out.extend(expand_record(normalise(pending, lang, ns)) if lang == "java" else [normalise(pending, lang, ns)])
+                pending = ""
+            continue
+        top = stack[-1] if stack else None
+        if top and top[0] == "interface" and top[2] and line and not line.startswith(("{", "}", "[", "@", "public", "protected", "private", "internal")):
+            member = re.sub(r"^(default|static)\s+", "", line)
+            member = re.sub(r"@\w+(\([^)]*\))?\s*", "", member)
+            member = re.sub(r"\[[A-Za-z][^\]]*\]\s*", "", member) if lang == "csharp" else member
+            member = re.split(r"\s*(=>|\{(?!\s*get|\s*init|\s*set))", member)[0].rstrip(";").strip()
+            if member and not member.startswith(("{", "}")):
+                out.append(squash(f"{ns}: interface-member {top[1]}: {member}"))
+        elif top and top[0] == "enum" and top[2] and top[3]:
+            constant = re.sub(r"\[[A-Za-z][^\]]*\]\s*", "", line) if lang == "csharp" else line
+            m = re.match(r"^([A-Za-z_]\w*)\b", constant)
+            if m and not constant.startswith(("{", "}", "[", "@")):
+                out.append(squash(f"{ns}: enum-member {top[1]}.{m.group(1)}"))
+                if lang == "java" and constant.rstrip().endswith(";"):
+                    stack[-1] = (top[0], top[1], top[2], False)
+        if re.match(r"^(@\S+\s+)*(public|protected)\b", line):
+            if line.count("(") > line.count(")"):
+                pending = line
+            else:
+                out.extend(expand_record(normalise(line, lang, ns)) if lang == "java" else [normalise(line, lang, ns)])
+        m = TYPE_DECL.match(re.sub(r"\[[A-Za-z][^\]]*\]\s*", "", line) if lang == "csharp" else line)
+        if m:
+            public = m.group(1) in ("public", "protected") or bool(top and top[0] == "interface" and top[2])
+            if top and not (top[2]):
+                public = False
+            declared = (m.group(2), m.group(3), public, m.group(2) == "enum")
+            if "{" not in line and line.rstrip().endswith(";"):
+                declared = None  # `public record X;` has no body
+        for char in raw:
+            if char == "{":
+                stack.append(declared if declared else ("other", "", False, False))
+                declared = None
+            elif char == "}" and stack:
+                stack.pop()
+    return out
+
+
+def normalise(decl: str, lang: str, file_stem: str) -> str:
+    decl = re.sub(r"@\w+(\([^)]*\))?\s*", "", decl)          # Java annotations
+    decl = re.sub(r"\[[A-Za-z][^\]]*\]\s*", "", decl) if lang == "csharp" else decl  # C# attributes
+    decl = re.sub(r"\basync\s+", "", decl) if lang == "csharp" else decl            # `async` is an implementation detail
+    decl = re.split(r"\s*(=>|\{(?!\s*get|\s*init|\s*set))", decl)[0]               # drop bodies, keep { get; init; }
+    decl = re.sub(r"\s*=\s*[^,;(){}]+(?=[,)])", "", decl)                       # default values
+    if re.search(r"\b(const|static final|static readonly)\b", decl) and "(" not in decl.split("=")[0]:
+        decl = decl.split("=")[0]                                            # a constant's value is not its API
+    decl = decl.rstrip(";").strip()
+    return squash(f"{file_stem}: {decl}")
+
+
+def extract(lang: str) -> list[str]:
+    if lang == "typescript":
+        return typescript_api()
+    decls: set[str] = set()
+    for base in SOURCES[lang]:
+        if not base.is_dir():
+            continue
+        for path in sorted(base.rglob(EXT[lang])):
+            if any(part in ("bin", "obj", "tests", "conformance") for part in path.relative_to(ROOT).parts):
+                continue
+            if lang == "python":
+                if "__pycache__" not in path.parts:
+                    decls.update(python_api(path))
+                continue
+            decls.update(go_api(path) if lang == "go" else brace_api(path, lang))
+    return sorted(decls)
+
+
+def classify(locked: list[str], current: list[str]) -> tuple[list[str], list[str], str]:
+    """(removed, added, verdict): a removed or changed declaration is BREAKING, a new one ADDITIVE."""
+    removed = sorted(set(locked) - set(current))
+    added = sorted(set(current) - set(locked))
+    verdict = "BREAKING (major)" if removed else ("ADDITIVE (minor)" if added else "unchanged")
+    return removed, added, verdict
+
+
+def main(argv: list[str]) -> int:
+    update = "--update" in argv
+    langs = [argv[argv.index("--lang") + 1]] if "--lang" in argv else list(SOURCES)
+    LOCK_DIR.mkdir(exist_ok=True)
+    failed = False
+    for lang in langs:
+        current = extract(lang)
+        lock = LOCK_DIR / f"{lang}.txt"
+        locked = lock.read_text(encoding="utf-8").splitlines() if lock.is_file() else []
+        removed, added, verdict = classify(locked, current)
+        print(f"{lang}: {len(current)} public declarations; {len(added)} added, {len(removed)} removed or changed: {verdict}")
+        for line in removed[:20]:
+            print(f"  - {line}")
+        for line in added[:20]:
+            print(f"  + {line}")
+        if len(removed) > 20 or len(added) > 20:
+            print("  ...")
+        if update:
+            lock.write_text("\n".join(current) + "\n", encoding="utf-8")
+        elif removed or added:
+            failed = True
+    if failed:
+        print("API lock differs: review the classification above, then run api_lock.py --update and bump the version",
+              file=sys.stderr)
+        return 1
+    print("API lock " + ("updated" if update else "matches"))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

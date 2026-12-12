@@ -16,19 +16,24 @@ categories = ["api-bindings", "asynchronous", "development-tools"]
 crate-type = ["rlib", "cdylib"]
 
 [features]
-default = ["wasm"]
+default = ["wasm", "server"]
 wasm = ["ish-caps/wasm"]
+# The ish-server control plane behind the control_plane.* operations. Without it those operations
+# fail with the stable code `feature_disabled`.
+server = ["dep:ish-server"]
 
 [dependencies]
-ish-caps = { version = "0.1.2", path = "../ish-caps", default-features = false }
-ish-context = { version = "0.1.2", path = "../ish-context" }
-ish-data-plane = { version = "0.1.2", path = "../ish-data-plane" }
-ish-engine = { version = "0.1.2", path = "../ish-engine" }
-ish-eval = { version = "0.1.2", path = "../ish-eval" }
-ish-models = { version = "0.1.2", path = "../ish-models" }
-ish-storage = { version = "0.1.2", path = "../ish-storage" }
-ish-testkit = { version = "0.1.2", path = "../ish-testkit" }
-ish-workflows = { version = "0.1.2", path = "../ish-workflows" }
+dunce = "1.0.5"
+ish-caps = { version = "0.1.3", path = "../ish-caps", default-features = false }
+ish-context = { version = "0.1.3", path = "../ish-context" }
+ish-data-plane = { version = "0.1.3", path = "../ish-data-plane" }
+ish-engine = { version = "0.1.3", path = "../ish-engine" }
+ish-eval = { version = "0.1.3", path = "../ish-eval" }
+ish-models = { version = "0.1.3", path = "../ish-models" }
+ish-server = { version = "0.1.3", path = "../ish-server", optional = true, default-features = false }
+ish-storage = { version = "0.1.3", path = "../ish-storage" }
+ish-testkit = { version = "0.1.3", path = "../ish-testkit" }
+ish-workflows = { version = "0.1.3", path = "../ish-workflows" }
 base64.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -55,4 +60,6 @@ tracing.workspace = true
 
 [dev-dependencies]
 tempfile = "3.10"
+# Tests close a client socket with a reset (linger 0), which std cannot do.
+socket2 = "0.6"
 proptest = "1.6"

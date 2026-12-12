@@ -88,6 +88,7 @@ fn catalog_page(
     params: &Value,
     kind: &str,
     items: Vec<Value>,
+    page_size: usize,
 ) -> Result<(Vec<Value>, Option<String>), &'static str> {
     let offset = match params.get("cursor") {
         None => 0,
@@ -126,9 +127,7 @@ fn catalog_page(
         Some(_) => return Err("Pagination cursor must be a string"),
     };
 
-    let end = offset
-        .saturating_add(MCP_CATALOG_PAGE_SIZE)
-        .min(items.len());
+    let end = offset.saturating_add(page_size).min(items.len());
     let next_cursor = (end < items.len()).then(|| encode_catalog_cursor(kind, end));
     Ok((
         items.into_iter().skip(offset).take(end - offset).collect(),
@@ -403,15 +402,38 @@ pub fn client_catalog_continue(
     seen_cursors: &[String],
     pages_returned: usize,
 ) -> Result<bool, String> {
+    client_catalog_continue_bounded(
+        next_cursor,
+        seen_cursors,
+        pages_returned,
+        MCP_MAX_CATALOG_PAGES,
+    )
+}
+
+/// The error text of a catalog whose pagination reached its page limit (`MCP catalog exceeded the <n>-page
+/// limit`); ish-core reports it with the stable code `catalog_page_limit`.
+pub const CATALOG_PAGE_LIMIT_ERROR_PREFIX: &str = "MCP catalog exceeded the ";
+
+/// The error text of a catalog that repeated a pagination cursor; ish-core reports it with the stable code
+/// `catalog_cursor_repeated`.
+pub const CATALOG_REPEATED_CURSOR_ERROR: &str = "MCP catalog returned a repeated pagination cursor";
+
+/// [`client_catalog_continue`] with a page limit of `max_pages` instead of the default.
+pub fn client_catalog_continue_bounded(
+    next_cursor: Option<&str>,
+    seen_cursors: &[String],
+    pages_returned: usize,
+    max_pages: usize,
+) -> Result<bool, String> {
     let Some(cursor) = next_cursor else {
         return Ok(false);
     };
     if seen_cursors.iter().any(|seen| seen == cursor) {
-        return Err("MCP catalog returned a repeated pagination cursor".to_string());
+        return Err(CATALOG_REPEATED_CURSOR_ERROR.to_string());
     }
-    if pages_returned >= MCP_MAX_CATALOG_PAGES {
+    if pages_returned >= max_pages {
         return Err(format!(
-            "MCP catalog exceeded the {MCP_MAX_CATALOG_PAGES}-page limit"
+            "{CATALOG_PAGE_LIMIT_ERROR_PREFIX}{max_pages}-page limit"
         ));
     }
     Ok(true)
@@ -470,6 +492,33 @@ pub fn server_dispatch_with_templates(
     prompts: &[Value],
     instructions: Option<&str>,
 ) -> Value {
+    server_dispatch_paged(
+        request,
+        server_name,
+        server_version,
+        tools,
+        resources,
+        resource_templates,
+        prompts,
+        instructions,
+        MCP_CATALOG_PAGE_SIZE,
+    )
+}
+
+/// [`server_dispatch_with_templates`] serving catalog lists in pages of `page_size` items.
+#[allow(clippy::too_many_arguments)]
+pub fn server_dispatch_paged(
+    request: &Value,
+    server_name: &str,
+    server_version: &str,
+    tools: &[Value],
+    resources: &[Value],
+    resource_templates: &[Value],
+    prompts: &[Value],
+    instructions: Option<&str>,
+    page_size: usize,
+) -> Value {
+    let page_size = page_size.max(1);
     let server_name = if server_name.is_empty() {
         "ish-mcp-server"
     } else {
@@ -597,7 +646,7 @@ pub fn server_dispatch_with_templates(
                         .cmp(&right.get("name").and_then(Value::as_str))
                 });
             }
-            let (page, next_cursor) = match catalog_page(&params, "tools", normalized) {
+            let (page, next_cursor) = match catalog_page(&params, "tools", normalized, page_size) {
                 Ok(page) => page,
                 Err(message) => {
                     return json!({"action": "respond", "response": rpc_error(Some(id), -32602, message)});
@@ -669,7 +718,7 @@ pub fn server_dispatch_with_templates(
                         .cmp(&right.get("uri").and_then(Value::as_str))
                 });
             }
-            let (page, next_cursor) = match catalog_page(&params, "resources", listed) {
+            let (page, next_cursor) = match catalog_page(&params, "resources", listed, page_size) {
                 Ok(page) => page,
                 Err(message) => {
                     return json!({"action": "respond", "response": rpc_error(Some(id), -32602, message)});
@@ -703,7 +752,12 @@ pub fn server_dispatch_with_templates(
                         .cmp(&right.get("uriTemplate").and_then(Value::as_str))
                 });
             }
-            let (page, next_cursor) = match catalog_page(&params, "resource_templates", listed) {
+            let (page, next_cursor) = match catalog_page(
+                &params,
+                "resource_templates",
+                listed,
+                page_size,
+            ) {
                 Ok(page) => page,
                 Err(message) => {
                     return json!({"action": "respond", "response": rpc_error(Some(id), -32602, message)});
@@ -774,7 +828,7 @@ pub fn server_dispatch_with_templates(
                         .cmp(&right.get("name").and_then(Value::as_str))
                 });
             }
-            let (page, next_cursor) = match catalog_page(&params, "prompts", listed) {
+            let (page, next_cursor) = match catalog_page(&params, "prompts", listed, page_size) {
                 Ok(page) => page,
                 Err(message) => {
                     return json!({"action": "respond", "response": rpc_error(Some(id), -32602, message)});
@@ -942,8 +996,34 @@ pub fn server_dispatch_json_with_templates(
     prompts: &[Value],
     instructions: Option<&str>,
 ) -> Value {
+    server_dispatch_json_paged(
+        request_json,
+        server_name,
+        server_version,
+        tools,
+        resources,
+        resource_templates,
+        prompts,
+        instructions,
+        MCP_CATALOG_PAGE_SIZE,
+    )
+}
+
+/// [`server_dispatch_json_with_templates`] serving catalog lists in pages of `page_size` items.
+#[allow(clippy::too_many_arguments)]
+pub fn server_dispatch_json_paged(
+    request_json: &str,
+    server_name: &str,
+    server_version: &str,
+    tools: &[Value],
+    resources: &[Value],
+    resource_templates: &[Value],
+    prompts: &[Value],
+    instructions: Option<&str>,
+    page_size: usize,
+) -> Value {
     match serde_json::from_str::<Value>(request_json) {
-        Ok(request) => server_dispatch_with_templates(
+        Ok(request) => server_dispatch_paged(
             &request,
             server_name,
             server_version,
@@ -952,6 +1032,7 @@ pub fn server_dispatch_json_with_templates(
             resource_templates,
             prompts,
             instructions,
+            page_size,
         ),
         Err(_) => json!({
             "action": "respond",

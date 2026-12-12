@@ -161,7 +161,7 @@ pub(super) fn dispatch(
         "agui.stream.emit" => stream()?.emit(args),
         "agui.stream.receive" => {
             let timeout_ms = match args.get("timeout_ms") {
-                None => 0,
+                None | Some(Value::Null) => 0,
                 Some(value) => value
                     .as_u64()
                     .filter(|value| *value <= 60_000)

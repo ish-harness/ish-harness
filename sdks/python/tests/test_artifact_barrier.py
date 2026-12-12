@@ -1,7 +1,7 @@
 from mock_model import MockModel
 import os
 import pytest
-from ish import Agent, tool, ModelResponse, ToolCall, SQLiteLogger
+from ish import Agent, tool, ModelResponse, ToolCall, PersistenceStore
 
 
 @pytest.mark.asyncio
@@ -18,10 +18,10 @@ async def test_artifact_barrier_disabled_terminates_immediately(tmp_path):
         model=mock_model,
         artifact_barrier=False,
         expected_artifacts=[target_file],
-        persistence=SQLiteLogger(db_path=str(tmp_path / "test.db")),
+        persistence=PersistenceStore(path=str(tmp_path / "test.db")),
     )
 
-    result = await agent.run("Please write the file.")
+    result = await agent.run_async("Please write the file.")
     assert result.content == "Done without writing file."
     assert not os.path.exists(target_file)
     assert not any("[System Checklist Barrier]" in m.content for m in result.history)
@@ -45,10 +45,10 @@ async def test_artifact_barrier_passes_when_artifact_already_exists(tmp_path):
         model=mock_model,
         artifact_barrier=True,
         expected_artifacts=[target_file],
-        persistence=SQLiteLogger(db_path=str(tmp_path / "test.db")),
+        persistence=PersistenceStore(path=str(tmp_path / "test.db")),
     )
 
-    result = await agent.run("Finalize the task.")
+    result = await agent.run_async("Finalize the task.")
     assert result.content == "I completed the report."
     assert not any("[System Checklist Barrier]" in m.content for m in result.history)
     assert result.verification["status"] == "passed"
@@ -91,10 +91,10 @@ async def test_artifact_barrier_self_heals_missing_artifact(tmp_path):
         tools=[write_manifest],
         artifact_barrier=True,
         expected_artifacts=[target_file],
-        persistence=SQLiteLogger(db_path=str(tmp_path / "test.db")),
+        persistence=PersistenceStore(path=str(tmp_path / "test.db")),
     )
 
-    result = await agent.run("Generate the manifest.")
+    result = await agent.run_async("Generate the manifest.")
     assert os.path.exists(target_file)
     assert result.content == "All artifacts created successfully."
     assert result.verification["status"] == "passed"
@@ -126,10 +126,10 @@ async def test_artifact_barrier_bounded_retries_prevent_infinite_loop(tmp_path):
         artifact_barrier=True,
         expected_artifacts=[missing_file],
         max_artifact_retries=2,
-        persistence=SQLiteLogger(db_path=str(tmp_path / "test.db")),
+        persistence=PersistenceStore(path=str(tmp_path / "test.db")),
     )
 
-    result = await agent.run("Write uncreated.txt")
+    result = await agent.run_async("Write uncreated.txt")
     assert result.content == "Turn 2: Final stubborn response."
     assert not os.path.exists(missing_file)
     assert result.verification["status"] == "incomplete"
@@ -171,10 +171,10 @@ async def test_artifact_barrier_per_run_override(tmp_path):
         model=mock_model,
         tools=[create_log],
         artifact_barrier=False,
-        persistence=SQLiteLogger(db_path=str(tmp_path / "test.db")),
+        persistence=PersistenceStore(path=str(tmp_path / "test.db")),
     )
 
-    result = await agent.run(
+    result = await agent.run_async(
         "Run task",
         expected_artifacts=[dynamic_file],
         artifact_barrier=True,
@@ -210,11 +210,11 @@ async def test_artifact_barrier_streaming_support(tmp_path):
         tools=[save_csv],
         artifact_barrier=True,
         expected_artifacts=[stream_file],
-        persistence=SQLiteLogger(db_path=str(tmp_path / "test.db")),
+        persistence=PersistenceStore(path=str(tmp_path / "test.db")),
     )
 
     events = []
-    async for ev in agent.stream("Stream with artifact"):
+    async for ev in agent.stream_async("Stream with artifact"):
         events.append(ev)
 
     assert os.path.exists(stream_file)

@@ -1,4 +1,5 @@
 import pytest
+from ish.errors import IshError
 
 
 EMPTY_WASI_COMMAND = bytes(
@@ -108,7 +109,7 @@ def test_wasi_wrapper_forwards_inputs_to_rust_binding(monkeypatch):
 def test_rust_wasi_runner_rejects_invalid_module_and_host_code():
     from ish import run_wasi_module
 
-    with pytest.raises(ValueError, match="invalid WASI WebAssembly module"):
+    with pytest.raises(IshError, match="invalid WASI WebAssembly module: expected `\\(`"):
         run_wasi_module(b"not wasm")
     with pytest.raises(TypeError):
         run_wasi_module("(module)")
@@ -116,10 +117,13 @@ def test_rust_wasi_runner_rejects_invalid_module_and_host_code():
 
 @pytest.mark.asyncio
 async def test_fetch_page_uses_shared_rust_tool_catalog_and_operation():
-    from ish import fetch_page
+    from ish import WebTools
 
-    result = await fetch_page("file:///tmp/blocked")
+    web = WebTools()
+    result = web.fetch_page("file:///tmp/blocked")
     assert result.startswith("Error fetching file:///tmp/blocked:")
+    (fetch_page,) = web.agent_tools()
+    assert fetch_page.name == "fetch_page"
     assert (
         fetch_page.parameters_schema["properties"]["max_chars"]["maximum"] == 1_000_000
     )

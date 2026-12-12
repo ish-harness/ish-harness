@@ -963,3 +963,141 @@ fn a2a_ffi_configures_bounded_retention_and_limited_history() {
     .unwrap();
     assert_eq!(rejected["data"]["appended"], false);
 }
+
+fn ffi_call(op: &str, payload: serde_json::Value) -> serde_json::Value {
+    serde_json::from_str(&ish_core::ffi::ish_invoke_json(op, &payload.to_string())).unwrap()
+}
+
+/// `handle.close` and `events.durable_mailbox.close` are the same operation on a durable mailbox:
+/// both remove the registered mailbox and answer `{"closed": bool}`, and a second close answers false.
+#[test]
+fn handle_close_and_durable_mailbox_close_are_equivalent() {
+    let dir = tempfile::tempdir().unwrap();
+    for (index, close_op) in ["handle.close", "events.durable_mailbox.close"]
+        .into_iter()
+        .enumerate()
+    {
+        let path = dir.path().join(format!("close-{index}.sqlite"));
+        let opened = ffi_call(
+            "events.durable_mailbox.open",
+            serde_json::json!({"path": path}),
+        );
+        assert_eq!(opened["ok"], true, "{opened}");
+        let handle = opened["data"]["handle"].as_str().unwrap().to_owned();
+        assert!(handle.starts_with("durable_mailbox_"), "{handle}");
+        let sent = ffi_call(
+            "events.durable_mailbox.send",
+            serde_json::json!({"handle": handle, "topic": "t", "payload": "x"}),
+        );
+        assert_eq!(sent["ok"], true, "{sent}");
+
+        let closed = ffi_call(close_op, serde_json::json!({"handle": handle}));
+        assert_eq!(closed["ok"], true, "{close_op}: {closed}");
+        assert_eq!(
+            closed["data"],
+            serde_json::json!({"closed": true}),
+            "{close_op}"
+        );
+        // The mailbox is gone for every operation, through either close path.
+        let stats = ffi_call(
+            "events.durable_mailbox.stats",
+            serde_json::json!({"handle": handle}),
+        );
+        assert_eq!(stats["ok"], false, "{close_op}: {stats}");
+        // Closing again, or through the other op, is a plain `false`.
+        for again in ["handle.close", "events.durable_mailbox.close"] {
+            let twice = ffi_call(again, serde_json::json!({"handle": handle}));
+            assert_eq!(
+                twice["data"],
+                serde_json::json!({"closed": false}),
+                "{again}: {twice}"
+            );
+        }
+        // Durable state survives either close.
+        let reopened = ffi_call(
+            "events.durable_mailbox.open",
+            serde_json::json!({"path": path}),
+        );
+        let again = reopened["data"]["handle"].as_str().unwrap().to_owned();
+        let stats = ffi_call(
+            "events.durable_mailbox.stats",
+            serde_json::json!({"handle": again}),
+        );
+        assert_eq!(stats["data"]["len"], 1, "{close_op}: {stats}");
+    }
+}
+
+/// The event bus and mailbox operations never accepted a null `handle`: Rust reads it as a string and
+/// answers an invalid-handle error, so their schemas declare a plain string.
+#[test]
+fn events_operations_reject_null_and_missing_handles() {
+    let cases = [
+        (
+            "events.subscribe",
+            serde_json::json!({}),
+            "Invalid event bus handle",
+        ),
+        (
+            "events.publish",
+            serde_json::json!({"topic": "t"}),
+            "Invalid event bus handle",
+        ),
+        (
+            "events.publish_batch",
+            serde_json::json!({"events": []}),
+            "Invalid event bus handle",
+        ),
+        (
+            "events.history",
+            serde_json::json!({}),
+            "Invalid event bus handle",
+        ),
+        (
+            "events.clear_history",
+            serde_json::json!({}),
+            "Invalid event bus handle",
+        ),
+        (
+            "events.inbox",
+            serde_json::json!({"agent": "a"}),
+            "Invalid event bus handle",
+        ),
+        (
+            "events.matches_topic",
+            serde_json::json!({"topic": "t"}),
+            "Invalid event bus handle",
+        ),
+        (
+            "events.mailbox.send",
+            serde_json::json!({"topic": "t"}),
+            "Invalid mailbox handle",
+        ),
+        (
+            "events.mailbox.pop",
+            serde_json::json!({}),
+            "Invalid mailbox handle",
+        ),
+        (
+            "events.mailbox.stats",
+            serde_json::json!({}),
+            "Invalid mailbox handle",
+        ),
+        (
+            "events.mailbox.delivery_gaps",
+            serde_json::json!({}),
+            "Invalid mailbox handle",
+        ),
+    ];
+    for (op, base, expected) in cases {
+        let mut null_handle = base.clone();
+        null_handle["handle"] = serde_json::Value::Null;
+        for payload in [null_handle, base] {
+            let response = ffi_call(op, payload.clone());
+            assert_eq!(response["ok"], false, "{op} {payload}: {response}");
+            assert!(
+                response["error"].as_str().unwrap_or("").contains(expected),
+                "{op} {payload}: {response}"
+            );
+        }
+    }
+}

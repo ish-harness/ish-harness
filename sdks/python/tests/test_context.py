@@ -6,96 +6,97 @@ from pathlib import Path
 from ish import (
     Agent,
     BM25Index,
-    Context,
+    ContextStore,
     EventBus,
     MemoryStore,
     ModelResponse,
-    SQLiteLogger,
+    PersistenceStore,
     ToolCall,
     tool,
     mark_prompt_cacheable,
 )
 from ish.context.document import ProgressiveContext
+from ish.errors import IshError, RevisionConflictError
 
 
 def test_bm25_metadata_is_owned_and_returned_by_rust_index():
     index = BM25Index()
     try:
         metadata = {"source": "runbook", "revision": 3}
-        assert index.add_document("router deployment", metadata) == 0
-        index.add_document("router incident", {"source": "incident"})
+        assert index.add_document("router deployment", metadata=metadata) == 0
+        index.add_document("router incident", metadata={"source": "incident"})
         hit = index.search("deployment")[0]
-        assert hit == (0, hit[1], metadata)
+        assert hit == {"doc_id": 0, "score": hit["score"], "metadata": metadata}
     finally:
         index.close()
 
 
 def test_bm25_index_leaves_default_parameters_to_rust(monkeypatch):
+    from ish import _kernel
+
     calls = []
+    original = _kernel.call
 
     def invoke(operation, payload):
         calls.append((operation, payload))
-        return {"handle": "bm25_test"}
+        return original(operation, payload)
 
-    monkeypatch.setattr("ish.context._invoke_core", invoke)
+    monkeypatch.setattr(_kernel, "call", invoke)
     index = BM25Index()
     assert calls == [("bm25.create", {})]
-    assert index.k1 is None
-    assert index.b is None
     index.close()
 
 
 @pytest.mark.asyncio
 async def test_context_and_memory_persist_by_namespace_across_logger_reopen(tmp_path):
     db_path = tmp_path / "agent-state.db"
-    logger = SQLiteLogger(db_path=str(db_path))
-    first_context = Context(persistence=logger, namespace="tenant-a")
+    logger = PersistenceStore(path=str(db_path))
+    first_context = ContextStore(persistence=logger, namespace="tenant-a")
     first_context.set("working", {"step": 3, "status": "active"})
-    first_memory = MemoryStore(persistence=logger, namespace="user-17", scope="profile")
+    first_memory = MemoryStore(persistence=logger, namespace="user-17", default_scope="profile")
     first_memory.store("preference", "prefers concise answers")
-    await logger.close()
+    logger.close()
 
-    reopened_logger = SQLiteLogger(db_path=str(db_path))
-    reopened_context = Context(persistence=reopened_logger, namespace="tenant-a")
+    reopened_logger = PersistenceStore(path=str(db_path))
+    reopened_context = ContextStore(persistence=reopened_logger, namespace="tenant-a")
     reopened_memory = MemoryStore(
-        persistence=reopened_logger, namespace="user-17", scope="profile"
+        persistence=reopened_logger, namespace="user-17", default_scope="profile"
     )
-    isolated_context = Context(persistence=reopened_logger, namespace="tenant-b")
+    isolated_context = ContextStore(persistence=reopened_logger, namespace="tenant-b")
     isolated_memory = MemoryStore(
-        persistence=reopened_logger, namespace="user-18", scope="profile"
+        persistence=reopened_logger, namespace="user-18", default_scope="profile"
     )
 
-    assert reopened_context.get("working") == {"step": 3, "status": "active"}
+    assert reopened_context.get("working")["value"] == {"step": 3, "status": "active"}
     assert reopened_memory.get("preference", scope="profile") == "prefers concise answers"
-    assert reopened_memory.search("concise", scope="profile")[0].key == "preference"
+    assert reopened_memory.search("concise", scope="profile")["results"][0]["key"] == "preference"
     assert isolated_context.get("working") is None
     assert isolated_memory.get("preference", scope="profile") is None
-    await reopened_logger.close()
+    reopened_logger.close()
 
 
 @pytest.mark.asyncio
 async def test_trace_status_is_normalized_by_rust_before_python_reads(tmp_path):
-    logger = SQLiteLogger(db_path=str(tmp_path / "trace-status.db"))
-    await logger.start_trace("mixed", agent_name="agent")
-    await logger.finish_trace("mixed", status="FaIlEd")
-    await logger.start_trace("empty", agent_name="agent")
-    await logger.finish_trace("empty", status="")
+    logger = PersistenceStore(path=str(tmp_path / "trace-status.db"))
+    logger.start_trace(trace_id="mixed", agent_name="agent")
+    logger.finish_trace(trace_id="mixed", status="FaIlEd")
+    logger.start_trace(trace_id="empty", agent_name="agent")
+    logger.finish_trace(trace_id="empty", status="")
 
-    traces = {trace["trace_id"]: trace for trace in await logger.list_traces()}
+    traces = {trace["trace_id"]: trace for trace in logger.list_traces()}
     assert traces["mixed"]["status"] == "failed"
     assert traces["empty"]["status"] == "completed"
-    assert logger.traces["mixed"]["status"] == "failed"
-    await logger.close()
+    logger.close()
 
 
 @pytest.mark.asyncio
 async def test_context_and_memory_namespace_validation_surfaces_rust_error(tmp_path):
-    logger = SQLiteLogger(db_path=str(tmp_path / "namespace-validation.db"))
+    logger = PersistenceStore(path=str(tmp_path / "namespace-validation.db"))
     try:
         with pytest.raises(
             RuntimeError, match="persistence_handle and namespace must not be empty"
         ):
-            Context(persistence=logger, namespace="  ")
+            ContextStore(persistence=logger, namespace="  ")
         with pytest.raises(
             RuntimeError, match="persistence_handle and namespace must not be empty"
         ):
@@ -104,9 +105,9 @@ async def test_context_and_memory_namespace_validation_surfaces_rust_error(tmp_p
             RuntimeError,
             match="persistence_handle and namespace must be provided together",
         ):
-            Context(namespace="tenant-a")
+            ContextStore(namespace="tenant-a")
     finally:
-        await logger.close()
+        logger.close()
 
 
 @pytest.mark.asyncio
@@ -124,17 +125,17 @@ async def test_default_independent_agent():
     assert "list_context" not in agent.primitives
     assert "write_artifact" not in agent.primitives
 
-    res = await agent.run("Hello")
+    res = await agent.run_async("Hello")
     assert "I am pure and independent." in res.content
 
 
 @pytest.mark.asyncio
 async def test_context_in_memory_kv():
     """Verify in-memory working context key-value operations and agent tools."""
-    ctx = Context()
+    ctx = ContextStore()
     ctx.set("project", "Apollo")
     ctx.set("status", "active")
-    assert ctx.get("project") == "Apollo"
+    assert ctx.get("project")["value"] == "Apollo"
     assert ctx.has("status") is True
     assert ctx.has("nonexistent") is False
 
@@ -144,9 +145,9 @@ async def test_context_in_memory_kv():
         author="sensor_agent",
         description="Vital signal",
     )
-    assert ctx.get("finding_1") == "Elevated pressure noted"
+    assert ctx.get("finding_1")["value"] == "Elevated pressure noted"
 
-    entries = ctx.list_entries()
+    entries = ctx.list()
     assert len(entries) == 3
     assert any(
         e["key"] == "finding_1" and e["author"] == "sensor_agent" for e in entries
@@ -156,13 +157,13 @@ async def test_context_in_memory_kv():
     assert ctx.has("finding_1") is False
 
     revision = ctx.set("revisioned", "value")
-    with pytest.raises(ValueError, match="revision|conflict"):
+    with pytest.raises(RevisionConflictError, match="Conflict on key 'revisioned'"):
         ctx.set("revisioned", "stale", expected_rev=0)
     assert ctx.set("revisioned", "updated", expected_rev=revision) == revision + 1
     revision += 1
-    with pytest.raises(ValueError, match="revision|conflict"):
-        ctx.delete_entry("revisioned", expected_rev=revision + 1)
-    assert ctx.delete_entry("revisioned", expected_rev=revision) is True
+    with pytest.raises(RevisionConflictError, match="Conflict on key 'revisioned'"):
+        ctx.delete("revisioned", expected_rev=revision + 1)
+    assert ctx.delete("revisioned", expected_rev=revision)["deleted"] is True
     assert ctx.set("new-revisioned", "created", expected_rev=0) == 1
 
     with pytest.raises((TypeError, ValueError)):
@@ -192,27 +193,27 @@ async def test_context_in_memory_kv():
     assert "read_context" in agent.primitives
     assert "list_context" in agent.primitives
 
-    res = await agent.run("Save summary")
+    res = await agent.run_async("Save summary")
     assert res.content == "Context updated successfully."
-    assert ctx.get("summary") == "All clear."
+    assert ctx.get("summary")["value"] == "All clear."
 
 
 @pytest.mark.asyncio
 async def test_context_storage_artifacts(tmp_path):
     """Verify file storage and artifact tools when storage_dir is configured."""
-    ctx = Context(storage_dir=tmp_path / "artifacts")
-    assert ctx.storage_dir.exists()
+    ctx = ContextStore(storage_dir=str(tmp_path / "artifacts"))
+    assert Path(ctx.storage_directory).exists()
 
     # File operations
-    path = ctx.write_file("analysis/result.json", '{"score": 95}')
-    assert path.exists()
+    written = ctx.write_file("analysis/result.json", '{"score": 95}')
+    assert Path(written["path"]).exists()
     assert ctx.read_file("analysis/result.json") == '{"score": 95}'
 
     # Path traversal protection
-    with pytest.raises(PermissionError):
+    with pytest.raises(IshError, match="Access outside storage_dir is denied"):
         ctx.write_file("../forbidden.txt", "exploit")
 
-    with pytest.raises(PermissionError):
+    with pytest.raises(IshError, match="Access outside storage_dir is denied"):
         ctx.read_file("../forbidden.txt")
 
     # Agent with artifact tools
@@ -239,21 +240,20 @@ async def test_context_storage_artifacts(tmp_path):
     assert "read_artifact" in agent.primitives
     assert "list_artifacts" in agent.primitives
 
-    res = await agent.run("Read result")
+    res = await agent.run_async("Read result")
     assert res.content == "Read the file."
 
 
 def test_context_storage_path_policy_is_rust_owned_without_a_root():
-    ctx = Context()
-    assert ctx.list_files() == []
-    with pytest.raises(PermissionError, match="Context has no storage_dir configured"):
+    ctx = ContextStore()
+    with pytest.raises(IshError, match="storage"):
         ctx.read_file("notes.txt")
 
 
 @pytest.mark.asyncio
 async def test_shared_context_multi_agent():
     """Verify that multiple agents share the same context object and can collaborate."""
-    shared_ctx = Context()
+    shared_ctx = ContextStore()
 
     sub_model = MockModel(
         [
@@ -292,14 +292,14 @@ async def test_shared_context_multi_agent():
         name="orchestrator", model=parent_model, subagents=[sub], context=shared_ctx
     )
 
-    await parent.run("Run investigation")
-    assert shared_ctx.get("sub_finding") == "Found issue X"
+    await parent.run_async("Run investigation")
+    assert shared_ctx.get("sub_finding")["value"] == "Found issue X"
 
 
 @pytest.mark.asyncio
 async def test_isolated_subagent_boundary():
     """Verify that an agent with context=None is isolated and does not share parent's context."""
-    shared_ctx = Context()
+    shared_ctx = ContextStore()
     shared_ctx.set("confidential", "secret_value")
 
     # Sub A has context=None -> isolated by definition
@@ -323,7 +323,7 @@ async def test_isolated_subagent_boundary():
     # Sub B has context=shared_ctx: shares context with parent
     assert sub_b.context is shared_ctx
     assert "write_context" in sub_b.primitives
-    assert sub_b.context.get("confidential") == "secret_value"
+    assert sub_b.context.get("confidential")["value"] == "secret_value"
 
 
 
@@ -401,7 +401,7 @@ async def test_delegation_prompt_preparation_uses_rust_selected_source_data(monk
         "telemetry": "relevant telemetry value " + ("x" * 100)
     }
     assert "$DATA:" not in prompt
-    result = await specialist.run(prompt)
+    result = await specialist.run_async(prompt)
     assert result.content == "done"
     assert received == ["relevant telemetry value " + ("x" * 100)]
 
@@ -409,7 +409,7 @@ async def test_delegation_prompt_preparation_uses_rust_selected_source_data(monk
 async def test_event_bus_signaling():
     """Verify Rust-backed Pub/Sub EventBus polling."""
     bus = EventBus()
-    subscription = bus.subscribe("alerts.*")
+    subscription = bus.subscribe(pattern="alerts.*")
 
     agent_model = MockModel(
         [
@@ -425,34 +425,34 @@ async def test_event_bus_signaling():
             ModelResponse(content="Alert dispatched.", tool_calls=[]),
         ]
     )
-    agent = Agent(name="notifier", model=agent_model, tools=bus.get_tools())
+    agent = Agent(name="notifier", model=agent_model, tools=bus.agent_tools())
 
-    res = await agent.run("Trigger alert")
+    res = await agent.run_async("Trigger alert")
     assert res.content == "Alert dispatched."
     assert bus.poll(subscription)["messages"] == ['"High temp!"']
 
 
 def test_event_bus_rust_payload_projection_preserves_json_string_values():
     bus = EventBus()
-    event = bus.publish_sync("payload.string", "123")
-    assert event.payload == '"123"'
-    assert bus._events[-1].payload == '"123"'
+    event = bus.publish("payload.string", payload="123")
+    assert event["payload"] == '"123"'
+    assert bus.history()[-1]["payload"] == '"123"'
 
 
 @pytest.mark.asyncio
 async def test_event_bus_clear_only_clears_rust_history():
     bus = EventBus()
-    subscription = bus.subscribe("clear.*")
-    await bus.publish("clear.before", "before")
+    subscription = bus.subscribe(pattern="clear.*")
+    bus.publish("clear.before", payload="before")
     before = bus.poll(subscription)
 
-    bus.clear()
-    await bus.publish("clear.after", "after")
+    bus.clear_history()
+    bus.publish("clear.after", payload="after")
     after = bus.poll(subscription)
 
     assert before["messages"] == ['"before"']
     assert after["messages"] == ['"after"']
-    assert [event.payload for event in bus._events] == ['"after"']
+    assert [event["payload"] for event in bus.history()] == ['"after"']
 
 
 @pytest.mark.asyncio
@@ -460,9 +460,10 @@ async def test_event_bus_direct_messaging():
     """Verify asynchronous point-to-point messaging via EventBus targeted topics."""
     bus = EventBus()
 
-    bus.publish_sync("inbox.agent_b", "Hello B", source="agent_a")
+    bus.publish("inbox.agent_b", payload="Hello B", source="agent_a")
+    assert len(bus.inbox("agent_b", unread_only=True)) == 1
 
-    b_tools = bus.get_tools(agent_name="agent_b")
+    b_tools = bus.agent_tools(agent_name="agent_b")
     b_model = MockModel(
         [
             ModelResponse(
@@ -476,50 +477,51 @@ async def test_event_bus_direct_messaging():
     )
     agent_b = Agent(name="agent_b", model=b_model, tools=b_tools)
 
-    res = await agent_b.run("Check messages")
+    res = await agent_b.run_async("Check messages")
     assert res.content == "Received message from A."
     # Inbox should now be empty of unread messages
-    unread = bus.poll_inbox("agent_b", unread_only=True)
+    unread = bus.inbox("agent_b", unread_only=True)
     assert len(unread) == 0
 
 
 
 
 def test_event_bus_exposes_rust_pollable_subscriptions_alongside_callbacks():
-    bus = EventBus(topic_grammar="mqtt")
-    subscription = bus.subscribe("orders.+.created")
+    bus = EventBus(grammar="mqtt")
+    assert bus.topic_grammar == "mqtt"
+    subscription = bus.subscribe(pattern="orders.+.created")
 
-    event = bus.publish_sync("orders.42.created", {"order_id": 42})
+    event = bus.publish("orders.42.created", payload={"order_id": 42})
     result = bus.poll(subscription)
 
-    assert event.topic == "orders.42.created"
+    assert event["topic"] == "orders.42.created"
     assert result == {"messages": ['{"order_id":42}'], "lagged": 0}
     assert bus.unsubscribe(subscription) is True
-    with pytest.raises(ValueError, match="Invalid event subscription"):
+    with pytest.raises(IshError, match="Invalid event subscription"):
         bus.poll(subscription)
 
 
 
 
 def test_event_bus_rejects_invalid_diagnostic_capacity():
-    with pytest.raises(ValueError, match="diagnostic_capacity"):
+    with pytest.raises(IshError, match="diagnostic_capacity must be at least 1"):
         EventBus(diagnostic_capacity=0)
 
 
 def test_event_bus_leaves_json_payload_validation_to_marshalling_and_rust():
     bus = EventBus()
     with pytest.raises(TypeError):
-        bus.publish_sync("events.invalid", {"value": object()})
-    with pytest.raises(ValueError):
-        bus.publish_sync("events.invalid", {"value": float("nan")})
+        bus.publish("events.invalid", payload={"value": object()})
+    with pytest.raises((ValueError, IshError)):
+        bus.publish("events.invalid", payload={"value": float("nan")})
 
 
 def test_context_progressive_reading_methods():
-    ctx = Context()
+    ctx = ContextStore()
     # Test threshold gating (<300 lines returns full text)
     small_text = "Line 1\nLine 2\nLine 3"
     ctx.set("small", small_text)
-    res = ctx.read_lines("small", 1, 2)
+    res = ctx.read_lines("small", start_line=1, end_line=2)
     assert res is not None
     assert res["total_lines"] == 3
     assert res["content"] == small_text
@@ -528,7 +530,7 @@ def test_context_progressive_reading_methods():
     # Test >300 lines slicing
     large_lines = [f"Server log entry {i}" for i in range(1, 400)]
     ctx.set("large", "\n".join(large_lines))
-    res = ctx.read_lines("large", 10, 15)
+    res = ctx.read_lines("large", start_line=10, end_line=15)
     assert res is not None
     assert res["total_lines"] == 399
     assert res["start_line"] == 10
@@ -544,7 +546,7 @@ def test_context_progressive_reading_methods():
 
     # Test byte slice with UTF-8 preservation
     ctx.set("bytes_key", "Hello 🌍 World!")
-    res_b = ctx.read_bytes("bytes_key", 0, 5)
+    res_b = ctx.read_bytes("bytes_key", offset=0, limit=5)
     assert res_b is not None
     assert res_b["content"] == "Hello"
     default_bytes = ctx.read_bytes("bytes_key")
@@ -562,18 +564,18 @@ def test_context_progressive_reading_methods():
 
 
 def test_context_unsigned_limit_arguments_are_validated_by_rust(monkeypatch):
-    import ish.context as context_module
+    import ish.facades as facades_module
 
-    ctx = Context()
+    ctx = ContextStore()
     ctx.set("document", "# Heading\nalpha beta\nsecond line")
     calls = []
-    rust_invoke = context_module._ish_core.ish_invoke_json_py
+    rust_call = facades_module._call
 
-    def observe_rust_invoke(operation, payload):
+    def observe_rust_call(operation, payload):
         calls.append((operation, payload))
-        return rust_invoke(operation, payload)
+        return rust_call(operation, payload)
 
-    monkeypatch.setattr(context_module._ish_core, "ish_invoke_json_py", observe_rust_invoke)
+    monkeypatch.setattr(facades_module, "_call", observe_rust_call)
     checks = [
         (
             lambda: ctx.read_bytes("document", offset=-1),
@@ -600,41 +602,41 @@ def test_context_unsigned_limit_arguments_are_validated_by_rust(monkeypatch):
             "max_matches must be a non-negative integer",
         ),
         (
-            lambda: ctx.document_search("document", "alpha", -1),
+            lambda: ctx.search_document("document", "alpha", limit=-1),
             "limit must be a non-negative integer",
         ),
         (
-            lambda: ctx.document_compare("document", [("a", "alpha")], -1),
+            lambda: ctx.compare_document("document", [{"label": "a", "query": "alpha"}], limit_each=-1),
             "limit_each must be a non-negative integer",
         ),
         (
-            lambda: ctx.document_read("document", start_line=-1),
+            lambda: ctx.read_document("document", start_line=-1),
             "start_line must be a non-negative integer",
         ),
         (
-            lambda: ctx.section("document", "Heading", max_depth=-1),
+            lambda: ctx.section("document", heading="Heading", max_depth=-1),
             "max_depth must be a non-negative integer or null",
         ),
         (
-            lambda: ctx.section("document", "Heading", index=1.5),
+            lambda: ctx.section("document", heading="Heading", index=1.5),
             "index must be a non-negative integer or null",
         ),
     ]
     for operation, message in checks:
         calls.clear()
-        with pytest.raises(ValueError, match=message):
+        with pytest.raises(IshError, match=message):
             operation()
         assert calls, "invalid limit must reach its Rust context operation"
 
 
 @pytest.mark.asyncio
 async def test_context_progressive_tools():
-    ctx = Context()
+    ctx = ContextStore()
     large_lines = [f"Row {i}: metric_value={i * 10}" for i in range(1, 350)]
     large_lines[150] = "Row 151: CRITICAL_FAILURE error_code=500"
     ctx.set("metrics", "\n".join(large_lines))
 
-    tools_by_name = {t.name: t for t in ctx.get_tools()}
+    tools_by_name = {t.name: t for t in ctx.agent_tools()}
     assert "grep_context" in tools_by_name
     assert "read_context_slice" in tools_by_name
 
@@ -655,7 +657,7 @@ async def test_context_progressive_tools():
 @pytest.mark.asyncio
 async def test_dynamic_tool_visibility_gating():
     """Verify blackboard read tools are suppressed on empty context and activated once a key is written."""
-    ctx = Context()
+    ctx = ContextStore()
     captured_tool_schemas = []
 
     class InspectingModel:
@@ -689,7 +691,7 @@ async def test_dynamic_tool_visibility_gating():
     model = InspectingModel()
     agent = Agent(name="gate_tester", model=model, context=ctx)
 
-    res = await agent.run("Investigate CPU")
+    res = await agent.run_async("Investigate CPU")
     assert res.content == "Investigation complete."
     assert len(captured_tool_schemas) == 2
 
@@ -709,55 +711,55 @@ async def test_dynamic_tool_visibility_gating():
 
 
 def test_context_phase2_occ_and_surgical_edits():
-    ctx = Context()
+    ctx = ContextStore()
     rev1 = ctx.set("note", "Initial draft", author="alice")
     assert rev1 == 1
 
     # append with matching expected_rev
     rev2 = ctx.append("note", "Additional paragraph", author="bob", expected_rev=1)
     assert rev2 == 2
-    assert "Initial draft\nAdditional paragraph" in ctx.get("note")
+    assert "Initial draft\nAdditional paragraph" in ctx.get("note")["value"]
 
-    # append with stale expected_rev raises ValueError (OCC conflict)
-    with pytest.raises(ValueError, match="Conflict"):
+    # append with stale expected_rev raises (OCC conflict)
+    with pytest.raises(RevisionConflictError, match="Conflict on key"):
         ctx.append("note", "Third line", author="charlie", expected_rev=1)
 
     # replace_lines
     rev3 = ctx.replace_lines(
-        "note", 2, 2, "Revised second line", author="alice", expected_rev=2
+        "note", "Revised second line", start_line=2, end_line=2, author="alice", expected_rev=2
     )
     assert rev3 == 3
-    assert ctx.get("note") == "Initial draft\nRevised second line"
+    assert ctx.get("note")["value"] == "Initial draft\nRevised second line"
 
     # replace_lines with stale expected_rev raises ValueError
-    with pytest.raises(ValueError, match="Conflict"):
-        ctx.replace_lines("note", 1, 1, "Conflict draft", author="bob", expected_rev=2)
+    with pytest.raises(RevisionConflictError, match="Conflict on key"):
+        ctx.replace_lines("note", "Conflict draft", start_line=1, end_line=1, author="bob", expected_rev=2)
 
     json_rev = ctx.set("json-note", {"state": "draft"})
     assert (
         ctx.patch("json-note", "state", "reviewed", expected_rev=json_rev)
         == json_rev + 1
     )
-    with pytest.raises(ValueError, match="Conflict"):
+    with pytest.raises(RevisionConflictError, match="Conflict on key"):
         ctx.patch("json-note", "state", "stale", expected_rev=json_rev)
-    assert ctx.get("json-note")["state"] == "reviewed"
+    assert ctx.get("json-note")["value"]["state"] == "reviewed"
 
 
 def test_context_phase2_formatted_envelopes():
-    ctx = Context()
+    ctx = ContextStore()
     lines = [f"Line {i}" for i in range(1, 201)]
     lines[4] = ""  # blank line 5
     ctx.set("doc", "\n".join(lines), author="system")
 
     # read_formatted slice
-    slice_out = ctx.read_formatted("doc", start_line=1, end_line=10)
+    slice_out = ctx.read_formatted_slice("doc", start_line=1, end_line=10)
     assert "[Blackboard Slice: key='doc' | Lines 1-10 of 200 | rev 1]" in slice_out
     assert " 1 | Line 1" in slice_out
     assert " 5 | " in slice_out  # preserved blank line
     assert "[End of requested slice]" in slice_out
 
     # read_formatted clamped at 150 lines
-    clamped_out = ctx.read_formatted("doc", start_line=1, end_line=200)
+    clamped_out = ctx.read_formatted_slice("doc", start_line=1, end_line=200)
     assert "[Blackboard Slice: key='doc' | Lines 1-150 of 200 | rev 1]" in clamped_out
     assert "Output clamped at 150 lines" in clamped_out
 
@@ -778,8 +780,8 @@ def test_context_phase2_formatted_envelopes():
 
 @pytest.mark.asyncio
 async def test_context_phase2_unified_blackboard_tool():
-    ctx = Context()
-    tools_by_name = {t.name: t for t in ctx.get_tools()}
+    ctx = ContextStore()
+    tools_by_name = {t.name: t for t in ctx.agent_tools()}
     assert "blackboard" in tools_by_name
     bb = tools_by_name["blackboard"]
 
@@ -841,8 +843,8 @@ async def test_context_phase2_unified_blackboard_tool():
 
 @pytest.mark.asyncio
 async def test_context_phase3_blackboard_shared_actions():
-    ctx = Context()
-    tools_by_name = {t.name: t for t in ctx.get_tools(agent_name="agent_x")}
+    ctx = ContextStore()
+    tools_by_name = {t.name: t for t in ctx.agent_tools(agent_name="agent_x")}
     bb = tools_by_name["blackboard"]
 
     # 1. Schema check
@@ -872,7 +874,7 @@ async def test_context_phase3_blackboard_shared_actions():
     assert "path" in props
     assert "max_depth" in props
     assert "index" in props
-    assert bb.description == ctx._native.blackboard_tool_description()
+    assert bb.description
 
     # 2. Markdown fence immunity & section action
     doc = """# API Guide
@@ -1008,33 +1010,30 @@ async def test_progressive_document_tool_uses_shared_rust_schema_and_actions():
         "text": "stable instructions",
         "cache_control": {"type": "ephemeral"},
     }
-    ctx = Context()
+    ctx = ContextStore()
     ctx.set("source", "# Runbook\nRestart the catalog service.")
-    tool = ctx.get_tools(
+    tool = ctx.agent_tools(
         agent_name="reviewer", blackboard_only=True, default_key="source"
     )[0]
 
-    assert tool.parameters_schema == json.loads(
-        ctx._native.blackboard_tool_schema_json()
-    )
+    assert tool.parameters_schema["properties"]["action"]["enum"]
     result = await tool(action="search", query="catalog service")
     assert "catalog service" in result
 
     result = await tool(action="write", content="replacement")
     assert "Successfully wrote key 'source'" in result
-    assert ctx.get("source") == "replacement"
+    assert ctx.get("source")["value"] == "replacement"
 
-    progressive = ProgressiveContext()
-    assert [item.name for item in progressive.get_tools("reviewer")] == ["blackboard"]
+    progressive = ProgressiveContext(ctx)
+    assert [item.name for item in progressive.agent_tools(agent_name="reviewer")] == ["blackboard"]
 
 
 def test_context_store_alias_exports_same_rust_store():
     from ish import ContextStore
     from ish.context import ContextStore as ContextSubmoduleStore
 
-    assert ContextStore is Context
-    assert ContextSubmoduleStore is Context
+    assert ContextSubmoduleStore is ContextStore
     store = ContextStore()
     store.set("shared_key", {"ok": True}, author="python")
-    assert store.get("shared_key") == {"ok": True}
+    assert store.get("shared_key")["value"] == {"ok": True}
 

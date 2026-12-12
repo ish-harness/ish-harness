@@ -1,5 +1,9 @@
 use serde_json::Value;
 
+/// The SSE and JSON body formatters live in `ish-data-plane` so the `ish-server` control plane
+/// shares them without depending on ish-core.
+pub use ish_data_plane::http_wire::{format_json_response_body, format_sse_frame};
+
 /// Build the canonical JSON response for the shared Agent HTTP adapter.
 /// Host SDKs only apply the resulting status and bytes to their native server.
 pub fn response_plan(outcome: &str, args: &Value) -> Result<Value, String> {
@@ -39,6 +43,16 @@ pub fn response_plan(outcome: &str, args: &Value) -> Result<Value, String> {
         "lookup_error" => (404, serde_json::json!({"error":error()})),
         "not_configured" => (501, serde_json::json!({"error":error()})),
         "server_error" | "resume_error" => (500, serde_json::json!({"error":error()})),
+        // A failure of the host itself (an exception in its handler or I/O). The body is fixed:
+        // no host exception text reaches the client.
+        "internal_error" => (500, serde_json::json!({"error":"internal server error"})),
+        // The request was cancelled before it completed.
+        "cancelled" => (503, serde_json::json!({"error":"Request cancelled"})),
+        // The per-request handler deadline (`handler_timeout_ms`) expired.
+        "handler_timeout" => (
+            504,
+            serde_json::json!({"error":"Request handler timed out"}),
+        ),
         _ => return Err(format!("Unknown HTTP response outcome '{outcome}'")),
     };
     let reason_phrase = match status {
@@ -51,6 +65,8 @@ pub fn response_plan(outcome: &str, args: &Value) -> Result<Value, String> {
         413 => "Payload Too Large",
         500 => "Internal Server Error",
         501 => "Not Implemented",
+        503 => "Service Unavailable",
+        504 => "Gateway Timeout",
         _ => "Error",
     };
     let body = format_json_response_body(&data)?;
@@ -131,9 +147,11 @@ pub fn response_plan_for_status(status: i64, data: &Value) -> Result<Value, Stri
 /// Native HTTP runtimes remain responsible for protocol framing such as
 /// Content-Length or chunked transfer encoding.
 pub fn stream_plan(format: &str) -> Result<Value, String> {
-    let content_type = match format {
-        "sse" => "text/event-stream",
-        "ndjson" => "application/x-ndjson",
+    // An SSE body has no length and no chunked framing: it ends when the connection closes, so
+    // the head says so. NDJSON is chunked and the connection stays open.
+    let (content_type, connection) = match format {
+        "sse" => ("text/event-stream", "close"),
+        "ndjson" => ("application/x-ndjson", "keep-alive"),
         _ => return Err(format!("Unsupported stream format '{format}'")),
     };
     Ok(serde_json::json!({
@@ -141,7 +159,7 @@ pub fn stream_plan(format: &str) -> Result<Value, String> {
         "reason_phrase": "OK",
         "content_type": content_type,
         "cache_control": "no-cache",
-        "connection": "keep-alive"
+        "connection": connection
     }))
 }
 
@@ -159,6 +177,10 @@ pub fn format_stream_record(
                 Ok(format_sse_comment(comment))
             }
             Some(_) => Err("SSE keepalive comment cannot include an event type".into()),
+            None if event_source == Some("stream_event") => {
+                let (name, payload) = stream_event_sse(data)?;
+                format_sse_frame(event_type.or(Some(name.as_str())), &payload)
+            }
             None => {
                 let inferred_type = match event_source {
                     Some("agent") => data.get("event_type").and_then(Value::as_str),
@@ -199,31 +221,32 @@ pub fn format_stream_record(
     }
 }
 
-/// Encode one JSON payload as a Server-Sent Events record.
-pub fn format_sse_frame(event_type: Option<&str>, data: &Value) -> Result<String, String> {
-    if let Some(event_type) = event_type {
-        if event_type.is_empty()
-            || event_type
-                .chars()
-                .any(|character| matches!(character, '\r' | '\n' | '\0'))
-        {
-            return Err(
-                "SSE event type must be non-empty and contain no line breaks or NUL".into(),
-            );
+/// The SSE shape of an agent `StreamEvent` (the 0.1.2 `StreamEvent.to_sse`): the event name is
+/// its `event_type` and the data is `{"event", "data"}` plus each of `event_id`, `trace_id`,
+/// `session_id`, `sequence` and `tool_call_id` that is set.
+pub fn stream_event_sse(event: &Value) -> Result<(String, Value), String> {
+    let event_type = event
+        .get("event_type")
+        .and_then(Value::as_str)
+        .ok_or("A stream event requires a string event_type")?;
+    let mut payload = serde_json::Map::new();
+    payload.insert("event".into(), Value::String(event_type.to_owned()));
+    payload.insert(
+        "data".into(),
+        event.get("data").cloned().unwrap_or(Value::Null),
+    );
+    for field in [
+        "event_id",
+        "trace_id",
+        "session_id",
+        "sequence",
+        "tool_call_id",
+    ] {
+        if let Some(value) = event.get(field).filter(|value| !value.is_null()) {
+            payload.insert(field.into(), value.clone());
         }
     }
-    let serialized = serde_json::to_string(data)
-        .map_err(|error| format!("Could not serialize SSE data: {error}"))?;
-    let mut frame = String::new();
-    if let Some(event_type) = event_type {
-        frame.push_str("event: ");
-        frame.push_str(event_type);
-        frame.push('\n');
-    }
-    frame.push_str("data: ");
-    frame.push_str(&serialized);
-    frame.push_str("\n\n");
-    Ok(frame)
+    Ok((event_type.to_owned(), Value::Object(payload)))
 }
 
 /// Encode an SSE comment record, used as a connection keepalive.
@@ -241,10 +264,40 @@ pub fn format_sse_comment(comment: &str) -> String {
     frame
 }
 
-/// Serialize a JSON HTTP response body using the shared Rust JSON encoder.
-pub fn format_json_response_body(data: &Value) -> Result<String, String> {
-    serde_json::to_string(data)
-        .map_err(|error| format!("Could not serialize HTTP response: {error}"))
+/// The full HTTP/1.1 response text of a response plan (status line, headers, JSON body).
+pub fn response_text(plan: &Value) -> String {
+    let body = plan["body"].as_str().unwrap_or("");
+    format!(
+        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: {}\r\n\r\n{body}",
+        plan["status"],
+        plan["reason_phrase"].as_str().unwrap_or(""),
+        plan["content_type"].as_str().unwrap_or(""),
+        body.len(),
+        plan["connection"].as_str().unwrap_or(""),
+    )
+}
+
+/// The response head of a stream (`stream_plan`), with chunked transfer coding for NDJSON.
+pub(crate) fn stream_head(ndjson: bool) -> Result<String, String> {
+    let plan = stream_plan(if ndjson { "ndjson" } else { "sse" })?;
+    Ok(format!(
+        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nCache-Control: {}\r\nConnection: {}\r\n{}\r\n",
+        plan["status"],
+        plan["reason_phrase"].as_str().unwrap_or(""),
+        plan["content_type"].as_str().unwrap_or(""),
+        plan["cache_control"].as_str().unwrap_or(""),
+        plan["connection"].as_str().unwrap_or(""),
+        if ndjson {
+            "Transfer-Encoding: chunked\r\n"
+        } else {
+            ""
+        },
+    ))
+}
+
+/// One HTTP/1.1 chunk of transfer-coded data.
+pub fn http_chunk(data: &str) -> String {
+    format!("{:x}\r\n{data}\r\n", data.len())
 }
 
 pub(crate) fn webhook_approval_base(args: &Value) -> String {
@@ -333,11 +386,19 @@ mod tests {
             ("not_configured", 501),
             ("server_error", 500),
             ("resume_error", 500),
+            ("internal_error", 500),
+            ("cancelled", 503),
+            ("handler_timeout", 504),
         ] {
             assert_eq!(
                 response_plan(outcome, &json!({"error":"no", "path":"/x"})).unwrap()["status"],
                 status
             );
+        }
+        // The host-failure outcomes never echo caller-supplied error text.
+        for outcome in ["internal_error", "cancelled", "handler_timeout"] {
+            let plan = response_plan(outcome, &json!({"error":"secret stack trace"})).unwrap();
+            assert!(!plan["body"].as_str().unwrap().contains("secret"), "{plan}");
         }
         assert!(response_plan("unknown", &json!({})).is_err());
         assert_eq!(
@@ -386,6 +447,18 @@ mod tests {
             ),
             "http://[::1]:4312"
         );
+    }
+
+    #[test]
+    fn stream_record_frames_a_stream_event_in_its_sse_shape() {
+        let event = json!({"event_type": "tool_call", "data": {"name": "x"}, "event_id": null,
+            "trace_id": "t", "session_id": "s", "sequence": 0, "tool_call_id": "c", "extra": 1});
+        assert_eq!(
+            format_stream_record("sse", None, Some("stream_event"), &event, None).unwrap(),
+            "event: tool_call\ndata: {\"data\":{\"name\":\"x\"},\"event\":\"tool_call\",\"sequence\":0,\"session_id\":\"s\",\"tool_call_id\":\"c\",\"trace_id\":\"t\"}\n\n"
+        );
+        assert!(format_stream_record("sse", None, Some("stream_event"), &json!({}), None).is_err());
+        assert!(format_stream_record("ndjson", None, Some("stream_event"), &event, None).is_err());
     }
 
     #[test]

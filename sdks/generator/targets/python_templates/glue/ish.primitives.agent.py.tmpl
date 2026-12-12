@@ -1,0 +1,150 @@
+#@ _accepts_host_context
+def _accepts_host_context(callback: Any) -> bool:
+    """Whether a host callback accepts the optional context DTO field."""
+    try:
+        parameters = inspect.signature(callback).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return any(p.name == "context" or p.kind is inspect.Parameter.VAR_KEYWORD for p in parameters)
+
+#@ _agent_model
+def _agent_model(model):
+    """An Agent model: a name, a configuration mapping (agent.run `model`) or None is the Rust configuration; a
+    ModelCascade or host model provider as given."""
+    if not isinstance(model, (str, dict, type(None))):
+        return model
+    return {} if model is None else {"model": model} if isinstance(model, str) else dict(model)
+
+#@ _draft_model
+def _draft_model(model):
+    return {"model": model} if isinstance(model, str) else model
+
+#@ _workflow
+def _workflow(item):
+    """An agent workflow (agent.run `workflows`): a Workflow or other host primitive as given, a callable as Workflow(fn)."""
+    return item if isinstance(item, BasePrimitive) else Workflow(item)
+
+#@ Agent._register_tools
+def _register_tools(self, tools, subagents):
+    for item in tools:
+        self._wrap_tool(item)
+    for item in subagents:
+        self._wrap_subagent(item)
+    if self._subagent_map:
+        self._register_subagent_task_tool()
+
+#@ Agent._register_skills
+def _register_skills(self, skills):
+    self.skill_registry = skills if isinstance(skills, SkillCatalog) else None
+    self._skill_handle = None
+    if self.skill_registry is not None:
+        # Skill descriptors and activation policy come from the shared Rust catalog.
+        for skill_tool in self.skill_registry.agent_tools(max_active=self.max_active_skills):
+            self._wrap_tool(skill_tool)
+        self._skill_handle = self.skill_registry.handle
+
+#@ Agent._wrap_tool
+def _wrap_tool(self, t: Any) -> Optional[BasePrimitive]:
+    w = t if isinstance(t, BasePrimitive) else Tool(t) if callable(t) else None
+    if w is not None:
+        _ish_core.validate_tool_names_py(json.dumps([*sorted(self._user_tool_names), w.name]))
+        self.primitives[w.name] = w
+        self._user_tool_names.add(w.name)
+    return w
+
+#@ Agent._wrap_subagent
+def _wrap_subagent(self, s: Any) -> Optional[BasePrimitive]:
+    if isinstance(s, BasePrimitive):  # a SubagentDefinition (portable) or a host primitive
+        w = s
+    elif isinstance(s, Agent):
+        w = Subagent(agent_instance=s)
+    elif callable(s):
+        w = Subagent(s)
+    else:
+        return None
+    w._parent_agent = self
+    self.primitives[w.name] = w
+    self._subagent_map[w.name], self._subagent_serves[w.name] = w, _subagent_forms(self, w)
+    return w
+
+#@ Agent._build_subagent_prompt_for_context
+def _build_subagent_prompt_for_context(self, prompt: str, sub_agent: Optional[Any]) -> str:
+    prepared = self._prepare_subagent_task(prompt, getattr(sub_agent, "instructions", None))
+    if hasattr(sub_agent, "runner"):  # the child runner resolves references from the projection Rust selected
+        sub_agent.runner.inherited_source_data = prepared["source_data"]
+    return prepared["prompt"]
+
+#@ Agent._register_subagent_task_tool
+def _register_subagent_task_tool(self) -> None:
+    """Portable subagents run in Rust (`subagents`); the others are `host_subagents`: Rust builds the `task` tool and
+    calls `_serve_subagent` for the one the model picks."""
+    for name, item in self._subagent_map.items():
+        if isinstance(item, SubagentDefinition):
+            self._native_subagents.append(item.to_dict())
+        else:
+            self._host_subagents.append({"name": name, "description": getattr(item, "description", None) or "",
+                                         "return_direct": getattr(item, "return_direct", False),
+                                         "requires_approval": getattr(item, "requires_approval", False)})
+
+#@ _subagent_forms
+def _subagent_forms(parent: Any, sub: Any) -> tuple:
+    """How one host subagent answers, indexed by whether the call is blocking: (asynchronous, blocking). An agent
+    answers with its run's content (run_async or run, inheriting the source data Rust passes); a callable or primitive
+    with its own answer, receiving the invocation's context when it accepts one."""
+    nested, func = getattr(sub, "agent_instance", None), getattr(sub, "func", sub)
+    if nested is not None:
+        return (lambda inv: parent._delegated(_nested_run(nested, inv, nested.run_async), inv, True),
+                lambda inv: _nested_run(nested, inv, nested.run).content)
+    accepts = _accepts_host_context(func)
+    return (lambda inv: parent._delegated(sub(inv["prepared_prompt"], **_subagent_context(inv, accepts)), inv, False),
+            lambda inv: func(inv["prepared_prompt"], **_subagent_context(inv, accepts)))
+
+#@ _nested_run
+def _nested_run(nested: Any, invocation: dict[str, Any], call: Any) -> Any:
+    """A nested agent's run (`call`, run or run_async) of the prepared prompt, inheriting the source data Rust passes."""
+    nested.runner.inherited_source_data = invocation["source_data"]
+    return call(invocation["prepared_prompt"])
+
+#@ _subagent_context
+def _subagent_context(invocation: dict[str, Any], accepts: bool) -> dict[str, Any]:
+    """The keyword arguments of a host subagent call: the invocation's context, when the callable accepts one."""
+    return {"context": invocation["context"]} if accepts and invocation.get("context") else {}
+
+#@ Agent._serve_subagent
+def _serve_subagent(self, invocation_json: str) -> Any:
+    """`__ish_host_subagent`: Rust picked the host subagent, prepared its prompt and passes the delegation state; a
+    nested agent run started here forwards that state, and Rust enforces the depth and cycle rules on it. In a blocking
+    call the subagent answers in its blocking form (an agent's run); otherwise this returns a coroutine."""
+    invocation = json.loads(invocation_json)
+    token = current_delegation.set(invocation["delegation"])
+    try:
+        return self._subagent_serves[invocation["subagent_name"]][_ish_core._blocking_call.get()](invocation)
+    finally:
+        current_delegation.reset(token)
+
+#@ Agent._delegated
+async def _delegated(self, answer: Any, invocation: dict[str, Any], content: bool) -> Any:
+    """An asynchronous host subagent's answer (an agent run's content), awaited under the delegation state Rust passed."""
+    token = current_delegation.set(invocation["delegation"])
+    try:
+        result = await answer
+        return result.content if content else result
+    finally:
+        current_delegation.reset(token)
+
+#@ Agent.add_subagent
+def add_subagent(self, subagent: Any) -> 'Agent':
+    """Registers one subagent, as one item of the `subagents` list; returns this agent."""
+    self._wrap_subagent(subagent)
+    self._native_subagents.clear()
+    self._host_subagents.clear()
+    self._register_subagent_task_tool()
+    self.runner.primitives, self.runner.native_subagents, self.runner.host_subagents = self.primitives, self._native_subagents, self._host_subagents
+    return self
+
+#@ Agent._bind_persistence_loop
+def _bind_persistence_loop(self) -> None:
+    bind_loop = getattr(self.persistence, "_bind_asyncio_loop", None)
+    if callable(bind_loop):
+        bind_loop(asyncio.get_running_loop())
+

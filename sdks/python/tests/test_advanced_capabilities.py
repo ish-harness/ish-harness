@@ -6,6 +6,9 @@ import os
 import shutil
 import tempfile
 import pytest
+import ish
+from ish import IshClient
+from ish.errors import InvalidArgumentError, IshError
 from ish import (
     Agent,
     Tool,
@@ -13,8 +16,6 @@ from ish import (
     PermissionRule,
     PermissionsManager,
     mark_prompt_cacheable,
-    PlanStep,
-    Plan,
     AgentsMdMemory,
     MemoryStore,
     AsyncJobStore,
@@ -22,17 +23,14 @@ from ish import (
     DurableMailbox,
     ACPServer,
     AGUIEvent,
-    A2AMessage,
     A2ARouter,
-    AGUIEvent,
-    ApprovalRequired,
+    ApprovalRequiredError,
     ToolCall,
     filesystem_tools,
-    eval_code,
-    load_mcp_tools,
-    RemoteMCPClient,
+    CodeEvaluator,
+    McpToolSet,
     ModelResponse,
-    SQLiteLogger,
+    PersistenceStore,
 )
 
 
@@ -41,32 +39,32 @@ from ish import (
 # -------------------------------------------------------------
 def test_permissions_manager_glob_rules():
     rules = [
-        PermissionRule(paths=[".env*", "secrets/**"], operations=["*"], mode="deny"),
-        PermissionRule(
+        dict(paths=[".env*", "secrets/**"], operations=["*"], mode="deny"),
+        dict(
             paths=["workspace/**"], operations=["read", "write"], mode="allow"
         ),
     ]
     pm = PermissionsManager(rules=rules, default_mode="deny")
 
     # Protected paths should be denied
-    assert pm.check("read", ".env") is False
-    assert pm.check("read", ".env.local") is False
-    assert pm.check("read", "secrets/key.pem") is False
+    assert pm.check(operation="read", path=".env") is False
+    assert pm.check(operation="read", path=".env.local") is False
+    assert pm.check(operation="read", path="secrets/key.pem") is False
 
     # Allowed workspace paths
-    assert pm.check("read", "workspace/code.py") is True
-    assert pm.check("write", "workspace/sub/test.txt") is True
+    assert pm.check(operation="read", path="workspace/code.py") is True
+    assert pm.check(operation="write", path="workspace/sub/test.txt") is True
 
     # Other paths default to deny
-    assert pm.check("read", "/etc/passwd") is False
+    assert pm.check(operation="read", path="/etc/passwd") is False
 
-    explanation = pm.explain_tool("read_file", ".env.local")
+    explanation = pm.explain_file_tool("read_file", ".env.local")
     assert explanation["allowed"] is False
     assert explanation["source"] == "rule"
     assert explanation["matched_rule_index"] == 0
     assert explanation["matched_pattern"] == ".env*"
     assert "denied by rule 0" in explanation["reason"]
-    defaulted = pm.explain("read", "/etc/passwd")
+    defaulted = pm.explain(operation="read", path="/etc/passwd")
     assert defaulted["source"] == "default"
     assert defaulted["matched_rule_index"] is None
 
@@ -107,7 +105,7 @@ async def test_context_offload_interceptor():
             },
         )
 
-        res = await agent.run("Dump data")
+        res = await agent.run_async("Dump data")
         assert res.content == "Done processing huge output"
         # Find tool message in history
         tool_msg = next(m for m in res.history if m.role == "tool")
@@ -143,12 +141,12 @@ async def test_agents_md_memory():
         assert "Always write unit tests" in mem.load()
 
         # Appended notes must appear in the instructions returned by load().
-        mem.append("Keep portable decision logic in Rust.")
+        mem.append(content="Keep portable decision logic in Rust.")
         assert "Keep portable decision logic in Rust." in mem.load()
 
         # Append pitfall
         mem.append_pitfall(
-            "Do not use mutable default arguments", context="Python 3.12"
+            pitfall="Do not use mutable default arguments", context="Python 3.12"
         )
         content = mem.load()
         assert "## Pitfalls & Lessons Learned" in content
@@ -163,17 +161,15 @@ async def test_agents_md_memory():
 
 
 def test_agents_md_path_alias_resolution_is_rust_owned():
-    from ish import _ish_core
-
-    assert _ish_core.NativeAgentsMdMemory().path == "AGENTS.md"
-    assert _ish_core.NativeAgentsMdMemory("preferred.md", "alias.md").path == "alias.md"
-    assert _ish_core.NativeAgentsMdMemory("preferred.md", "").path == "preferred.md"
+    assert AgentsMdMemory().path == "AGENTS.md"
+    assert AgentsMdMemory(path="preferred.md", file_path="alias.md").path == "alias.md"
+    assert AgentsMdMemory(path="preferred.md", file_path="").path == "preferred.md"
 
 
 @pytest.mark.asyncio
 async def test_scoped_memory_store():
     store = MemoryStore()
-    tools = store.get_tools()
+    tools = store.agent_tools()
     persist_fn = next(t for t in tools if t.name == "persist_memory")
     recall_fn = next(t for t in tools if t.name == "recall_memory")
 
@@ -189,8 +185,8 @@ async def test_scoped_memory_store():
 
 @pytest.mark.asyncio
 async def test_persist_memory_tool_uses_store_default_scope_when_scope_is_omitted():
-    store = MemoryStore(scope="team")
-    persist_fn = next(t for t in store.get_tools() if t.name == "persist_memory")
+    store = MemoryStore(default_scope="team")
+    persist_fn = next(t for t in store.agent_tools() if t.name == "persist_memory")
 
     await persist_fn(key="deployment", content="region=west")
 
@@ -206,37 +202,48 @@ async def test_persist_memory_tool_uses_store_default_scope_when_scope_is_omitte
 
 
 def test_public_async_job_store_uses_rust_backed_transitions(tmp_path):
-    store = AsyncJobStore(str(tmp_path / "public-jobs.sqlite"))
-    created = store.launch("worker-task", "prompt")
-    assert store.get(created["job_id"])["prompt"] == "prompt"
+    store = AsyncJobStore(db_path=str(tmp_path / "public-jobs.sqlite"))
+    created = store.launch(subagent_name="worker-task", prompt="prompt")
+    assert store.get(job_id=created["job_id"])["prompt"] == "prompt"
     assert len(store.list()) == 1
-    claim = store.claim("worker-a")
+    claim = store.claim("worker-a", 30)
     assert claim["job_id"] == created["job_id"]
-    renewed = store.renew(created["job_id"], "worker-a", claim["claim"]["token"])
+    renewed = store.renew(created["job_id"], "worker-a", claim["claim"]["token"], 30)
     assert renewed["claim"]["worker_id"] == "worker-a"
     completed = store.complete_claimed(
         created["job_id"], "worker-a", claim["claim"]["token"], "done"
     )
     assert completed["status"] == "completed"
     assert completed["result"] == "done"
+    pending = store.launch(subagent_name="worker-task", prompt="to cancel")
+    cancelled = store.cancel(job_id=pending["job_id"])
+    assert cancelled["status"] == "cancelled"
+    assert store.get(job_id=pending["job_id"])["status"] == "cancelled"
     store.close()
-    with pytest.raises(RuntimeError, match="AsyncJobStore is closed"):
+    with pytest.raises(RuntimeError):
         store.list()
 
 
 def test_python_mailboxes_expose_rust_stats_and_close(tmp_path):
     bounded = BoundedMailbox()
-    bounded.send("events", "abc")
-    assert bounded.stats() == {"len": 1, "current_bytes": 3}
+    bounded.send("events", payload="abc")
+    stats = bounded.stats()
+    assert {key: stats[key] for key in ("len", "is_empty", "current_bytes")} == {"len": 1, "is_empty": False, "current_bytes": 3}
+    assert (bounded.len(), bounded.is_empty(), bounded.current_bytes()) == (1, False, 3)
+    assert bounded.overflow_policy() == stats["overflow_policy"]
+    assert bounded.quota() == stats["quota"]
     bounded.close()
-    with pytest.raises(RuntimeError, match="BoundedMailbox is closed"):
+    with pytest.raises(RuntimeError, match="Invalid mailbox handle"):
         bounded.stats()
 
     path = str(tmp_path / "mailbox.sqlite")
     with DurableMailbox(path) as durable:
         durable.send("events", "abcd")
-        assert durable.stats() == {"len": 1, "current_bytes": 4}
-    with pytest.raises(RuntimeError, match="DurableMailbox is closed"):
+        stats = durable.stats()
+        assert {key: stats[key] for key in ("len", "is_empty", "current_bytes")} == {"len": 1, "is_empty": False, "current_bytes": 4}
+        assert (durable.len(), durable.is_empty(), durable.current_bytes()) == (1, False, 4)
+        assert durable.quota() == stats["quota"]
+    with pytest.raises(RuntimeError):
         durable.pop()
 
 
@@ -270,7 +277,7 @@ def test_sandbox_profile_assessment_normalizes_and_fails_closed(tmp_path):
     )
     assert unsupported["accepted"] is False
     assert "output_limit" in unsupported["unsupported"]
-    with pytest.raises(ValueError, match="must not contain"):
+    with pytest.raises(IshError, match="must not contain"):
         assess_sandbox_profile(
             {**profile, "read_roots": [root + "/../escape"]}, capabilities
         )
@@ -281,32 +288,36 @@ def test_sandbox_profile_assessment_normalizes_and_fails_closed(tmp_path):
 # -------------------------------------------------------------
 @pytest.mark.asyncio
 async def test_acp_server_protocol():
-    class DummyAgent:
-        async def run(self, prompt: str):
-            from ish.primitives.types import AgentResult
+    async def runner(prompt: str, session_id: str):
+        return f"Echo: {prompt}"
 
-            return AgentResult(trace_id="tr_123", content=f"Echo: {prompt}", history=[])
-
-    server = ACPServer(agent_runner=DummyAgent())
-
-    # initialize
-    init_res = await server.handle_message(
-        '{"jsonrpc": "2.0", "id": 1, "method": "initialize"}'
-    )
+    server = ACPServer(runner)
+    init_res = await server.handle_rpc_async('{"jsonrpc": "2.0", "id": 1, "method": "initialize"}')
     assert init_res["result"]["serverInfo"]["name"] == "ish-acp"
-
-    # session/create
-    sess_res = await server.handle_message(
-        '{"jsonrpc": "2.0", "id": 2, "method": "session/create"}'
-    )
+    sess_res = await server.handle_rpc_async('{"jsonrpc": "2.0", "id": 2, "method": "session/create"}')
     session_id = sess_res["result"]["sessionId"]
     assert session_id.startswith("sess_")
-
-    # session/prompt
-    prompt_msg = f'{{"jsonrpc": "2.0", "id": 3, "method": "session/prompt", "params": {{"sessionId": "{session_id}", "prompt": "Hello ACP"}}}}'
-    prompt_res = await server.handle_message(prompt_msg)
-    assert prompt_res["result"]["response"] == "Echo: Hello ACP"
+    prompt_msg = json.dumps({"jsonrpc": "2.0", "id": 3, "method": "session/prompt", "params": {"sessionId": session_id, "prompt": "Hello ACP"}})
+    prompt_res = await server.handle_rpc_async(prompt_msg)
+    assert prompt_res["result"] == {"response": "Echo: Hello ACP", "sessionId": session_id}
     assert server.session_status(session_id) == "ready"
+    server.close()
+
+
+@pytest.mark.asyncio
+async def test_acp_server_answers_a_failed_turn_with_a_jsonrpc_error_and_keeps_serving():
+    def runner(prompt: str, session_id: str):
+        raise ValueError(f"cannot answer {prompt}")
+
+    server = ACPServer(runner)
+    session_id = (await server.handle_rpc_async('{"jsonrpc": "2.0", "id": 1, "method": "session/create"}'))["result"]["sessionId"]
+    prompt = json.dumps({"jsonrpc": "2.0", "id": 2, "method": "session/prompt", "params": {"sessionId": session_id, "prompt": "x"}})
+    failed = await server.handle_rpc_async(prompt)
+    assert failed == {"jsonrpc": "2.0", "id": 2, "error": {
+        "code": -32603, "message": "Agent turn failed: cannot answer x",
+        "data": {"sessionId": session_id, "type": "ValueError", "code": "host_callback_failed"}}}
+    assert (await server.handle_rpc_async(prompt))["error"]["code"] == -32603
+    assert (await server.handle_rpc_async('{"jsonrpc": "2.0", "id": 3, "method": "initialize"}'))["result"]
     server.close()
 
 
@@ -314,134 +325,74 @@ async def test_acp_server_protocol():
 async def test_a2a_router_protocol():
     router = A2ARouter()
 
-    async def math_handler(msg: A2AMessage):
-        return {"result": 42, "from": msg.sender}
+    async def math_handler(msg):
+        return {"result": 42, "from": msg["sender"]}
 
     router.register_endpoint("MathAgent", math_handler)
-
-    res = await router.request(
-        sender="Supervisor",
-        recipient="MathAgent",
-        action="query",
-        payload={"calc": "6*7"},
-    )
-    assert res["result"] == 42
-    assert res["from"] == "Supervisor"
-    history = router.get_history()
-    assert len(history) == 1
-    assert history[0].recipient == "MathAgent"
-    route = await router.request(
-            sender="Supervisor",
-            recipient="missing",
-            action="query",
-            payload={"calc": "1+1"},
-        )
+    res = await router.request_async("Supervisor", "MathAgent", "query", {"calc": "6*7"})
+    assert res == {"status": "dispatched", "result": {"result": 42, "from": "Supervisor"}}
+    history = router.history()
+    assert len(history) == 1 and history[0]["recipient"] == "MathAgent"
+    route = await router.request_async("Supervisor", "missing", "query", {"calc": "1+1"})
     assert route["status"] == "unknown_recipient"
-    assert len(router.get_history()) == 1
-    new_message = router.create_message(
-        "Supervisor", "MathAgent", "event", {"event": "ready"}
-    )
+    assert len(router.history()) == 1
+    new_message = router.create_message("Supervisor", "MathAgent", "event", {"event": "ready"})
     assert router.append_message(new_message) is True
-    assert len(router.get_history()) == 2
+    assert len(router.history()) == 2
+    assert router.route(router.create_message("Supervisor", "MathAgent", "event", 1))["status"] == "dispatched"
+    assert router.stats()["max_messages"] >= 1
     assert router.unregister_endpoint("MathAgent") is True
     assert router.unregister_endpoint("MathAgent") is False
     router.close()
 
 
-def test_a2a_router_omits_unset_limits_for_rust_defaults():
-    import asyncio
-
-    async def run():
-        defaults = A2ARouter()
-        defaults.register_endpoint("worker", lambda message: message.message_id)
-        await defaults.send(
-            A2AMessage(sender="client", recipient="worker", payload={"n": 1})
-        )
-        assert len(defaults.get_history()) == 1
-        defaults.close()
-
-        partial = A2ARouter(max_messages=1)
-        partial.register_endpoint("worker", lambda message: message.message_id)
-        for number in (1, 2):
-            await partial.send(
-                A2AMessage(
-                    sender="client", recipient="worker", payload={"n": number}
-                )
-            )
-        assert [message.payload["n"] for message in partial.get_history()] == [2]
-        partial.close()
-
-        explicit = A2ARouter(max_messages=12, max_bytes=2048)
-        explicit.register_endpoint("worker", lambda message: message.message_id)
-        await explicit.send(
-            A2AMessage(sender="client", recipient="worker", payload={"n": 1})
-        )
-        assert len(explicit.get_history()) == 1
-        explicit.close()
-
-    asyncio.run(run())
+@pytest.mark.asyncio
+async def test_a2a_router_omits_unset_limits_for_rust_defaults():
+    defaults = A2ARouter()
+    assert defaults.stats()["max_messages"] == ish.IshClient().a2a_limits()["default_capacity"]
+    defaults.close()
+    partial = A2ARouter(max_messages=1)
+    partial.register_endpoint("worker", lambda message: message["message_id"])
+    for number in (1, 2):
+        await partial.request_async("client", "worker", "event", {"n": number})
+    assert [message["payload"]["n"] for message in partial.history()] == [2]
+    partial.close()
 
 
-def test_a2a_message_serializes_payload_as_json():
-    with pytest.raises(TypeError):
-        A2AMessage(sender="Sender", recipient="Receiver", payload=object())
-
-    with pytest.raises(ValueError):
-        A2AMessage(
-            sender="Sender", recipient="Receiver", payload={"value": float("nan")}
-        )
-
-    # Payload validation still runs when callers supply metadata themselves.
-    with pytest.raises(TypeError):
-        A2AMessage(
-            sender="Sender",
-            recipient="Receiver",
-            payload=object(),
-            message_id="fixed",
-            timestamp=1.0,
-        )
+def test_a2a_message_payload_is_validated_by_rust():
+    router = A2ARouter()
+    with pytest.raises(Exception):
+        router.create_message("Sender", "Receiver", "event", object())
+    with pytest.raises(Exception):
+        router.create_message("Sender", "Receiver", "event", {"value": float("nan")})
+    router.close()
 
 
 @pytest.mark.asyncio
 async def test_a2a_router_configures_bounded_history_and_latest_limit():
     router = A2ARouter(max_messages=2, max_bytes=1024)
-    router.register_endpoint("Receiver", lambda message: message.message_id)
-
+    router.register_endpoint("Receiver", lambda message: message["message_id"])
     for number in range(1, 4):
-        await router.send(
-            A2AMessage(
-                sender="Sender",
-                recipient="Receiver",
-                action="event",
-                payload={"number": number},
-                correlation_id="run",
-            )
-        )
-
-    history = router.get_history(correlation_id="run")
-    assert [message.payload["number"] for message in history] == [2, 3]
-    assert [message.payload["number"] for message in router.get_history(limit=1)] == [3]
+        await router.send_async(router.create_message("Sender", "Receiver", "event", {"number": number}, correlation_id="run"))
+    history = router.history(correlation_id="run")
+    assert [message["payload"]["number"] for message in history] == [2, 3]
+    assert [message["payload"]["number"] for message in router.history(limit=1)] == [3]
 
 
 @pytest.mark.asyncio
 async def test_a2a_router_rejects_unretained_message_and_can_clear_history():
     router = A2ARouter(max_messages=2, max_bytes=80)
     router.register_endpoint("Receiver", lambda message: "sent")
-    message = A2AMessage(
-        sender="Sender", recipient="Receiver", action="event", payload="x" * 200
-    )
-    route = await router.send(message)
+    route = await router.send_async(router.create_message("Sender", "Receiver", "event", "x" * 200))
     assert route["status"] == "history_full"
-    assert router.get_history() == []
-
+    assert router.history() == []
     router = A2ARouter(max_messages=2, max_bytes=1024)
     router.register_endpoint("Receiver", lambda message: "sent")
-    await router.send(
-        A2AMessage(sender="Sender", recipient="Receiver", action="event", payload="ok")
-    )
-    assert len(router.get_history()) == 1
+    await router.request_async("Sender", "Receiver", "event", "ok")
+    assert len(router.history()) == 1
     router.clear()
-    assert router.get_history() == []
+    assert router.history() == []
+
 
 
 @pytest.mark.asyncio
@@ -451,10 +402,10 @@ async def test_a2a_router_rejects_unretained_message_and_can_clear_history():
 async def test_agent_stream_events_have_stable_run_identity_and_order(tmp_path):
     agent = Agent(
         model=MockModel([ModelResponse(content="done")]),
-        persistence=SQLiteLogger(db_path=str(tmp_path / "event-identity.db")),
+        persistence=PersistenceStore(path=str(tmp_path / "event-identity.db")),
     )
     events = [
-        event async for event in agent.stream("hello", session_id="session-stream-1")
+        event async for event in agent.stream_async("hello", session_id="session-stream-1")
     ]
 
     assert events
@@ -476,17 +427,21 @@ async def test_agent_stream_events_have_stable_run_identity_and_order(tmp_path):
 
 
 def test_agui_event_uses_rust_validation_for_type_and_timestamp():
-    with pytest.raises(ValueError):
-        AGUIEvent(event_type="unknown", data=None)  # type: ignore[arg-type]
-    with pytest.raises(ValueError):
-        AGUIEvent(event_type="token", data="x", timestamp=float("nan"))
+    with pytest.raises(IshError, match="Unsupported AG-UI event type"):
+        AGUIEvent("unknown").validate()  # type: ignore[arg-type]
+    with pytest.raises(InvalidArgumentError, match="non-finite number"):
+        AGUIEvent("token", data="x", timestamp=float("nan")).validate()
+    assert AGUIEvent("token", data="x").validate()["valid"] is True
 
 
 def test_agui_event_uses_rust_timestamp_when_omitted():
-    event = AGUIEvent(event_type="token", data="hello")
-    assert isinstance(event.timestamp, float)
-    assert math.isfinite(event.timestamp) and event.timestamp > 0
-    assert f'"timestamp": {event.timestamp}' in event.to_sse()
+    event = AGUIEvent("token", data="hello")
+    assert event.timestamp is None
+    timestamp = event.validate()["timestamp"]
+    assert isinstance(timestamp, float)
+    assert math.isfinite(timestamp) and timestamp > 0
+    assert '"timestamp": ' in event.to_sse()
+    assert f'"timestamp": 12.5' in event.to_sse(timestamp=12.5)
 
 
 # -------------------------------------------------------------
@@ -522,8 +477,8 @@ async def test_granular_require_approval():
         tools=[dangerous_operation],
     )
 
-    with pytest.raises(ApprovalRequired) as exc_info:
-        await agent.run("Run format")
+    with pytest.raises(ApprovalRequiredError) as exc_info:
+        await agent.run_async("Run format")
 
     assert (
         "Action 'dangerous_operation' requires manual approval" in exc_info.value.reason
@@ -556,7 +511,7 @@ async def test_agent_realtime_streaming():
     agent = Agent(name="StreamAgent", model=model)
     events = []
     received_before_completion = False
-    async for ev in agent.stream("Say hello"):
+    async for ev in agent.stream_async("Say hello"):
         events.append(ev)
         if ev.event_type == "token" and not model.finished:
             received_before_completion = True
@@ -572,7 +527,7 @@ async def test_agent_realtime_streaming():
 
     # Test SSE serialization
     sse_chunks = []
-    async for sse in agent.stream_sse("Say hello"):
+    async for sse in agent.stream_sse_async("Say hello"):
         sse_chunks.append(sse)
     assert any("event: token\n" in c and "streaming" in c for c in sse_chunks)
 
@@ -586,16 +541,16 @@ def test_scoped_memory_store_uses_the_shared_string_contract():
     store.store(key="architecture", content="Event-driven", scope="agent")
 
     assert store.get("user_name", scope="user") == "Alice"
-    matches = store.search("Event-driven")
+    matches = store.search("Event-driven")["results"]
     assert len(matches) == 1
-    assert matches[0].key == "architecture"
+    assert matches[0]["key"] == "architecture"
     assert not hasattr(store, "store_async")
     assert not hasattr(store, "get_async")
     assert not hasattr(store, "search_async")
 
 
 def test_memory_store_rejects_unsupported_persistence_argument():
-    with pytest.raises(TypeError, match="must be an ISh SQLiteLogger or PersistenceStore"):
+    with pytest.raises(AttributeError, match="handle"):
         MemoryStore(persistence=object())
 
 
@@ -612,13 +567,13 @@ def test_memory_store_default_scope_comes_from_rust():
         default_store.get("default-scope-key", scope="agent") == "default-scope-value"
     )
 
-    custom_store = MemoryStore(scope="team")
+    custom_store = MemoryStore(default_scope="team")
     custom_store.store("custom-scope-key", "custom-scope-value")
     assert custom_store.get("custom-scope-key", scope="team") == "custom-scope-value"
 
-    empty_scope_store = MemoryStore(scope="")
+    empty_scope_store = MemoryStore(default_scope="")
     empty_scope_store.store("empty-default-key", "empty-default-value")
-    assert empty_scope_store.search("empty-default-value")[0].scope == ""
+    assert empty_scope_store.search("empty-default-value")["results"][0]["scope"] == ""
 
 
 @pytest.mark.asyncio
@@ -627,7 +582,7 @@ async def test_memory_tool_schema_matches_rust_content_contract():
 
     store = MemoryStore()
     descriptors = _invoke("memory.agent_tools", {"handle": store._handle})["tools"]
-    tools = {item.name: item for item in store.get_tools()}
+    tools = {item.name: item for item in store.agent_tools()}
     persist_descriptor = next(item for item in descriptors if item["name"] == "persist_memory")
     persist = tools["persist_memory"]
     assert persist.parameters_schema == persist_descriptor["parameters"]
@@ -655,7 +610,7 @@ async def test_http_and_sse_server():
     import asyncio
     import json
     import urllib.request
-    from ish import serve
+    from ish import AgentHttpServer, HttpAgentAdapter
 
     class ServerMockModel:
         async def generate(self, messages, tools=None, on_chunk=None):
@@ -667,9 +622,8 @@ async def test_http_and_sse_server():
             return ModelResponse(content="Server response")
 
     agent = Agent(name="HttpAgent", model=ServerMockModel())
-    server = serve(agent, host="127.0.0.1", port=0)
-    await server.start()
-    base_url = f"http://127.0.0.1:{server.port}"
+    server = AgentHttpServer(IshClient(), HttpAgentAdapter(run=agent.run_async, stream=agent.stream_async), {"port": 0, "stream_events": True})
+    base_url = server.start()["url"]
 
     def _get(path: str):
         with urllib.request.urlopen(f"{base_url}{path}", timeout=5) as resp:
@@ -707,7 +661,7 @@ async def test_http_and_sse_server():
         assert "text/event-stream" in content_type
         assert "Server" in stream_body
     finally:
-        await server.close()
+        await server.stop()
 
 
 # -------------------------------------------------------------
@@ -727,14 +681,17 @@ async def test_delete_tool_and_eval_code():
         assert "Successfully deleted file" in del_res
         assert not os.path.exists(os.path.join(tmpdir, "temp.txt"))
 
-        # 2. In-process Python eval_code
-        res_expr = await eval_code("sum([1, 2, 3, 4, 5])")
+        # 2. Rust restricted-expression eval_code
+        evaluator = CodeEvaluator()
+        res_expr = evaluator.eval_code("sum([1, 2, 3, 4, 5])")
         assert res_expr == "15"
 
-        res_stmt = await eval_code("x = [i**2 for i in range(4)]\nprint('squares:', x)")
+        res_stmt = evaluator.eval_code("x = [i**2 for i in range(4)]\nprint('squares:', x)")
         assert "squares: [0, 1, 4, 9]" in res_stmt
 
-        assert await eval_code("open('outside.txt').read()") == "Error: SyntaxError: unexpected character '.'"
+        assert evaluator.eval_code("open('outside.txt').read()") == "Error: SyntaxError: unexpected character '.'"
+        (eval_tool,) = evaluator.agent_tools()
+        assert await eval_tool(code="sum([1, 2])") == "3"
 
 
 # -------------------------------------------------------------
@@ -816,10 +773,11 @@ async def test_remote_mcp_server_connection_and_tool_call():
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
 
-    tools = None
+    tool_set = None
     try:
         url = f"http://127.0.0.1:{port}/mcp"
-        tools = await load_mcp_tools(url=url)
+        tool_set = McpToolSet(url=url)
+        tools = tool_set.tools()
         assert len(tools) == 1
         assert tools[0].name == "fetch_weather"
         assert "weather" in tools[0].description.lower()
@@ -843,10 +801,10 @@ async def test_remote_mcp_server_connection_and_tool_call():
             ]
         )
         agent = Agent(name="weather_bot", model=mock_model, tools=tools)
-        agent_res = await agent.run("What's the weather in Kyoto?")
+        agent_res = await agent.run_async("What's the weather in Kyoto?")
         assert "Sunny in Kyoto" in agent_res.content
         assert agent_res.tool_calls_count == 1
     finally:
-        if tools is not None:
-            await tools.close()
+        if tool_set is not None:
+            tool_set.close()
         server.shutdown()

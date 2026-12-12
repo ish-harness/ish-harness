@@ -8,8 +8,12 @@ use futures::{stream, StreamExt};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Number, Value};
 use std::collections::{BTreeMap, BTreeSet};
+use tokio_util::sync::CancellationToken;
 
 pub const DEFAULT_GRAPH_MAX_STEPS: usize = 50;
+
+/// The error of a graph run whose cancellation token was cancelled before its next step.
+pub const GRAPH_CANCELLED_ERROR: &str = "workflow graph cancelled";
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct WorkflowGraph {
@@ -350,6 +354,22 @@ impl WorkflowGraph {
         initial_state: Value,
         handlers: &dyn GraphStepHandler,
     ) -> Result<GraphRunOutcome, String> {
+        self.run_cancelable(logger, workflow_id, initial_state, handlers, None)
+            .await
+    }
+
+    /// Cancellation-aware form of [`WorkflowGraph::run`]. A cancelled token stops the run before
+    /// its next step (node) with [`GRAPH_CANCELLED_ERROR`]; a step already running finishes (or
+    /// fails) first. A cancelled run is not compensated: compensation calls the host handlers the
+    /// caller has just cancelled.
+    pub async fn run_cancelable(
+        &self,
+        logger: &SqliteWalLogger,
+        workflow_id: &str,
+        initial_state: Value,
+        handlers: &dyn GraphStepHandler,
+        cancellation: Option<CancellationToken>,
+    ) -> Result<GraphRunOutcome, String> {
         self.validate()?;
         let node_map: BTreeMap<&str, &GraphNode> = self
             .nodes
@@ -365,6 +385,12 @@ impl WorkflowGraph {
         let mut executed = 0usize;
         let mut completed: Vec<(Option<String>, Value)> = Vec::new();
         while current != "END" {
+            if cancellation
+                .as_ref()
+                .is_some_and(CancellationToken::is_cancelled)
+            {
+                return Err(GRAPH_CANCELLED_ERROR.into());
+            }
             if executed >= self.max_steps {
                 let error = format!("workflow graph max_steps exceeded ({})", self.max_steps);
                 let error = self
@@ -430,8 +456,10 @@ impl WorkflowGraph {
             .await
             {
                 Ok(outcome) if outcome.status == "pending_approval" => {
+                    let snapshot_id = outcome.snapshot_id.unwrap_or_default();
                     return Ok(GraphRunOutcome::PendingApproval {
-                        snapshot_id: outcome.snapshot_id.unwrap_or_default(),
+                        approval: crate::sequence::sequence_step_approval(&node.id, &snapshot_id),
+                        snapshot_id,
                         node_id: node.id.clone(),
                         state,
                         executed_steps: executed,
@@ -656,6 +684,7 @@ impl WorkflowGraph {
                 }
                 if let Some((node_id, snapshot_id)) = branch_approval {
                     return Ok(GraphRunOutcome::PendingApproval {
+                        approval: crate::sequence::sequence_step_approval(&node_id, &snapshot_id),
                         snapshot_id,
                         node_id,
                         state,
@@ -801,6 +830,11 @@ pub enum GraphRunOutcome {
         node_id: String,
         state: Value,
         executed_steps: usize,
+        /// The approval request every SDK can raise as-is: `{"reason", "snapshot_id", "action":
+        /// {"name", "arguments"}}` with the node id as the step name (see
+        /// [`crate::sequence::sequence_step_approval`]).
+        #[serde(default)]
+        approval: Value,
     },
 }
 
@@ -1710,6 +1744,7 @@ mod tests {
         let GraphRunOutcome::PendingApproval {
             snapshot_id,
             node_id,
+            approval,
             ..
         } = pending
         else {
@@ -1717,6 +1752,14 @@ mod tests {
         };
         assert_eq!(node_id, "deploy");
         assert_eq!(handlers.0.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            approval,
+            json!({
+                "reason": "Workflow step 'deploy' requires manual approval.",
+                "snapshot_id": snapshot_id,
+                "action": {"name": "deploy", "arguments": {}},
+            })
+        );
         crate::approve_durable_step(&logger, &snapshot_id).unwrap();
         let resumed = graph
             .run(&logger, "approved-graph", json!({}), &handlers)
@@ -1747,5 +1790,67 @@ mod tests {
             .unwrap_err();
         assert_eq!(error, "workflow graph max_steps exceeded (2)");
         assert_eq!(handlers.0.load(Ordering::SeqCst), 2);
+    }
+
+    /// Cancels its token when the named handler runs, so the run must stop before the next node.
+    struct CancelAfter {
+        calls: AtomicUsize,
+        token: CancellationToken,
+    }
+
+    #[async_trait]
+    impl GraphStepHandler for CancelAfter {
+        async fn execute(&self, handler: &str, input: Value) -> Result<Value, String> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            if handler == "first" {
+                self.token.cancel();
+            }
+            Ok(input)
+        }
+    }
+
+    #[tokio::test]
+    async fn cancelled_token_stops_the_graph_before_the_next_step() {
+        let logger = SqliteWalLogger::in_memory().unwrap();
+        let token = CancellationToken::new();
+        let handlers = CancelAfter {
+            calls: AtomicUsize::new(0),
+            token: token.clone(),
+        };
+        let graph: WorkflowGraph = serde_json::from_value(json!({
+            "entry":"first",
+            "nodes":[{"id":"first","handler":"first"},{"id":"second","handler":"second"}],
+            "edges":{"first":["second"],"second":["END"]}
+        }))
+        .unwrap();
+        let error = graph
+            .run_cancelable(&logger, "cancel-graph", json!({}), &handlers, Some(token))
+            .await
+            .unwrap_err();
+        assert_eq!(error, GRAPH_CANCELLED_ERROR);
+        assert_eq!(
+            handlers.calls.load(Ordering::SeqCst),
+            1,
+            "second never runs"
+        );
+
+        let cancelled = CancellationToken::new();
+        cancelled.cancel();
+        let error = graph
+            .run_cancelable(
+                &logger,
+                "cancel-first",
+                json!({}),
+                &handlers,
+                Some(cancelled),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(error, GRAPH_CANCELLED_ERROR);
+        assert_eq!(
+            handlers.calls.load(Ordering::SeqCst),
+            1,
+            "a cancelled run starts no step"
+        );
     }
 }

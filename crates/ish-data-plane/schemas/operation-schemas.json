@@ -177,147 +177,40 @@
         "title": "ISH agent.run request payload",
         "type": "object",
         "properties": {
+          "circuit_breaker_threshold": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "Identical consecutive tool calls that trip the circuit breaker; omitted/null keeps the Rust default (3)."
+          },
+          "lifecycle_observers": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/$defs/LifecycleObserver"
+            }
+          },
           "model": {
-            "type": "object",
-            "properties": {
-              "provider": {
-                "type": "string",
-                "enum": [
-                  "openai_chat",
-                  "openai_responses",
-                  "anthropic",
-                  "gemini"
-                ],
-                "default": "openai_chat"
-              },
-              "name": {
-                "type": "string",
-                "default": "gpt-4o-mini"
-              },
-              "base_url": {
-                "type": "string",
-                "default": "https://api.openai.com/v1"
-              },
-              "api_key": {
-                "type": "string"
-              },
-              "temperature": {
-                "type": "number",
-                "default": 0.7
-              },
-              "retry_attempts": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 10,
-                "default": 3
-              },
-              "prompt_cost_per_million_tokens": {
-                "type": [
-                  "number",
-                  "null"
-                ],
-                "minimum": 0
-              },
-              "completion_cost_per_million_tokens": {
-                "type": [
-                  "number",
-                  "null"
-                ],
-                "minimum": 0
-              },
-              "cost_rate_provenance": {
-                "type": [
-                  "object",
-                  "null"
-                ],
-                "required": [
-                  "source",
-                  "revision",
-                  "expires_at_unix"
-                ],
-                "properties": {
-                  "source": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "revision": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "expires_at_unix": {
-                    "type": "number"
-                  }
-                }
-              },
-              "providers": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "required": [
-                    "provider",
-                    "model"
-                  ],
-                  "properties": {
-                    "provider": {
-                      "type": "string",
-                      "enum": [
-                        "openai_chat",
-                        "openai_responses",
-                        "anthropic",
-                        "gemini"
-                      ]
-                    },
-                    "model": {
-                      "type": "string",
-                      "minLength": 1
-                    },
-                    "base_url": {
-                      "type": "string"
-                    },
-                    "api_key": {
-                      "type": "string"
-                    },
-                    "temperature": {
-                      "type": "number"
-                    },
-                    "timeout": {
-                      "type": "number",
-                      "minimum": 0
-                    },
-                    "retry_attempts": {
-                      "type": "integer",
-                      "minimum": 0,
-                      "maximum": 10,
-                      "default": 3
-                    },
-                    "prompt_cost_per_million_tokens": {
-                      "type": [
-                        "number",
-                        "null"
-                      ],
-                      "minimum": 0
-                    },
-                    "completion_cost_per_million_tokens": {
-                      "type": [
-                        "number",
-                        "null"
-                      ],
-                      "minimum": 0
-                    }
-                  },
-                  "additionalProperties": true
-                }
-              }
-            },
-            "additionalProperties": true
+            "$ref": "#/$defs/ModelConfig"
+          },
+          "reasoning_effort": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "description": "Agent-level reasoning effort: replaces the model configuration's reasoning_effort for this run (on every member of a `providers` cascade). Omitted/null keeps the model configuration's own value."
           },
           "tools": {
             "type": "array",
             "items": {
               "type": "object",
               "required": [
-                "name",
-                "operation"
+                "name"
               ],
               "properties": {
                 "name": {
@@ -326,7 +219,8 @@
                 },
                 "operation": {
                   "type": "string",
-                  "minLength": 1
+                  "minLength": 1,
+                  "description": "Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload and result_text_field."
                 },
                 "description": {
                   "type": "string"
@@ -335,6 +229,106 @@
                   "type": "object"
                 },
                 "base_payload": {
+                  "type": "object"
+                },
+                "arguments_field": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "For an `operation` tool: a dotted path (for example `params.arguments`) at which the model's arguments are placed, as one object, inside a copy of base_payload instead of being merged with it (mcp.transport.agent_tools descriptors use it)."
+                },
+                "requires_approval": {
+                  "type": "boolean"
+                },
+                "secret_inputs": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "raw_handles": {
+                  "type": "boolean"
+                },
+                "exposed_to_model": {
+                  "type": "boolean",
+                  "default": true
+                },
+                "read_only": {
+                  "type": "boolean"
+                },
+                "return_direct": {
+                  "type": "boolean"
+                },
+                "parallel_safe": {
+                  "type": "boolean"
+                },
+                "mutates": {
+                  "type": "boolean"
+                },
+                "staged": {
+                  "type": "boolean",
+                  "default": false,
+                  "description": "Host callback tool whose invocation Rust drives in stages (prepare, normalize, before, invoke, after, discard, finish), each requested through completion-mode notify as the reserved name `__ish_tool_stage`. Requires bit 8 of the `handlers` mask of ish_ffi_agent_*_completion_v2."
+                },
+                "unfoldable": {
+                  "type": "boolean",
+                  "description": "Allow the Rust runner to fan array-valued arguments into multiple tool calls."
+                },
+                "unfold_strategy": {
+                  "type": "string",
+                  "enum": [
+                    "zip",
+                    "cartesian_product"
+                  ],
+                  "description": "Array combination strategy when multiple argument fields are arrays."
+                },
+                "requires_skill": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "skill_catalog_handle": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "result_text_field": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "For an `operation` tool: the field of the operation result returned to the model as text; the whole result is serialised when omitted."
+                },
+                "entity_type": {
+                  "type": "string",
+                  "description": "The host primitive this entry stands for. An entry of type `subagent` is not a model tool (the `task` tool fronts it); any other value is ignored. Workflows go in `workflows`, not here."
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "workflows": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object",
+              "required": [
+                "name"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": {
+                  "type": "string"
+                },
+                "parameters": {
                   "type": "object"
                 },
                 "requires_approval": {
@@ -349,22 +343,55 @@
                 "raw_handles": {
                   "type": "boolean"
                 },
+                "exposed_to_model": {
+                  "type": "boolean",
+                  "default": true
+                },
                 "read_only": {
                   "type": "boolean"
                 },
-                "mutates": {
+                "return_direct": {
                   "type": "boolean"
                 },
                 "parallel_safe": {
                   "type": "boolean"
                 },
-                "exposed_to_model": {
+                "mutates": {
+                  "type": "boolean"
+                },
+                "staged": {
                   "type": "boolean",
-                  "default": true
+                  "default": false,
+                  "description": "Host callback tool whose invocation Rust drives in stages (prepare, normalize, before, invoke, after, discard, finish), each requested through completion-mode notify as the reserved name `__ish_tool_stage`. Requires bit 8 of the `handlers` mask of ish_ffi_agent_*_completion_v2."
+                },
+                "unfoldable": {
+                  "type": "boolean",
+                  "description": "Allow the Rust runner to fan array-valued arguments into multiple tool calls."
+                },
+                "unfold_strategy": {
+                  "type": "string",
+                  "enum": [
+                    "zip",
+                    "cartesian_product"
+                  ],
+                  "description": "Array combination strategy when multiple argument fields are arrays."
+                },
+                "requires_skill": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "skill_catalog_handle": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               },
               "additionalProperties": true
-            }
+            },
+            "description": "Agent-callable workflows: host tool descriptors (the shape of a `tools` entry without a Rust `operation`) served by the host tool callback like tools. Rust appends them to the model's tools after `tools` (a name may not repeat a tool's) and reports each call's lifecycle events with entity_type `workflow` instead of `tool`. Omitted/null: none."
           },
           "max_turns": {
             "type": "integer",
@@ -376,6 +403,87 @@
             "type": "string",
             "default": "agent"
           },
+          "preset": {
+            "type": "string",
+            "description": "Shared agent configuration preset. Currently supported preset: nano."
+          },
+          "sovereign": {
+            "type": "boolean",
+            "default": false,
+            "description": "Use local in-memory persistence and default secret masking when explicit handles are not supplied."
+          },
+          "speculative_draft_model": {
+            "type": "object",
+            "description": "Optional provider-backed model configuration for one speculative read-only tool prefetch. `{\"host\": true}` serves the draft model through the completion-mode host handler `__ish_draft_model` (bit 16 of the `handlers` mask of ish_ffi_agent_*_completion_v2)."
+          },
+          "speculative_gate": {
+            "type": "string",
+            "default": "read_only",
+            "description": "Speculative tool execution gate. Only read_only tools without approval requirements are eligible."
+          },
+          "subagents": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": {
+                  "type": "string"
+                },
+                "instructions": {
+                  "type": "string"
+                },
+                "model": {
+                  "type": "object",
+                  "description": "Optional child provider/model configuration; omitted children inherit the parent model."
+                },
+                "tools": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "max_turns": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 256
+                },
+                "max_depth": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "pass_by_reference": {
+                  "type": "boolean"
+                },
+                "return_direct": {
+                  "type": "boolean",
+                  "description": "Return this child result directly when it is the only configured child."
+                },
+                "subagents": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "max_depth": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 3
+          },
+          "pass_by_reference": {
+            "type": "boolean",
+            "default": false
+          },
           "trace_id": {
             "type": "string"
           },
@@ -383,7 +491,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "default": "You are a helpful AI assistant."
           },
           "user_prompt": {
             "type": "string",
@@ -510,6 +619,20 @@
             "minimum": 0,
             "default": 15
           },
+          "cached_prompt_cost_per_million_tokens": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "cache_write_cost_per_million_tokens": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          },
           "max_total_tokens": {
             "type": [
               "integer",
@@ -533,7 +656,20 @@
           },
           "on_budget_exceeded": {
             "type": "string",
+            "enum": [
+              "raise",
+              "summarize_and_exit"
+            ],
             "default": "summarize_and_exit"
+          },
+          "tool_errors": {
+            "type": "string",
+            "enum": [
+              "report",
+              "raise"
+            ],
+            "default": "report",
+            "description": "What a failed host tool callback does. \"report\" (the default): the model sees \"Error executing tool '<name>': <message>\" (an unfolded child counts as a failed call) and the run continues; Rust still ends the run for a fatal failure (a reported code approval_required, data_plane_policy_violation, host_handle_access_denied, security_policy_violation, guardrail_violation, subagent_cycle, subagent_depth_exceeded, missing_handle, source_register_*, ambiguity, budget_exceeded or stream_cancelled). \"raise\": every host tool failure ends the run with code host_callback_failed (a fatal code is kept); the error names the failed callback (details.callback_id), so the SDK attaches the host's error as the cause."
           },
           "auto_virtualize": {
             "type": "boolean",
@@ -543,6 +679,31 @@
             "type": "integer",
             "minimum": 0,
             "default": 600
+          },
+          "context_offload": {
+            "type": [
+              "boolean",
+              "object",
+              "null"
+            ],
+            "description": "Rust-owned automatic artifact offloading for oversized tool observations. true uses the shared defaults.",
+            "properties": {
+              "max_bytes": {
+                "type": "integer",
+                "minimum": 0,
+                "default": 10240
+              },
+              "offload_dir": {
+                "type": "string",
+                "default": ".offload"
+              },
+              "preview_chars": {
+                "type": "integer",
+                "minimum": 0,
+                "default": 500
+              }
+            },
+            "additionalProperties": false
           },
           "tombstone_observations": {
             "type": "boolean",
@@ -560,7 +721,7 @@
           "compaction_turn_threshold": {
             "type": "integer",
             "minimum": 0,
-            "default": 15
+            "default": 20
           },
           "enable_circuit_breaker": {
             "type": "boolean",
@@ -724,7 +885,34 @@
           "session_id": {
             "type": "string",
             "minLength": 1,
-            "description": "Optional durable conversation history key. Session load and append are handled by the Rust core when persistence_handle is supplied."
+            "description": "Optional durable conversation history key. Session load and append are handled by the Rust core when persistence_handle is supplied, or through the host's hooks when host_persistence is."
+          },
+          "host_persistence": {
+            "type": [
+              "boolean",
+              "object",
+              "null"
+            ],
+            "properties": {
+              "hooks": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "start_trace",
+                    "get_session_history",
+                    "log_span",
+                    "end_trace",
+                    "save_session_message"
+                  ]
+                }
+              }
+            },
+            "additionalProperties": false,
+            "description": "A persistence object implemented by the host (the 0.1.2 Python duck-typed store): true for all five hooks, or {\"hooks\": [...]} for those the host implements (at least one: an empty list is refused with invalid_argument). Rust calls them through the tool callback as `__ish_host_persistence` (host-callbacks.json callbacks.host_persistence) and owns the session: session_id is not handed to a Rust store. Not with persistence_handle."
           },
           "data_policy_handle": {
             "type": "string"
@@ -773,9 +961,513 @@
               }
             },
             "additionalProperties": false
+          },
+          "context_window_tokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "skill_catalog_handle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional handle to an active SkillCatalog for skill-gated tools."
+          },
+          "instructions": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Alias of system_prompt used when system_prompt is absent."
+          },
+          "host_subagents": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object",
+              "required": [
+                "name"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": {
+                  "type": "string"
+                },
+                "return_direct": {
+                  "type": "boolean",
+                  "description": "Return the child's result as the final answer. Applies when exactly one host subagent is declared."
+                },
+                "requires_approval": {
+                  "type": "boolean",
+                  "description": "Any child that requires approval makes the whole `task` tool require approval."
+                }
+              }
+            },
+            "description": "Child agents executed by the host. When present, Rust exposes one model-facing `task` tool, normalises its arguments (including the legacy aliases), answers unknown names itself with \"Error: Unknown subagent '<name>'. Available: <names>\", refuses circular delegation, and calls the host tool callback under the reserved name `__ish_host_subagent` with the invocation object published as `callbacks.host_subagent` in host-callbacks.json. A tool named `task` cannot be declared alongside (\"Host subagents reserve the model-facing tool name 'task'\"), and combining host subagents with `subagents` fails the run. Hosts forward the descriptors exactly as the caller gave them: Rust treats a missing, null or blank description as 'Subagent <name>' in the prompt and a missing return_direct or requires_approval as false."
+          },
+          "registered_tools": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Tool names the host tool callback can service. When present, Rust fails with \"no callback registered for tool '<name>'\" before the first model call if a planned tool without an `operation` is not listed (the host subagent `task` tool is exempt), and a tool callback that returns a nonzero status with an empty result reports the same text. Omit it when the host answers every name. A tool whose name is listed here is served by the host even when its descriptor carries an `operation`. Tool names must be unique (error 'Duplicate tool name: <name>')."
+          },
+          "delegation": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "depth",
+              "chain"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "depth": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "max_depth": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "chain": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Opaque value from a host subagent invocation; pass it unchanged to a nested run. Rust refuses the nested run before its first model call when `agent_name` is already in `chain` (error code `subagent_cycle`) or `depth` has reached the limit (`subagent_depth_exceeded`); the envelope carries `details` {depth, max_depth, chain}. The nested run's own `max_depth` is the limit when present, otherwise the forwarded `max_depth`."
+          },
+          "context_handle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ContextStore handle. Rust adds the shared context tools and the context prompt block, and uses the storage directory the handle was created with; hosts send only the handle."
+          },
+          "context_keys": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Context keys projected into the system prompt instead of the full context block."
+          },
+          "context_storage_dir": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional override. Omit it: Rust resolves the directory from context_handle."
+          },
+          "context_default_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "max_active_skills": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "max_skill_prompt_items": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "catalog_format": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "stream_handle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An agent stream handle (agent.stream.open): the run delivers its stream events into that stream, starts at the first agent.stream.next, blocks while the stream is full and marks it done when it ends; agent.stream.close cancels it. Works with every agent run entry point."
+          },
+          "context_tools": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "context_host_entries": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "context_projections": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "key",
+                "value"
+              ],
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "context_prompt": {
+            "type": "string"
+          },
+          "skill_prompt": {
+            "type": "string"
           }
         },
-        "additionalProperties": true
+        "additionalProperties": true,
+        "$defs": {
+          "LifecycleObserver": {
+            "type": "object",
+            "description": "A Rust-owned lifecycle observer (a metrics or OpenTelemetry exporter handle) that agent.run feeds lifecycle events; metrics.observer and otel.exporter.observer return it.",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "metrics",
+                  "otel_exporter"
+                ]
+              },
+              "handle": {
+                "type": "string"
+              },
+              "events": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "before_model",
+                    "after_model",
+                    "model_error",
+                    "model_chunk",
+                    "before_tool",
+                    "after_tool",
+                    "tool_error"
+                  ]
+                }
+              },
+              "entity_types": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "agent",
+                    "model",
+                    "tool",
+                    "subagent",
+                    "workflow"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "kind",
+              "handle"
+            ],
+            "additionalProperties": false
+          },
+          "ModelConfig": {
+            "type": "object",
+            "description": "An agent.run model configuration: provider, model name (name), endpoint, key and provider options; members a caller leaves out keep Rust's defaults, applied when the model runs. model.config builds one for a provider.",
+            "properties": {
+              "connect_timeout": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "exclusiveMinimum": 0,
+                "description": "TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (15)."
+              },
+              "retry_backoff_base": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "exclusiveMinimum": 0,
+                "description": "First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null keeps the Rust default (0.5)."
+              },
+              "retry_backoff_max": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "exclusiveMinimum": 0,
+                "description": "Longest delay between request attempts in seconds; omitted/null keeps the Rust default (60)."
+              },
+              "sse_max_line_bytes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1,
+                "description": "Longest server-sent-events line of a streaming response in bytes; omitted/null keeps the Rust default (16 MiB)."
+              },
+              "provider": {
+                "type": "string",
+                "enum": [
+                  "openai_chat",
+                  "openai_responses",
+                  "anthropic",
+                  "gemini"
+                ]
+              },
+              "name": {
+                "type": "string",
+                "default": "gpt-4o-mini"
+              },
+              "base_url": {
+                "type": "string"
+              },
+              "api_key": {
+                "type": "string"
+              },
+              "temperature": {
+                "type": "number",
+                "default": 0.7
+              },
+              "retry_attempts": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10,
+                "default": 3
+              },
+              "prompt_cost_per_million_tokens": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "completion_cost_per_million_tokens": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "cached_prompt_cost_per_million_tokens": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "cache_write_cost_per_million_tokens": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "anthropic_prompt_caching": {
+                "type": "boolean"
+              },
+              "extra_headers": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "extra_body": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "stream_options_include_usage": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "cost_rate_provenance": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "required": [
+                  "source",
+                  "revision",
+                  "expires_at_unix"
+                ],
+                "properties": {
+                  "source": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "revision": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "expires_at_unix": {
+                    "type": "number"
+                  }
+                }
+              },
+              "providers": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "model"
+                  ],
+                  "properties": {
+                    "connect_timeout": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "exclusiveMinimum": 0,
+                      "description": "TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (15)."
+                    },
+                    "retry_backoff_base": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "exclusiveMinimum": 0,
+                      "description": "First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null keeps the Rust default (0.5)."
+                    },
+                    "retry_backoff_max": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "exclusiveMinimum": 0,
+                      "description": "Longest delay between request attempts in seconds; omitted/null keeps the Rust default (60)."
+                    },
+                    "sse_max_line_bytes": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 1,
+                      "description": "Longest server-sent-events line of a streaming response in bytes; omitted/null keeps the Rust default (16 MiB)."
+                    },
+                    "provider": {
+                      "type": "string",
+                      "enum": [
+                        "openai_chat",
+                        "openai_responses",
+                        "anthropic",
+                        "gemini"
+                      ]
+                    },
+                    "model": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "base_url": {
+                      "type": "string"
+                    },
+                    "api_key": {
+                      "type": "string"
+                    },
+                    "temperature": {
+                      "type": "number"
+                    },
+                    "timeout": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "retry_attempts": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 10,
+                      "default": 3
+                    },
+                    "prompt_cost_per_million_tokens": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "minimum": 0
+                    },
+                    "completion_cost_per_million_tokens": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "minimum": 0
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              },
+              "max_output_tokens": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1,
+                "maximum": 4294967295,
+                "description": "Output token limit sent to the provider."
+              },
+              "reasoning_effort": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Provider reasoning effort (for example low, medium, high)."
+              },
+              "timeout": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "description": "Provider request timeout in seconds; the top-level timeout overrides it. Rust default 120."
+              },
+              "store": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "default": false,
+                "description": "Ask the provider to store the response (Responses API)."
+              }
+            },
+            "additionalProperties": true
+          }
+        }
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1052,6 +1744,13 @@
         "type": "object",
         "required": [],
         "properties": {
+          "sqlite_synchronous": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a file-backed store; omitted/null keeps the Rust default."
+          },
           "db_path": {
             "type": "string",
             "description": "File path for durable SQLite state; omitted for in-memory storage."
@@ -1063,7 +1762,22 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ISH async_jobs.create response data",
         "type": "object",
-        "additionalProperties": true
+        "required": [
+          "handle"
+        ],
+        "properties": {
+          "sqlite_synchronous": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "SQLite synchronous setting of the store, read back from SQLite; null for an in-memory store."
+          },
+          "handle": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       }
     },
     "async_jobs.fail_claimed": {
@@ -1148,6 +1862,60 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ISH async_jobs.reconcile response data",
         "type": "object",
+        "properties": {
+          "job": {
+            "type": "object",
+            "properties": {
+              "job_id": {
+                "type": "string"
+              },
+              "subagent_name": {
+                "type": "string"
+              },
+              "prompt": {
+                "type": "string"
+              },
+              "started_at": {
+                "type": "number"
+              },
+              "status": {
+                "type": "string"
+              },
+              "result": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "completed_at": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "job_id",
+              "subagent_name",
+              "prompt",
+              "started_at",
+              "status",
+              "result",
+              "error",
+              "completed_at"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "job"
+        ],
         "additionalProperties": true
       }
     },
@@ -1306,8 +2074,19 @@
           "default_key": {
             "type": "string"
           },
+          "blackboard_only": {
+            "type": "boolean"
+          },
           "storage_dir": {
-            "type": "string"
+            "type": "string",
+            "description": "Defaults to the directory the handle was created with."
+          },
+          "specs_only_with_artifacts": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "When set, only the context tools' own specs (no operation bindings), with the artifact tools when true"
           }
         },
         "additionalProperties": false
@@ -1639,7 +2418,17 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ISH crypto.info request payload",
         "type": "object",
-        "properties": {},
+        "properties": {
+          "payload_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "default": 0,
+            "description": "Echoed in the response"
+          }
+        },
         "additionalProperties": true
       },
       "response_schema": {
@@ -1647,10 +2436,16 @@
         "title": "ISH crypto.info response data",
         "type": "object",
         "required": [
+          "hash_algorithm",
           "backend",
-          "cpu_features"
+          "cpu_features",
+          "payload_bytes"
         ],
         "properties": {
+          "hash_algorithm": {
+            "type": "string",
+            "const": "SHA-256"
+          },
           "backend": {
             "type": "string"
           },
@@ -1659,6 +2454,10 @@
             "items": {
               "type": "string"
             }
+          },
+          "payload_bytes": {
+            "type": "integer",
+            "minimum": 0
           }
         },
         "additionalProperties": false
@@ -1673,6 +2472,20 @@
           "text": {
             "type": "string",
             "default": ""
+          },
+          "data_b64": {
+            "type": "string",
+            "contentEncoding": "base64",
+            "description": "Raw bytes to hash (standard base64). When present, text is ignored and backend details are returned."
+          },
+          "forced_backend": {
+            "type": "string",
+            "enum": [
+              "software-scalar",
+              "aarch64-crypto",
+              "apple-commoncrypto"
+            ],
+            "description": "Force a hashing backend; backend details are returned."
           }
         },
         "additionalProperties": true
@@ -1688,6 +2501,24 @@
           "sha256": {
             "type": "string",
             "pattern": "^[a-f0-9]{64}$"
+          },
+          "backend": {
+            "type": "string"
+          },
+          "cpu_features": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "payload_bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "hash_algorithm": {
+            "type": "string",
+            "const": "SHA-256",
+            "description": "Present with backend details"
           }
         },
         "additionalProperties": false
@@ -1713,15 +2544,6 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ISH eval.aggregate response data",
         "type": "object",
-        "required": [
-          "total",
-          "passed",
-          "failed",
-          "accuracy_pct",
-          "avg_duration_ms",
-          "total_tokens",
-          "total_cost_usd"
-        ],
         "properties": {
           "total": {
             "type": "integer",
@@ -1951,9 +2773,29 @@
         "title": "ISH eval.case request payload",
         "type": "object",
         "properties": {
+          "case": {
+            "type": "object",
+            "description": "Raw evaluation case definition including its ID and expected assertions."
+          },
+          "result": {
+            "type": "object",
+            "description": "Raw AgentResult fields or an execution_error payload."
+          },
           "content": {
             "type": "string",
             "default": ""
+          },
+          "case_id": {
+            "type": "string",
+            "description": "Optional case ID included in execution-failure results."
+          },
+          "execution_error": {
+            "type": "string",
+            "description": "When present, construct a standardized failed result for an agent execution exception."
+          },
+          "cancelled": {
+            "type": "boolean",
+            "description": "When true on the raw agent result, Rust records the canonical evaluation-cancelled failure."
           },
           "history": {
             "type": "array",
@@ -2033,6 +2875,9 @@
           "max_tokens": {
             "type": "integer",
             "minimum": 0
+          },
+          "agent_result": {
+            "type": "object"
           }
         },
         "additionalProperties": true
@@ -2041,16 +2886,7 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ISH eval.case response data",
         "type": "object",
-        "required": [
-          "passed",
-          "turns",
-          "duration_ms",
-          "tokens",
-          "cost_usd",
-          "tools_called",
-          "failure_reasons",
-          "output"
-        ],
+        "required": [],
         "properties": {
           "passed": {
             "type": "boolean"
@@ -2085,6 +2921,25 @@
           },
           "output": {
             "type": "string"
+          },
+          "case_id": {
+            "type": "string"
+          },
+          "execution_error": {
+            "type": "string",
+            "description": "Bounded error message for an execution-failure result."
+          },
+          "result": {
+            "type": "object",
+            "description": "Canonical scored case result for raw AgentResult input."
+          },
+          "observed": {
+            "type": "object",
+            "description": "Canonical observed AgentResult envelope."
+          },
+          "expected": {
+            "type": "object",
+            "description": "Canonical expected assertions derived from the evaluation case."
           }
         },
         "additionalProperties": true
@@ -2099,6 +2954,10 @@
           "input": {
             "type": "string",
             "default": ""
+          },
+          "id": {
+            "type": "string",
+            "description": "An explicit case id; when present and non-empty it is the result, otherwise the id is derived from input."
           }
         },
         "additionalProperties": true
@@ -2123,10 +2982,6 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ISH eval.diff request payload",
         "type": "object",
-        "required": [
-          "before_artifact_json",
-          "after_artifact_json"
-        ],
         "properties": {
           "before_artifact_json": {
             "type": "string",
@@ -2137,6 +2992,18 @@
             "type": "string",
             "minLength": 2,
             "maxLength": 16777216
+          },
+          "before_cases": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "after_cases": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
           }
         },
         "additionalProperties": false
@@ -2617,7 +3484,8 @@
         "type": "object",
         "required": [
           "saved",
-          "run_id"
+          "run_id",
+          "artifact_json"
         ],
         "properties": {
           "saved": {
@@ -2625,6 +3493,11 @@
           },
           "run_id": {
             "type": "string"
+          },
+          "artifact_json": {
+            "type": "string",
+            "minLength": 2,
+            "description": "Canonical artifact JSON text exactly as Rust stored it."
           }
         },
         "additionalProperties": false
@@ -2639,14 +3512,52 @@
           "cases"
         ],
         "properties": {
+          "handle": {
+            "type": "string",
+            "description": "Optional persistence handle; provide together with run_id to store the generated artifact."
+          },
+          "run_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "Optional evaluation run ID; requires handle."
+          },
+          "captures": {
+            "type": "array",
+            "description": "Host-executed case captures. When supplied, Rust restores input-case order and owns suite aggregation and optional artifact finalization.",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "observed"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "observed": {
+                  "type": "object"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "capture_artifact": {
+            "type": "boolean",
+            "default": false
+          },
+          "capture_inputs": {
+            "type": "boolean",
+            "default": true
+          },
           "cases": {
             "type": "array",
             "items": {
               "type": "object",
               "required": [
-                "id",
-                "observed",
-                "expected"
+                "id"
               ],
               "properties": {
                 "id": {
@@ -2683,15 +3594,50 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ISH eval.suite response data",
         "type": "object",
-        "required": [
-          "artifact_version",
-          "input_sha256",
-          "report_sha256",
-          "source_cases",
-          "aggregate",
-          "cases"
-        ],
         "properties": {
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "passed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "failed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "accuracy_pct": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "avg_duration_ms": {
+            "type": "number",
+            "minimum": 0
+          },
+          "total_tokens": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "total_cost_usd": {
+            "type": "number",
+            "minimum": 0
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "artifact": {
+            "type": "object"
+          },
+          "run_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
           "artifact_version": {
             "const": 2
           },
@@ -2732,7 +3678,30 @@
             }
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "required": [
+              "total",
+              "passed",
+              "failed",
+              "accuracy_pct",
+              "avg_duration_ms",
+              "total_tokens",
+              "total_cost_usd",
+              "results"
+            ],
+            "description": "Host-captured form: flat aggregate with ordered results."
+          },
+          {
+            "required": [
+              "artifact_version",
+              "aggregate",
+              "cases"
+            ],
+            "description": "Artifact form returned when Rust runs the suite from cases."
+          }
+        ]
       }
     },
     "eval.validate_cases": {
@@ -2938,6 +3907,13 @@
           "path"
         ],
         "properties": {
+          "sqlite_synchronous": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a file-backed store; omitted/null keeps the Rust default."
+          },
           "path": {
             "type": "string",
             "description": "Filesystem path to the persistent SQLite mailbox."
@@ -2974,11 +3950,48 @@
         "title": "ISH events.durable_mailbox.open response data",
         "type": "object",
         "required": [
-          "handle"
+          "handle",
+          "quota"
         ],
         "properties": {
+          "sqlite_synchronous": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "SQLite synchronous setting of the store, read back from SQLite; null for an in-memory store."
+          },
           "handle": {
             "type": "string"
+          },
+          "quota": {
+            "type": "object",
+            "required": [
+              "max_queue_messages",
+              "max_queue_bytes",
+              "max_message_bytes",
+              "max_tenant_backlog_bytes"
+            ],
+            "properties": {
+              "max_queue_messages": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "max_queue_bytes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "max_message_bytes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "max_tenant_backlog_bytes": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "additionalProperties": false,
+            "description": "The flow-control limits in effect, defaults included."
           }
         },
         "additionalProperties": true
@@ -3078,7 +4091,9 @@
         "type": "object",
         "required": [
           "len",
-          "current_bytes"
+          "is_empty",
+          "current_bytes",
+          "quota"
         ],
         "properties": {
           "len": {
@@ -3088,6 +4103,38 @@
           "current_bytes": {
             "type": "integer",
             "minimum": 0
+          },
+          "is_empty": {
+            "type": "boolean"
+          },
+          "quota": {
+            "type": "object",
+            "required": [
+              "max_queue_messages",
+              "max_queue_bytes",
+              "max_message_bytes",
+              "max_tenant_backlog_bytes"
+            ],
+            "properties": {
+              "max_queue_messages": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "max_queue_bytes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "max_message_bytes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "max_tenant_backlog_bytes": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "additionalProperties": false,
+            "description": "The flow-control limits in effect, defaults included."
           }
         },
         "additionalProperties": true
@@ -3141,11 +4188,41 @@
         "title": "ISH events.mailbox.create response data",
         "type": "object",
         "required": [
-          "handle"
+          "handle",
+          "quota"
         ],
         "properties": {
           "handle": {
             "type": "string"
+          },
+          "quota": {
+            "type": "object",
+            "required": [
+              "max_queue_messages",
+              "max_queue_bytes",
+              "max_message_bytes",
+              "max_tenant_backlog_bytes"
+            ],
+            "properties": {
+              "max_queue_messages": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "max_queue_bytes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "max_message_bytes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "max_tenant_backlog_bytes": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "additionalProperties": false,
+            "description": "The flow-control limits in effect, defaults included."
           }
         },
         "additionalProperties": false
@@ -3226,6 +4303,14 @@
           "pages_returned"
         ],
         "properties": {
+          "max_catalog_pages": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "Most catalog pages to follow; omitted/null keeps the Rust default (64)."
+          },
           "next_cursor": {
             "type": [
               "string",
@@ -3318,17 +4403,17 @@
         ],
         "properties": {
           "id": {},
-          "result": {
-            "type": "object"
-          },
+          "result": {},
           "modern": {
             "type": "boolean"
           },
           "server_name": {
-            "type": "string"
+            "type": "string",
+            "description": "Server name in the initialize result; omitted, null or empty selects 'ish-mcp-server'."
           },
           "server_version": {
-            "type": "string"
+            "type": "string",
+            "description": "Server version in the initialize result; omitted, null or empty selects the ISH core version."
           },
           "cacheable": {
             "type": "boolean",
@@ -3355,6 +4440,61 @@
               "string",
               "null"
             ]
+          },
+          "action": {
+            "type": "object",
+            "required": [
+              "action",
+              "id"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "call_tool",
+                  "read_resource",
+                  "get_prompt",
+                  "complete"
+                ]
+              },
+              "id": {},
+              "name": {
+                "type": "string"
+              },
+              "callback_id": {
+                "type": "string"
+              },
+              "arguments": {
+                "type": "object"
+              },
+              "modern": {
+                "type": "boolean"
+              },
+              "output_schema": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "uri": {
+                "type": "string"
+              },
+              "prompt_description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "additionalProperties": true,
+            "description": "Optional Rust dispatch plan. When present, Rust selects the callback result normalization and response contract."
+          },
+          "callback_error": {
+            "type": "boolean",
+            "default": false
+          },
+          "callback_error_message": {
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -3375,8 +4515,20 @@
           "request"
         ],
         "properties": {
+          "catalog_page_size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "Items per catalog list page; omitted/null keeps the Rust default (100)."
+          },
           "request": {
-            "type": "object"
+            "type": [
+              "object",
+              "string"
+            ],
+            "description": "JSON-RPC request object or raw JSON line; malformed lines receive a Rust-generated -32700 Parse error response."
           },
           "server_name": {
             "type": "string"
@@ -3440,6 +4592,14 @@
           },
           "message": {
             "type": "string"
+          },
+          "failure_kind": {
+            "type": "string",
+            "enum": [
+              "completion",
+              "resource",
+              "prompt"
+            ]
           }
         },
         "additionalProperties": false
@@ -3803,6 +4963,13 @@
               "null"
             ],
             "minimum": 1
+          },
+          "payload_text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The stored payload text verbatim (null when the snapshot is absent)"
           }
         },
         "additionalProperties": false
@@ -3935,17 +5102,17 @@
             "type": "string"
           },
           "payload": {
-            "type": [
-              "object",
-              "array",
-              "string",
-              "number",
-              "boolean",
-              "null"
-            ]
+            "description": "The snapshot: a JSON object or null, stored JSON-encoded. Any other JSON value is refused with invalid_type."
           },
           "updated_at": {
             "type": "number"
+          },
+          "payload_text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Stored verbatim instead of the JSON encoding of payload (non-JSON text and exact formatting survive); mutually exclusive with payload"
           }
         },
         "additionalProperties": false
@@ -4042,6 +5209,13 @@
                 },
                 "duration_ms": {
                   "type": "number"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "completed"
+                  ],
+                  "description": "A logged span is a completed span (the status 0.1.2 reported)"
                 }
               },
               "additionalProperties": false
@@ -4093,6 +5267,13 @@
           "duration_ms": {
             "type": "number",
             "minimum": 0
+          },
+          "output_text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Stored verbatim instead of the JSON encoding of output (non-JSON text and exact formatting survive); mutually exclusive with output"
           }
         },
         "additionalProperties": false
@@ -4121,9 +5302,55 @@
           "base_instructions": {
             "type": "string",
             "default": ""
+          },
+          "subagents": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "description"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            },
+            "default": []
+          },
+          "context_projections": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "key",
+                "value"
+              ],
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            },
+            "default": []
+          },
+          "context_block": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
-        "additionalProperties": true
+        "additionalProperties": false
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -4296,17 +5523,20 @@
         "title": "ISH sandbox.wasm.execute request payload",
         "type": "object",
         "required": [
-          "profile",
           "module_b64"
         ],
         "properties": {
           "profile": {
-            "type": "object"
+            "type": "object",
+            "default": {
+              "required_isolation": "runtime"
+            }
           },
           "module_b64": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 11184812
+            "maxLength": 11184812,
+            "contentEncoding": "base64"
           },
           "args": {
             "type": "array",
@@ -4323,7 +5553,8 @@
           },
           "stdin_b64": {
             "type": "string",
-            "maxLength": 22369624
+            "maxLength": 22369624,
+            "contentEncoding": "base64"
           },
           "fuel_limit": {
             "type": [
@@ -4361,10 +5592,12 @@
             "type": "boolean"
           },
           "stdout_b64": {
-            "type": "string"
+            "type": "string",
+            "contentEncoding": "base64"
           },
           "stderr_b64": {
-            "type": "string"
+            "type": "string",
+            "contentEncoding": "base64"
           }
         },
         "additionalProperties": false
@@ -4383,6 +5616,68 @@
           "has_auth_token": {
             "type": "boolean",
             "default": false
+          },
+          "request_timeout_seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "default": 15,
+            "description": "Optional server request timeout in seconds. Rust defaults to 15 seconds and clamps finite values below 0.1 seconds to 0.1."
+          },
+          "port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 65535,
+            "default": 8000,
+            "description": "Port the host intends to bind (0 asks the OS for a free port)."
+          },
+          "max_body_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "Requested body limit. Omitted or null selects the default; 0 is literal and refuses every non-empty body; negative values are invalid."
+          },
+          "public_base_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Empty string is the same as omitted."
+          },
+          "webhook_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Empty string is the same as omitted."
+          },
+          "webhook_timeout_seconds": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "handler_timeout_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 86400000,
+            "description": "Hard per-request handler timeout in milliseconds; 0 means none. Omitted or null: the default handler deadline (the request timeout) applies instead."
+          },
+          "keepalive_seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "SSE keepalive interval of the events route; null or 0 selects 15."
           }
         },
         "additionalProperties": true
@@ -4392,11 +5687,68 @@
         "title": "ISH server.validate_bind response data",
         "type": "object",
         "required": [
-          "allowed"
+          "allowed",
+          "request_timeout_seconds",
+          "max_body_bytes",
+          "host",
+          "port",
+          "public_base_url",
+          "webhook_url",
+          "handler_timeout_ms",
+          "handler_deadline_ms",
+          "keepalive_seconds"
         ],
         "properties": {
           "allowed": {
             "const": true
+          },
+          "request_timeout_seconds": {
+            "type": "number",
+            "minimum": 0.1,
+            "description": "Canonical timeout in seconds selected by Rust."
+          },
+          "max_body_bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The effective request body limit in bytes (the requested value, or the default)."
+          },
+          "host": {
+            "type": "string",
+            "description": "The address to bind (default 127.0.0.1)."
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 65535,
+            "description": "The port to bind (default 8000)."
+          },
+          "public_base_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Null when absent or empty."
+          },
+          "webhook_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Null when absent or empty."
+          },
+          "handler_timeout_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Resolved hard per-request handler timeout in milliseconds; 0 means none."
+          },
+          "handler_deadline_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The default handler deadline in milliseconds (the request timeout when handler_timeout_ms is omitted, else 0). Rust times it alone (hosts arm no timer): once it passes Rust abandons the run, approval_lookup or approval_resume handler call and answers 500 {\"error\":\"context deadline exceeded\"}, as it answers a handler that fails on its own after it."
+          },
+          "keepalive_seconds": {
+            "type": "number",
+            "description": "The resolved SSE keepalive interval of the events route."
           }
         },
         "additionalProperties": false
@@ -4421,6 +5773,17 @@
           "content_length": {
             "type": "integer",
             "default": 0
+          },
+          "transfer_encoding": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": ""
+          },
+          "has_content_length": {
+            "type": "boolean",
+            "default": false
           },
           "max_body_bytes": {
             "type": "integer",
@@ -4461,6 +5824,10 @@
           "arguments"
         ],
         "properties": {
+          "standalone": {
+            "type": "boolean",
+            "description": "Require the named host tool's task argument and preserve its optional context string."
+          },
           "arguments": {
             "type": "object",
             "additionalProperties": true
@@ -4499,14 +5866,46 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ISH subagent.task.schema request payload",
         "type": "object",
-        "required": [
-          "subagents"
-        ],
         "properties": {
+          "standalone": {
+            "type": "boolean",
+            "description": "Build a named task tool from exactly one host subagent descriptor."
+          },
           "subagents": {
             "type": "object",
             "additionalProperties": {
               "type": "string"
+            }
+          },
+          "include_description": {
+            "type": "boolean"
+          },
+          "unknown_name": {
+            "type": "string"
+          },
+          "host_subagents": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": {
+                  "type": "string"
+                },
+                "return_direct": {
+                  "type": "boolean"
+                },
+                "requires_approval": {
+                  "type": "boolean"
+                }
+              },
+              "additionalProperties": false
             }
           }
         },
@@ -4522,10 +5921,6 @@
         "properties": {
           "parameters": {
             "type": "object",
-            "required": [
-              "subagent_name",
-              "prompt"
-            ],
             "properties": {
               "type": {
                 "type": "string"
@@ -4543,6 +5938,40 @@
                 "type": "boolean"
               }
             }
+          },
+          "description": {
+            "type": "string"
+          },
+          "unknown_message": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "object",
+            "required": [
+              "name",
+              "description",
+              "parameters",
+              "return_direct",
+              "requires_approval"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "parameters": {
+                "type": "object"
+              },
+              "return_direct": {
+                "type": "boolean"
+              },
+              "requires_approval": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
           }
         },
         "additionalProperties": false

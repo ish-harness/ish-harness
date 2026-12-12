@@ -1,0 +1,613 @@
+{
+  "items": [
+    {
+      "class": "McpProtocol",
+      "head": [
+        "",
+        "",
+        "/** Transport-independent MCP JSON-RPC encoding, catalog, and dispatch helpers owned by Rust. */",
+        "export class McpProtocol {"
+      ],
+      "members": [
+        {
+          "text": [
+            "",
+            "  constructor(private readonly client: IshClient) {}"
+          ]
+        },
+        {
+          "lead": [
+            "",
+            "  clientRequest(",
+            "    id: number | string,",
+            "    method: string,",
+            "    params?: JsonObject,",
+            "    options: {",
+            "      protocolVersion?: string;",
+            "      clientName?: string;",
+            "      clientVersion?: string;",
+            "    } = {},",
+            "  ): JsonObject {"
+          ],
+          "indent": 2,
+          "kind": "return",
+          "via": "this.client.invoke",
+          "T": null,
+          "op": "McpClientRequest",
+          "payload": [
+            [
+              "id",
+              "id"
+            ],
+            [
+              "method",
+              "method"
+            ],
+            [
+              "params",
+              "params"
+            ],
+            [
+              "protocol_version",
+              "options.protocolVersion"
+            ],
+            [
+              "client_name",
+              "options.clientName"
+            ],
+            [
+              "client_version",
+              "options.clientVersion"
+            ]
+          ],
+          "ret": "$"
+        },
+        {
+          "lead": [
+            "",
+            "  clientNotification(method: string, params?: JsonObject): JsonObject {"
+          ],
+          "indent": 2,
+          "kind": "return",
+          "via": "this.client.invoke",
+          "T": null,
+          "op": "McpClientNotification",
+          "payload": [
+            [
+              "method",
+              "method"
+            ],
+            [
+              "params",
+              "params"
+            ]
+          ],
+          "ret": "$"
+        },
+        {
+          "lead": [
+            "",
+            "  clientResult(response: JsonValue, expectedId?: JsonValue): JsonObject {"
+          ],
+          "indent": 2,
+          "kind": "return",
+          "via": "this.client.invoke",
+          "T": null,
+          "op": "McpClientResult",
+          "payload": [
+            [
+              "response",
+              "response"
+            ],
+            [
+              "expected_id",
+              "expectedId"
+            ]
+          ],
+          "ret": "$"
+        },
+        {
+          "lead": [
+            "",
+            "  routeResponse(responseJson: string): JsonObject {"
+          ],
+          "indent": 2,
+          "kind": "return",
+          "via": "this.client.invoke",
+          "T": null,
+          "op": "McpClientRouteResponse",
+          "payload": [
+            [
+              "response_json",
+              "responseJson"
+            ]
+          ],
+          "ret": "$"
+        },
+        {
+          "lead": [
+            "",
+            "  tools(result: JsonValue): JsonValue[] {"
+          ],
+          "indent": 2,
+          "kind": "return",
+          "via": "this.client.invoke",
+          "T": "{ tools: JsonValue[] }",
+          "op": "McpClientTools",
+          "payload": [
+            [
+              "result",
+              "result"
+            ]
+          ],
+          "ret": "$.tools"
+        },
+        {
+          "lead": [
+            "",
+            "  catalog(result: JsonValue, kind: string): JsonValue[] {"
+          ],
+          "indent": 2,
+          "kind": "return",
+          "via": "this.client.invoke",
+          "T": "{ items: JsonValue[] }",
+          "op": "McpClientCatalog",
+          "payload": [
+            [
+              "result",
+              "result"
+            ],
+            [
+              "kind",
+              "kind"
+            ]
+          ],
+          "ret": "$.items"
+        },
+        {
+          "lead": [
+            "",
+            "  catalogPage(",
+            "    result: JsonValue,",
+            "    kind: string,",
+            "  ): { items: JsonValue[]; next_cursor: string | null } {"
+          ],
+          "indent": 2,
+          "kind": "return",
+          "via": "this.client.invoke",
+          "T": null,
+          "op": "McpClientCatalogPage",
+          "payload": [
+            [
+              "result",
+              "result"
+            ],
+            [
+              "kind",
+              "kind"
+            ]
+          ],
+          "ret": "$"
+        },
+        {
+          "lead": [
+            "",
+            "  catalogContinue(",
+            "    nextCursor: string | null,",
+            "    seenCursors: string[],",
+            "    pagesReturned: number,",
+            "    maxCatalogPages?: number,",
+            "  ): boolean {"
+          ],
+          "indent": 2,
+          "kind": "return",
+          "via": "this.client.invoke",
+          "T": "{ continue: boolean }",
+          "op": "McpClientCatalogContinue",
+          "payload": [
+            [
+              "next_cursor",
+              "nextCursor"
+            ],
+            [
+              "seen_cursors",
+              "seenCursors"
+            ],
+            [
+              "pages_returned",
+              "pagesReturned"
+            ],
+            [
+              "max_catalog_pages?",
+              "maxCatalogPages"
+            ]
+          ],
+          "ret": "$.continue"
+        },
+        {
+          "lead": [
+            "",
+            "  toolText(result: JsonValue): string {"
+          ],
+          "indent": 2,
+          "kind": "return",
+          "via": "this.client.invoke",
+          "T": "{ text: string }",
+          "op": "McpClientToolText",
+          "payload": [
+            [
+              "result",
+              "result"
+            ]
+          ],
+          "ret": "$.text"
+        },
+        {
+          "lead": [
+            "",
+            "  serverDispatch(",
+            "    request: JsonValue,",
+            "    options: {",
+            "      serverName?: string;",
+            "      serverVersion?: string;",
+            "      tools?: JsonValue[];",
+            "      resources?: JsonValue[];",
+            "      resourceTemplates?: JsonValue[];",
+            "      prompts?: JsonValue[];",
+            "      instructions?: string;",
+            "      catalogPageSize?: number;",
+            "    } = {},",
+            "  ): JsonObject {"
+          ],
+          "indent": 2,
+          "kind": "return",
+          "via": "this.client.invoke",
+          "T": null,
+          "op": "McpServerDispatch",
+          "payload": [
+            [
+              "request",
+              "request"
+            ],
+            [
+              "server_name",
+              "options.serverName"
+            ],
+            [
+              "server_version",
+              "options.serverVersion"
+            ],
+            [
+              "tools",
+              "options.tools"
+            ],
+            [
+              "resources",
+              "options.resources"
+            ],
+            [
+              "resource_templates",
+              "options.resourceTemplates"
+            ],
+            [
+              "prompts",
+              "options.prompts"
+            ],
+            [
+              "instructions",
+              "options.instructions"
+            ],
+            [
+              "catalog_page_size?",
+              "options.catalogPageSize"
+            ]
+          ],
+          "ret": "$"
+        },
+        {
+          "lead": [
+            "",
+            "  completeTool(",
+            "    id: JsonValue,",
+            "    text: string,",
+            "    options: { isError?: boolean; modern?: boolean; serverName?: string } = {},",
+            "  ): JsonObject {"
+          ],
+          "indent": 2,
+          "kind": "return",
+          "via": "this.client.invoke",
+          "T": null,
+          "op": "McpServerCompleteTool",
+          "payload": [
+            [
+              "id",
+              "id"
+            ],
+            [
+              "text",
+              "text"
+            ],
+            [
+              "is_error?",
+              "options.isError"
+            ],
+            [
+              "modern?",
+              "options.modern"
+            ],
+            [
+              "server_name?",
+              "options.serverName"
+            ]
+          ],
+          "ret": "$"
+        },
+        {
+          "lead": [
+            "",
+            "  completeToolResult(",
+            "    id: JsonValue,",
+            "    toolResult: JsonObject,",
+            "    options: {",
+            "      outputSchema?: JsonObject;",
+            "      isError?: boolean;",
+            "      modern?: boolean;",
+            "      serverName?: string;",
+            "      serverVersion?: string;",
+            "    } = {},",
+            "  ): JsonObject {"
+          ],
+          "indent": 2,
+          "kind": "return",
+          "via": "this.client.invoke",
+          "T": null,
+          "op": "McpServerCompleteTool",
+          "payload": [
+            [
+              "id",
+              "id"
+            ],
+            [
+              "tool_result",
+              "toolResult"
+            ],
+            [
+              "output_schema",
+              "options.outputSchema"
+            ],
+            [
+              "is_error",
+              "options.isError"
+            ],
+            [
+              "modern",
+              "options.modern"
+            ],
+            [
+              "server_name",
+              "options.serverName"
+            ],
+            [
+              "server_version",
+              "options.serverVersion"
+            ]
+          ],
+          "ret": "$"
+        },
+        {
+          "lead": [
+            "",
+            "  completeToolValue(",
+            "    id: JsonValue,",
+            "    toolValue: JsonValue,",
+            "    options: {",
+            "      outputSchema?: JsonObject;",
+            "      isError?: boolean;",
+            "      modern?: boolean;",
+            "      serverName?: string;",
+            "      serverVersion?: string;",
+            "    } = {},",
+            "  ): JsonObject {"
+          ],
+          "indent": 2,
+          "kind": "return",
+          "via": "this.client.invoke",
+          "T": null,
+          "op": "McpServerCompleteTool",
+          "payload": [
+            [
+              "id",
+              "id"
+            ],
+            [
+              "tool_value",
+              "toolValue"
+            ],
+            [
+              "output_schema",
+              "options.outputSchema"
+            ],
+            [
+              "is_error",
+              "options.isError"
+            ],
+            [
+              "modern",
+              "options.modern"
+            ],
+            [
+              "server_name",
+              "options.serverName"
+            ],
+            [
+              "server_version",
+              "options.serverVersion"
+            ]
+          ],
+          "ret": "$"
+        },
+        {
+          "lead": [
+            "",
+            "  completeResult(",
+            "    id: JsonValue,",
+            "    result: JsonValue,",
+            "    kind?: string,",
+            "    modern?: boolean,",
+            "    options: {",
+            "      resourceUri?: string;",
+            "      promptDescription?: string;",
+            "      cacheable?: boolean;",
+            "      serverName?: string;",
+            "      serverVersion?: string;",
+            "    } = {},",
+            "  ): JsonObject {"
+          ],
+          "indent": 2,
+          "kind": "return",
+          "via": "this.client.invoke",
+          "T": null,
+          "op": "McpServerCompleteResult",
+          "payload": [
+            [
+              "id",
+              "id"
+            ],
+            [
+              "result",
+              "result"
+            ],
+            [
+              "kind",
+              "kind"
+            ],
+            [
+              "modern",
+              "modern"
+            ],
+            [
+              "cacheable",
+              "options.cacheable"
+            ],
+            [
+              "server_name",
+              "options.serverName"
+            ],
+            [
+              "resource_uri",
+              "options.resourceUri"
+            ],
+            [
+              "prompt_description",
+              "options.promptDescription"
+            ],
+            [
+              "server_version",
+              "options.serverVersion"
+            ]
+          ],
+          "ret": "$"
+        },
+        {
+          "lead": [
+            "",
+            "  completeCallback(",
+            "    action: JsonObject,",
+            "    result: JsonValue,",
+            "    callbackError = false,",
+            "    callbackErrorMessage = \"\",",
+            "    serverName?: string,",
+            "    serverVersion?: string,",
+            "  ): JsonObject {"
+          ],
+          "indent": 2,
+          "kind": "return",
+          "via": "this.client.invoke",
+          "T": null,
+          "op": "McpServerCompleteResult",
+          "payload": [
+            [
+              "id",
+              "action.id"
+            ],
+            [
+              "result",
+              "result"
+            ],
+            [
+              "action",
+              "action"
+            ],
+            [
+              "callback_error",
+              "callbackError"
+            ],
+            [
+              "callback_error_message",
+              "callbackErrorMessage"
+            ],
+            [
+              "server_name",
+              "serverName"
+            ],
+            [
+              "server_version",
+              "serverVersion"
+            ]
+          ],
+          "ret": "$"
+        },
+        {
+          "lead": [
+            "",
+            "  serverError(id: JsonValue, code: number, message: string): JsonObject {"
+          ],
+          "indent": 2,
+          "kind": "return",
+          "via": "this.client.invoke",
+          "T": null,
+          "op": "McpServerError",
+          "payload": [
+            [
+              "id",
+              "id"
+            ],
+            [
+              "code",
+              "code"
+            ],
+            [
+              "message",
+              "message"
+            ]
+          ],
+          "ret": "$"
+        }
+      ],
+      "tail": [
+        "",
+        "}"
+      ]
+    },
+    {
+      "generated": "protocol_hosts"
+    },
+    {
+      "decl": "A2AMessage",
+      "exported": true,
+      "text": [
+        "",
+        "",
+        "export interface A2AMessage extends JsonObject {",
+        "  sender: string;",
+        "  recipient: string;",
+        "  action: \"query\" | \"delegate\" | \"handoff\" | \"response\" | \"event\";",
+        "  payload: JsonValue;",
+        "  message_id: string;",
+        "  timestamp: number;",
+        "  correlation_id?: string | null;",
+        "}"
+      ]
+    }
+  ]
+}

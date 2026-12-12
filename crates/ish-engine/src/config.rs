@@ -10,6 +10,8 @@ use std::sync::Arc;
 
 /// Default turn-count trigger for shared conversation compaction.
 pub const DEFAULT_COMPACTION_TURN_THRESHOLD: usize = 20;
+/// Identical consecutive tool calls that trip the circuit breaker when none is requested.
+pub const DEFAULT_CIRCUIT_BREAKER_THRESHOLD: usize = 3;
 
 /// Shared policy for replacing oversized tool observations with a preview and
 /// durable local artifact reference. The SDKs only construct this value; the
@@ -48,6 +50,8 @@ pub struct RunnerConfig {
     /// capacity before context compaction.
     pub context_max_output_tokens: Option<usize>,
     pub enable_circuit_breaker: bool,
+    /// Identical consecutive calls (same tool, same arguments) that trip the circuit breaker.
+    pub circuit_breaker_threshold: usize,
     pub max_cost_usd: Option<f64>,
     /// Estimated USD per million prompt tokens, used for budgets and result accounting.
     pub prompt_cost_per_million_tokens: f64,
@@ -964,6 +968,7 @@ impl Default for RunnerConfig {
             context_window_tokens: None,
             context_max_output_tokens: None,
             enable_circuit_breaker: false,
+            circuit_breaker_threshold: DEFAULT_CIRCUIT_BREAKER_THRESHOLD,
             max_cost_usd: None,
             prompt_cost_per_million_tokens: 5.0,
             completion_cost_per_million_tokens: 15.0,
@@ -1249,6 +1254,12 @@ impl RunnerConfig {
                     .get("enable_circuit_breaker")
                     .and_then(|v| v.as_bool())
                     .unwrap_or(false),
+                circuit_breaker_threshold: val
+                    .get("circuit_breaker_threshold")
+                    .and_then(|v| v.as_u64())
+                    .and_then(|v| usize::try_from(v).ok())
+                    .filter(|v| *v > 0)
+                    .unwrap_or(DEFAULT_CIRCUIT_BREAKER_THRESHOLD),
                 max_cost_usd: val.get("max_cost_usd").and_then(|v| v.as_f64()),
                 prompt_cost_per_million_tokens: val
                     .get("prompt_cost_per_million_tokens")

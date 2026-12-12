@@ -470,14 +470,53 @@ mod provider_request_tests {
 
     #[test]
     fn retry_after_values_cannot_create_non_finite_sleep_durations() {
-        assert_eq!(retry_delay_seconds(Some("NaN"), 2), 2.0);
-        assert_eq!(retry_delay_seconds(Some("inf"), 1), 1.0);
-        assert_eq!(retry_delay_seconds(Some("-inf"), 1), 1.0);
-        assert_eq!(retry_delay_seconds(Some("-4"), 1), 1.0);
-        assert_eq!(retry_delay_seconds(Some("0"), 1), 1.0);
-        assert_eq!(retry_delay_seconds(Some("120"), 1), 60.0);
-        assert_eq!(retry_delay_seconds(None, 3), 4.0);
-        assert_eq!(retry_delay_seconds(None, 9), 60.0);
+        let defaults = crate::transport::TransportOptions::default();
+        assert_eq!(retry_delay_seconds(Some("NaN"), 2, &defaults), 2.0);
+        assert_eq!(retry_delay_seconds(Some("inf"), 1, &defaults), 1.0);
+        assert_eq!(retry_delay_seconds(Some("-inf"), 1, &defaults), 1.0);
+        assert_eq!(retry_delay_seconds(Some("-4"), 1, &defaults), 1.0);
+        assert_eq!(retry_delay_seconds(Some("0"), 1, &defaults), 1.0);
+        assert_eq!(retry_delay_seconds(Some("120"), 1, &defaults), 60.0);
+        assert_eq!(retry_delay_seconds(None, 3, &defaults), 4.0);
+        assert_eq!(retry_delay_seconds(None, 9, &defaults), 60.0);
+    }
+
+    #[test]
+    fn configured_retry_backoff_replaces_the_default_base_and_cap() {
+        let options = crate::transport::TransportOptions::from_config(&serde_json::json!({
+            "retry_backoff_base": 0.25,
+            "retry_backoff_max": 1.5,
+        }))
+        .unwrap();
+        assert_eq!(retry_delay_seconds(None, 0, &options), 0.25);
+        assert_eq!(retry_delay_seconds(None, 2, &options), 1.0);
+        assert_eq!(retry_delay_seconds(None, 5, &options), 1.5);
+        assert_eq!(retry_delay_seconds(Some("120"), 1, &options), 1.5);
+    }
+
+    #[test]
+    fn transport_options_are_validated() {
+        use crate::transport::TransportOptions;
+        let defaults = TransportOptions::from_config(&serde_json::json!({})).unwrap();
+        assert_eq!(defaults, TransportOptions::default());
+        assert_eq!(defaults.sse_max_line_bytes(), 16 * 1024 * 1024);
+        let set = TransportOptions::from_config(&serde_json::json!({
+            "connect_timeout": 2.5, "sse_max_line_bytes": 1024
+        }))
+        .unwrap();
+        assert_eq!(set.connect_timeout, Some(2.5));
+        assert_eq!(set.sse_max_line_bytes(), 1024);
+        for (field, bad) in [
+            ("connect_timeout", serde_json::json!(0)),
+            ("retry_backoff_base", serde_json::json!(-1.0)),
+            ("retry_backoff_max", serde_json::json!("1")),
+            ("sse_max_line_bytes", serde_json::json!(0)),
+            ("sse_max_line_bytes", serde_json::json!(1.5)),
+        ] {
+            let error =
+                TransportOptions::from_config(&serde_json::json!({ field: bad })).unwrap_err();
+            assert!(error.contains(field), "{error}");
+        }
     }
 
     #[test]
@@ -914,5 +953,54 @@ mod provider_request_tests {
         );
         let error = model.generate(&[]).await.unwrap_err();
         assert!(error.contains("temperature must be finite"));
+    }
+
+    #[test]
+    fn provider_requests_never_carry_private_schema_annotations() {
+        let tools = vec![serde_json::json!({"type": "function", "function": {
+            "name": "lookup",
+            "description": "x-ish-unfoldable stays in prose",
+            "parameters": {
+                "type": "object",
+                "x-ish-unfoldable": true,
+                "properties": {"q": {"type": "string", "x-ish-unfold-strategy": "head"}}
+            }
+        }})];
+        for provider in ["openai_responses", "anthropic", "gemini"] {
+            for stream in [false, true] {
+                let model = ProviderModel::new(
+                    provider.to_string(),
+                    "test-model".to_string(),
+                    "http://127.0.0.1".to_string(),
+                    "test-key".to_string(),
+                    0.0,
+                );
+                let (_, request) = model
+                    .build_provider_request(&[], &tools, stream)
+                    .expect("provider request builds");
+                let request = request.build().expect("request is valid");
+                let body = String::from_utf8(
+                    request
+                        .body()
+                        .and_then(reqwest::Body::as_bytes)
+                        .expect("JSON body")
+                        .to_vec(),
+                )
+                .expect("utf8 body");
+                assert!(body.contains("lookup"), "{provider} must send the tool");
+                assert!(
+                    !body.contains("\"x-ish-unfoldable\""),
+                    "{provider} leaked key"
+                );
+                assert!(
+                    !body.contains("\"x-ish-unfold-strategy\""),
+                    "{provider} leaked key"
+                );
+            }
+        }
+        let chat = openai_chat_request_body("test-model", &[], &tools, 0.0, None, None).to_string();
+        assert!(chat.contains("lookup"));
+        assert!(!chat.contains("\"x-ish-unfoldable\""));
+        assert!(!chat.contains("\"x-ish-unfold-strategy\""));
     }
 }

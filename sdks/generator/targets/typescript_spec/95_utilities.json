@@ -1,0 +1,419 @@
+{
+ "items": [
+  {
+   "function": "createClient",
+   "exported": true,
+   "text": [
+    "",
+    "",
+    "export function createClient(options?: NativeOptions): IshClient {",
+    "  return new IshClient(options);",
+    "}"
+   ]
+  },
+  {
+   "decl": "EnvironmentFingerprint",
+   "exported": true,
+   "text": [
+    "",
+    "",
+    "/** Result of hashing a bounded set of files with the Rust environment scanner. */",
+    "export interface EnvironmentFingerprint extends JsonObject {",
+    "  file_hashes: { [path: string]: string };",
+    "  timestamp: number;",
+    "}"
+   ]
+  },
+  {
+   "function": "captureEnvironmentFingerprint",
+   "exported": true,
+   "text": [
+    "",
+    "",
+    "/** Capture a deterministic file-hash snapshot using Rust's shared scanner. */",
+    "export function captureEnvironmentFingerprint(",
+    "  client: IshClient,",
+    "  baseDir?: string,",
+    "  maxFiles?: number,",
+    "): EnvironmentFingerprint {",
+    "  const request: JsonObject = {};",
+    "  if (baseDir !== undefined) request.base_dir = baseDir;",
+    "  if (maxFiles !== undefined) request.max_files = maxFiles;",
+    "  return client.invoke<EnvironmentFingerprint>(Op.EnvFingerprint, request);",
+    "}"
+   ]
+  },
+  {
+   "function": "verifyEnvironmentIntegrity",
+   "exported": true,
+   "text": [
+    "",
+    "",
+    "/** Compare a saved Rust environment fingerprint with the current tree. */",
+    "export function verifyEnvironmentIntegrity(",
+    "  client: IshClient,",
+    "  fingerprint:",
+    "    | EnvironmentFingerprint",
+    "    | { file_hashes: { [path: string]: string } },",
+    "  baseDir?: string,",
+    "): Record<string, { expected: string; current: string }> {",
+    "  const result = client.invoke<{ drift: Record<string, [string, string]> }>(",
+    "    Op.EnvVerify,",
+    "    {",
+    "      ...(baseDir === undefined ? {} : { base_dir: baseDir }),",
+    "      file_hashes: fingerprint.file_hashes,",
+    "    },",
+    "  ).drift;",
+    "  return Object.fromEntries(",
+    "    Object.entries(result).map(([path, [expected, current]]) => [",
+    "      path,",
+    "      { expected, current },",
+    "    ]),",
+    "  );",
+    "}"
+   ]
+  },
+  {
+   "function": "acceptsSecretPath",
+   "exported": true,
+   "lead": [
+    "",
+    "",
+    "/** Ask the Rust tool-schema validator whether a path is declared secret input. */",
+    "export function acceptsSecretPath(",
+    "  client: IshClient,",
+    "  secretInputPaths: string[],",
+    "  schema: JsonValue | undefined,",
+    "  path: string,",
+    "): boolean {"
+   ],
+   "indent": 0,
+   "kind": "return",
+   "via": "client.invoke",
+   "T": "{ accepted: boolean }",
+   "op": "ToolAcceptsSecretPath",
+   "payload": [
+    [
+     "secret_input_paths",
+     "secretInputPaths"
+    ],
+    [
+     "schema?",
+     "schema"
+    ],
+    [
+     "path",
+     "path"
+    ]
+   ],
+   "ret": "$.accepted"
+  },
+  {
+   "function": "toolSchemaFromSignature",
+   "exported": true,
+   "lead": [
+    "",
+    "",
+    "/** Name, description and parameters JSON Schema of a host function tool from its signature facts (Rust's",
+    " * tool.schema_from_signature rules); explicit name/description/parametersSchema win. */",
+    "export function toolSchemaFromSignature(",
+    "  client: IshClient,",
+    "  fn: JsonObject | null,",
+    "  explicit: { name?: string; description?: string; parametersSchema?: JsonObject; entityType?: string } = {},",
+    "): { name: string | null; description: string | null; parameters_schema: JsonObject | null } {"
+   ],
+   "indent": 0,
+   "kind": "return",
+   "via": "client.invoke",
+   "T": "{ name: string | null; description: string | null; parameters_schema: JsonObject | null }",
+   "op": "ToolSchemaFromSignature",
+   "payload": [
+    [
+     "function",
+     "fn"
+    ],
+    [
+     "name",
+     "explicit.name"
+    ],
+    [
+     "description",
+     "explicit.description"
+    ],
+    [
+     "parameters_schema",
+     "explicit.parametersSchema"
+    ],
+    [
+     "entity_type",
+     "explicit.entityType"
+    ]
+   ],
+   "ret": "$"
+  },
+  {
+   "function": "parseTraceContext",
+   "exported": true,
+   "lead": [
+    "",
+    "",
+    "/** Parse W3C traceparent/tracestate through the shared Rust trace-context code. */",
+    "export function parseTraceContext(",
+    "  client: IshClient,",
+    "  traceparent: string,",
+    "  tracestate?: string,",
+    "): JsonValue {"
+   ],
+   "indent": 0,
+   "kind": "return",
+   "via": "client.invoke",
+   "T": "JsonValue",
+   "op": "TraceContextParse",
+   "payload": [
+    [
+     "traceparent",
+     "traceparent"
+    ],
+    [
+     "tracestate?",
+     "tracestate"
+    ]
+   ],
+   "ret": "$"
+  },
+  {
+   "function": "formatTraceparent",
+   "exported": true,
+   "lead": [
+    "",
+    "",
+    "/** Format a validated W3C traceparent value in Rust. */",
+    "export function formatTraceparent(",
+    "  client: IshClient,",
+    "  traceId: string,",
+    "  parentId: string,",
+    "  traceFlags?: string,",
+    "): string {"
+   ],
+   "indent": 0,
+   "kind": "return",
+   "via": "client.invoke",
+   "T": "{ traceparent: string }",
+   "op": "TraceContextFormat",
+   "payload": [
+    [
+     "trace_id",
+     "traceId"
+    ],
+    [
+     "parent_id",
+     "parentId"
+    ],
+    [
+     "trace_flags?",
+     "traceFlags"
+    ]
+   ],
+   "ret": "$.traceparent"
+  },
+  {
+   "function": "deriveChildTraceContext",
+   "exported": true,
+   "lead": [
+    "",
+    "",
+    "/** Derive a child W3C trace context using the Rust implementation. */",
+    "export function deriveChildTraceContext(",
+    "  client: IshClient,",
+    "  traceparent: string,",
+    "  childSpanId: string,",
+    "  tracestate?: string,",
+    "): JsonValue {"
+   ],
+   "indent": 0,
+   "kind": "return",
+   "via": "client.invoke",
+   "T": "JsonValue",
+   "op": "TraceContextChild",
+   "payload": [
+    [
+     "traceparent",
+     "traceparent"
+    ],
+    [
+     "child_span_id",
+     "childSpanId"
+    ],
+    [
+     "tracestate?",
+     "tracestate"
+    ]
+   ],
+   "ret": "$"
+  },
+  {
+   "function": "projectOtelValue",
+   "exported": true,
+   "lead": [
+    "",
+    "",
+    "/** Apply the shared OpenTelemetry privacy projection to arbitrary JSON data. */",
+    "export function projectOtelValue(",
+    "  client: IshClient,",
+    "  value: JsonValue,",
+    "  mode?: string,",
+    "): JsonValue {"
+   ],
+   "indent": 0,
+   "kind": "return",
+   "via": "client.invoke",
+   "T": "{ projected: JsonValue }",
+   "op": "OtelProject",
+   "payload": [
+    [
+     "value",
+     "value"
+    ],
+    [
+     "mode?",
+     "mode"
+    ]
+   ],
+   "ret": "$.projected"
+  },
+  {
+   "function": "buildOtlpSpan",
+   "exported": true,
+   "text": [
+    "",
+    "",
+    "/** Build an OTLP span payload using the shared Rust serializer and privacy policy. */",
+    "export function buildOtlpSpan(",
+    "  client: IshClient,",
+    "  options: {",
+    "    serviceName?: string;",
+    "    mode?: string;",
+    "    traceId: string;",
+    "    spanId: string;",
+    "    parentSpanId?: string;",
+    "    entityType?: string;",
+    "    entityName?: string;",
+    "    durationMs?: number;",
+    "    error?: string;",
+    "    attributes?: JsonObject;",
+    "    nowNs?: number;",
+    "  },",
+    "): JsonValue {",
+    "  const payload: StorageJsonObject = {",
+    "    service_name: options.serviceName,",
+    "    mode: options.mode,",
+    "    trace_id: options.traceId,",
+    "    span_id: options.spanId,",
+    "    parent_span_id: options.parentSpanId,",
+    "    entity_type: options.entityType,",
+    "    entity_name: options.entityName,",
+    "    duration_ms: options.durationMs,",
+    "    error: options.error,",
+    "    attributes: options.attributes,",
+    "    now_ns: options.nowNs,",
+    "  };",
+    "  return client.invoke<JsonValue>(Op.OtelBuildSpan, payload as JsonObject);",
+    "}"
+   ]
+  },
+  {
+   "function": "generateId",
+   "exported": true,
+   "lead": [
+    "",
+    "",
+    "/** Generate a prefixed identifier using the shared Rust generator. */",
+    "export function generateId(",
+    "  client: IshClient,",
+    "  prefix?: string,",
+    "  hexChars?: number,",
+    "): string {"
+   ],
+   "indent": 0,
+   "kind": "return",
+   "via": "client.invoke",
+   "T": "{ id: string }",
+   "op": "IdGenerate",
+   "payload": [
+    [
+     "prefix?",
+     "prefix"
+    ],
+    [
+     "hex_chars?",
+     "hexChars"
+    ]
+   ],
+   "ret": "$.id"
+  },
+  {
+   "function": "cryptoInfo",
+   "exported": true,
+   "lead": [
+    "",
+    "",
+    "/** Shared Rust crypto backend and CPU feature report. */",
+    "export function cryptoInfo(client: IshClient): JsonObject {"
+   ],
+   "indent": 0,
+   "kind": "return",
+   "via": "client.invoke",
+   "T": "JsonObject",
+   "op": "CryptoInfo",
+   "payload": null,
+   "ret": "$"
+  },
+  {
+   "function": "sha256",
+   "exported": true,
+   "lead": [
+    "",
+    "",
+    "/** Compute a hexadecimal SHA-256 digest in the Rust runtime. */",
+    "export function sha256(client: IshClient, text: string): string {"
+   ],
+   "indent": 0,
+   "kind": "return",
+   "via": "client.invoke",
+   "T": "{ sha256: string }",
+   "op": "CryptoSha256",
+   "payload": [
+    [
+     "text",
+     "text"
+    ]
+   ],
+   "ret": "$.sha256"
+  },
+  {
+   "function": "modelSupportsTemperature",
+   "exported": true,
+   "lead": [
+    "",
+    "",
+    "/** Query Rust's provider/model metadata for temperature support. */",
+    "export function modelSupportsTemperature(",
+    "  client: IshClient,",
+    "  model: string,",
+    "): boolean {"
+   ],
+   "indent": 0,
+   "kind": "return",
+   "via": "client.invoke",
+   "T": "{ supported: boolean }",
+   "op": "ModelSupportsTemperature",
+   "payload": [
+    [
+     "model",
+     "model"
+    ]
+   ],
+   "ret": "$.supported"
+  }
+ ]
+}

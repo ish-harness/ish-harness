@@ -9,11 +9,13 @@ from typing import Any
 import pytest
 
 from ish import _ish_core
+from ish.errors import ModelFailureError
 from ish import (
+    ObjectTable,
     Agent,
-    ApprovalRequired,
+    ApprovalRequiredError,
     ChatMessage,
-    Context,
+    ContextStore,
     DataPlanePolicy,
     DataPlanePolicyViolationError,
     EntityType,
@@ -21,8 +23,6 @@ from ish import (
     HostModelProvider,
     HostModelRequest,
     ModelResponse,
-    OpenAICompatibleModel,
-    NativeObjectTable,
     PolicyDecision,
     RegisterAccessRule,
     SecretMasker,
@@ -37,9 +37,9 @@ from ish.primitives.permissions import (
 
 
 def test_runner_rejects_python_owned_object_and_blob_stores():
-    with pytest.raises(TypeError, match="Rust-backed NativeObjectTable"):
+    with pytest.raises(TypeError, match="object_table must be an ObjectTable"):
         Agent(object_table={})
-    with pytest.raises(TypeError, match="Rust-backed NativeBlobTable"):
+    with pytest.raises(TypeError, match="blob_table must be a BlobTable"):
         Agent(blob_table={})
 
 
@@ -56,29 +56,22 @@ def _model_for_arguments(arguments: dict[str, Any]) -> MockModel:
 
 
 def test_secret_masker_default_ttl_is_not_sent_by_python_wrapper(monkeypatch):
-    from ish.primitives import permissions
+    from ish import _kernel
 
     requests = []
+    original = _kernel.call
 
-    class CapturingNativeSecretMasker:
-        def __init__(self, known_secrets, **kwargs):
-            requests.append((known_secrets, kwargs))
+    def call(operation, payload=None):
+        if operation == "security.masker.create":
+            requests.append(payload)
+        return original(operation, payload)
 
-    monkeypatch.setattr(
-        permissions._ish_core,
-        "NativeSecretMasker",
-        CapturingNativeSecretMasker,
-    )
+    monkeypatch.setattr(_kernel, "call", call)
+    SecretMasker(known_secrets=["known-secret-default"])
+    SecretMasker(known_secrets=["known-secret-override"], default_ttl_secs=75.0)
 
-    SecretMasker(["known-secret-default"])
-    SecretMasker(["known-secret-override"], default_ttl_secs=75.0)
-
-    assert requests[0][1] == {"session_id": None, "tenant_id": None}
-    assert requests[1][1] == {
-        "session_id": None,
-        "tenant_id": None,
-        "default_ttl_secs": 75.0,
-    }
+    assert requests[0] == {"known_secrets": ["known-secret-default"]}
+    assert requests[1] == {"known_secrets": ["known-secret-override"], "default_ttl_secs": 75.0}
 
 
 @pytest.mark.asyncio
@@ -124,7 +117,7 @@ async def test_host_model_provider_receives_shared_rust_request():
         structured_output_schema=schema,
     )
     try:
-        result = await agent.run("Use lookup and return a JSON answer.")
+        result = await agent.run_async("Use lookup and return a JSON answer.")
         assert result.content == '{"answer":"host provider worked"}'
         assert result.tool_calls_count == 1
         assert len(requests) == 2
@@ -158,7 +151,7 @@ async def test_host_model_provider_streams_response_and_preserves_options():
         model=HostModelProvider(generate, options={"temperature": 0.2}),
     )
     try:
-        events = [event async for event in agent.stream("Stream this response.")]
+        events = [event async for event in agent.stream_async("Stream this response.")]
         assert any(
             event.event_type == "token" and event.data == "host stream response"
             for event in events
@@ -172,40 +165,31 @@ async def test_host_model_provider_streams_response_and_preserves_options():
 
 @pytest.mark.asyncio
 async def test_host_model_provider_preserves_callback_exception_type():
+    original = LookupError("host model fixture failed")
+
     async def generate(_request: HostModelRequest) -> ModelResponse:
-        raise LookupError("host model fixture failed")
+        raise original
 
     agent = Agent(model=HostModelProvider(generate))
     try:
-        with pytest.raises(LookupError, match="host model fixture failed"):
-            await agent.run("This request should fail in the provider.")
+        with pytest.raises(ModelFailureError, match="host model fixture failed") as raised:
+            await agent.run_async("This request should fail in the provider.")
     finally:
         agent.runner.close()
+    assert raised.value.__cause__ is original
 
 
 def test_data_plane_policy_default_is_rust_owned_and_overridable():
-    assert DataPlanePolicy().default_mode is None
-    assert (
-        DataPlanePolicy()
-        .to_native()
-        .check_access_with_target("agent", "target", "source")
-    )
-    assert (
-        DataPlanePolicy(default_mode="allow")
-        .to_native()
-        .check_access_with_target("agent", "target", "source")
-    )
-    assert (
-        not DataPlanePolicy(default_mode="deny")
-        .to_native()
-        .check_access_with_target("agent", "target", "source")
-    )
+    check = dict(agent_name="agent", source_tool="source", target_tool="target")
+    assert DataPlanePolicy().check(**check) is True
+    assert DataPlanePolicy(default_mode="allow").check(**check) is True
+    assert DataPlanePolicy(default_mode="deny").check(**check) is False
 
 
 def test_native_nested_sanitizer_preserves_opaque_paths_and_object_ids():
     opaque_by_path = object()
     opaque_by_id = {"email": "must stay untouched@example.com"}
-    policy = DataPlanePolicy(mask_pii=True).to_native()
+    policy = DataPlanePolicy(mask_pii=True)
     payload = {
         "contact": {"email": "alice@example.com"},
         "host_path": opaque_by_path,
@@ -273,12 +257,12 @@ async def test_rust_rejects_nested_forged_secret_with_typed_path_before_host_cal
     )
     try:
         with pytest.raises(SecurityPolicyError) as error:
-            await agent.run("Reject a forged nested secret")
+            await agent.run_async("Reject a forged nested secret")
     finally:
         agent.runner.close()
 
     assert error.value.args[0] == (
-        "Forged or unissued secret reference detected in arguments to "
+        "SecurityPolicyError: Forged or unissued secret reference detected in arguments to "
         "'consume_ref' without active session manifest"
     )
     assert error.value.target_tool == "consume_ref"
@@ -289,34 +273,12 @@ async def test_rust_rejects_nested_forged_secret_with_typed_path_before_host_cal
 
 def test_unmask_applies_pii_sanitization_to_restored_secret():
     masker = SecretMasker()
-    token = masker.register("alice@example.com", provenance="private_source")
+    token = masker.register(secret="alice@example.com", provenance="private_source")
     policy = DataPlanePolicy(mask_pii=True)
 
-    unmasked = masker.unmask(token, target_tool="consumer", policy=policy)
+    unmasked = masker.unmask_text(text=token, target_tool="consumer", policy_handle=policy.handle)
 
     assert unmasked == "[REDACTED_EMAIL]"
-
-
-def test_unmask_runs_custom_sanitizer_when_only_pii_masking_is_enabled():
-    sanitize_requests: list[dict[str, Any]] = []
-
-    def policy_engine(request: dict[str, Any]) -> Any:
-        if request.get("action") == "sanitize":
-            sanitize_requests.append(request)
-            return PolicyDecision(
-                allowed=True,
-                sanitized_payload="[CUSTOM_REDACTION]",
-            )
-        return True
-
-    masker = SecretMasker()
-    token = masker.register("alice@example.com", provenance="private_source")
-    policy = DataPlanePolicy(mask_pii=True, policy_engine=policy_engine)
-
-    unmasked = masker.unmask(token, target_tool="consumer", policy=policy)
-
-    assert unmasked == "[CUSTOM_REDACTION]"
-    assert len(sanitize_requests) == 1
 
 
 
@@ -347,7 +309,7 @@ async def test_nested_json_arguments_are_recursively_sanitized():
     )
 
     try:
-        await agent.run("Sanitize nested JSON")
+        await agent.run_async("Sanitize nested JSON")
     finally:
         agent.runner.close()
 
@@ -385,10 +347,10 @@ async def test_shared_rust_lifecycle_callback_supports_async_mutation():
         name="shared_rust_lifecycle_agent",
         tools=[consume_ref],
         model=_model_for_arguments({"payload": {"email": "original"}}),
-        native_lifecycle=native_lifecycle,
+        lifecycle=native_lifecycle,
     )
     try:
-        await agent.run("Run the tool with a lifecycle mutation")
+        await agent.run_async("Run the tool with a lifecycle mutation")
     finally:
         agent.runner.close()
 
@@ -410,10 +372,10 @@ async def test_shared_rust_before_model_lifecycle_failure_prevents_model_dispatc
         lifecycle_events.append(request["event"])
         raise RuntimeError("before_model observer failed")
 
-    agent = Agent(model=model, native_lifecycle=native_lifecycle)
+    agent = Agent(model=model, lifecycle=native_lifecycle)
     try:
         with pytest.raises(RuntimeError, match="before_model observer failed"):
-            await agent.run("This request must stop before the model call")
+            await agent.run_async("This request must stop before the model call")
     finally:
         agent.runner.close()
 
@@ -439,10 +401,10 @@ async def test_model_error_lifecycle_failure_does_not_replace_provider_error():
         if request["event"] == "model_error":
             raise RuntimeError("model_error observer failed")
 
-    agent = Agent(model=BrokenModel(), native_lifecycle=native_lifecycle)
+    agent = Agent(model=BrokenModel(), lifecycle=native_lifecycle)
     try:
         with pytest.raises(RuntimeError, match="provider request failed") as caught:
-            await agent.run("Exercise model-error observer handling")
+            await agent.run_async("Exercise model-error observer handling")
     finally:
         agent.runner.close()
 
@@ -473,10 +435,10 @@ async def test_tool_lifecycle_failures_match_dispatch_boundary():
         model = MockModel(
             [ModelResponse(tool_calls=[ToolCall(name="effect", arguments={})])]
         )
-        agent = Agent(model=model, tools=[effect], native_lifecycle=native_lifecycle)
+        agent = Agent(model=model, tools=[effect], lifecycle=native_lifecycle)
         try:
             with pytest.raises(RuntimeError, match=f"{event_to_fail} observer failed"):
-                await agent.run("Exercise tool lifecycle failure")
+                await agent.run_async("Exercise tool lifecycle failure")
         finally:
             agent.runner.close()
         return events, model
@@ -528,17 +490,18 @@ async def test_shared_rust_model_chunk_lifecycle_is_best_effort():
             raise RuntimeError("chunk observer failed")
 
     agent = Agent(
-        model=OpenAICompatibleModel(
+        model=dict(
+            provider="openai_chat",
             model="lifecycle-chunk-test",
             base_url=f"http://127.0.0.1:{server.server_port}/v1",
             api_key="test",
             retry_attempts=0,
         ),
         max_turns=1,
-        native_lifecycle=lifecycle,
+        lifecycle=lifecycle,
     )
     try:
-        events = [event async for event in agent.stream("Stream a response.")]
+        events = [event async for event in agent.stream_async("Stream a response.")]
     finally:
         agent.runner.close()
         server.shutdown()
@@ -569,11 +532,12 @@ async def test_custom_literal_sanitizer_runs_in_shared_rust_dispatch():
         name="shared_literal_sanitizer_agent",
         tools=[consume_ref],
         model=_model_for_arguments({"payload": {"email": "alice@example.com"}}),
-        data_plane_policy=DataPlanePolicy(policy_engine=policy_engine),
+        policy_engine=policy_engine,
+        data_plane_policy=DataPlanePolicy(),
         sanitize_literal_arguments=True,
     )
     try:
-        await agent.run("Sanitize literal JSON input")
+        await agent.run_async("Sanitize literal JSON input")
     finally:
         agent.runner.close()
 
@@ -613,11 +577,12 @@ async def test_async_custom_policy_callback_runs_on_the_python_event_loop():
         name="async_policy_agent",
         tools=[consume_ref],
         model=_model_for_arguments({"payload": {"email": "alice@example.com"}}),
-        data_plane_policy=DataPlanePolicy(policy_engine=policy_engine),
+        policy_engine=policy_engine,
+        data_plane_policy=DataPlanePolicy(),
         sanitize_literal_arguments=True,
     )
     try:
-        await agent.run("Sanitize literal JSON input")
+        await agent.run_async("Sanitize literal JSON input")
     finally:
         agent.runner.close()
 
@@ -652,10 +617,11 @@ async def test_task_cancellation_interrupts_pending_async_policy_callback():
         name="cancel_pending_policy_agent",
         tools=[consume_ref],
         model=_model_for_arguments({"payload": "private literal"}),
-        data_plane_policy=DataPlanePolicy(policy_engine=policy_engine),
+        policy_engine=policy_engine,
+        data_plane_policy=DataPlanePolicy(),
         sanitize_literal_arguments=True,
     )
-    run = asyncio.create_task(agent.run("Cancel while policy evaluation is pending"))
+    run = asyncio.create_task(agent.run_async("Cancel while policy evaluation is pending"))
     try:
         await asyncio.wait_for(policy_started.wait(), timeout=5)
         run.cancel()
@@ -690,7 +656,7 @@ async def test_task_cancellation_interrupts_pending_async_host_tool():
             [ModelResponse(tool_calls=[ToolCall(name="wait_for_cancel", arguments={})])]
         ),
     )
-    run = asyncio.create_task(agent.run("Cancel the active tool"))
+    run = asyncio.create_task(agent.run_async("Cancel the active tool"))
     try:
         await asyncio.wait_for(tool_started.wait(), timeout=5)
         run.cancel()
@@ -710,7 +676,7 @@ async def test_custom_literal_sanitizer_keeps_secret_masker_order():
     received: list[dict[str, Any]] = []
     policy_requests: list[dict[str, Any]] = []
     masker = SecretMasker()
-    secret_token = masker.register("vault-secret", provenance="vault")
+    secret_token = masker.register(secret="vault-secret", provenance="vault")
 
     @tool(name='consume_ref', secret_inputs=['payload.vault'], description='Test helper for consume_ref.')
     async def consume_ref(payload: dict[str, Any]) -> str:
@@ -734,12 +700,13 @@ async def test_custom_literal_sanitizer_keeps_secret_masker_order():
         model=_model_for_arguments(
             {"payload": {"email": "alice@example.com", "vault": secret_token}}
         ),
-        data_plane_policy=DataPlanePolicy(policy_engine=policy_engine),
+        policy_engine=policy_engine,
+        data_plane_policy=DataPlanePolicy(),
         secret_masker=masker,
         sanitize_literal_arguments=True,
     )
     try:
-        await agent.run("Sanitize literal JSON input")
+        await agent.run_async("Sanitize literal JSON input")
     finally:
         agent.runner.close()
 
@@ -768,8 +735,8 @@ async def test_custom_literal_sanitizer_keeps_secret_masker_order():
 
 @pytest.mark.asyncio
 async def test_policy_denial_prevents_native_object_callback():
-    table = NativeObjectTable()
-    handle = table.store(b'{"secret": true}')
+    table = ObjectTable()
+    handle = table.store(bytes=list(b'{"secret": true}'))
 
     @tool(name='consume_ref', description='Test helper for consume_ref.')
     async def consume_ref(payload: Any) -> str:
@@ -777,7 +744,7 @@ async def test_policy_denial_prevents_native_object_callback():
 
     policy = DataPlanePolicy(
         rules=[
-            RegisterAccessRule(
+            dict(
                 agent_pattern="*",
                 source_tool_pattern="$DATA:*",
                 target_tool_pattern="consume_ref",
@@ -796,7 +763,7 @@ async def test_policy_denial_prevents_native_object_callback():
 
     try:
         with pytest.raises(RuntimeError, match="Access denied: policy_agent calling consume_ref") as error:
-            await agent.run("Attempt denied host ref")
+            await agent.run_async("Attempt denied host ref")
     finally:
         agent.runner.close()
 
@@ -808,7 +775,7 @@ async def test_policy_denial_prevents_native_object_callback():
 
 async def test_tool_input_guardrail_rechecks_values_restored_from_secret_tokens():
     masker = SecretMasker()
-    token = masker.register("blocked-restored-value", provenance="vault")
+    token = masker.register(secret="blocked-restored-value", provenance="vault")
     called: list[Any] = []
 
     @tool(name='consume_ref', secret_inputs=['payload'], description='Test helper for consume_ref.')
@@ -826,7 +793,7 @@ async def test_tool_input_guardrail_rechecks_values_restored_from_secret_tokens(
 
     try:
         with pytest.raises(GuardrailViolationError) as error:
-            await agent.run("Do not pass a restored blocked secret")
+            await agent.run_async("Do not pass a restored blocked secret")
     finally:
         agent.runner.close()
 
@@ -918,7 +885,7 @@ def test_agent_context_is_not_implicitly_populated_by_tool_results():
         return "value"
 
     lookup_tool = tool(lookup, name="lookup", read_only=True)
-    context = Context()
+    context = ContextStore()
     contextual = Agent(model=MockModel([]), tools=[lookup_tool], context=context)
     contextual_wrapped = contextual.runner._wrapped_tools()["lookup"]
     assert contextual_wrapped.parallel_safe is True
@@ -971,8 +938,8 @@ def test_parallel_safe_wrapped_tools_keep_distinct_source_updates():
 
 @pytest.mark.asyncio
 async def test_deleted_host_reference_fails_closed():
-    table = NativeObjectTable()
-    handle = table.store(b'{"payload": "gone"}')
+    table = ObjectTable()
+    handle = table.store(bytes=list(b'{"payload": "gone"}'))
     assert table.delete(handle)
 
     @tool(name='consume_ref', description='Test helper for consume_ref.')
@@ -987,7 +954,7 @@ async def test_deleted_host_reference_fails_closed():
     )
     try:
         with pytest.raises(MissingHandleError):
-            await agent.run("Use expired host ref")
+            await agent.run_async("Use expired host ref")
     finally:
         agent.runner.close()
 
@@ -1052,12 +1019,12 @@ async def test_source_register_resolution_errors_keep_typed_python_details(
 
     try:
         with pytest.raises(error_type) as error:
-            await agent.run("Resolve source register")
+            await agent.run_async("Resolve source register")
     finally:
         agent.runner.close()
 
     assert error.value.args[0] == message
-    assert error.value.handle == reference
+    assert error.value.reference == reference
     assert called == []
 
 

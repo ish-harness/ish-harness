@@ -1,267 +1,249 @@
 # ISH .NET SDK
 
-This .NET 10 SDK calls shared Rust operations through `sdks/c/include/ish.h`.
-Its typed API also adapts .NET callbacks, cancellation, object values, and
-native or HTTP/MCP transports.
+.NET 10 bindings for the ISH Rust runtime. Agents, tools, workflows, storage and policy all run in Rust through the stable C ABI (`sdks/c/include/ish.h`), called with P/Invoke; you write tools and callbacks as ordinary C# delegates.
 
-The `Ish.Harness` NuGet package includes the matching Rust native library for
-Linux x86-64, Linux ARM64, macOS ARM64, and Windows x86-64. Install the package
-with `dotnet add package Ish.Harness`; NuGet selects and copies the native
-runtime asset for the application's runtime identifier. No Rust toolchain or
-separate native download is needed for those targets.
+## Install
 
-For development from a source checkout, or for a platform not covered by the
-package, build the native library with `cargo build -p ish-core --release
---locked` and set `ISH_NATIVE_LIBRARY` or pass its path to `new IshClient(path)`.
-An explicit path or `ISH_NATIVE_LIBRARY` continues to override the packaged
-default.
+```sh
+dotnet add package Ish.Harness
+```
 
-## Use
+- Requires .NET 10.
+- The `Ish.Harness` package includes the matching Rust native library for Linux x86-64, Linux ARM64, macOS ARM64 and Windows x86-64. NuGet selects and copies the native runtime asset for the application's runtime identifier.
+- No Rust toolchain or separate native download is needed for those targets. On other platforms, [build the library from source](#building-from-source).
+
+## Quick start
+
+Call any Rust operation through its typed method. This needs no model provider:
 
 ```csharp
 using Ish.Harness;
 
 using var ish = new IshClient();
-var digest = Crypto.Sha256(ish, "hello");
-var backend = Crypto.Info(ish).GetProperty("backend").GetString();
-Console.WriteLine($"{backend}: {digest}");
-var schema = ish.Schema("crypto.sha256");
+var digest = ish.CryptoSha256(new CryptoSha256Request { Text = "hello" });
+Console.WriteLine(digest.Sha256);
+```
+
+Run an agent. This needs a configured model provider (here OpenAI):
+
+```csharp
+using Ish.Harness;
+
+using var ish = new IshClient();
 
 var result = ish.Run(new AgentRunRequest
 {
-    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
+    Model = new ModelProviders(ish).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     SystemPrompt = "Answer concisely.",
-    UserPrompt = "What is 2 + 2?"
+    UserPrompt = "What is 2 + 2?",
 });
 Console.WriteLine(result);
 ```
 
-Pass a `CancellationToken` as the second argument to cancel a non-stream run.
-This calls Rust's cancellable non-stream runner, so model requests keep the
-same non-stream semantics and cancellation reaches nested subagents:
+## How it works
+
+The SDK is generated from the specs the Rust core publishes: `operations.json`, the operation and host-callback JSON Schemas, and `facades.json`. Every Rust operation has a typed request, a typed response and one method on `IshClient`.
+
+A small hand-written kernel loads the native library and carries bytes; everything else is generated.
+
+## Host tools, host subagents, cancellation
+
+Tools carry host executors; subagents carry host handlers. Rust plans the request and calls back only for:
+
+- tools without a Rust operation (`registered_tools` is filled from the executors);
+- host subagents (the reserved `__ish_host_subagent` callback).
+
+`Workflows` takes agent-callable workflows as `AgentTool`s with executors: Rust plans them after `Tools` as model tools and reports their lifecycle events with `entity_type` `"workflow"`. `Agent.GetResumeClaim(snapshotId)` and `Agent.ReconcileResume(snapshotId, resolution, processStopped, safeToRetry)` read and reconcile a snapshot's resume claim in the agent's `PersistenceHandle` store.
+
+A handler's delegation is forwarded automatically to nested runs on the same flow. `AgentDelegation.WithDelegation(delegation)` (dispose to restore) and `AgentDelegation.DelegationFromContext()` set and read it.
+
+Tool errors (`AgentRunRequest.ToolErrors = "raise"`: `tool_errors`, the same setting in every SDK): by default (`"report"`, Rust's default) a failed host tool becomes the tool result the model sees, and the run continues; an unfolded call counts the child as a failed call. With `"raise"`, the first failed host tool ends the run and you get the error your tool raised, as for any failed callback (an `IshException` whose `InnerException` is it). In both modes Rust still ends the run for a fatal failure, such as a policy or approval error.
 
 ```csharp
-using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(2));
-var result = ish.Run(request, cancellation.Token);
-```
-Host `AgentTool.Execute` callbacks receive that same token and can cancel
-pending I/O or other cooperative work when the run is cancelled.
+using Ish.Harness;
 
-Use `RunAsync` with `AgentRunRequest.AsyncLifecycle` when lifecycle handlers
-need to await. For asynchronous data-plane decisions, create a
-`DataPlanePolicy.WithAsyncPolicy(...)` and pass it to `RunWithPolicyAsync` or
-`StreamWithPolicyAsync`. The Rust callback contract stays unchanged; these
-entry points run native dispatch on a worker thread so awaited handlers do not
-block the caller's synchronization context. Stream event delivery remains
-ordered and synchronous. `model_chunk` callback results and failures are
-ignored by Rust, though this C# callback itself runs synchronously on the
-streaming callback thread.
-
-Use `new ModelCascade([ ... ]).ToAgentModel()` to configure ordered provider
-fallback. The fallback policy and provider execution are handled by Rust.
-
-Portable child agents use Rust-owned delegation and can select registered
-parent tools. Set `AgentSubagent.Model` for a child-specific provider/model
-configuration object; if omitted, the child inherits the parent's model. Set
-`ReturnDirect = true` to return the child answer without another parent model
-call when it is the only configured child.
-
-```csharp
+using var ish = new IshClient();
 var request = new AgentRunRequest
 {
-    Model = new AgentModel { Provider = "openai_chat", Name = "gpt-4o-mini" },
-    Tools = [],
-    SystemPrompt = "Answer concisely.",
-    UserPrompt = "Review the records.",
+    Model = new ModelProviders(ish).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
+    UserPrompt = "Look up the key.",
+    Tools = [new AgentTool
+    {
+        Name = "lookup",
+        Description = "Look a key up.",
+        Execute = (arguments, cancellationToken) => new { value = "42" },
+    }],
     Subagents = [new AgentSubagent
     {
         Name = "reviewer",
-        Description = "Review records",
-        Instructions = "Check the records and report discrepancies.",
-        MaxTurns = 6,
-        ReturnDirect = true
-    }]
+        Description = "Reviews the evidence.",
+        HostExecuteAsync = async (invocation, cancellationToken) =>
+        {
+            await Task.Delay(10, cancellationToken);
+            return $"reviewed: {invocation.GetProperty("prompt").GetString()}";
+        },
+    }],
 };
-var agent = new Agent(ish, request);
-var result = agent.Run("Review the records.");
-```
-
-`ApprovalResumeSupport` exposes direct Rust persistence operations for approval
-resume claims, progress, completion, and settlement. It does not coordinate a
-host continuation or execute approved actions.
-
-Streaming yields JSON event values while the native run proceeds:
-
-```csharp
 using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+var result = await ish.RunAsync(request, cancellation.Token);
 await foreach (var item in ish.StreamAsync(request, cancellation.Token))
     Console.WriteLine(item);
 ```
 
-## Current scope
+### Synchronous and asynchronous callbacks
 
-- `IshClient.Call(operation, payload)` exposes the generic Rust JSON operation
-  interface. Responses are returned as `JsonElement`; ABI error envelopes
-  become `IshException`.
-- `SkillCatalog` exposes shared Rust skill registration, path loading, search,
-  prompt, and reference-file operations. `AgentTools()` returns Rust-generated
-  skill descriptors to include in `AgentRunRequest.Tools`.
-- `MemoryStore` exposes the Rust scoped memory store, including lookup, search,
-  formatted recall, prompt-index, and clear operations. `AgentTools()` returns
-  Rust-generated memory descriptors for `AgentRunRequest.Tools`.
-- `ContextStore` exposes Rust-backed context CRUD and progressive document
-  retrieval, batch comparison, line/byte slicing, regex grep, append, line
-  replacement, section reading, JSON projection, and patch operations.
-  `SetWithRevision` and `Delete` accept expected revisions for atomic optimistic
-  concurrency.
-  `ProgressiveContext` projects the Rust-generated Blackboard descriptor, and
-  `AgentTools(agentName, defaultKey)` returns the shared Rust-generated
-  progressive Blackboard descriptor, optionally bound to a document key.
-  Set `AgentRunRequest.Context` to mount the initialized context tools
-  automatically; use `AgentTools()` when composing the tool list manually.
-- `RunnerCheckpointStore` wraps an existing Rust persistence handle for durable
-  runner checkpoint retrieval and explicit reconciliation. Use its
-  `Handle` as `AgentRunRequest.PersistenceHandle` for checkpointed runs; call
-  `Flush()` to drain pending durable writes.
-- `PersistenceStore` provides typed access to Rust-backed traces, spans, session
-  messages, workflow records, intents, snapshots, approval-resume claims, durable WAL
-  acknowledgements, and ring-buffer stats; `SQLiteLogger` in Python
-  remains available with its broader persistence API.
+Every host handler kind has a synchronous and an asynchronous form; set either (the asynchronous one serves when both are set):
 
-### Dialogue, context, memory
+- tools and workflows: `Execute` / `ExecuteAsync`;
+- host subagents: `HostExecute` / `HostExecuteAsync`;
+- the lifecycle hook: `Lifecycle` / `LifecycleAsync`;
+- the host model provider: `ModelCallback` / `ModelCallbackAsync`, and the host draft model of speculative decoding: `DraftModelCallback` / `DraftModelCallbackAsync`;
+- policy decisions: a `DataPlanePolicy`, a `Func<JsonElement, object?>` or a `Func<JsonElement, CancellationToken, ValueTask<object?>>`;
+- host persistence hooks: `EndTrace` / `EndTraceAsync` and so on.
 
-Conversation history is persisted when an agent request uses a persistence
-handle and stable session ID. `ContextStore` is task working state and
-`MemoryStore` is searchable cross-session state; both are in-memory by default.
-To persist either one, pass an existing `PersistenceStore` and a non-empty
-namespace to its constructor. Recreate it with the same backend and namespace
-to restore data. Use distinct namespaces for each user, tenant, or project.
+Rust sends each request through a completion entry point and the SDK serves it on the thread pool, so several requests of one run are served concurrently and may await one another.
+
+Every agent call has a blocking and an asynchronous form with the same overloads:
+
+- `Run`/`RunAsync`;
+- `Stream`/`StreamAsync` without a callback: a pull of the events (`IEnumerable<JsonElement>` / `IAsyncEnumerable<JsonElement>`);
+- `Stream`/`StreamAsync` with an `Action<JsonElement>`: each event to the callback, then the run's result;
+- `StreamSse`/`StreamSseAsync`: the same four forms over Server-Sent Events frames (`string`);
+- `RunWithPolicy`/`RunWithPolicyAsync` and `StreamWithPolicy`/`StreamWithPolicyAsync`, each with any of the three policy forms.
+
+`IshClient` takes the request; `Agent` takes an optional prompt and runs its own request. Every form takes a `CancellationToken`.
+
+The asynchronous forms await these callbacks. A blocking form serves them synchronously: a callback whose task is still pending when it returns ends the call with `AsyncHandlerInSyncCallException`. Its `Code` is `"async_handler_in_sync_call"`, Rust's code and message, the same in every SDK. Use the asynchronous form for callbacks that really await.
+
+### Registering tools, workflows and subagents
+
+`Tools`, `Workflows` and `Subagents` of `AgentRunRequest` take lists. `AddTool`, `AddWorkflow` and `AddSubagent` add one, and `AddTools`, `AddWorkflows` and `AddSubagents` add several in order: on `AgentRunRequest` each returns a new request, on `Agent` each adds to the agent's request and returns the agent. Every form sends the same request to Rust.
+
+### Cancellation
+
+Cancelling the run's token cancels the run in Rust, which ends it with `CancelledException` (`Code` `"stream_cancelled"`), also for a token cancelled before the call.
+
+Each host callback (model provider, tool executor, policy, lifecycle) gets its own token, cancelled by the run's token or when Rust abandons the request, so an awaited model call or tool sees it fire.
+
+The pull forms are lazy pulls over Rust's stream: nothing runs before the first `MoveNext`/`MoveNextAsync`, and stopping the enumeration early closes the stream and awaits the run. Rust stops waiting for an in-flight read-only, unstaged tool (`ReadOnly = true`) at once; staged and mutating tools are awaited.
+
+### MCP tools
+
+`transport.AgentTools()` on an `McpTransportHandle` returns the server's tools as agent tools: pass `AgentTool.FromDescriptors(transport.AgentTools().Tools)` in `Tools` and Rust calls the MCP server itself (no host callback).
+
+## Host persistence
+
+Set `HostPersistence` to an `IHostPersistence` to keep traces and sessions in your own store. Rust decides when each hook runs, the trace and span ids, the order, and which failures fail the run; the hooks only store what they are given.
+
+- The hooks are `StartTrace`, `GetSessionHistory`, `LogSpan`, `EndTrace` and `SaveSessionMessage`, each also as `...Async`. Each takes a `HostPersistenceCall` (the hook's fields); implement either form (the asynchronous default answers with the synchronous one, whose default does nothing).
+- The run declares the hooks the object's type implements (`HostPersistenceHooks.Implemented`); the others are never called, and Rust refuses an object that implements none.
+- `GetSessionHistoryAsync` returns the session's earlier messages (`[{ role, content, ... }]`) or null; they come before the request's `History`. The other results are ignored.
+- An exception from `get_session_history`, `log_span` or `save_session_message` fails the run; `start_trace` and `end_trace` failures are ignored. A stream stopped early ends the trace with `Status` `"cancelled"`.
+- Not combinable with `PersistenceHandle`. To open a Rust store instead, `ish.PersistenceResolve(new PersistenceResolveRequest { Path = path })` creates a SQLite store, or returns a given `Handle` unchanged.
 
 ```csharp
-using var persistence = new PersistenceStore(client, path: "agent-state.db");
-using var context = new ContextStore(client, persistence, "tenant-42");
-using var memory = new MemoryStore(client, persistence, "user-17", "profile");
-context.Set("current_task", new { status = "reviewing" });
-memory.Store("preferred_style", "concise", "profile");
+sealed class TraceLog : IHostPersistence
+{
+    public object? LogSpan(HostPersistenceCall call)
+    {
+        Console.WriteLine($"{call.TraceId} {call.SpanId} {call.EntityType} {call.EntityName}");
+        return null;
+    }
+
+    public ValueTask<object?> EndTraceAsync(HostPersistenceCall call)
+    {
+        Console.WriteLine($"{call.TraceId} ended {call.Status ?? "completed"}");
+        return ValueTask.FromResult<object?>(null);
+    }
+}
+
+var result = await ish.RunAsync(request with { SessionId = "s1", HostPersistence = new TraceLog() });
 ```
-- `ContextCompactor` and `BM25Index` call the same Rust message compaction and
-  retrieval implementations used by Python; per-document metadata stays in the
-  thin language binding.
-- `ContextOffloader.Offload()` calls the shared Rust output offload operation.
-- Set `AgentRunRequest.ContextOffload` to a `ContextOffloadOptions` value to
-  enable the same Rust-owned automatic tool-output offloading policy.
-- `PromptCache.MarkCacheableText()` constructs the same Rust-defined cacheable
-  prompt text block as Python's `mark_prompt_cacheable()`.
-- `PromptAssembler.Assemble()` shares Rust prompt formatting for subagents and
-  context projections with Python's Agent path.
-- `Plan`, `CycleDetector`, `Metrics`, and `GuardrailChecker` wrap the shared Rust
-  implementations used by Python's corresponding components. `Plan.AgentTools()`
-  returns the Rust-generated `update_plan` descriptor for `AgentRunRequest.Tools`.
-- `AgentsMdMemory` exposes Rust-backed instruction-file reads, appends, and
-  pitfall recording.
-- `ObjectTable` and `BlobTable` expose Rust-backed binary storage and blob
-  metadata operations.
-- `LwwScratchpad` exposes Rust-backed last-write-wins shared state.
-- `AsyncJobStore` exposes Rust-backed durable delegation transitions and claim
-  leases; the host application supplies its own task scheduler.
-- `DurableWorkflow` wraps Rust workflow graph and callback-step operations.
-  `RunHostStepAsync` passes the callback and options to Rust's durable step
-  runner, which owns replay, approval, retry, and persistence state.
-- `WorkflowCondition` builds JSON condition DTOs for Rust workflow evaluation;
-  it does not evaluate predicates in C#.
-- `EvaluationClient` exposes Rust scoring, artifact generation, quality gates,
-  diffs, and persisted run history. `EvalCase` and `EvalArtifactCase` provide
-  typed assertions and captured source cases.
-- `EventBus`, `BoundedMailbox`, and `DurableMailbox` expose Rust event delivery,
-  bounded quotas, durable leases, and acknowledgements.
-  `EventBus` exposes direct Rust publish, subscription, polling, history, and
-  inbox operations; host callback registration and inline publish dispatch are
-  not part of the C# surface.
-- `Sandbox` exposes Rust-backed filesystem and bounded shell-process operations,
-  profile assessment, and WASI execution. `AgentTools()` returns the shared
-  Rust-defined filesystem tool catalog bound to the sandbox handle for use in
-  `AgentRunRequest.Tools`. `WebTools.FetchPage()` and `WebTools.AgentTools()`
-  expose the shared bounded HTTP fetch operation. `ExecuteProcessSandbox()` applies
-  shared best-effort defaults of 15 CPU seconds and 512 MiB; caller-supplied
-  limits are strict and zero disables that limit. Process execution uses the sandbox root
-  as its working directory; it does not provide OS-level filesystem or network
-  isolation. `ExecuteKernelProcess()` uses Rust's detected `sandbox-exec` or
-  `bwrap` backend and fails closed when no backend is available.
-  Kernel-isolated execution disables network access when `network` is omitted;
-  pass `network: true` to opt in. Shell commands do not directly inherit
-  arbitrary application variables; they receive a reduced environment. This
-  reduces ambient credential exposure, but the shell can still inspect host
-  files and other resources, so it is not a complete secret boundary.
-- `PermissionsManager`, `DataPlanePolicy`, `SecretMasker`, and `SecurityClient`
-  expose the portable Rust permission, masking, sanitization, and domain checks.
-  Set `AgentRunRequest.SanitizeLiteralArguments = true` to apply the policy
-  callback's sanitizer recursively to nested literal string tool arguments in
-  the shared Rust runner; handle-backed values keep their resolver path.
-  `HttpServerPolicy` exposes shared bind-address, bearer-token, and request-size
-  validation for host-native HTTP servers.
-  The optional `Ish.Harness.AspNetCore` project provides `AgentHttpServer`, a Kestrel
-  adapter for health, run, stream, events, and approval routes. Supply host
-  callbacks through `HttpAgentAdapter`; Rust owns route interpretation,
-  request policy, and response planning. Adapter callback failures propagate
-  through the host runtime without an SDK-selected HTTP response. Only this
-  optional project requires the `Microsoft.AspNetCore.App` shared framework.
-  `SecretMasker` includes session/tenant metadata, token validity and
-  revocation, scoped capability registration, policy-aware resolution, and
-  recursive JSON unmasking through the shared Rust checks.
-- `McpProtocol` exposes Rust JSON-RPC request, response, catalog, and server
-  dispatch helpers; network and stdio transports remain host-language adapters.
-  `McpServer` adds async managed callbacks for tools, resources, resource
-  templates, prompts, and completions; `HandleRequestAsync` embeds in a host
-  server and `RunStdioAsync` provides newline-delimited stdio handling. Rust
-  normalizes callback values and validates structured output schemas.
-- `A2ARouter` and `ACPServer` use Rust-owned message/session protocol state with
-  C# callbacks for endpoint and agent execution.
-- `AGUIEvent` uses Rust validation and SSE serialization.
-- `NativeUtilities` exposes Rust-backed environment fingerprints, drift checks,
-  secret-input schema path validation, W3C trace helpers, OpenTelemetry span
-  projection/building, model temperature capability lookup, and identifier
-  generation.
-- `Run` and `StreamAsync` expose the Rust-owned agent loop. `AgentTool` can
-  declare either a Rust operation or a managed C# delegate. Rust retains tool
-  scheduling, schema handling, approvals, and agent lifecycle; the delegate is
-  called through the shared C ABI callback contract.
-- Streaming cancellation uses the native cancellation token. It stops future
-  model/tool dispatch; it cannot forcibly stop a callback that is already
-  executing.
-- Managed tool delegates run synchronously inside the native call. They must
-  be safe for concurrent calls when a tool is marked `parallel_safe`.
-- `AgentRunRequest.AdditionalProperties` and model/tool extension data let a
-  caller pass fields added by newer Rust ABI versions before a typed wrapper
-  property is added.
-- The library must remain loaded while calls and returned process-local
-  handles are in use. Dispose the client after all calls and streams finish.
-- The generic operation API remains available for Rust-owned features; typed
-  convenience types will continue to follow the shared ABI schema catalog.
 
-The ABI uses UTF-8 JSON and opaque process-local handles. ABI major versions
-are checked at startup; every native response is released with
-`ish_ffi_free`. See [`../c/README.md`](../c/README.md) for the full ABI contract
-and operation inventory.
+## Data-plane policy
 
-## Build the SDK sample
+`DataPlanePolicy` owns a Rust policy handle. Give it a decision engine (synchronous, or `DataPlanePolicy.WithAsyncPolicy`), then either:
+
+- run with `ish.RunWithPolicy(request, policy)` (also `RunWithPolicyAsync`, `StreamWithPolicy`, `StreamWithPolicyAsync`), or
+- call `policy.EvaluateHostCallback(request)` for one raw decision.
+
+A decision is a `bool` or an object with `allowed`, `reason` and `sanitized_payload`.
+
+## Transactional side effects
+
+`new TransactionalSideEffect(persistenceStore).Execute(request, execute, statusLookup)` (also `ExecuteAsync`) runs one tool call through Rust's side-effect state machine (`ish_ffi_transactional_side_effect_run`).
+
+The tool callback is dispatched to `execute`, or to `statusLookup` for the reserved `__ish_status_lookup` name (null: Rust runs without a lookup).
+
+## Control plane
+
+`ControlPlaneServer` starts the `ish-server` control plane inside the process (Rust-owned threads, operation `control_plane.start`). `Status()` and `Dispose()` (`control_plane.stop`) follow.
+
+- Admin API key (at least 32 characters): set `AdminApiKey` on the request or `ISH_ADMIN_API_KEY`. With neither, Rust generates a random 64-character key for this server and returns it in `server.AdminApiKey` (null when you supplied the key).
+- Port 0 binds a free port; the facade reports the bound `url` and `address`.
+- A library built without the `server` feature throws `IshException` with `Code` `feature_disabled`.
+
+```csharp
+using Ish.Harness;
+
+using var ish = new IshClient();
+using var server = new ControlPlaneServer(ish, new ControlPlaneStartRequest { Port = 0 });
+Console.WriteLine($"{server.Url} running={server.Status().Running}");
+```
+
+## API overview
+
+| Surface | What it is |
+|---|---|
+| Operations | Every operation in `Ops.All` has a typed method (`IshClient.<Operation>` and `<Operation>Async`). `IshClient.Invoke` takes an operation name and an untyped payload; `IshClient.CallWithHandlers(Async)` takes an operation name, a payload and a `HostHandlers` table for an operation that calls host handlers. Facade calls that take a host handler (`CheckWithEngine`, ...) and facade waits (`EventBus.Poll`) have `...Async` forms. |
+| Errors | Rust failures throw `IshException` (`Code`, `Details`, `ResponseJson`, `CallbackId`/`CallbackKind`/`CallbackName`), as the typed subclass of the envelope's code (`ApprovalRequiredException`, `BudgetExceededException`, ... one per type of `crates/ish-core/schemas/error-codes.json`, with typed detail properties). When a host callback caused the failure, `InnerException` is exactly the exception it threw. Throw a typed error from a callback (`new ApprovalRequiredException(message, details)`) and Rust uses its code and details. The message is always Rust's. |
+| Host classes | Generated from `facades.json` (`ContextStore`, `PersistenceStore`, `MemoryStore`, `SkillCatalog`, `Sandbox`, `DataPlanePolicy`, `BoundedMailbox`, ...); each owns a Rust handle and releases it on `Dispose`. `DurableWorkflow`, `RunnerCheckpointStore` and `ProgressiveContext` use a handle another facade owns (or create and own one); `ContextOffloader`, `PromptCache` and `RemoteAgent` hold none. |
+| Durable workflows | `DurableWorkflow` runs durable steps (`RunStep`, `RunHostStep(Async)`, `Approve`, `Reject`, `ReconcileClaim`, `Steps`, `ExecutionClaims`) and builds and runs a Rust graph (`Entry`, `AddStep`, `AddEdge`, ..., `Validate`, `Run`/`RunAsync` with a `CancellationToken` that stops the run in Rust). A run paused for approval returns `pending_approval`; with `RaiseOnPendingApproval = true` it throws `ApprovalRequiredException`. |
+| Protocol hosts | `McpServer` (`AddTool`, `AddResource`, `AddTemplate`, `AddPrompt`, `SetCompletion`, `HandleRequest(Async)`, `ServeStdio(Async)`; every handler is a `HostHandler` receiving the arguments object, `{"uri"}` for a resource or `{"reference", "argument", "context"}` for completion, and a `byte[]` resource result is binary content; `ServeStdio` runs Rust's `mcp.server.serve_stdio`), `A2ARouter` (`RegisterEndpoint`, `Send(Async)` and `Request(Async)` returning `A2aMessageSendResponse` `{Status, Result}`, `Route`), `ACPServer` (`HandleRPC(Async)`); `AsyncDelegationFleet` for delegated subagents (synchronous or asynchronous handlers). |
+| Workflows | `WorkflowGraphBuilder`, `Condition`, `IWorkflowStepStore` / `IAsyncWorkflowStepStore`, `IStorageConnector` / `IAsyncStorageConnector` (and `IStorageQuerier` / `IAsyncStorageQuerier`); steps (`AddStep`, `AddMapStep`, `AddJoinStep`) take a synchronous or an asynchronous handler; `WorkflowGraphRunHandlers`, `WorkflowSequenceRunHandlers` and `WorkflowCallbackStepRunHandler` serve steps, each with its request's own `CancellationToken`. |
+| HTTP server | `AgentHttpServer(client, HttpAgentAdapter, HttpServerOptions?)`: a handle over the Rust HTTP server (Rust owns the socket); `Start`, `Address`, `Stop`, `Settings`. Each adapter callback has a synchronous (`Run`, `Stream`, ...) and an asynchronous (`RunAsync`, `StreamAsync`, ...) form. |
+
+## Native library and ABI
+
+### Library lookup
+
+The lookup is the same in every ISH SDK:
+
+1. the path passed to `new IshClient(path)`, loaded as given;
+2. the `ISH_NATIVE_LIBRARY` environment variable, which must name an existing file;
+3. the library bundled in the application directory (`AppContext.BaseDirectory`);
+4. the bare library name for the system loader.
+
+One library is loaded per process: the first client decides, and a later path naming another file fails.
+
+### ABI version check
+
+The `IshClient` constructor throws `NotSupportedException` when the library's ABI major differs or its minor is below 1.118 (the ABI this SDK was generated against).
+
+## Building from source
+
+For development from a source checkout, or for a platform the package does not cover, build the native library from the repository root:
 
 ```sh
-dotnet build sdks/csharp/Ish.csproj
-dotnet build sdks/csharp/aspnet/Ish.AspNetCore.csproj
-dotnet run --project sdks/csharp/examples/IshExample.csproj
+cargo build -p ish-core --release --locked
 ```
 
-## Optional Control Plane
+Then set `ISH_NATIVE_LIBRARY` to the built library, or pass its path to `new IshClient(path)`.
 
-`ish-server` is an optional HTTP/SSE service and SQLite inspection CLI. It can serve a static asset directory with `--ui-dir <dir>` or `ISH_STUDIO_UI_DIR`; its API also works without a web interface.
+## Development
 
+These files are generated: `ish/*.g.cs`, `native/NativeLib.g.cs`, `Ish.Harness.csproj` and this README.
 
-## Unified durable workflows
+- To change them, change the generator under `sdks/generator` and run `python3 sdks/generator/generate.py`.
+- Hand-written C# lives only in `kernel/`, `tests/` and `conformance/`.
 
-`DurableWorkflow` is the single workflow primitive (Python also exports it as `Workflow`). It supports operation-backed and host-callback steps, plus declarative fan-out/join, bounded `map` concurrency, JSON `Condition` routing and loops, approval gates, compensations, and replay. Conditions, reducers, scheduling, limits, and WAL replay are evaluated by Rust; callbacks supply named step work only. Pass an existing persistence handle to reuse caller-owned storage; closing the workflow does not close a caller-owned store.
+With the native library built, run the tests:
 
-Connector-backed setup: C#: `using var store = PersistenceStore.FromConnector(client, connector)` and `new DurableWorkflow(client, "review-42", store)`.
+```sh
+dotnet run --project sdks/csharp/tests/Ish.Harness.Tests.csproj -c Release
+```
 
-`PutIf` revisions use `ulong?`. The legacy `Query` limit uses `int?`; implement
-`QueryWide` to receive the full unsigned 64-bit limit without narrowing; it is
-required on every connector implementation.
+## Links
+
+- [Upgrading from 0.1.2: renamed and removed names](https://ish-harness.github.io/docs/changelog)
+- [C ABI specification](https://github.com/ish-harness/ish-harness/blob/main/sdks/c/README.md)

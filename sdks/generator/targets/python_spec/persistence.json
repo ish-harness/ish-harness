@@ -1,0 +1,841 @@
+{
+ "functions": {
+  "_workflow_graph_run": {
+   "sig": "graph, workflow_id, initial_state, state_overrides, persistence, callback, cancellation_token=None, raise_on_pending_approval=None",
+   "body": [
+    "request = _drop({'graph': graph, 'workflow_id': workflow_id, 'initial_state': initial_state, 'state_overrides': state_overrides, 'handle': persistence._handle, 'raise_on_pending_approval': raise_on_pending_approval})",
+    "return _kernel.unwrap(_kernel.run('ish_ffi_workflow_graph_run_completion', request, {'*': _host_step(lambda name, args: callback(name, json.loads(args)))}, token=cancellation_token))"
+   ]
+  },
+  "_async_fleet_open": {
+   "sig": "options, handlers",
+   "body": [
+    "raw = _kernel.retain('ish_ffi_async_jobs_open_fleet_completion', _drop(options), handlers, loop=_running_loop())",
+    "return _unwrap('ish_ffi_async_jobs_open_fleet_completion', raw)"
+   ]
+  },
+  "_http_server_open": {
+   "sig": "options, handlers",
+   "body": [
+    "raw = _kernel.retain('ish_ffi_http_server_open_completion', _drop(options), handlers, loop=_running_loop())",
+    "return _unwrap('ish_ffi_http_server_open_completion', raw)"
+   ]
+  },
+  "workflow_graph_run_py": {
+   "sig": "graph_json, workflow_id, initial_state_json, persistence, callback",
+   "body": [
+    "request = {'graph': json.loads(graph_json), 'workflow_id': workflow_id, 'initial_state': json.loads(initial_state_json), 'handle': persistence._handle}",
+    "raw = _kernel.run('ish_ffi_workflow_graph_run_completion', request, {'*': _host_step(lambda name, args: callback(name, json.loads(args)))})",
+    "return json.dumps(_kernel.unwrap(raw), separators=(',', ':'))"
+   ]
+  },
+  "_workflow_sequence_run": {
+   "sig": "workflow_id, initial_state, state_overrides, steps, persistence_handle, callback, cancellation_token=None, require_object_output=None, raise_on_pending_approval=None",
+   "body": [
+    "request = _drop({'handle': persistence_handle, 'workflow_id': workflow_id, 'initial_state': initial_state, 'state_overrides': state_overrides, 'steps': steps, 'require_object_output': require_object_output, 'raise_on_pending_approval': raise_on_pending_approval})",
+    "token = getattr(cancellation_token, '_token', cancellation_token)",
+    "raw = _kernel.run('ish_ffi_workflow_sequence_run_completion', request, {'*': _host_step(lambda name, args: callback(name, json.loads(args)), False)}, token=token)",
+    "return _kernel.unwrap(raw)"
+   ]
+  },
+  "workflow_sequence_run_py": {
+   "sig": "workflow_id, initial_state_json, steps_json, persistence_handle, callback, cancellation_token=None",
+   "body": [
+    "request = {'handle': persistence_handle, 'workflow_id': workflow_id, 'initial_state': json.loads(initial_state_json), 'steps': json.loads(steps_json)}",
+    "token = getattr(cancellation_token, '_token', cancellation_token)",
+    "raw = _kernel.run('ish_ffi_workflow_sequence_run_completion', request, {'*': _host_step(lambda name, args: callback(name, json.loads(args)))}, token=token)",
+    "return json.dumps(_kernel.unwrap(raw), separators=(',', ':'))"
+   ]
+  },
+  "workflow_callback_step_run_py": {
+   "sig": "handle, workflow_id, step_name, step_key, input_json, callback, requires_approval=None, retries=None, backoff_seconds=None, backoff_factor=None, cancellation_token=None",
+   "body": [
+    "request = {'handle': handle, 'workflow_id': workflow_id, 'step_name': step_name, 'step_key': step_key, 'input': json.loads(input_json),",
+    "           'requires_approval': requires_approval, 'retries': retries, 'backoff_seconds': backoff_seconds, 'backoff_factor': backoff_factor}",
+    "token = getattr(cancellation_token, '_token', cancellation_token)",
+    "raw = _kernel.run('ish_ffi_workflow_callback_step_run_completion', request, {step_name: _host_step(lambda _name, args: callback(json.loads(args)))}, token=token)",
+    "return json.dumps(_kernel.unwrap(raw), separators=(',', ':'))"
+   ]
+  },
+  "workflow_step_replay_key_py": {
+   "sig": "name, position, input_json",
+   "op": "workflow.step_key",
+   "payload": {
+    "step_name": "name",
+    "position": "position",
+    "input": "json.loads(input_json)"
+   },
+   "ret": "r['step_key']"
+  },
+  "workflow_step_cache_key_py": {
+   "sig": "name, step_key, input_json",
+   "op": "workflow.step_cache_key",
+   "payload": {
+    "name": "name",
+    "step_key": "step_key",
+    "input_json": "input_json"
+   },
+   "ret": "r['key']"
+  },
+  "workflow_step_input_matches_py": {
+   "sig": "stored_json, current_json",
+   "op": "workflow.step_input_matches",
+   "payload": {
+    "stored_json": "stored_json",
+    "current_json": "current_json"
+   },
+   "ret": "r['matches']"
+  },
+  "workflow_step_decision_py": {
+   "sig": "status, stored_input_json, stored_output_json, current_input_json, requires_approval",
+   "op": "workflow.step_decision",
+   "payload": {
+    "status": "status",
+    "input": "json.loads(current_input_json)",
+    "stored_input": "(None if stored_input_json is None else json.loads(stored_input_json))",
+    "stored_output": "(None if stored_output_json is None else json.loads(stored_output_json))",
+    "requires_approval": "requires_approval"
+   },
+   "nulls": [
+    "status"
+   ],
+   "ret": "json.dumps(r, separators=(',', ':'))"
+  },
+  "workflow_retry_policy_py": {
+   "sig": "retries, backoff_seconds, backoff_factor, failed_attempt=None",
+   "op": "workflow.retry_policy",
+   "payload": {
+    "retries": "retries",
+    "backoff_seconds": "backoff_seconds",
+    "backoff_factor": "backoff_factor",
+    "failed_attempt": "failed_attempt"
+   },
+   "ret": "(r['max_attempts'], r['delay_after_failure'])"
+  }
+ },
+ "classes": {
+  "NativeSqliteWalLogger": {
+   "init": {
+    "sig": "self, path=None, mode=None, capacity=None, policy=None, sqlite_synchronous=None, sqlite_busy_timeout_ms=None",
+    "body": [
+     "r = _call('persistence.resolve', _drop({'path': path, 'mode': mode, 'overflow_policy': policy, 'capacity': capacity, 'sqlite_synchronous': sqlite_synchronous, 'sqlite_busy_timeout_ms': sqlite_busy_timeout_ms}))",
+     "self._handle, self._db_path, self._closed = r['handle'], r['db_path'], False"
+    ]
+   },
+   "methods": {
+    "path_is_memory": {
+     "sig": "path",
+     "static": true,
+     "op": "sqlite.path_is_memory",
+     "payload": {
+      "path": "path"
+     },
+     "nulls": [
+      "path"
+     ],
+     "ret": "r['memory']"
+    },
+    "from_connector": {
+     "sig": "connector, mode=None, capacity=None, policy=None",
+     "static": true,
+     "body": [
+      "if not callable(getattr(connector, 'query', None)) and not callable(getattr(connector, 'scan', None)):",
+      "    raise TypeError('StorageConnector must implement query(collection, filters, order_by, descending, limit) or scan(collection)')",
+      "self = NativeSqliteWalLogger.__new__(NativeSqliteWalLogger)",
+      "self._connector_state = state = {'loop': None, 'thread': None}",
+      "def storage(_name, args):",
+      "    request = json.loads(args)",
+      "    method = request['op']",
+      "    params = {'get': ('collection', 'key'), 'put': ('collection', 'key', 'record'), 'scan': ('collection',),",
+      "              'put_if': ('collection', 'key', 'record', 'expected_revision'), 'delete': ('collection', 'key'),",
+      "              'query': ('collection', 'filters', 'order_by', 'descending', 'limit')}[method]",
+      "    result = getattr(connector, method)(*[request.get(p) for p in params])",
+      "    if hasattr(result, '__await__'):",
+      "        loop = state['loop']",
+      "        if loop is None:",
+      "            result = asyncio.run(result)",
+      "        else:",
+      "            frame = __import__('sys')._current_frames().get(state['thread'])",
+      "            while frame is not None:",
+      "                if frame.f_code.co_name == 'call_json' and frame.f_code.co_filename.endswith('_kernel.py'):",
+      "                    result.close()",
+      "                    _call('host.blocking_call_in_async_context', {'call': 'StorageConnector'})",
+      "                frame = frame.f_back",
+      "            result = asyncio.run_coroutine_threadsafe(result, loop).result()",
+      "    return json.dumps(result)",
+      "options = _drop({'mode': mode, 'capacity': capacity, 'overflow_policy': policy, 'scan_mode': None if callable(getattr(connector, 'query', None)) else True})",
+      "raw = _kernel.retain('ish_ffi_persistence_open_connector_completion', options, {'__ish_storage': storage})",
+      "self._handle = _kernel.unwrap(raw)['handle']",
+      "self._db_path, self._closed = None, False",
+      "return self"
+     ]
+    },
+    "handle": {
+     "property": true,
+     "body": [
+      "return self._handle"
+     ]
+    },
+    "db_path": {
+     "property": true,
+     "body": [
+      "return self._db_path"
+     ]
+    },
+    "_bind_asyncio_loop": {
+     "sig": "self, loop_object",
+     "body": [
+      "state = getattr(self, '_connector_state', None)",
+      "if state is not None:",
+      "    state['loop'], state['thread'] = loop_object, __import__('threading').get_ident()"
+     ]
+    },
+    "close": {
+     "body": [
+      "_close_once(self, _call, 'persistence.flush')"
+     ]
+    },
+    "wal_mode": {
+     "op": "persistence.info",
+     "ret": "r['wal_mode']"
+    },
+    "set_diagnostic_capacity": {
+     "sig": "self, capacity",
+     "op": "persistence.telemetry",
+     "payload": {
+      "action": "'configure'",
+      "diagnostic_capacity": "capacity"
+     },
+     "ret_none": true
+    },
+    "record_diagnostic": {
+     "sig": "self, operation, error_type, message, timestamp",
+     "op": "persistence.telemetry",
+     "payload": {
+      "action": "'record_diagnostic'",
+      "operation": "operation",
+      "error_type": "error_type",
+      "message": "message",
+      "timestamp": "timestamp"
+     },
+     "ret_none": true
+    },
+    "diagnostics_json": {
+     "op": "persistence.telemetry",
+     "payload": {
+      "action": "'diagnostics'"
+     },
+     "ret": "json.dumps(r['diagnostics'], separators=(',', ':'))"
+    },
+    "clear_diagnostics": {
+     "op": "persistence.telemetry",
+     "payload": {
+      "action": "'clear_diagnostics'"
+     },
+     "ret_none": true
+    },
+    "record_commit_latency": {
+     "sig": "self, elapsed_ms",
+     "op": "persistence.telemetry",
+     "payload": {
+      "action": "'record_latency'",
+      "elapsed_ms": "elapsed_ms"
+     },
+     "ret_none": true
+    },
+    "commit_latency_percentiles_json": {
+     "op": "persistence.telemetry",
+     "payload": {
+      "action": "'latency_percentiles'"
+     },
+     "ret": "json.dumps(r, separators=(',', ':'))"
+    },
+    "commit_latency_samples_json": {
+     "op": "persistence.latency_samples",
+     "ret": "json.dumps(r['samples'], separators=(',', ':'))"
+    },
+    "get_runner_checkpoint_json": {
+     "sig": "self, run_id",
+     "op": "runner.checkpoint.get",
+     "payload": {
+      "run_id": "run_id"
+     },
+     "ret": "(None if r['checkpoint'] is None else json.dumps(r['checkpoint'], separators=(',', ':')))"
+    },
+    "reconcile_runner_checkpoint_json": {
+     "sig": "self, run_id, expected_revision, sequence, state_json",
+     "op": "runner.checkpoint.reconcile",
+     "payload": {
+      "run_id": "run_id",
+      "expected_revision": "expected_revision",
+      "sequence": "sequence",
+      "state": "json.loads(state_json)"
+     },
+     "ret": "json.dumps(r['checkpoint'], separators=(',', ':'))"
+    },
+    "begin_approval_resume": {
+     "sig": "self, snapshot_id, expected_revision=None, approved=None, feedback=None",
+     "op": "approval.resume.begin",
+     "payload": {
+      "snapshot_id": "snapshot_id",
+      "expected_revision": "expected_revision",
+      "approved": "approved",
+      "feedback": "feedback"
+     },
+     "ret": "json.dumps(r, separators=(',', ':'))"
+    },
+    "inspect_approval_resume": {
+     "sig": "self, snapshot_id, verify_environment=None, on_drift=None, base_dir=None",
+     "op": "approval.resume.inspect",
+     "payload": {
+      "snapshot_id": "snapshot_id",
+      "verify_environment": "verify_environment",
+      "on_drift": "on_drift",
+      "base_dir": "base_dir"
+     },
+     "ret": "json.dumps(r, separators=(',', ':'))"
+    },
+    "save_approval_resume_progress": {
+     "sig": "self, snapshot_id, expected_revision, claim_token, approved, history_json",
+     "op": "approval.resume.save_progress",
+     "payload": {
+      "snapshot_id": "snapshot_id",
+      "expected_revision": "expected_revision",
+      "claim_token": "claim_token",
+      "approved": "approved",
+      "history": "json.loads(history_json)"
+     },
+     "ret": "r['revision']"
+    },
+    "persist_approval_reapproval": {
+     "sig": "self, previous_snapshot_id, claim_token, snapshot_id, trace_id, history_json, action_json, source_data_json, inherited_source_data_json",
+     "op": "approval.resume.persist_reapproval",
+     "payload": {
+      "previous_snapshot_id": "previous_snapshot_id",
+      "claim_token": "claim_token",
+      "snapshot_id": "snapshot_id",
+      "trace_id": "trace_id",
+      "history": "json.loads(history_json)",
+      "action": "json.loads(action_json)",
+      "source_data": "json.loads(source_data_json)",
+      "inherited_source_data": "json.loads(inherited_source_data_json)"
+     },
+     "ret": "r['snapshot_id']"
+    },
+    "flush": {
+     "op": "persistence.flush",
+     "ret": "r['flushed']"
+    },
+    "await_durable_ack": {
+     "sig": "self, seq, timeout_ms=None",
+     "op": "persistence.await_durable_ack",
+     "payload": {
+      "seq": "seq",
+      "timeout_ms": "timeout_ms"
+     },
+     "ret_none": true
+    },
+    "ring_buffer_stats": {
+     "op": "persistence.ring_buffer_stats",
+     "ret": "(r['head'], r['durable_seq'], r['buffered'], r['capacity'])"
+    },
+    "save_eval_run": {
+     "sig": "self, run_id, artifact_json, created_at=None",
+     "op": "eval.run.save",
+     "payload": {
+      "run_id": "run_id",
+      "artifact_json": "artifact_json",
+      "created_at": "created_at"
+     },
+     "ret_none": true
+    },
+    "claim_eval_run": {
+     "sig": "self, run_id",
+     "op": "eval.run.claim",
+     "payload": {
+      "run_id": "run_id"
+     },
+     "ret_none": true
+    },
+    "release_eval_run_claim": {
+     "sig": "self, run_id",
+     "op": "eval.run.release",
+     "payload": {
+      "run_id": "run_id"
+     },
+     "ret": "r['released']"
+    },
+    "save_claimed_eval_run": {
+     "sig": "self, run_id, artifact_json, created_at=None",
+     "op": "eval.run.save_claimed",
+     "payload": {
+      "run_id": "run_id",
+      "artifact_json": "artifact_json",
+      "created_at": "created_at"
+     },
+     "ret": "r['artifact_json']"
+    },
+    "get_eval_run": {
+     "sig": "self, run_id",
+     "op": "eval.run.get",
+     "payload": {
+      "run_id": "run_id"
+     },
+     "ret": "r['artifact_json']"
+    },
+    "list_eval_runs": {
+     "sig": "self, limit=None",
+     "body": [
+      "r = _call(\"eval.run.list\", _drop({'handle': self._handle, 'limit': limit}))",
+      "return json.dumps(r['runs'], separators=(',', ':'))"
+     ]
+    },
+    "persist_intent": {
+     "sig": "self, intent_id, step_id, idempotency_key, tool_name, arguments_json, capability_tier=None",
+     "op": "persistence.intent.save",
+     "payload": {
+      "intent": "_drop({'intent_id': intent_id, 'step_id': step_id, 'idempotency_key': idempotency_key, 'tool_name': tool_name, 'arguments_json': arguments_json, 'capability_tier': capability_tier})"
+     },
+     "ret": "r['sequence']"
+    },
+    "claim_irreversible_intent": {
+     "sig": "self, intent_json",
+     "op": "persistence.intent.claim_irreversible",
+     "payload": {
+      "intent": "json.loads(intent_json)"
+     },
+     "ret": "json.dumps(r, separators=(',', ':'))"
+    },
+    "update_intent_status": {
+     "sig": "self, intent_id, status, result_json=None, error=None",
+     "op": "persistence.intent.update",
+     "payload": {
+      "intent_id": "intent_id",
+      "status": "(status if status in ('PendingIntent', 'CommittedIntent', 'Executed', 'Completed', 'Failed') else 'ManualReconciliationRequired')",
+      "result_json": "result_json",
+      "error": "error"
+     },
+     "ret": "r['sequence']"
+    },
+    "get_intent": {
+     "sig": "self, intent_id",
+     "op": "persistence.intent.get",
+     "payload": {
+      "intent_id": "intent_id"
+     },
+     "ret": "r['intent']"
+    },
+    "get_intent_by_idempotency_key": {
+     "sig": "self, key",
+     "op": "persistence.intent.get_by_key",
+     "payload": {
+      "idempotency_key": "key"
+     },
+     "ret": "r['intent']"
+    },
+    "prepare_host_callback_step": {
+     "sig": "self, workflow_id, step_name, step_key, input_json, requires_approval=None",
+     "op": "workflow.callback_step.prepare",
+     "payload": {
+      "workflow_id": "workflow_id",
+      "step_name": "step_name",
+      "step_key": "step_key",
+      "input": "json.loads(input_json)",
+      "requires_approval": "requires_approval"
+     },
+     "ret": "json.dumps(r, separators=(',', ':'))"
+    },
+    "finish_host_callback_step": {
+     "sig": "self, workflow_id, step_name, step_key, input_json, status, output_json=None, error=None, duration_ms=0.0",
+     "op": "workflow.callback_step.finish",
+     "payload": {
+      "workflow_id": "workflow_id",
+      "step_name": "step_name",
+      "step_key": "step_key",
+      "input": "json.loads(input_json)",
+      "status": "status",
+      "output": "(None if output_json is None else json.loads(output_json))",
+      "error": "error",
+      "duration_ms": "duration_ms"
+     },
+     "ret": "json.dumps(r, separators=(',', ':'))"
+    },
+    "start_trace": {
+     "sig": "self, trace_id, agent_name=None, prompt=None, start_time=None",
+     "op": "persistence.trace.start",
+     "payload": {
+      "trace_id": "trace_id",
+      "agent_name": "agent_name",
+      "input_prompt": "prompt",
+      "start_time": "start_time"
+     },
+     "ret_none": true
+    },
+    "finish_trace": {
+     "sig": "self, trace_id, end_time=None, status=None",
+     "op": "persistence.trace.finish",
+     "payload": {
+      "trace_id": "trace_id",
+      "end_time": "end_time",
+      "status": "status"
+     },
+     "ret_none": true
+    },
+    "save_snapshot": {
+     "sig": "self, snapshot_id, payload_json, updated_at=None",
+     "op": "persistence.snapshot.save",
+     "payload": {
+      "snapshot_id": "snapshot_id",
+      "payload_text": "payload_json",
+      "updated_at": "updated_at"
+     },
+     "ret_none": true
+    },
+    "get_snapshot": {
+     "sig": "self, snapshot_id",
+     "op": "persistence.snapshot.get",
+     "payload": {
+      "snapshot_id": "snapshot_id"
+     },
+     "ret": "(None if r['revision'] is None else r['payload_text'])"
+    },
+    "save_snapshot_claimed": {
+     "sig": "self, snapshot_id, expected_revision, claim_token, payload_json, updated_at=None",
+     "op": "persistence.snapshot.save_claimed",
+     "payload": {
+      "snapshot_id": "snapshot_id",
+      "expected_revision": "expected_revision",
+      "claim_token": "claim_token",
+      "payload_text": "payload_json",
+      "updated_at": "updated_at"
+     },
+     "ret": "r['revision']"
+    },
+    "get_snapshot_with_revision": {
+     "sig": "self, snapshot_id",
+     "op": "persistence.snapshot.get",
+     "payload": {
+      "snapshot_id": "snapshot_id"
+     },
+     "ret": "(None if r['revision'] is None else (r['payload_text'], r['revision']))"
+    },
+    "claim_approval_resume": {
+     "sig": "self, snapshot_id, expected_revision, claim_token",
+     "op": "persistence.snapshot.claim_resume",
+     "payload": {
+      "snapshot_id": "snapshot_id",
+      "expected_revision": "expected_revision",
+      "claim_token": "claim_token"
+     },
+     "ret": "r['claimed']"
+    },
+    "finish_approval_resume": {
+     "sig": "self, snapshot_id, claim_token, status",
+     "op": "persistence.snapshot.finish_resume",
+     "payload": {
+      "snapshot_id": "snapshot_id",
+      "claim_token": "claim_token",
+      "status": "status"
+     },
+     "ret": "r['finished']"
+    },
+    "get_approval_resume_claim": {
+     "sig": "self, snapshot_id",
+     "op": "persistence.snapshot.get_resume_claim",
+     "payload": {
+      "snapshot_id": "snapshot_id"
+     },
+     "ret": "(None if r['claim'] is None else (r['claim']['status'], r['claim']['updated_at']))"
+    },
+    "reconcile_approval_resume": {
+     "sig": "self, snapshot_id, resolution, process_stopped, safe_to_retry",
+     "op": "persistence.snapshot.reconcile_resume",
+     "payload": {
+      "snapshot_id": "snapshot_id",
+      "resolution": "resolution",
+      "process_stopped": "process_stopped",
+      "safe_to_retry": "safe_to_retry"
+     },
+     "ret": "r['reconciled']"
+    },
+    "run_durable_step": {
+     "sig": "self, workflow_id, step_name, step_key, input_json, handler, requires_approval=None, retries=None, backoff_seconds=None, backoff_factor=None",
+     "body": [
+      "request = {'handle': self._handle, 'workflow_id': workflow_id, 'step_name': step_name, 'step_key': step_key, 'input': json.loads(input_json),",
+      "           'requires_approval': requires_approval, 'retries': retries, 'backoff_seconds': backoff_seconds, 'backoff_factor': backoff_factor}",
+      "raw = _kernel.run('ish_ffi_workflow_callback_step_run_completion', request, {step_name: _host_step(lambda _name, args: handler(json.loads(args)))})",
+      "return _kernel.unwrap(raw)"
+     ]
+    },
+    "save_step_snapshot": {
+     "sig": "self, snapshot_id, workflow_id, step_name, step_key=None, status=None, input_json=None, output_json=None, error=None, duration_ms=None, created_at=None",
+     "op": "persistence.step.save",
+     "payload": {
+      "snapshot_id": "snapshot_id",
+      "workflow_id": "workflow_id",
+      "step_name": "step_name",
+      "step_key": "step_key",
+      "status": "status",
+      "input": "(None if input_json is None else json.loads(input_json))",
+      "output": "(None if output_json is None else json.loads(output_json))",
+      "error": "error",
+      "duration_ms": "duration_ms",
+      "created_at": "created_at"
+     },
+     "ret_none": true
+    },
+    "approve_workflow_step": {
+     "sig": "self, snapshot_id",
+     "op": "workflow.approve",
+     "payload": {
+      "snapshot_id": "snapshot_id"
+     },
+     "ret_none": true
+    },
+    "reject_workflow_step": {
+     "sig": "self, snapshot_id, feedback=None",
+     "op": "workflow.reject",
+     "payload": {
+      "snapshot_id": "snapshot_id",
+      "feedback": "feedback"
+     },
+     "ret_none": true
+    },
+    "get_step_snapshot": {
+     "sig": "self, snapshot_id",
+     "op": "persistence.step.get",
+     "payload": {
+      "snapshot_id": "snapshot_id"
+     },
+     "ret": "(lambda s: None if s is None else (s['snapshot_id'], s['workflow_id'], s['step_name'], s['step_key'], s['status'], (None if s['input'] is None else json.dumps(s['input'], separators=(',', ':'))), (None if s['output'] is None else json.dumps(s['output'], separators=(',', ':'))), s['error'], s['duration_ms']))(r['step'])"
+    },
+    "get_step_result": {
+     "sig": "self, workflow_id, step_name, step_key=None",
+     "op": "persistence.step.result",
+     "payload": {
+      "workflow_id": "workflow_id",
+      "step_name": "step_name",
+      "step_key": "step_key"
+     },
+     "nulls": [
+      "step_key"
+     ],
+     "ret": "(lambda s: None if s is None else (s['snapshot_id'], s['workflow_id'], s['step_name'], s['step_key'], s['status'], s['input_json'], s['output_json'], s['error'], s['duration_ms']))(r['step'])"
+    },
+    "get_workflow_steps": {
+     "sig": "self, workflow_id",
+     "op": "persistence.workflow.steps",
+     "payload": {
+      "workflow_id": "workflow_id"
+     },
+     "ret": "[(lambda s: None if s is None else (s['snapshot_id'], s['workflow_id'], s['step_name'], s['step_key'], s['status'], (None if s['input'] is None else json.dumps(s['input'], separators=(',', ':'))), (None if s['output'] is None else json.dumps(s['output'], separators=(',', ':'))), s['error'], s['duration_ms']))(s) for s in r['steps']]"
+    },
+    "get_workflow_step_claims": {
+     "sig": "self, workflow_id",
+     "op": "persistence.workflow.steps",
+     "payload": {
+      "workflow_id": "workflow_id"
+     },
+     "ret": "[(c['workflow_id'], c['step_name'], c['step_key'], json.dumps(c['input'], separators=(',', ':')), c['status'], (None if c['output'] is None else json.dumps(c['output'], separators=(',', ':'))), c['error'], c['updated_at']) for c in r['execution_claims']]"
+    },
+    "reconcile_workflow_step_claim": {
+     "sig": "self, workflow_id, step_name, step_key, resolution, output_json=None, process_stopped=False, safe_to_retry=None",
+     "op": "workflow.reconcile_claim",
+     "payload": {
+      "workflow_id": "workflow_id",
+      "step_name": "step_name",
+      "step_key": "step_key",
+      "resolution": "resolution",
+      "output": "(None if output_json is None else json.loads(output_json))",
+      "process_stopped": "process_stopped",
+      "safe_to_retry": "safe_to_retry"
+     },
+     "ret": "r['snapshot_id']"
+    },
+    "list_workflows": {
+     "sig": "self, limit=None",
+     "body": [
+      "r = _call(\"persistence.workflow.list\", _drop({'handle': self._handle, 'limit': limit}))",
+      "return [(w['workflow_id'], w['step_count']) for w in r['workflows']]"
+     ]
+    },
+    "save_session_message": {
+     "sig": "self, session_id, role, content=None, tool_calls_json=None, tool_call_id=None, name=None, created_at=None",
+     "op": "persistence.session.save_message",
+     "payload": {
+      "session_id": "session_id",
+      "role": "role",
+      "content": "content",
+      "tool_calls_text": "tool_calls_json",
+      "tool_call_id": "tool_call_id",
+      "name": "name",
+      "created_at": "created_at"
+     },
+     "ret_none": true
+    },
+    "get_session_messages": {
+     "sig": "self, session_id",
+     "op": "persistence.session.get_messages",
+     "payload": {
+      "session_id": "session_id"
+     },
+     "ret": "[(m['role'], m['content'], m['tool_calls_text'], m['tool_call_id'], m['name']) for m in r['messages']]"
+    },
+    "list_traces": {
+     "sig": "self, limit=None",
+     "body": [
+      "r = _call(\"persistence.trace.list\", _drop({'handle': self._handle, 'limit': limit}))",
+      "return [(t['trace_id'], t['agent_name'], t['status'], t['input_prompt'], t['start_time'], t['end_time']) for t in r['traces']]"
+     ]
+    },
+    "log_span": {
+     "sig": "self, span_id, trace_id, name, entity_type, output_json=None, duration_ms=None, parent_span_id=None",
+     "op": "persistence.span.log",
+     "payload": {
+      "span_id": "span_id",
+      "trace_id": "trace_id",
+      "name": "name",
+      "entity_type": "entity_type",
+      "output_text": "output_json",
+      "duration_ms": "duration_ms",
+      "parent_span_id": "parent_span_id"
+     },
+     "ret_none": true
+    },
+    "list_spans": {
+     "sig": "self, trace_id",
+     "op": "persistence.span.list",
+     "payload": {
+      "trace_id": "trace_id"
+     },
+     "ret": "[(s['span_id'], s['trace_id'], s['name'], s['entity_type'], s['output_json'], s['duration_ms']) for s in r['spans']]"
+    },
+    "list_spans_with_parents": {
+     "sig": "self, trace_id",
+     "op": "persistence.span.list",
+     "payload": {
+      "trace_id": "trace_id"
+     },
+     "ret": "[(s['span_id'], s['trace_id'], s['parent_span_id'], s['name'], s['entity_type'], s['output_json'], s['duration_ms']) for s in r['spans']]"
+    },
+    "list_spans_by_trace": {
+     "op": "persistence.span.list_all",
+     "ret": "[(t['trace_id'], [(s['span_id'], s['trace_id'], s['parent_span_id'], s['name'], s['entity_type'], s['output_json'], s['duration_ms']) for s in t['spans']]) for t in r['traces']]"
+    },
+    "_list_spans_by_trace_with_status": {
+     "op": "persistence.span.list_all",
+     "ret": "[(t['trace_id'], [(s['span_id'], s['trace_id'], s['parent_span_id'], s['name'], s['entity_type'], s['output_json'], s['duration_ms'], s['status']) for s in t['spans']]) for t in r['traces']]"
+    },
+    "_list_spans_with_parents_and_status": {
+     "sig": "self, trace_id",
+     "op": "persistence.span.list",
+     "payload": {
+      "trace_id": "trace_id"
+     },
+     "ret": "[(s['span_id'], s['trace_id'], s['parent_span_id'], s['name'], s['entity_type'], s['output_json'], s['duration_ms'], s['status']) for s in r['spans']]"
+    }
+   }
+  },
+  "NativeWorkflowPersistenceAdapter": {
+   "init": {
+    "sig": "self, callback",
+    "body": [
+     "def store(_name, args):",
+     "    request = json.loads(args)",
+     "    return json.dumps(callback(request['method'], request['arguments']))",
+     "self._handle, self._closed = _kernel.unwrap(_kernel.retain('ish_ffi_persistence_open_connector_completion', {'workflow_adapter': True}, {'__ish_storage': store}))['handle'], False"
+    ]
+   },
+   "methods": {
+    "handle": {
+     "property": true,
+     "body": [
+      "return self._handle"
+     ]
+    },
+    "close": {
+     "body": [
+      "_close_once(self, _call, 'handle.close')"
+     ]
+    },
+    "prepare_host_callback_step": {
+     "sig": "self, workflow_id, step_name, step_key, input_json, requires_approval=None",
+     "body": [
+      "r = _call('workflow.callback_step.prepare', {'handle': self._handle, 'workflow_id': workflow_id, 'step_name': step_name, 'step_key': step_key, 'input': json.loads(input_json), 'requires_approval': requires_approval})",
+      "return json.dumps(r, separators=(',', ':'))"
+     ]
+    },
+    "finish_host_callback_step": {
+     "sig": "self, workflow_id, step_name, step_key, input_json, status, output_json=None, error=None, duration_ms=0.0",
+     "body": [
+      "r = _call('workflow.callback_step.finish', _drop({'handle': self._handle, 'workflow_id': workflow_id, 'step_name': step_name, 'step_key': step_key, 'input': json.loads(input_json), 'status': status, 'output': (None if output_json is None else json.loads(output_json)), 'error': error, 'duration_ms': duration_ms}, {'output'}))",
+      "return json.dumps(r, separators=(',', ':'))"
+     ]
+    }
+   }
+  },
+  "NativeWorkflowStepPositions": {
+   "init": {
+    "sig": "self",
+    "op": "workflow.positions.create",
+    "payload": {}
+   },
+   "methods": {
+    "next_position": {
+     "sig": "self, step_name",
+     "op": "workflow.positions.next",
+     "payload": {
+      "step_name": "step_name"
+     },
+     "nulls": [
+      "step_name"
+     ],
+     "ret": "r['position']"
+    }
+   }
+  },
+  "NativeWorkflow": {
+   "init": {
+    "sig": "self, steps",
+    "body": [
+     "self._steps = list(steps)"
+    ]
+   },
+   "methods": {
+    "run_sync": {
+     "sig": "self, initial_state",
+     "body": [
+      "return self._run(initial_state, None)"
+     ]
+    },
+    "_run": {
+     "sig": "self, initial_state, state_overrides",
+     "body": [
+      "_refuse_on_loop('Workflow.run_sync')",
+      "store = _call('persistence.create', {'mode': 'Memory'})['handle']",
+      "try:",
+      "    return self._run_steps(store, initial_state, state_overrides)",
+      "finally:",
+      "    _call('handle.close', {'handle': store})"
+     ]
+    },
+    "_run_steps": {
+     "sig": "self, store, initial_state, state_overrides",
+     "body": [
+      "steps = [{'name': name, 'handler_id': str(i), 'durable': False} for i, (name, _) in enumerate(self._steps)]",
+      "return _workflow_sequence_run('native-workflow', initial_state, state_overrides, steps, store, lambda i, state: json.dumps(_await_value(self._steps[int(i)][1](state))), require_object_output=True)['output']"
+     ]
+    }
+   }
+  }
+ },
+ "consts": {},
+ "gaps": [
+  {
+   "symbol": "NativeSqliteWalLogger.finish_host_callback_step (logger variant)",
+   "missing": "validation",
+   "semantics": "workflow.callback_step.finish with status 'completed' and no output must fail ('completed workflow callback requires output_json', ValueError in PyO3); an invalid status must fail with ValueError text 'workflow callback status must be completed or failed' (class only; message differs). Unused by the SDK (only the adapter variant is used, which defaults to null).",
+   "tests": "none"
+  }
+ ]
+}

@@ -1,0 +1,372 @@
+{
+ "module": "ish.primitives.base",
+ "path": "primitives/base.py",
+ "items": [
+  {
+   "stmt": [
+    "from ish._ops_gen import Op"
+   ]
+  },
+  {
+   "stmt": [
+    "import inspect, json, typing"
+   ]
+  },
+  {
+   "stmt": [
+    "from collections.abc import Callable"
+   ]
+  },
+  {
+   "stmt": [
+    "from typing import Any, Optional"
+   ]
+  },
+  {
+   "stmt": [
+    "from ish import _ish_core"
+   ]
+  },
+  {
+   "stmt": [
+    "from .types import EntityType"
+   ]
+  },
+  {
+   "def": "minify_json_schema",
+   "sig": "(schema)",
+   "body": [
+    "return _ish_core.minify_json_schema_py(schema)"
+   ]
+  },
+  {
+   "def": "_normalize_tool_execution_metadata",
+   "sig": "(read_only: Optional[bool], mutates: Optional[bool], parallel_safe: Optional[bool]=None) -> dict[str, Any]",
+   "body": [
+    "return json.loads(",
+    "    _ish_core.normalize_tool_execution_metadata_py(",
+    "        json.dumps(",
+    "            {",
+    "                \"read_only\": read_only,",
+    "                \"mutates\": mutates,",
+    "                \"parallel_safe\": parallel_safe,",
+    "            },",
+    "            separators=(\",\", \":\"),",
+    "        )",
+    "    )",
+    ")"
+   ]
+  },
+  {
+   "def": "_provider_json_schema",
+   "sig": "(schema: dict[str, Any], minify: bool=False) -> dict[str, Any]",
+   "body": [
+    "\"\"\"The model-facing form of a tool schema (minified first when asked), without Python-only tool-control annotations.\"\"\"",
+    "raw = _ish_core.ish_invoke_json_py(Op.SchemaProviderNormalize, json.dumps({\"schema\": schema, \"minify\": minify}))",
+    "return _ish_core._unwrap(Op.SchemaProviderNormalize, raw)[\"schema\"]"
+   ]
+  },
+  {
+   "glue": "_signature_facts"
+  },
+  {
+   "class": "BasePrimitive",
+   "bases": "",
+   "items": [
+    {
+     "def": "__init__",
+     "sig": "(self, func=None, name=None, description=None, entity_type=EntityType.TOOL, requires_approval=False, parameters_schema=None)",
+     "body": [
+      "self.func = func",
+      "self.entity_type = entity_type",
+      "self.requires_approval = requires_approval",
+      "self._declared = {\"name\": name, \"description\": description, \"parameters_schema\": parameters_schema}",
+      "self._inferred = None"
+     ]
+    },
+    {
+     "def": "_rust_operation",
+     "sig": "(self)",
+     "body": [
+      "\"\"\"Rust's tool.schema_from_signature, once: Rust infers the name, description and parameters schema from the",
+      "declaration (or the Rust tool descriptor `_descriptor` returns) and the signature on first use, so defining a primitive",
+      "(at import too) never loads the native library.\"\"\"",
+      "if self._inferred is None:",
+      "    rust = {} if self._descriptor is None else self._descriptor()",
+      "    declared = {**self._declared, **_ish_core._drop({\"name\": rust.get(\"name\"), \"description\": rust.get(\"description\"),",
+      "                                                    \"parameters_schema\": rust.get(\"parameters\")})}",
+      "    self._inferred = _ish_core._call(Op.ToolSchemaFromSignature, {",
+      "        **declared, \"entity_type\": getattr(self.entity_type, \"value\", self.entity_type),",
+      "        \"function\": _signature_facts(self.func),",
+      "    })",
+      "return self._inferred"
+     ]
+    },
+    {
+     "def": "_set",
+     "sig": "(self, key, value)",
+     "body": [
+      "(self._declared if self._inferred is None else self._inferred)[key] = value"
+     ]
+    },
+    {
+     "stmt": [
+      "_descriptor = None",
+      "name = property(lambda self: self._rust_operation()[\"name\"], lambda self, value: self._set(\"name\", value))",
+      "description = property(lambda self: self._rust_operation()[\"description\"], lambda self, value: self._set(\"description\", value))",
+      "parameters_schema = property(",
+      "    lambda self: self._rust_operation()[\"parameters_schema\"], lambda self, value: self._set(\"parameters_schema\", value)",
+      ")"
+     ]
+    },
+    {
+     "def": "to_openai_tool",
+     "sig": "(self, minify=True)",
+     "body": [
+      "request = _ish_core._drop({\"name\": self.name, \"description\": self.description, \"parameters_schema\": self.parameters_schema, \"minify\": bool(minify)})",
+      "return _ish_core._unwrap(Op.ToolOpenaiTool, _ish_core.ish_invoke_json_py(Op.ToolOpenaiTool, json.dumps(request)))[\"tool\"]"
+     ]
+    },
+    {
+     "def": "_plan_descriptor",
+     "sig": "(self, name)",
+     "body": [
+      "\"\"\"This primitive as an agent.request.plan tool entry: Rust leaves entries of entity type subagent out of the model",
+      "tools and returns every name in the order the host keeps its callbacks in.\"\"\"",
+      "return _ish_core._drop({",
+      "    \"name\": name,",
+      "    \"description\": _ish_core._or(self.description, \"\"),",
+      "    \"parameters\": self.parameters_schema,",
+      "    \"entity_type\": self.entity_type,",
+      "})"
+     ]
+    },
+    {
+     "def": "__call__",
+     "sig": "(self, *args: Any, **kwargs: Any) -> Any",
+     "body": [
+      "return await _ish_core._awaited(self.func(*args, **kwargs))"
+     ],
+     "async": true
+    }
+   ]
+  },
+  {
+   "class": "Tool",
+   "bases": "(BasePrimitive)",
+   "items": [
+    {
+     "def": "__init__",
+     "sig": "(self, func: Callable[..., Any], name: Optional[str]=None, description: Optional[str]=None, requires_approval: bool=False, read_only: Optional[bool]=None, return_direct: bool=False, raw_handles: bool=False, secret_inputs: Optional[list[str]]=None, unfoldable: bool=False, unfold_strategy: Optional[str]=None, output_schema: Optional[dict[str, Any]]=None, mutates: Optional[bool]=None, parallel_safe: Optional[bool]=None, parameters_schema: Optional[dict[str, Any]]=None)",
+     "body": [
+      "# Rust normalizes the execution metadata: at once when a value is given (an invalid one fails here), else on first use.",
+      "self._execution = (read_only, mutates, parallel_safe)",
+      "self._metadata = _ish_core._opt(",
+      "    lambda _: _normalize_tool_execution_metadata(*self._execution),",
+      "    _ish_core._or(_ish_core._drop({\"read_only\": read_only, \"mutates\": mutates, \"parallel_safe\": parallel_safe}), None),",
+      ")",
+      "super().__init__(",
+      "    func,",
+      "    name=name,",
+      "    description=description,",
+      "    entity_type=EntityType.TOOL,",
+      "    requires_approval=requires_approval,",
+      "    parameters_schema=parameters_schema,",
+      ")",
+      "self.return_direct, self.raw_handles, self.output_schema = return_direct, raw_handles, output_schema",
+      "self.secret_inputs = list(_ish_core._or(secret_inputs, []))",
+      "self.unfoldable, self.unfold_strategy = unfoldable, unfold_strategy"
+     ]
+    },
+    {
+     "def": "_invoke_core",
+     "sig": "(self)",
+     "body": [
+      "\"\"\"Rust's tool.execution_metadata.normalize of the declared read_only, mutates and parallel_safe, once.\"\"\"",
+      "if self._metadata is None:",
+      "    self._metadata = _normalize_tool_execution_metadata(*self._execution)",
+      "return self._metadata"
+     ]
+    },
+    {
+     "stmt": [
+      "read_only = property(lambda self: self._invoke_core()[\"read_only\"], lambda self, value: self._invoke_core().__setitem__(\"read_only\", value))",
+      "mutates = property(lambda self: self._invoke_core()[\"mutates\"], lambda self, value: self._invoke_core().__setitem__(\"mutates\", value))",
+      "parallel_safe = property(",
+      "    lambda self: self._invoke_core()[\"parallel_safe\"],",
+      "    lambda self, value: self._invoke_core().__setitem__(\"parallel_safe\", value),",
+      ")"
+     ]
+    },
+    {
+     "def": "accepts_secret_at_path",
+     "sig": "(self, path)",
+     "body": [
+      "return _ish_core.accepts_secret_path_py(json.dumps(self.secret_inputs), json.dumps(self.parameters_schema), path)"
+     ]
+    }
+   ]
+  },
+  {
+   "class": "Workflow",
+   "bases": "(BasePrimitive)",
+   "items": [
+    {
+     "def": "__init__",
+     "sig": "(self, func: Callable[..., Any], name: Optional[str]=None, description: Optional[str]=None, requires_approval: bool=False, return_direct: bool=False, parameters_schema: Optional[dict[str, Any]]=None)",
+     "body": [
+      "super().__init__(",
+      "    func,",
+      "    name=name,",
+      "    description=description,",
+      "    entity_type=EntityType.WORKFLOW,",
+      "    requires_approval=requires_approval,",
+      "    parameters_schema=parameters_schema,",
+      ")",
+      "self.return_direct = return_direct"
+     ]
+    }
+   ]
+  },
+  {
+   "class": "Subagent",
+   "bases": "(BasePrimitive)",
+   "items": [
+    {
+     "def": "__init__",
+     "sig": "(self, func: Optional[Callable[..., Any]]=None, agent_instance: Optional[Any]=None, name: Optional[str]=None, description: Optional[str]=None, requires_approval: bool=False, return_direct: bool=False, parameters_schema: Optional[dict[str, Any]]=None)",
+     "body": [
+      "self._parent_agent = None",
+      "super().__init__(",
+      "    func if agent_instance is None else self._run_agent_task,",
+      "    name=name if agent_instance is None else self._agent_name(name, agent_instance),",
+      "    description=description,",
+      "    entity_type=EntityType.SUBAGENT,",
+      "    requires_approval=requires_approval,",
+      "    parameters_schema=parameters_schema,",
+      ")",
+      "self.agent_instance, self.return_direct = agent_instance, return_direct"
+     ]
+    },
+    {
+     "glue": "Subagent._agent_name"
+    },
+    {
+     "def": "_run_agent_task",
+     "sig": "(self, task: str, context: Optional[str]=None) -> str",
+     "body": [
+      "\"\"\"Run the wrapped agent; under a parent agent the prompt is first shaped by Rust for the parent's context.\"\"\"",
+      "parent = self._parent_agent",
+      "prompt = task if parent is None else parent._build_subagent_prompt(task, sub_agent=self.agent_instance)",
+      "return (await self.agent_instance.run_async(prompt)).content"
+     ],
+     "async": true
+    }
+   ]
+  },
+  {
+   "class": "SubagentDefinition",
+   "bases": "(BasePrimitive)",
+   "items": [
+    {
+     "stmt": [
+      "\"\"\"Portable child-agent configuration executed by the shared Rust runner.\"\"\""
+     ]
+    },
+    {
+     "def": "__init__",
+     "sig": "(self, name: str, instructions: Optional[str]=None, description: Optional[str]=None, tools: Optional[list[str]]=None, max_turns: Optional[int]=None, max_depth: Optional[int]=None, pass_by_reference: Optional[bool]=None, subagents: Optional[list['SubagentDefinition']]=None, model: Optional[Any]=None, return_direct: bool=False)",
+     "body": [
+      "super().__init__(None, name=name, description=description, entity_type=EntityType.SUBAGENT)",
+      "# A portable subagent descriptor is data for the Rust dispatcher to validate: its raw fields are kept as given.",
+      "self.instructions, self.tools = instructions, _ish_core._opt(list, tools)",
+      "self.max_turns, self.max_depth, self.pass_by_reference = max_turns, max_depth, pass_by_reference",
+      "self.subagents, self.model, self.return_direct = list(_ish_core._or(subagents, [])), model, return_direct"
+     ]
+    },
+    {
+     "def": "to_dict",
+     "sig": "(self) -> dict[str, Any]",
+     "body": [
+      "return _ish_core._drop({",
+      "    \"name\": self.name,",
+      "    \"description\": self.description,",
+      "    \"instructions\": self.instructions,",
+      "    \"tools\": self.tools,",
+      "    \"max_turns\": self.max_turns,",
+      "    \"max_depth\": self.max_depth,",
+      "    \"pass_by_reference\": self.pass_by_reference,",
+      "    \"model\": self.model,",
+      "    \"return_direct\": self.return_direct if self.return_direct is not False else None,",
+      "    \"subagents\": _ish_core._nonempty([item.to_dict() for item in self.subagents]),",
+      "})"
+     ]
+    }
+   ]
+  },
+  {
+   "def": "tool",
+   "sig": "(func=None, *, name=None, description=None, requires_approval=False, read_only=None, return_direct=False, raw_handles=False, secret_inputs=None, unfoldable=False, unfold_strategy=None, output_schema=None, mutates=None, parallel_safe=None, parameters_schema=None)",
+   "body": [
+    "def decorate(fn):",
+    "    return Tool(",
+    "        fn,",
+    "        name=name,",
+    "        description=description,",
+    "        requires_approval=requires_approval,",
+    "        read_only=read_only,",
+    "        return_direct=return_direct,",
+    "        raw_handles=raw_handles,",
+    "        secret_inputs=secret_inputs,",
+    "        unfoldable=unfoldable,",
+    "        unfold_strategy=unfold_strategy,",
+    "        output_schema=output_schema,",
+    "        mutates=mutates,",
+    "        parallel_safe=parallel_safe,",
+    "        parameters_schema=parameters_schema,",
+    "    )",
+    "",
+    "if func is None:",
+    "    return decorate",
+    "return decorate(func)"
+   ]
+  },
+  {
+   "def": "workflow",
+   "sig": "(func=None, *, name=None, description=None, requires_approval=False, return_direct=False, parameters_schema=None)",
+   "body": [
+    "def decorate(fn):",
+    "    return Workflow(",
+    "        fn,",
+    "        name=name,",
+    "        description=description,",
+    "        requires_approval=requires_approval,",
+    "        return_direct=return_direct,",
+    "        parameters_schema=parameters_schema,",
+    "    )",
+    "",
+    "if func is None:",
+    "    return decorate",
+    "return decorate(func)"
+   ]
+  },
+  {
+   "def": "subagent",
+   "sig": "(func: Optional[Callable[..., Any]] = None, *, agent: Optional[Any] = None, name: Optional[str] = None, description: Optional[str] = None, requires_approval: bool = False, return_direct: bool = False, parameters_schema: Optional[dict[str, Any]] = None)",
+   "body": [
+    "if agent is not None:",
+    "    return Subagent(",
+    "        agent_instance=agent,",
+    "        name=name,",
+    "        description=description,",
+    "        requires_approval=requires_approval,",
+    "        return_direct=return_direct,",
+    "        parameters_schema=parameters_schema,",
+    "    )",
+    "def dec(fn):",
+    "    return Subagent(fn, name=name, description=description, requires_approval=requires_approval, return_direct=return_direct, parameters_schema=parameters_schema)",
+    "return dec if func is None else dec(func)"
+   ]
+  }
+ ]
+}

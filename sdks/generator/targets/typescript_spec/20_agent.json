@@ -1,0 +1,665 @@
+{
+ "items": [
+  {
+   "function": "planAgentRequest",
+   "exported": false,
+   "text": [
+    "",
+    "",
+    "/** Build portable request metadata once in Rust, retaining only host callbacks here. */",
+    "function planAgentRequest(",
+    "  prompt: string,",
+    "  agentOptions: AgentOptions,",
+    "): PlannedRun {",
+    "  const {",
+    "    name,",
+    "    instructions,",
+    "    model,",
+    "    tools: optionTools,",
+    "    workflows: optionWorkflows,",
+    "    skill_catalog: skillCatalog,",
+    "    max_active_skills: maxActiveSkills,",
+    "    context: explicitContext,",
+    "    subagents,",
+    "    speculative_draft_model,",
+    "    lifecycle: _lifecycle,",
+    "    policy_engine: _policyEngine,",
+    "    context_keys,",
+    "    persistence,",
+    "    delegation: explicitDelegation,",
+    "    catalog_format,",
+    "    max_skill_prompt_items,",
+    "    context_default_key,",
+    "    context_storage_dir,",
+    "    skill_prompt,",
+    "    context_tools,",
+    "    context_host_entries,",
+    "    context_projections,",
+    "    context_prompt,",
+    "    ...requestOptions",
+    "  } = agentOptions;",
+    "  const delegation = explicitDelegation ?? delegationFromContext();",
+    "  // The request fields Rust's planner reads: the host-side plan (system prompt, tool order) and the run plan the same.",
+    "  const plannerOptions = omitUndefined({ catalog_format, max_skill_prompt_items, context_default_key, context_storage_dir,",
+    "    skill_prompt, context_tools, context_host_entries, context_projections, context_prompt });",
+    "  const [persistenceField, persistenceTool] = persistence === undefined",
+    "    ? [{}, undefined]",
+    "    : hostPersistenceTool(persistence);",
+    "  const hostModel =",
+    "    model !== null &&",
+    "    typeof model === \"object\" &&",
+    "    \"generate\" in model &&",
+    "    typeof model.generate === \"function\"",
+    "      ? (model as HostModelProvider)",
+    "      : undefined;",
+    "  const draftModel = hostProvider(speculative_draft_model);",
+    "  const context = explicitContext;",
+    "  const configuredSubagents = subagents ?? [];",
+    "  const hostSubagents = configuredSubagents.filter(",
+    "    (subagent): subagent is HostSubagent => subagent instanceof HostSubagent,",
+    "  );",
+    "  const rustSubagents = configuredSubagents.filter(",
+    "    (subagent): subagent is SubagentDefinition => !(subagent instanceof HostSubagent),",
+    "  );",
+    "  const userTools = optionTools ?? [];",
+    "  const plannerPayload: JsonObject = {",
+    "    ...(name === undefined ? {} : { agent_name: name }),",
+    "    ...(instructions === undefined ? {} : { instructions }),",
+    "    ...(optionTools === undefined",
+    "      ? {}",
+    "      : { tools: serializePlannerTools(optionTools) }),",
+    "    ...(optionWorkflows === undefined",
+    "      ? {}",
+    "      : { workflows: serializePlannerTools(optionWorkflows) }),",
+    "    ...(rustSubagents.length === 0",
+    "      ? {}",
+    "      : { subagents: rustSubagents as unknown as JsonValue }),",
+    "    ...(hostSubagents.length === 0",
+    "      ? {}",
+    "      : {",
+    "          host_subagents: hostSubagents.map(hostSubagentDescriptor),",
+    "        }),",
+    "    ...(context_keys === undefined ? {} : { context_keys: context_keys as unknown as JsonValue }),",
+    "    ...(context === undefined",
+    "      ? {}",
+    "      : {",
+    "          context_handle: context.handle,",
+    "          ...(context.storageDirectory === undefined ? {} : { context_storage_dir: context.storageDirectory }),",
+    "        }),",
+    "    ...(skillCatalog === undefined",
+    "      ? {}",
+    "      : {",
+    "          skill_catalog_handle: skillCatalog.handle,",
+    "          ...(maxActiveSkills === undefined",
+    "            ? {}",
+    "            : { max_active_skills: maxActiveSkills }),",
+    "        }),",
+    "    ...plannerOptions,",
+    "  };",
+    "  const planned = invokeRustOperation<{",
+    "    system_prompt: string;",
+    "    tools: ToolDefinition[];",
+    "  }>(Op.AgentRequestPlan, plannerPayload);",
+    "  const callbacks = new Map([...userTools, ...(optionWorkflows ?? [])].map((tool) => [tool.name, tool]));",
+    "  const plannedTools = planned.tools.map((definition) => {",
+    "    if (definition.operation) {",
+    "      return bindRustOperationTools(",
+    "        {",
+    "          invoke: <T>(operation: string, payload?: JsonObject) =>",
+    "            invokeRustOperation<T>(operation, payload),",
+    "        },",
+    "        [definition],",
+    "      )[0]!;",
+    "    }",
+    "    const original = callbacks.get(definition.name);",
+    "    return original?.execute",
+    "      ? { ...definition, execute: original.execute }",
+    "      : definition;",
+    "  });",
+    "  const reservedTools = [",
+    "    ...(hostSubagents.length === 0 ? [] : [hostSubagentTool(hostSubagentInvoker(hostSubagents))]),",
+    "    ...(persistenceTool === undefined ? [] : [persistenceTool]),",
+    "  ];",
+    "  // Rust plans the workflows after the tools, marked entity_type `workflow`; they go back in wire `workflows`.",
+    "  const isWorkflow = (definition: ToolDefinition): boolean =>",
+    "    (definition as { entity_type?: unknown }).entity_type === \"workflow\";",
+    "  const plannedWorkflows = plannedTools.filter(isWorkflow)",
+    "    .map(({ entity_type: _entity, ...definition }: ToolDefinition & { entity_type?: unknown }) => definition);",
+    "  const plannedModelTools = plannedTools.filter((definition) => !isWorkflow(definition));",
+    "  const tools = new Map(",
+    "    [...plannedTools, ...reservedTools]",
+    "      .filter((definition) => typeof definition.execute === \"function\")",
+    "      .map((definition) => [definition.name, definition]),",
+    "  );",
+    "  const request: JsonObject = {",
+    "    ...requestOptions,",
+    "    ...plannerOptions,",
+    "    ...(speculative_draft_model",
+    "      ? { speculative_draft_model: draftModel ? { host: true } : normalizeModel(speculative_draft_model as ModelOptions | ops.ModelConfig) }",
+    "      : {}),",
+    "    ...(rustSubagents.length > 0",
+    "      ? { subagents: rustSubagents as unknown as JsonValue }",
+    "      : {}),",
+    "    ...(hostSubagents.length === 0",
+    "      ? {}",
+    "      : { host_subagents: hostSubagents.map(hostSubagentDescriptor) }),",
+    "    ...(delegation === undefined ? {} : { delegation }),",
+    "    ...persistenceField,",
+    "    ...(context === undefined",
+    "      ? {}",
+    "      : { context_handle: context.handle }),",
+    "    ...(name === undefined ? {} : { agent_name: name }),",
+    "    ...(skillCatalog === undefined",
+    "      ? {}",
+    "      : { skill_catalog_handle: skillCatalog.handle }),",
+    "    system_prompt: planned.system_prompt,",
+    "    user_prompt: prompt,",
+    "    ...(model === undefined",
+    "      ? {}",
+    "      : {",
+    "          model: normalizeModel(",
+    "            hostModel",
+    "              ? hostModel.options ?? {}",
+    "              : (model as string | ModelOptions | ops.ModelConfig | ModelCascade),",
+    "          ),",
+    "        }),",
+    "    ...(plannedModelTools.length === 0",
+    "      ? {}",
+    "      : { tools: serializePlannerTools(plannedModelTools) }),",
+    "    ...(plannedWorkflows.length === 0",
+    "      ? {}",
+    "      : { workflows: serializePlannerTools(plannedWorkflows) }),",
+    "    // Tools the host serves; Rust fails the run (host_callback_not_registered) for any other host tool.",
+    "    registered_tools: plannedTools",
+    "      .filter((definition) => typeof definition.execute === \"function\" && !definition.operation)",
+    "      .map((definition) => definition.name),",
+    "  };",
+    "  return { request, tools, hostModel, draftModel };",
+    "}"
+   ]
+  },
+  {
+   "function": "hostedRequest",
+   "exported": false,
+   "text": [
+    "",
+    "",
+    "/** The host model provider a `model` or `speculative_draft_model` field names, or none (Rust's model configuration). */",
+    "function hostProvider(model: unknown): HostModelProvider | undefined {",
+    "  return typeof (model as HostModelProvider | null)?.generate === \"function\" ? (model as HostModelProvider) : undefined;",
+    "}",
+    "",
+    "/** A client-level request (an AgentRequest or its plain fields) as Rust's request JSON and its host callbacks: host tool",
+    " * and workflow definitions are sent without `execute` and listed in `registered_tools`; host subagents and a host",
+    " * persistence object become Rust's host_subagents / persistence fields and the reserved tools serving them; a host",
+    " * model's `options` are sent as `model`, a host draft model as `speculative_draft_model: {host: true}`. The lifecycle",
+    " * hook and policy are the call's options, not request fields. */",
+    "function hostedRequest(input: AgentRunInput): PlannedRun {",
+    "  const { model, speculative_draft_model: draft, subagents, persistence, lifecycle: _lifecycle, policy_engine: _policy, ...rest } =",
+    "    input as Record<string, unknown>;",
+    "  const tools = new Map<string, ToolDefinition>();",
+    "  for (const key of [\"tools\", \"workflows\"]) {",
+    "    if (!Array.isArray(rest[key])) continue;",
+    "    for (const tool of rest[key] as ToolDefinition[]) if (typeof tool.execute === \"function\") tools.set(tool.name, tool);",
+    "    rest[key] = serializePlannerTools(rest[key] as ToolDefinition[]);",
+    "  }",
+    "  if (tools.size > 0) rest[\"registered_tools\"] = [...((rest[\"registered_tools\"] as string[] | undefined) ?? []), ...tools.keys()];",
+    "  const all = (subagents as Array<SubagentDefinition | HostSubagent> | undefined) ?? [];",
+    "  const hosts = all.filter((subagent): subagent is HostSubagent => subagent instanceof HostSubagent);",
+    "  const portable = all.filter((subagent) => !(subagent instanceof HostSubagent));",
+    "  const [persistenceField, persistenceTool] = persistence === undefined ? [{}, undefined] : hostPersistenceTool(persistence as HostPersistence);",
+    "  for (const tool of [...(hosts.length === 0 ? [] : [hostSubagentTool(hostSubagentInvoker(hosts))]), ...(persistenceTool ? [persistenceTool] : [])]) {",
+    "    tools.set(tool.name, tool);",
+    "  }",
+    "  const hostModel = hostProvider(model), draftModel = hostProvider(draft);",
+    "  const request = omitUndefined({",
+    "    ...rest, ...persistenceField,",
+    "    subagents: portable.length === 0 ? undefined : (portable as unknown as JsonValue),",
+    "    host_subagents: hosts.length === 0 ? undefined : hosts.map(hostSubagentDescriptor),",
+    "    model: hostModel ? hostModel.options : model, speculative_draft_model: draftModel ? { host: true } : draft,",
+    "  });",
+    "  return { request, tools, hostModel, draftModel };",
+    "}"
+   ]
+  },
+  {
+   "function": "hostSubagentInvoker",
+   "exported": false,
+   "text": [
+    "",
+    "",
+    "/** Runs the host subagent Rust selected for one `task` call (Rust validates the name and owns the delegation chain). */",
+    "function hostSubagentInvoker(",
+    "  subagents: HostSubagent[],",
+    "): (name: string, task: string, context: string | undefined, signal?: AbortSignal) => unknown {",
+    "  const byName = new Map(subagents.map((subagent) => [subagent.name, subagent]));",
+    "  return (name, task, context, signal) => {",
+    "    const target = byName.get(name);",
+    "    if (!target) throw new Error(`host subagent '${name}' is not registered`);",
+    "    return target.invokeTask(task, context, signal);",
+    "  };",
+    "}",
+    ""
+   ]
+  },
+  {
+   "function": "hostSubagentDescriptor",
+   "exported": false,
+   "text": [
+    "",
+    "",
+    "function hostSubagentDescriptor(subagent: HostSubagent): JsonObject {",
+    "  return {",
+    "    name: subagent.name,",
+    "    description: subagent.description,",
+    "    ...(subagent.returnDirect === undefined ? {} : { return_direct: subagent.returnDirect }),",
+    "    ...(subagent.requiresApproval === undefined ? {} : { requires_approval: subagent.requiresApproval }),",
+    "  };",
+    "}"
+   ]
+  },
+  {
+   "function": "omitUndefined",
+   "exported": false,
+   "text": [
+    "",
+    "",
+    "function omitUndefined(obj: Record<string, unknown>): JsonObject {",
+    "  const out: JsonObject = {};",
+    "  for (const [k, v] of Object.entries(obj)) {",
+    "    if (v !== undefined) out[k] = v as JsonValue;",
+    "  }",
+    "  return out;",
+    "}"
+   ]
+  },
+  {
+   "decl": "AgentCall",
+   "exported": false,
+   "text": [
+    "",
+    "",
+    "/** One agent call (an Agent's, or a client-level request) in each of its forms. `prepare` plans it when the call starts;",
+    " * every form runs the same Rust entry point, so all give the same events and result. */",
+    "class AgentCall {",
+    "  constructor(private readonly prepare: () => PlannedRun, private readonly options: RunOptions) {}",
+    "",
+    "  run(token?: bigint): AgentResult {",
+    "    return parseJson(runSync(loadNativeAgentAddon(), this.prepare(), this.options, token)) as AgentResult;",
+    "  }",
+    "",
+    "  async runAsync(signal?: AbortSignal): Promise<AgentResult> {",
+    "    return parseJson(await runAsync(loadNativeAgentAddon(), this.prepare(), this.options, signal)) as AgentResult;",
+    "  }",
+    "",
+    "  stream(token?: bigint): Iterable<StreamEvent> {",
+    "    return { [Symbol.iterator]: () => streamEvents(loadNativeAgentAddon(), this.prepare, this.options, token) };",
+    "  }",
+    "",
+    "  streamAsync(signal?: AbortSignal): AsyncIterable<StreamEvent> {",
+    "    return pullStream(invokeRustOperationAsync, () => this.start(signal));",
+    "  }",
+    "",
+    "  streamTo(onEvent: (event: StreamEvent) => void, token?: bigint): AgentResult {",
+    "    return streamSync(loadNativeAgentAddon(), this.prepare(), onEvent, this.options, token) as unknown as AgentResult;",
+    "  }",
+    "",
+    "  async streamToAsync(onEvent: (event: StreamEvent) => void, signal?: AbortSignal): Promise<AgentResult> {",
+    "    return (await streamAsync(invokeRustOperationAsync, this.start(signal), onEvent)) as unknown as AgentResult;",
+    "  }",
+    "",
+    "  *streamSse(token?: bigint): Iterable<string> {",
+    "    for (const event of this.stream(token)) yield sseRecord(event);",
+    "  }",
+    "",
+    "  streamSseAsync(signal?: AbortSignal): AsyncIterable<string> {",
+    "    return mapItems(this.streamAsync(signal), sseRecord);",
+    "  }",
+    "",
+    "  streamSseTo(onFrame: (frame: string) => void, token?: bigint): AgentResult {",
+    "    return this.streamTo((event) => onFrame(sseRecord(event)), token);",
+    "  }",
+    "",
+    "  streamSseToAsync(onFrame: (frame: string) => void, signal?: AbortSignal): Promise<AgentResult> {",
+    "    return this.streamToAsync((event) => onFrame(sseRecord(event)), signal);",
+    "  }",
+    "",
+    "  /** Plans the run now; the returned function starts it on Rust's pull stream `stream` (Rust starts it at the first pull). */",
+    "  private start(signal?: AbortSignal): (stream: string) => Promise<string> {",
+    "    const planned = this.prepare();",
+    "    return (stream) => runAsync(loadNativeAgentAddon(), { ...planned, request: { ...planned.request, stream_handle: stream } },",
+    "      this.options, signal);",
+    "  }",
+    "}"
+   ]
+  },
+  {
+   "function": "sseRecord",
+   "exported": false,
+   "text": [
+    "",
+    "",
+    "/** Rust's Server-Sent Events frame of one stream event (server.stream_record, event source stream_event). */",
+    "function sseRecord(event: StreamEvent): string {",
+    "  return (invokeRustOperation(Op.ServerStreamRecord, {",
+    "    format: \"sse\", event_source: \"stream_event\", data: event as unknown as JsonObject,",
+    "  }) as { record: string }).record;",
+    "}"
+   ]
+  },
+  {
+   "class": "Agent",
+   "head": [
+    "",
+    "",
+    "export class Agent {"
+   ],
+   "members": [
+    {
+     "text": [
+      "",
+      "  private readonly defaults: AgentOptions;",
+      "",
+      "  /** `options` are the agent's own: every run, stream and resume call applies them, and a call's options override them",
+      "   * key by key (its `persistence_handle` among them). */",
+      "  constructor(defaults: AgentOptions = {}) {",
+      "    this.defaults = { ...defaults };",
+      "  }",
+      "",
+      "  /** The agent's options with a call's options over them. */",
+      "  private with(options: AgentOptions): AgentOptions {",
+      "    return { ...this.defaults, ...options };",
+      "  }"
+     ]
+    },
+    {
+     "text": [
+      "",
+      "",
+      "  /** Registers one host tool, as an entry of the `tools` option does. */",
+      "  addTool(tool: ToolDefinition): this {",
+      "    return this.addTools([tool]);",
+      "  }"
+     ]
+    },
+    {
+     "text": [
+      "",
+      "",
+      "  /** Registers host tools, as entries of the `tools` option do. */",
+      "  addTools(tools: ToolDefinition[]): this {",
+      "    this.defaults.tools = [...(this.defaults.tools ?? []), ...tools];",
+      "    return this;",
+      "  }"
+     ]
+    },
+    {
+     "text": [
+      "",
+      "",
+      "  /** Registers one agent-callable workflow, as an entry of the `workflows` option does. */",
+      "  addWorkflow(workflow: ToolDefinition): this {",
+      "    return this.addWorkflows([workflow]);",
+      "  }"
+     ]
+    },
+    {
+     "text": [
+      "",
+      "",
+      "  /** Registers agent-callable workflows, as entries of the `workflows` option do. */",
+      "  addWorkflows(workflows: ToolDefinition[]): this {",
+      "    this.defaults.workflows = [...(this.defaults.workflows ?? []), ...workflows];",
+      "    return this;",
+      "  }"
+     ]
+    },
+    {
+     "text": [
+      "",
+      "",
+      "  /** Registers one subagent (a portable definition or a HostSubagent), as an entry of the `subagents` option does. */",
+      "  addSubagent(subagent: SubagentDefinition | HostSubagent): this {",
+      "    return this.addSubagents([subagent]);",
+      "  }"
+     ]
+    },
+    {
+     "text": [
+      "",
+      "",
+      "  /** Registers subagents (portable definitions or HostSubagents), as entries of the `subagents` option do. */",
+      "  addSubagents(subagents: Array<SubagentDefinition | HostSubagent>): this {",
+      "    this.defaults.subagents = [...(this.defaults.subagents ?? []), ...subagents];",
+      "    return this;",
+      "  }"
+     ]
+    },
+    {
+     "text": [
+      "",
+      "",
+      "  /** One call of `prompt` with the agent's options and `options` over them, planned by Rust when it starts. */",
+      "  private call(prompt: string, options: AgentOptions): AgentCall {",
+      "    const merged = this.with(options);",
+      "    return new AgentCall(() => planAgentRequest(prompt, merged), merged);",
+      "  }"
+     ]
+    },
+    {
+     "text": [
+      "",
+      "",
+      "  /** One agent.run, blocking: Rust plans, validates and runs it through a Rust pump, and every host callback (tools,",
+      "   * subagents, host model and draft model, policy, lifecycle, persistence) runs on this thread. A callback that returns a",
+      "   * promise cannot complete here: Rust ends the run with AsyncHandlerInSyncCallError (code async_handler_in_sync_call);",
+      "   * use runAsync for async handlers. `token` (IshClient.createCancellationToken) cancels it from another thread. */",
+      "  run(prompt: string, options: AgentOptions = {}, token?: bigint): AgentResult {",
+      "    return this.call(prompt, options).run(token);",
+      "  }"
+     ]
+    },
+    {
+     "text": [
+      "",
+      "",
+      "  /** The same run as `run`, asynchronous: host callbacks run on the event loop and may return promises. `signal`",
+      "   * cancels it. */",
+      "  runAsync(prompt: string, options: AgentOptions = {}, signal?: AbortSignal): Promise<AgentResult> {",
+      "    return this.call(prompt, options).runAsync(signal);",
+      "  }"
+     ]
+    },
+    {
+     "text": [
+      "",
+      "",
+      "  /** The run's events, blocking: an iterable over Rust's pull stream whose run starts at the first iteration and",
+      "   * applies everything `run` applies (its host callbacks run on this thread between events, under `run`'s rule).",
+      "   * Leaving the iteration early (`break`) closes the stream; `token` cancels the run. */",
+      "  stream(prompt: string, options: AgentOptions = {}, token?: bigint): Iterable<StreamEvent> {",
+      "    return this.call(prompt, options).stream(token);",
+      "  }"
+     ]
+    },
+    {
+     "text": [
+      "",
+      "",
+      "  /** The run's events as an async iterable (Rust's pull stream). The run starts at the first iteration and applies",
+      "   * everything `run` applies; `signal` cancels it, and so does leaving the iteration early (`break`). */",
+      "  streamAsync(",
+      "    prompt: string,",
+      "    options: AgentOptions = {},",
+      "    signal?: AbortSignal,",
+      "  ): AsyncIterable<StreamEvent> {",
+      "    return this.call(prompt, options).streamAsync(signal);",
+      "  }"
+     ]
+    },
+    {
+     "text": [
+      "",
+      "",
+      "  /** The run's events pushed to onEvent, blocking (host callbacks under `run`'s rule); returns the run's result. A failing",
+      "   * onEvent stops the run: its error is the cause of the run's StreamHandlerFailedError. */",
+      "  streamTo(prompt: string, onEvent: (event: StreamEvent) => void, options: AgentOptions = {}, token?: bigint): AgentResult {",
+      "    return this.call(prompt, options).streamTo(onEvent, token);",
+      "  }"
+     ]
+    },
+    {
+     "text": [
+      "",
+      "",
+      "  /** The run's events pushed to onEvent, asynchronously; resolves with the run's result. */",
+      "  streamToAsync(prompt: string, onEvent: (event: StreamEvent) => void, options: AgentOptions = {},",
+      "    signal?: AbortSignal): Promise<AgentResult> {",
+      "    return this.call(prompt, options).streamToAsync(onEvent, signal);",
+      "  }"
+     ]
+    },
+    {
+     "text": [
+      "",
+      "",
+      "  /**",
+      "   * `stream` as Server-Sent Events frames, blocking, framed by Rust (server.stream_record, event source stream_event):",
+      "   * `event: <event_type>` and data `{event, data, event_id?, trace_id?, session_id?, sequence?, tool_call_id?}`, the",
+      "   * frames every SDK's stream_sse yields and the agent HTTP server writes.",
+      "   */",
+      "  streamSse(prompt: string, options: AgentOptions = {}, token?: bigint): Iterable<string> {",
+      "    return this.call(prompt, options).streamSse(token);",
+      "  }"
+     ]
+    },
+    {
+     "text": [
+      "",
+      "",
+      "  /** `streamAsync` as Server-Sent Events frames (the frames of `streamSse`). */",
+      "  streamSseAsync(prompt: string, options: AgentOptions = {}, signal?: AbortSignal): AsyncIterable<string> {",
+      "    return this.call(prompt, options).streamSseAsync(signal);",
+      "  }"
+     ]
+    },
+    {
+     "text": [
+      "",
+      "",
+      "  /** `streamTo` with each event as its Server-Sent Events frame. */",
+      "  streamSseTo(prompt: string, onFrame: (frame: string) => void, options: AgentOptions = {}, token?: bigint): AgentResult {",
+      "    return this.call(prompt, options).streamSseTo(onFrame, token);",
+      "  }"
+     ]
+    },
+    {
+     "text": [
+      "",
+      "",
+      "  /** `streamToAsync` with each event as its Server-Sent Events frame. */",
+      "  streamSseToAsync(prompt: string, onFrame: (frame: string) => void, options: AgentOptions = {},",
+      "    signal?: AbortSignal): Promise<AgentResult> {",
+      "    return this.call(prompt, options).streamSseToAsync(onFrame, signal);",
+      "  }"
+     ]
+    },
+    {
+     "text": [
+      "",
+      "",
+      "  /** `run` with `policy` as the run's policy callback (Rust's policy requests; Rust validates and applies its",
+      "   * decisions). A policy returning a promise ends this blocking run with AsyncHandlerInSyncCallError. */",
+      "  runWithPolicy(prompt: string, policy: DataPlanePolicyEngine, options: AgentOptions = {}, token?: bigint): AgentResult {",
+      "    return this.call(prompt, { ...options, policy_engine: policy }).run(token);",
+      "  }"
+     ]
+    },
+    {
+     "text": [
+      "",
+      "",
+      "  /** `runAsync` with `policy` as the run's policy callback, which may answer asynchronously. */",
+      "  runWithPolicyAsync(prompt: string, policy: DataPlanePolicyEngine, options: AgentOptions = {},",
+      "    signal?: AbortSignal): Promise<AgentResult> {",
+      "    return this.call(prompt, { ...options, policy_engine: policy }).runAsync(signal);",
+      "  }"
+     ]
+    },
+    {
+     "text": [
+      "",
+      "",
+      "  /** `streamTo` with `policy` as the run's policy callback. */",
+      "  streamWithPolicy(prompt: string, onEvent: (event: StreamEvent) => void, policy: DataPlanePolicyEngine,",
+      "    options: AgentOptions = {}, token?: bigint): AgentResult {",
+      "    return this.call(prompt, { ...options, policy_engine: policy }).streamTo(onEvent, token);",
+      "  }"
+     ]
+    },
+    {
+     "text": [
+      "",
+      "",
+      "  /** `streamToAsync` with `policy` as the run's policy callback, which may answer asynchronously. */",
+      "  streamWithPolicyAsync(prompt: string, onEvent: (event: StreamEvent) => void, policy: DataPlanePolicyEngine,",
+      "    options: AgentOptions = {}, signal?: AbortSignal): Promise<AgentResult> {",
+      "    return this.call(prompt, { ...options, policy_engine: policy }).streamToAsync(onEvent, signal);",
+      "  }"
+     ]
+    },
+    {
+     "text": [
+      "",
+      "",
+      "  /** The resume claim of snapshot `snapshotId` in the agent's Rust persistence (its `persistence_handle` option): Rust's",
+      "   * persistence.snapshot.get_resume_claim, `{status, updated_at}` or null when none was taken. */",
+      "  getResumeClaim(snapshotId: string): ops.PersistenceSnapshotGetResumeClaimResponse[\"claim\"] {",
+      "    return invokeRustOperation<ops.PersistenceSnapshotGetResumeClaimResponse>(Op.PersistenceSnapshotGetResumeClaim, {",
+      "      handle: this.defaults.persistence_handle ?? null, snapshot_id: snapshotId,",
+      "    }).claim;",
+      "  }",
+      "",
+      "  /** Reconcile an interrupted resume of snapshot `snapshotId` in the agent's Rust persistence: Rust's",
+      "   * persistence.snapshot.reconcile_resume (`retry` authorizes a new resume, `completed` settles it); whether a claim",
+      "   * was reconciled. An omitted `safeToRetry` is not sent: Rust applies its default. */",
+      "  reconcileResume(",
+      "    snapshotId: string,",
+      "    resolution: \"retry\" | \"completed\",",
+      "    processStopped: boolean,",
+      "    safeToRetry?: boolean,",
+      "  ): boolean {",
+      "    return invokeRustOperation<ops.PersistenceSnapshotReconcileResumeResponse>(Op.PersistenceSnapshotReconcileResume, {",
+      "      handle: this.defaults.persistence_handle ?? null, snapshot_id: snapshotId, resolution, process_stopped: processStopped,",
+      "      ...(safeToRetry === undefined ? {} : { safe_to_retry: safeToRetry }),",
+      "    }).reconciled;",
+      "  }"
+     ]
+    },
+    {
+     "text": [
+      "",
+      "",
+      "  close(): void {}"
+     ]
+    }
+   ],
+   "tail": [
+    "",
+    "",
+    "}"
+   ]
+  },
+  {
+   "function": "loadNativeAgentAddon",
+   "exported": false,
+   "text": [
+    "",
+    "",
+    "function loadNativeAgentAddon(): NativeAgentAddon {",
+    "  return nativeAddon;",
+    "}"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,528 @@
+{
+ "module": "ish.primitives.types",
+ "path": "primitives/types.py",
+ "items": [
+  {
+   "stmt": [
+    "from ish._ops_gen import Op"
+   ]
+  },
+  {
+   "stmt": [
+    "import copy, json"
+   ]
+  },
+  {
+   "stmt": [
+    "from contextvars import ContextVar"
+   ]
+  },
+  {
+   "stmt": [
+    "from dataclasses import asdict, dataclass, field"
+   ]
+  },
+  {
+   "stmt": [
+    "from enum import Enum"
+   ]
+  },
+  {
+   "stmt": [
+    "from typing import Any, Dict, Optional"
+   ]
+  },
+  {
+   "stmt": [
+    "from ish import _ish_core"
+   ]
+  },
+  {
+   "stmt": [
+    "from ish.abi import abi_invoke"
+   ]
+  },
+  {
+   "glue": "<contextvars>"
+  },
+  {
+   "stmt": [
+    "from contextlib import contextmanager"
+   ]
+  },
+  {
+   "def": "delegation_from_context",
+   "sig": "() -> Optional[dict]",
+   "body": [
+    "\"\"\"The delegation state (Rust's delegation object) in this context, set by a host subagent call or with_delegation.\"\"\"",
+    "return current_delegation.get()"
+   ]
+  },
+  {
+   "glue": "with_delegation"
+  },
+  {
+   "def": "parse_traceparent",
+   "sig": "(value)",
+   "body": [
+    "return _ish_core.parse_traceparent_py(value)"
+   ]
+  },
+  {
+   "def": "format_traceparent",
+   "sig": "(trace_id, parent_id, trace_flags=None)",
+   "body": [
+    "return _ish_core.format_traceparent_py(trace_id, parent_id, trace_flags)"
+   ]
+  },
+  {
+   "def": "parse_trace_context",
+   "sig": "(traceparent, tracestate=None)",
+   "body": [
+    "return _ish_core.parse_trace_context_py(traceparent, tracestate)"
+   ]
+  },
+  {
+   "def": "derive_child_trace_context",
+   "sig": "(traceparent, child_span_id, tracestate=None)",
+   "body": [
+    "return _ish_core.derive_child_trace_context_py(traceparent, child_span_id, tracestate)"
+   ]
+  },
+  {
+   "def": "project_otel_value",
+   "sig": "(value, mode=None)",
+   "body": [
+    "\"\"\"Apply Rust's OpenTelemetry privacy projection to JSON data.\"\"\"",
+    "return abi_invoke(Op.OtelProject, {\"value\": value, \"mode\": mode})[\"projected\"]"
+   ]
+  },
+  {
+   "def": "build_otlp_span",
+   "sig": "(trace_id, span_id, *, service_name=None, mode=None, parent_span_id=None, entity_type=None, entity_name=None, duration_ms=None, error=None, attributes=None, now_ns=None)",
+   "body": [
+    "\"\"\"Build an OTLP span payload with the Rust serializer and privacy policy.\"\"\"",
+    "return abi_invoke(Op.OtelBuildSpan, {",
+    "    \"service_name\": service_name, \"mode\": mode, \"trace_id\": trace_id, \"span_id\": span_id,",
+    "    \"parent_span_id\": parent_span_id, \"entity_type\": entity_type, \"entity_name\": entity_name,",
+    "    \"duration_ms\": duration_ms, \"error\": error, \"attributes\": attributes, \"now_ns\": now_ns})"
+   ]
+  },
+  {
+   "class": "EntityType",
+   "bases": "(str, Enum)",
+   "items": [
+    {
+     "stmt": [
+      "AGENT, MODEL, TOOL, SUBAGENT, WORKFLOW = (",
+      "    \"agent\",",
+      "    \"model\",",
+      "    \"tool\",",
+      "    \"subagent\",",
+      "    \"workflow\",",
+      ")"
+     ]
+    }
+   ]
+  },
+  {
+   "class": "_BaseTypeMixin",
+   "bases": "",
+   "items": [
+    {
+     "glue": "_BaseTypeMixin.model_dump"
+    },
+    {
+     "def": "model_dump_json",
+     "sig": "(self, *args, **kwargs)",
+     "body": [
+      "return json.dumps(self.model_dump(), default=str)"
+     ]
+    },
+    {
+     "glue": "_BaseTypeMixin.model_copy"
+    },
+    {
+     "def": "get",
+     "sig": "(self, key, default=None)",
+     "body": [
+      "return getattr(self, key, default)"
+     ]
+    }
+   ]
+  },
+  {
+   "glue": "_tool_calls"
+  },
+  {
+   "class": "ToolCall",
+   "decorators": [
+    "dataclass(slots=True)"
+   ],
+   "bases": "(_BaseTypeMixin)",
+   "items": [
+    {
+     "stmt": [
+      "name: str = \"\""
+     ]
+    },
+    {
+     "stmt": [
+      "arguments: dict[str, Any] = field(default_factory=dict)"
+     ]
+    },
+    {
+     "stmt": [
+      "id: str = field(default_factory=lambda: _ish_core.generate_id_py(\"call_\", 8))"
+     ]
+    }
+   ]
+  },
+  {
+   "class": "ChatMessage",
+   "decorators": [
+    "dataclass(slots=True)"
+   ],
+   "bases": "(_BaseTypeMixin)",
+   "items": [
+    {
+     "stmt": [
+      "role: str"
+     ]
+    },
+    {
+     "stmt": [
+      "content: Optional[str] = None"
+     ]
+    },
+    {
+     "stmt": [
+      "tool_calls: Optional[list[ToolCall]] = None"
+     ]
+    },
+    {
+     "stmt": [
+      "tool_call_id: Optional[str] = None"
+     ]
+    },
+    {
+     "stmt": [
+      "name: Optional[str] = None"
+     ]
+    },
+    {
+     "def": "__post_init__",
+     "sig": "(self)",
+     "body": [
+      "self.tool_calls = _ish_core._opt(_tool_calls, self.tool_calls)"
+     ]
+    }
+   ]
+  },
+  {
+   "class": "ModelResponse",
+   "decorators": [
+    "dataclass(slots=True)"
+   ],
+   "bases": "(_BaseTypeMixin)",
+   "items": [
+    {
+     "stmt": [
+      "content: Optional[str] = None"
+     ]
+    },
+    {
+     "stmt": [
+      "tool_calls: list[ToolCall] = field(default_factory=list)"
+     ]
+    },
+    {
+     "stmt": [
+      "prompt_tokens: int = 0"
+     ]
+    },
+    {
+     "stmt": [
+      "completion_tokens: int = 0"
+     ]
+    },
+    {
+     "stmt": [
+      "model: str = \"\""
+     ]
+    },
+    {
+     "stmt": [
+      "provider: str = \"\""
+     ]
+    },
+    {
+     "stmt": [
+      "estimated_cost_usd: Optional[float] = None"
+     ]
+    },
+    {
+     "stmt": [
+      "cost_rate_provenance: Optional[dict[str, Any]] = None"
+     ]
+    },
+    {
+     "stmt": [
+      "cached_prompt_tokens: int = 0"
+     ]
+    },
+    {
+     "stmt": [
+      "cache_write_tokens: int = 0"
+     ]
+    },
+    {
+     "stmt": [
+      "reasoning_tokens: int = 0"
+     ]
+    },
+    {
+     "def": "__post_init__",
+     "sig": "(self)",
+     "body": [
+      "self.tool_calls = _ish_core._opt(_tool_calls, self.tool_calls)"
+     ]
+    }
+   ]
+  },
+  {
+   "class": "LifecycleContext",
+   "decorators": [
+    "dataclass(slots=True)"
+   ],
+   "bases": "(_BaseTypeMixin)",
+   "items": [
+    {
+     "stmt": [
+      "trace_id: str"
+     ]
+    },
+    {
+     "stmt": [
+      "entity_type: EntityType"
+     ]
+    },
+    {
+     "stmt": [
+      "entity_name: str"
+     ]
+    },
+    {
+     "stmt": [
+      "span_id: str = field(default_factory=lambda: _ish_core.generate_id_py(\"span_\", 12))"
+     ]
+    },
+    {
+     "stmt": [
+      "parent_span_id: Optional[str] = None"
+     ]
+    },
+    {
+     "stmt": [
+      "input_payload: Any = None"
+     ]
+    },
+    {
+     "stmt": [
+      "output_payload: Any = None"
+     ]
+    },
+    {
+     "stmt": [
+      "error: Optional[str] = None"
+     ]
+    },
+    {
+     "stmt": [
+      "start_time: Optional[float] = None"
+     ]
+    },
+    {
+     "stmt": [
+      "end_time: Optional[float] = None"
+     ]
+    },
+    {
+     "stmt": [
+      "duration_ms: Optional[float] = None"
+     ]
+    },
+    {
+     "stmt": [
+      "metadata: dict[str, Any] = field(default_factory=dict)"
+     ]
+    },
+    {
+     "glue": "LifecycleContext.__post_init__"
+    },
+    {
+     "def": "output",
+     "decorators": [
+      "property"
+     ],
+     "sig": "(self)",
+     "body": [
+      "return self.output_payload"
+     ]
+    },
+    {
+     "def": "output",
+     "decorators": [
+      "output.setter"
+     ],
+     "sig": "(self, value)",
+     "body": [
+      "self.output_payload = value"
+     ]
+    }
+   ]
+  },
+  {
+   "class": "AgentResult",
+   "decorators": [
+    "dataclass(slots=True)"
+   ],
+   "bases": "(_BaseTypeMixin)",
+   "items": [
+    {
+     "stmt": [
+      "trace_id: str"
+     ]
+    },
+    {
+     "stmt": [
+      "content: str"
+     ]
+    },
+    {
+     "stmt": [
+      "history: list[ChatMessage]"
+     ]
+    },
+    {
+     "stmt": [
+      "tool_calls_count: int = 0"
+     ]
+    },
+    {
+     "stmt": [
+      "duration_ms: float = 0.0"
+     ]
+    },
+    {
+     "stmt": [
+      "total_tokens: int = 0"
+     ]
+    },
+    {
+     "stmt": [
+      "prompt_tokens: int = 0"
+     ]
+    },
+    {
+     "stmt": [
+      "completion_tokens: int = 0"
+     ]
+    },
+    {
+     "stmt": [
+      "total_cost_usd: float = 0.0"
+     ]
+    },
+    {
+     "stmt": [
+      "cost_is_estimate: bool = True"
+     ]
+    },
+    {
+     "stmt": [
+      "model_usages: list[dict[str, Any]] = field(default_factory=list)"
+     ]
+    },
+    {
+     "stmt": [
+      "verification: dict[str, Any] = field(default_factory=dict)"
+     ]
+    },
+    {
+     "stmt": [
+      "cost_estimate_complete: bool = True"
+     ]
+    },
+    {
+     "stmt": [
+      "reasoning_tokens: int = 0"
+     ]
+    }
+   ]
+  },
+  {
+   "stmt": [
+    "from ..errors import (  # the generated catalogue errors (ish.errors)",
+    "    ApprovalRequiredError,",
+    "    BudgetExceededError,",
+    "    CircularDelegationError,",
+    "    GuardrailViolationError,",
+    "    RecursionDepthExceededError,",
+    ")"
+   ]
+  },
+  {
+   "class": "StreamEvent",
+   "decorators": [
+    "dataclass(slots=True)"
+   ],
+   "bases": "(_BaseTypeMixin)",
+   "items": [
+    {
+     "stmt": [
+      "event_type: str"
+     ]
+    },
+    {
+     "stmt": [
+      "data: Any"
+     ]
+    },
+    {
+     "stmt": [
+      "event_id: Optional[str] = None"
+     ]
+    },
+    {
+     "stmt": [
+      "trace_id: Optional[str] = None"
+     ]
+    },
+    {
+     "stmt": [
+      "session_id: Optional[str] = None"
+     ]
+    },
+    {
+     "stmt": [
+      "sequence: Optional[int] = None"
+     ]
+    },
+    {
+     "stmt": [
+      "tool_call_id: Optional[str] = None"
+     ]
+    },
+    {
+     "def": "to_sse",
+     "sig": "(self) -> str",
+     "body": [
+      "request = {\"format\": \"sse\", \"event_source\": \"stream_event\", \"data\": self.model_dump()}",
+      "return _ish_core._unwrap(Op.ServerStreamRecord, _ish_core.ish_invoke_json_py(Op.ServerStreamRecord, _ish_core._dumps(request)))[\"record\"]"
+     ]
+    }
+   ]
+  }
+ ]
+}

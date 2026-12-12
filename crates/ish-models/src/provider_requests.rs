@@ -103,7 +103,7 @@ impl ProviderModel {
                 json!({
                     "name": function.get("name"),
                     "description": function.get("description").and_then(Value::as_str).unwrap_or(""),
-                    "input_schema": function.get("parameters").cloned().unwrap_or(json!({
+                    "input_schema": function.get("parameters").cloned().map(crate::schema_annotations::strip_provider_annotations).unwrap_or(json!({
                         "type": "object",
                         "properties": {}
                     }))
@@ -198,7 +198,7 @@ impl ProviderModel {
                 json!({
                     "name": function.get("name"),
                     "description": function.get("description").and_then(Value::as_str).unwrap_or(""),
-                    "parameters": function.get("parameters").cloned().unwrap_or(json!({
+                    "parameters": function.get("parameters").cloned().map(crate::schema_annotations::strip_provider_annotations).unwrap_or(json!({
                         "type": "OBJECT",
                         "properties": {}
                     }))

@@ -6,7 +6,7 @@ rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Embedded daemon and native local-first control plane server for ISH."
+description = "Embedded daemon and native local-first control plane server for ISH (exposed through ish-core's control_plane.* operations)."
 readme = "README.md"
 
 [[bin]]
@@ -14,6 +14,7 @@ name = "ish-server"
 path = "src/main.rs"
 
 [dependencies]
+dunce = "1.0.5"
 async-trait.workspace = true
 chrono.workspace = true
 futures.workspace = true
@@ -28,8 +29,6 @@ uuid.workspace = true
 sha2.workspace = true
 hex.workspace = true
 reqwest.workspace = true
-tokio-rustls = "0.26"
-rustls = "0.23"
 
 # HTTP Server
 hyper = { version = "1.12", features = ["full"] }
@@ -37,8 +36,9 @@ hyper-util = { version = "0.1", features = ["full"] }
 http-body-util = "0.1"
 
 # Workspace crates
-ish-core = { version = "0.1.2", path = "../ish-core" }
-ish-context = { version = "0.1.2", path = "../ish-context" }
-ish-models = { version = "0.1.2", path = "../ish-models" }
-ish-storage = { version = "0.1.2", path = "../ish-storage" }
-ish-caps = { version = "0.1.2", path = "../ish-caps" }
+ish-data-plane = { version = "0.1.3", path = "../ish-data-plane" }
+ish-engine = { version = "0.1.3", path = "../ish-engine" }
+ish-context = { version = "0.1.3", path = "../ish-context" }
+ish-models = { version = "0.1.3", path = "../ish-models" }
+ish-storage = { version = "0.1.3", path = "../ish-storage" }
+ish-caps = { version = "0.1.3", path = "../ish-caps" }

@@ -1,0 +1,228 @@
+{
+  "python": {
+    "sdks/python/src/ish/_ish_core.py": {
+      "purpose": "C-ABI module runtime (runtime.py.tmpl: one coded _call, host-step completion handlers, PyO3-shaped descriptors, the runner run-context variables, the one shared event-loop wait, executor offload, host-handler mask and best-effort host hooks; the host-handler operation call of IshClient and the protocol hosts: handler table, binary resource results and the stdio byte adapters of mcp.server.serve_stdio), the agent-run adapter (agent.py.tmpl: model/tool/staged-tool/lifecycle callbacks, staged tool body failures passed to Rust as recoverable observations, register scopes, opaque host values, optional host-hook probe), the NativeRunner cache/execute/run entry points (lib spec glue methods) and the lib bodies that stay host plumbing (eval finite-JSON wrapping, WASI base64, policy rule tuples, MCP close)",
+      "budget": 668,
+      "note": "parity round 2 650 -> 668: Rust's blocking_call_in_async_context for every blocking call on an event-loop thread (replacing the SDK-local loop heuristic, which is removed), the push forms of the agent streams (_drain/_drain_async over the pull iterators) and the blocking form of every handler-table and host-callback entry call (_run_entry, _call_with_handlers_blocking)"
+    },
+    "sdks/python/src/ish/_native.py": {
+      "purpose": "native library lookup, the same in every SDK (explicit path, ISH_NATIVE_LIBRARY as an existing file, the bundled library, the bare file name for the system loader), the one-library-per-process load and the ABI check; loader code, no portable decisions; the ctypes marshalling of owned results and the error envelope; the typed error of a failure envelope and the failure report of a host error (moved from the kernel)",
+      "budget": 67,
+      "note": "parity round 2 66 -> 67: Settled, a request already rejected through ish_ffi_callback_reject_async, is no cause of Rust's async_handler_in_sync_call"
+    },
+    "sdks/python/src/ish/abi.py": {
+      "purpose": "generic operation entry point: envelope decode",
+      "budget": 5
+    },
+    "sdks/python/src/ish/evaluation.py": {
+      "purpose": "evaluation envelopes and host scorer callbacks",
+      "budget": 0
+    },
+    "sdks/python/src/ish/integrations/models.py": {
+      "purpose": "host model providers: the host generate-callable check of HostModelProvider",
+      "budget": 4,
+      "note": "15 -> 4: the provider model classes and resolve_model went; a model is the agent.run model configuration Rust resolves and validates"
+    },
+    "sdks/python/src/ish/integrations/persistence.py": {
+      "purpose": "persistence: storage-connector and workflow-adapter host callbacks bound to a PersistenceStore facade, transactional side-effect helpers, resolve_persistence (a host object passes through; None or a path string wraps the store Rust's persistence.resolve opens in a PersistenceStore)",
+      "budget": 7
+    },
+    "sdks/python/src/ish/integrations/sandbox.py": {
+      "purpose": "sandbox host process/kernel adapters and host tool objects",
+      "budget": 14
+    },
+    "sdks/python/src/ish/integrations/server.py": {
+      "purpose": "AgentHttpServer over the Rust HTTP server (ish_ffi_http_server_open_completion): the HttpAgentAdapter callbacks as completion handlers by Rust handler name (run/lookup/resume, each cancelled by Rust when its own deadline fires, ApprovalRequired as the approval result, stream/events async iterators pulled one item per stream_next and closed on stream_close, the approval notification), the handler list of the set callbacks, and pydantic results as JSON data",
+      "budget": 51
+    },
+    "sdks/python/src/ish/primitives/agent.py": {
+      "purpose": "agent facade: registering host tools/subagents/skills and the host subagent callback Rust calls (`__ish_host_subagent`), run under the delegation state Rust passes",
+      "budget": 99,
+      "note": "130 -> 85: the depth guard, the Python task tool and the workflows option went; Rust enforces delegation and builds the task tool; parity round 2 94 -> 99: _serve_subagent dispatches through each subagent's (asynchronous, blocking) forms, built at registration (_subagent_forms), instead of 9 branches"
+    },
+    "sdks/python/src/ish/primitives/async_delegation.py": {
+      "purpose": "async fleet: subagent callbacks as completion handlers (prompt in, JSON text out) of the Rust-owned fleet (ish_ffi_async_jobs_open_fleet_completion), handler registration and an off-loop close",
+      "budget": 22
+    },
+    "sdks/python/src/ish/primitives/base.py": {
+      "purpose": "a subagent wrapping a host agent object",
+      "budget": 33
+    },
+    "sdks/python/src/ish/primitives/interceptors.py": {
+      "purpose": "Plan step serialization (pydantic/dataclass steps to JSON)",
+      "budget": 0
+    },
+    "sdks/python/src/ish/primitives/permissions.py": {
+      "purpose": "host policy callbacks (model dumps, applying Rust's normalized decision), native policy objects of host values",
+      "budget": 5
+    },
+    "sdks/python/src/ish/primitives/runner.py": {
+      "purpose": "runner: context variables, loop selection for sync callbacks, host tool/model invocation, the agent.run request and the stream queue pump around it",
+      "budget": 177,
+      "note": "239 -> 160: run/stream start and finish (trace ids, session history, span logging, end_trace) moved to Rust's agent.run (host_persistence hooks); parity round 2 169 -> 177: every run form takes the run's policy callback and cancellation token, refuses a blocking call on an event-loop thread with Rust's code, and cancels the run when a stream is stopped early"
+    },
+    "sdks/python/src/ish/primitives/types.py": {
+      "purpose": "context variables, tool-call dict coercion, dataclass dump/copy and entity-type coercion; with_delegation (the delegation context manager)",
+      "budget": 25
+    },
+    "sdks/python/src/ish/primitives/workflows.py": {
+      "purpose": "durable workflow: host step callables bridged to the caller's event loop around Rust's workflow sequence/graph runs; graph runs pass a native token tied to asyncio cancellation; raise_on_pending_approval selects raising Rust's approval request or returning the pending outcome",
+      "budget": 0
+    },
+    "sdks/python/src/ish/facades.py": {
+      "purpose": "generated facades: a host step callback's result awaited when it is a coroutine (the one introspection the facade callback methods need)",
+      "budget": 5
+    }
+  },
+  "go": {
+    "sdks/go/ish/agent_gen.go": {
+      "purpose": "agent-run adapter: host tool/subagent/model/lifecycle/policy-decision requests of ish_ffi_agent_run_completion_v2 (each on its own goroutine with a context Rust's cancel notice cancels), ctx cancellation around Rust's agent.run, the host persistence object (one interface per hook; the reserved __ish_host_persistence callback calls the hooks it implements), the AgentStream pull iterator over Rust's agent.stream.open/next/close (push Stream/StreamSSE are loops over it), and EventsPollContext (ctx as the poll's cancellation_token); agent workflows (host workflow tools), StreamWithPolicy and the resume claim/reconcile calls",
+      "budget": 946,
+      "note": "merge of p2-agent (351 -> 444: host persistence hooks) and p2-http (351 -> 372: StreamSSE): 458, both additions together; u-errors 458 -> 642: completion-ABI run handlers (C6), the AgentStream pull iterator and stream close/fail/drain (C5), EventsPollContext (C7); last-differences 547 -> 611: Agent applies its PersistenceHandle to every run (unless the run sets its own) and StreamSSEEvents/AgentSSEStream, the pull form of StreamSSE as StreamEvents is of Stream (Java streamSse(), C# StreamSseAsync); call forms 611 -> 719: the Future type and the Async form of every agent call (RunAsync, StreamAsync, StreamSSEAsync, RunWithPolicy/RunWithPolicyAsync, StreamWithPolicyAsync), asynchronous handlers (ExecuteAsync: awaited by async calls, rejected while pending in blocking calls, Rust code async_handler_in_sync_call) and the AddTool/AddWorkflow/AddSubagent/AddPortableSubagent adders; parity round 2 719 -> 946: settle (one rule for a *Future result of every handler kind: awaited in an Async call, rejected while pending in a blocking one) and AsyncHandler/AsyncStepHandler/AsyncExecutor; async model/lifecycle/draft-model fields and the async persistence hook interfaces; AgentSubagent covers both subagent shapes; the six adders on AgentRequest and Agent (Agent.Defaults); every call form on both Client and Agent (client SSE, Agent policy forms, StreamEventsAsync/StreamSSEEventsAsync over AsyncStream; Agent forms take a prompt and run Agent.Defaults); EventBus.PollAsync/EventsPollAsync"
+    },
+    "sdks/go/ish/host_gen.go": {
+      "purpose": "host handler tables for mcp.server.handle / mcp.server.serve_stdio / a2a / acp and the stdio byte adapters (the loop is Rust's)",
+      "budget": 365,
+      "note": "last-differences 324 -> 325: serve_stdio sends the catalog page size, as in every SDK; parity round 2 325 -> 365: NewACPServerAsync (AsyncACPAgentRunner) and the Async form of every handler-serving host call"
+    },
+    "sdks/go/ish/fleet_gen.go": {
+      "purpose": "async fleet: retained subagent callback and ctx cancellation for Rust-owned jobs",
+      "budget": 148,
+      "note": "parity round 2 140 -> 148: AsyncSubagentFutureHandler, the asynchronous fleet subagent handler"
+    },
+    "sdks/go/ish/server_gen.go": {
+      "purpose": "AgentHttpServer: handle over the Rust HTTP server (ish_ffi_http_server_open_completion, http_server.*); serves Rust's handler requests with the HTTPAgentAdapter, each under its own request context (cancelled by __ish_cancel), approval errors as the approval result, and one producer item per stream_next",
+      "budget": 226,
+      "note": "parity round 2 213 -> 226: Run/LookupApproval/Resume results settled; AsyncHTTPProducer and AsyncApprovalNotifier"
+    },
+    "sdks/go/ish/workflow_gen.go": {
+      "purpose": "workflow step-handler and storage-connector callback bridges",
+      "budget": 471,
+      "note": "u-errors 417 -> 395: storage records keep exact json.Number values (no float64 conversion); parity round 2 395 -> 471: AsyncStorageConnector/AsyncStorageQuerier/AsyncWorkflowStepStore with their awaiting adapters and openers, and the Async forms of the workflow handler calls"
+    },
+    "sdks/go/native/library_gen.go": {
+      "purpose": "native library lookup, the same in every SDK (explicit path, ISH_NATIVE_LIBRARY as an existing file, the bundled library, the bare file name for the system loader), the one-library-per-process load and the ABI check; loader code, no portable decisions",
+      "budget": 64
+    },
+    "sdks/go/native/marshal_gen.go": {
+      "purpose": "generic marshalling moved out of the kernel, the same in every SDK's generated layer: the failure report {type, message, code?, details?} of a host error, a context's cancellation as a native token id, the request id of an __ish_cancel notice, serving one completion request without letting a panic reach Rust, and settling a request (Settle: complete, fail, or reject an async handler in a blocking call with ish_ffi_callback_reject_async; ErrRejectAsync)",
+      "budget": 70
+    }
+  },
+  "csharp": {
+    "sdks/csharp/ish/Agent.g.cs": {
+      "purpose": "agent-run adapter: host callbacks (tools, host subagents, host persistence hooks), IAsyncEnumerable streaming and CancellationToken around agent.run; StreamSseAsync maps each streamed event through Rust's server.stream_record (stream_event source); AgentDelegation.WithDelegation/DelegationFromContext",
+      "budget": 733,
+      "note": "merge of p2-agent (540 -> 566: host subagents and persistence hooks) and p2-http (540 -> 551: StreamSseAsync): 577, both additions together; 579 with the schema-derived ToolErrors request property (tool_errors). u-errors +40 (579 -> 619): agent run/stream moved onto ish_ffi_agent_run_completion_v2 (async completion handler routing tools, host subagents, host persistence, policy, lifecycle and model with a per-request CancellationToken; the classic callback table and AgentCallbacks removed) and StreamAsync/Stream/StreamWithPolicy moved from the unbounded Channel onto Rust's agent.stream.open/next/close pull stream (lazy start, close with the consumer's failure, drain and await on early stop); then 579 -> 609 (u-surface-d, 2.21): StreamSse/StreamSseAsync with and without a prompt and RunAsync/Stream overloads, the same options as Stream; 604 -> 616 (sync-async parity): the blocking flag of Execute/Pump/DispatchAsync (a pending handler task in a blocking call is refused through AgentCompletion.Settled, so Rust ends the call with async_handler_in_sync_call), the StreamWithPolicy decision-delegate overload, and the single registration forms AgentRunRequest.WithTool/WithWorkflow/WithSubagent and Agent.AddTool/AddWorkflow/AddSubagent; 616 -> 733 (call-form parity): every call form on IshClient and on Agent, generated (Stream/StreamSse blocking pulls returning IEnumerable via the sync Pull iterator, StreamAsync/StreamSseAsync with an Action callback, the SSE forms on the client, RunWithPolicy/RunWithPolicyAsync/StreamWithPolicy/StreamWithPolicyAsync for DataPlanePolicy, an async and a sync decision delegate on both), AddTool/AddTools/AddWorkflow/AddWorkflows/AddSubagent/AddSubagents on AgentRunRequest and Agent (WithTool/WithWorkflow/WithSubagent removed), a synchronous and an asynchronous form of every handler kind (HostCallback lifts the synchronous one), the host draft model (__ish_draft_model, bit 16) and synchronous IHostPersistence hooks"
+    },
+    "sdks/csharp/ish/Host.g.cs": {
+      "purpose": "host handler tables (sync and ValueTask) for mcp/a2a/acp and the stdio byte adapters of mcp.server.serve_stdio (the loop is Rust's); the sync and thread-pool host-handler entry points of each call-with-handlers operation (295 -> 307: data_policy.engine.check/sanitize/unmask)",
+      "budget": 312
+    },
+    "sdks/csharp/ish/Fleet.g.cs": {
+      "purpose": "async fleet: retained subagent callback and cancellation",
+      "budget": 111
+    },
+    "sdks/csharp/ish/Server.g.cs": {
+      "purpose": "AgentHttpServer: handle over the Rust HTTP server (ish_ffi_http_server_open_completion, http_server.*); serves Rust's handler requests with the adapter, each under its own request CancellationToken (cancelled by __ish_cancel), and one producer item per stream_next",
+      "budget": 144
+    },
+    "sdks/csharp/ish/Workflow.g.cs": {
+      "purpose": "workflow step-handler (sync and async) and storage-connector callback bridges",
+      "budget": 365
+    },
+    "sdks/csharp/native/NativeLoader.g.cs": {
+      "purpose": "native library lookup, the same in every SDK (explicit path, ISH_NATIVE_LIBRARY as an existing file, the bundled library, the bare file name for the system loader), the one-library-per-process load and the ABI check; loader code, no portable decisions",
+      "budget": 46
+    }
+  },
+  "java": {
+    "sdks/java/src/main/java/io/github/ishharness/IshClient.java": {
+      "purpose": "agent-run adapter: completion-mode host request handlers, CompletableFuture bridging and cancellation around agent.run, the AgentStream pull iterator over agent.stream.*, host persistence hook dispatch; withDelegation/delegationFromContext",
+      "budget": 1252,
+      "note": "u-errors 1044 -> 1215: agent run/stream moved onto ish_ffi_agent_run_completion_v2 (handler table per request name, per-request CancellationToken linked to the run's) (C6), the AgentStream pull iterator with lazy start, close with the consumer's failure, drain and join on early stop, push forms as loops over it (C5), CompletableFuture async forms whose cancel cancels the Rust token and waits for the run to end (C6); then 1044 -> 1082 (u-surface-d, 2.21): Agent runAsync/streamAsync and streamSse/streamSseAsync with and without a prompt, the same options as stream; last-differences 1298 -> 1327: workflow/asyncWorkflow take the same overloads as tool/asyncTool; sync-async-registration 1327 -> 1432: awaitStage (Rust's async_handler_in_sync_call rule: a blocking call refuses a pending CompletionStage, an asynchronous call awaits it) with the call mode per handler thread, the AgentTool value with tool/tools/workflow/workflows/subagent list and single registration, and the missing policy overloads (runAgentWithPolicy/streamWithPolicy with AsyncPolicyEvaluator, runAgentWithPolicyAsync/streamWithPolicyAsync with PolicyAuthorizer); parity 1432 -> 1252: every call form generated (AgentCalls, Agent), PolicyEvaluator merges the two policy interfaces, add* registration"
+    },
+    "sdks/java/src/main/java/io/github/ishharness/AgentHttpServer.java": {
+      "purpose": "handle over the Rust HTTP server (ish_ffi_http_server_open, http_server.start/address/stop): serves the adapter callbacks as Rust's handlers under a per-call CancellationToken (Rust's __ish_cancel, sent when Rust's own deadline fires, cancels it and interrupts the thread), one iterator item per stream_next",
+      "budget": 173
+    },
+    "sdks/java/src/main/java/io/github/ishharness/HttpAgentAdapter.java": {
+      "purpose": "the AgentHttpServer adapter record: the six host callback interfaces",
+      "budget": 29
+    },
+    "sdks/java/src/main/java/io/github/ishharness/McpServer.java": {
+      "purpose": "MCP host handler table and the stdio byte adapters of mcp.server.serve_stdio (the loop is Rust's)",
+      "budget": 210,
+      "note": "last-differences 185 -> 186: serveStdio sends the catalog page size, as in every SDK; parity 186 -> 210: handleRequest with a cancellation, handleRequestAsync and serveStdioAsync on IshClient.background (offset by IshClient)"
+    },
+    "sdks/java/src/main/java/io/github/ishharness/A2ARouter.java": {
+      "purpose": "A2A host handler table",
+      "budget": 98,
+      "note": "parity 84 -> 98: send/request with a cancellation, sendAsync/requestAsync on IshClient.background (offset by IshClient)"
+    },
+    "sdks/java/src/main/java/io/github/ishharness/ACPServer.java": {
+      "purpose": "ACP host handler (sync and CompletionStage)",
+      "budget": 62,
+      "note": "parity 55 -> 62: handleRPC with a cancellation, handleRPCAsync on IshClient.background (offset by IshClient)"
+    },
+    "sdks/java/src/main/java/io/github/ishharness/AsyncDelegationFleet.java": {
+      "purpose": "async fleet: retained subagent callback and cancellation",
+      "budget": 137
+    },
+    "sdks/java/src/main/java/io/github/ishharness/Callbacks.java": {
+      "purpose": "JSON handler adapter (Callbacks.json) from a host JSON function to a completion Kernel.Handler",
+      "budget": 10
+    },
+    "sdks/java/src/main/java/io/github/ishharness/StepHandler.java": {
+      "purpose": "workflow step handler (sync and CompletionStage)",
+      "budget": 24
+    },
+    "sdks/java/src/main/java/io/github/ishharness/HostHandler.java": {
+      "purpose": "host handler (sync and CompletionStage)",
+      "budget": 14,
+      "note": "parity 22 -> 14: async awaits through IshClient.awaitStage"
+    },
+    "sdks/java/src/main/java/io/github/ishharness/WorkflowStepCancellationToken.java": {
+      "purpose": "workflow step cancellation bridge",
+      "budget": 28
+    },
+    "sdks/java/src/main/java/io/github/ishharness/DataPlanePolicyEngine.java": {
+      "purpose": "host policy engine callback bridge",
+      "budget": 46,
+      "note": "parity 68 -> 46: one PolicyEvaluator engine"
+    },
+    "sdks/java/src/main/java/io/github/ishharness/ffi/NativeLocator.java": {
+      "purpose": "native library lookup, the same in every SDK (explicit path, ISH_NATIVE_LIBRARY as an existing file, the bundled library, the bare file name for the system loader), the one-library-per-process load and the ABI check; loader code, no portable decisions; extraction of the bundled jar resource to a temporary file",
+      "budget": 85
+    }
+  },
+  "typescript": {
+    "sdks/typescript/src/glue/agent.ts": {
+      "purpose": "agent-run adapter: tool/model/policy/lifecycle callback dispatchers, AbortSignal bridging (Promise.race, the run signal combined with the kernel's per-request abort signal), the reserved host-subagent and host-persistence tools (AsyncLocalStorage carries a host subagent's delegation into nested runs; persistence hooks dispatched to host methods) and the async event queue of Agent.stream (early return cancels the run); withDelegation/delegationFromContext; the one host handler table of every agent call (tool, model, draft model, policy, lifecycle; runHandlers), the same for the blocking forms (a Promise is handed back for the kernel to reject with Rust's async_handler_in_sync_call) and the asynchronous ones, the blocking Agent.stream generator over the Rust pump (early return closes the stream and drains) and the async policy stream loop",
+      "budget": 186,
+      "note": "last-differences +3: a synchronous stream whose onEvent failed after the run ended throws the handler's error (as Go's Fail and the other SDKs do), never the run's success; sync-async parity +36: syncHandlers, runSync and the streamEvents generator behind the blocking Agent.run/stream/streamSse and IshClient.runWithPolicy"
+    },
+    "sdks/typescript/src/glue/storage.ts": {
+      "purpose": "StorageConnector and workflow-persistence callback dispatch to host objects; exact-integer JSON (bigint) marshalling of their records",
+      "budget": 104
+    },
+    "sdks/typescript/src/glue/workflow.ts": {
+      "purpose": "workflow step-handler and durable host-step callback bridges (await under an AbortSignal); reserved callbacks (the transactional side effect status lookup) dispatched to their own functions",
+      "budget": 27
+    },
+    "sdks/typescript/src/glue/server.ts": {
+      "purpose": "AgentHttpServer's host side over the Rust-owned socket (ish_ffi_http_server_open_completion): the adapter's callbacks as the server's handlers, each under the kernel's per-request AbortSignal (Rust's timers abort it); a stream producer pulled one item per stream_next with no buffer and released on stream_close; the approval result; camelCase options to wire names; a ref'd message port keeping the event loop alive while Rust listens; mapItems, the async map behind Agent.streamSse",
+      "budget": 67,
+      "note": "parity +3: a synchronous adapter's stream/events may return an Iterable (the iterator of either kind)"
+    },
+    "sdks/typescript/src/glue/host.ts": {
+      "purpose": "host-handler operation call (handler table over callWithHandlersJson, and its blocking form over callWithHandlersSync), binary resource results and the stdio byte adapters of mcp.server.serve_stdio (the loop is Rust's)",
+      "budget": 46,
+      "note": "parity +6: the blocking host-handler call (callWithHandlers, the per-op handler methods, the *WithEngine calls) shares the request and handler table of the asynchronous one"
+    },
+    "sdks/typescript/src/generated/library.ts": {
+      "purpose": "native library lookup, the same in every SDK (explicit path, ISH_NATIVE_LIBRARY as an existing file, the bundled library, the bare file name for the system loader), the one-library-per-process load and the ABI check; loader code, no portable decisions; binding the generated ish.h prototypes (generated/ffi.ts), owned results released with ish_ffi_free",
+      "budget": 44
+    }
+  }
+}

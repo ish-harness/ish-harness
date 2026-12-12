@@ -1,0 +1,10 @@
+#@ resolve_persistence
+def resolve_persistence(val: Any) -> Any:
+    # A host persistence object (or an open PersistenceStore) is used as it is; None or a path/DSN string is a
+    # PersistenceStore over the store Rust's persistence.resolve opens (other backends: NotImplementedError).
+    if val is not None and not isinstance(val, str):
+        return val
+    native = _ish_core.NativeSqliteWalLogger(val)
+    store = PersistenceStore.from_handle(native.handle)
+    native._handle = None
+    return store

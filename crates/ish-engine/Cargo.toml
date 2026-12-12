@@ -13,11 +13,11 @@ readme = "README.md"
 async-trait.workspace = true
 chrono.workspace = true
 futures.workspace = true
-ish-caps = { version = "0.1.2", path = "../ish-caps", default-features = false }
-ish-context = { version = "0.1.2", path = "../ish-context" }
-ish-data-plane = { version = "0.1.2", path = "../ish-data-plane" }
-ish-models = { version = "0.1.2", path = "../ish-models" }
-ish-storage = { version = "0.1.2", path = "../ish-storage" }
+ish-caps = { version = "0.1.3", path = "../ish-caps", default-features = false }
+ish-context = { version = "0.1.3", path = "../ish-context" }
+ish-data-plane = { version = "0.1.3", path = "../ish-data-plane" }
+ish-models = { version = "0.1.3", path = "../ish-models" }
+ish-storage = { version = "0.1.3", path = "../ish-storage" }
 parking_lot.workspace = true
 regex.workspace = true
 serde.workspace = true

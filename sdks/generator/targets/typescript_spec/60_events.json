@@ -1,0 +1,61 @@
+{
+ "items": [
+  {
+   "decl": "EvalCase",
+   "exported": true,
+   "text": [
+    "",
+    "",
+    "/** Shared Rust evaluation, artifact, gate, and run-history operations. */",
+    "export interface EvalCase {",
+    "  input: string;",
+    "  id?: string;",
+    "  expected_tools?: string[];",
+    "  forbidden_tools?: string[];",
+    "  expected_output_contains?: string;",
+    "  expected_regex?: string;",
+    "  max_turns?: number;",
+    "  max_tokens?: number;",
+    "  expected_output_schema?: JsonObject;",
+    "  expected_tool_sequence?: string[];",
+    "  expected_tool_calls?: JsonObject[];",
+    "}"
+   ]
+  },
+  {
+   "decl": "EvalArtifactCase",
+   "exported": true,
+   "text": [
+    "",
+    "",
+    "/** Captured source case used to build or replay a Rust evaluation artifact. */",
+    "export interface EvalArtifactCase {",
+    "  id: string;",
+    "  observed: JsonObject;",
+    "  expected: JsonObject;",
+    "  input?: string;",
+    "  tags?: string[];",
+    "}"
+   ]
+  },
+  {
+   "decl": "EvalCaseResult",
+   "exported": true,
+   "text": [
+    "",
+    "",
+    "export interface EvalCaseResult extends JsonObject {",
+    "  case_id: string;",
+    "  passed: boolean;",
+    "  turns: number;",
+    "  duration_ms: number;",
+    "  tokens: number;",
+    "  cost_usd: number;",
+    "  tools_called: string[];",
+    "  failure_reasons: string[];",
+    "  output: string;",
+    "}"
+   ]
+  }
+ ]
+}

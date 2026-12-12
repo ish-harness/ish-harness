@@ -8,7 +8,7 @@ from ish import (
     Agent,
     tool,
     workflow,
-    SQLiteLogger,
+    PersistenceStore,
     ModelResponse,
     ToolCall,
     Tool,
@@ -99,16 +99,20 @@ def test_optional_tool_argument_schema_allows_null():
     assert label["anyOf"] == [{"type": "string"}, {"type": "null"}]
 
 
-def test_tool_schema_is_not_inferred_from_python_signature():
+def test_tool_schema_is_inferred_from_python_signature():
     @tool(name='parameterized', description='Test helper for parameterized.')
     def parameterized(value: int, enabled: bool = False):
         return value, enabled
 
-    assert parameterized.parameters_schema is None
-    assert "parameters" not in parameterized.to_openai_tool()["function"]
+    assert parameterized.parameters_schema == {
+        "type": "object",
+        "properties": {"value": {"type": "integer"}, "enabled": {"type": "boolean", "default": False}},
+        "required": ["value"],
+    }
+    assert parameterized.to_openai_tool()["function"]["parameters"]["required"] == ["value"]
 
 
-def test_tool_descriptor_does_not_infer_identity_or_execution_metadata():
+def test_tool_descriptor_infers_identity_but_not_execution_metadata():
     def callback(token: str) -> str:
         """A docstring that is not treated as descriptor metadata."""
         return token
@@ -121,15 +125,19 @@ def test_tool_descriptor_does_not_infer_identity_or_execution_metadata():
     callback.parallel_safe = False
     descriptor = Tool(callback)
 
-    assert descriptor.name is None
-    assert descriptor.description is None
+    assert descriptor.name == "callback"
+    assert descriptor.description == "A docstring that is not treated as descriptor metadata."
     assert descriptor.unfoldable is False
     assert descriptor.unfold_strategy is None
     assert descriptor.secret_inputs == []
     assert descriptor.read_only is True
     assert descriptor.mutates is False
     assert descriptor.parallel_safe is None
-    assert descriptor.parameters_schema is None
+    assert descriptor.parameters_schema == {
+        "type": "object",
+        "properties": {"token": {"type": "string", "x-ish-secret-input": True}},
+        "required": ["token"],
+    }
 
 
 def test_tool_options_do_not_mutate_the_explicit_schema():
@@ -163,8 +171,8 @@ async def test_sync_workflow_execution():
 
 @pytest.mark.asyncio
 async def test_in_memory_sqlite_logger():
-    """Verify SQLiteLogger in memory captures agent traces and spans."""
-    mem_store = SQLiteLogger(db_path=":memory:")
+    """Verify PersistenceStore in memory captures agent traces and spans."""
+    mem_store = PersistenceStore(path=":memory:")
 
     @tool(name='multiply', description='Test helper for multiply.')
     async def multiply(a: int, b: int) -> int:
@@ -187,14 +195,14 @@ async def test_in_memory_sqlite_logger():
         persistence=mem_store,
     )
 
-    result = await agent.run("3 times 4")
+    result = await agent.run_async("3 times 4")
     assert result.content == "Result is 12"
-    assert len(mem_store.traces) == 1
-    assert len(mem_store.spans) == 1
-    trace_id = list(mem_store.traces.keys())[0]
-    assert mem_store.traces[trace_id]["status"] == "completed"
-    spans = mem_store.spans[trace_id]
+    traces = mem_store.list_traces()
+    assert len(traces) == 1
+    trace_id = traces[0]["trace_id"]
+    assert traces[0]["status"] == "completed"
+    spans = mem_store.list_spans(trace_id)
     assert len(spans) == 4  # run root, model, tool, model
-    root = next(span for span in spans if span["entity_name"] == "calc_bot")
+    root = next(span for span in spans if span["name"] == "calc_bot")
     assert root["parent_span_id"] is None
     assert all(span["parent_span_id"] is not None for span in spans if span is not root)

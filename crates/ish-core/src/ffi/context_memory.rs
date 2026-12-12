@@ -4,9 +4,7 @@ use super::{
 };
 use crate::context::{ContextEntry, ContextStore, DocumentIndex};
 use crate::memory::{AgentsMdMemory, MemoryEntry, MemoryStore};
-use crate::protocols::{
-    context_check_storage_path, context_read_file, context_write_file, offload_large_output,
-};
+use crate::protocols::{context_read_file, context_write_file, offload_large_output};
 use crate::search::{parse_skill_markdown, LwwScratchpad};
 use crate::skills::{list_skill_subdir_files, read_skill_reference, SkillCatalog};
 use serde_json::{json, Value};
@@ -46,6 +44,18 @@ fn normalize_scratchpad_entries(
         normalized.push((key.clone(), value, timestamp, source_node.to_string()));
     }
     Ok(normalized)
+}
+
+/// The storage directory for a storage-backed context operation: the request's `storage_dir` when it
+/// carries one (existing callers keep working), otherwise the directory the handle was created with.
+fn effective_storage_dir(args: &Value, reg: &UniversalHandleRegistry) -> Option<String> {
+    if let Some(Value::String(directory)) = args.get("storage_dir") {
+        return Some(directory.clone());
+    }
+    let handle = args.get("handle").and_then(Value::as_str)?;
+    reg.context_storage_dirs
+        .get(handle)
+        .map(|directory| directory.clone())
 }
 
 fn durable_binding(
@@ -205,6 +215,23 @@ fn optional_nonnegative_usize(args: &Value, field: &str, default: usize) -> Resu
     }
 }
 
+/// The registered skills among `names` (in that order) as records a host turns into its skill objects:
+/// `{name, description, content, directory}`; a name the catalog does not hold is skipped.
+fn skill_records(catalog: &SkillCatalog, names: impl Iterator<Item = String>) -> Vec<Value> {
+    let descriptions: BTreeMap<String, String> = catalog.list().into_iter().collect();
+    names
+        .filter_map(|name| {
+            let content = catalog.get(&name)?;
+            Some(json!({
+                "description": descriptions.get(&name).cloned().unwrap_or_default(),
+                "content": content,
+                "directory": catalog.directory(&name).map(|path| path.to_string_lossy().into_owned()),
+                "name": name,
+            }))
+        })
+        .collect()
+}
+
 fn optional_usize(args: &Value, name: &str, default: usize) -> Result<usize, String> {
     match args.get(name) {
         None | Some(Value::Null) => Ok(default),
@@ -298,6 +325,23 @@ fn document_queries(args: &Value) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The document tool output caps of a create request (`{prefix}max_output_chars`,
+/// `{prefix}max_read_lines`, `{prefix}full_read_chars`); unset keeps the Rust defaults.
+fn document_limits(args: &Value, prefix: &str) -> Result<crate::context::DocumentLimits, String> {
+    Ok(crate::context::DocumentLimits {
+        max_output_chars: super::overrides::positive_usize(
+            args,
+            &format!("{prefix}max_output_chars"),
+        )?,
+        max_read_lines: super::overrides::positive_usize(args, &format!("{prefix}max_read_lines"))?,
+        full_read_chars: super::overrides::nonnegative_u64(
+            args,
+            &format!("{prefix}full_read_chars"),
+        )?
+        .map(|chars| usize::try_from(chars).unwrap_or(usize::MAX)),
+    })
+}
+
 fn dispatch_document_index(
     op: &str,
     args: &Value,
@@ -310,10 +354,18 @@ fn dispatch_document_index(
                 .and_then(Value::as_str)
                 .ok_or("source must be a string")?;
             let format_hint = args.get("format_hint").and_then(Value::as_str);
+            let limits = document_limits(args, "")?;
             let handle = next_handle("document_index");
-            reg.document_indexes
-                .insert(handle.clone(), DocumentIndex::new(source, format_hint));
-            Ok(json!({"handle": handle}))
+            reg.document_indexes.insert(
+                handle.clone(),
+                DocumentIndex::with_limits(source, format_hint, limits),
+            );
+            Ok(json!({
+                "handle": handle,
+                "max_output_chars": limits.max_output_chars(),
+                "max_read_lines": limits.max_read_lines(),
+                "full_read_chars": limits.full_read_chars()
+            }))
         }
         "document_index.inspect"
         | "document_index.search"
@@ -356,7 +408,52 @@ fn dispatch_document_index(
     }
 }
 
+/// A failed formatted read of `key`: a missing key is `context_key_not_found`, with the host's
+/// `Key '<key>' not found.` as details.message; any other failure keeps its text.
+fn context_read_error(key: &str, error: crate::context::ContextError) -> String {
+    match error {
+        crate::context::ContextError::NotFound(_) => crate::ffi::coded_error_with_details(
+            "context_key_not_found",
+            &error,
+            json!({"message": format!("Key '{key}' not found.")}),
+        ),
+        other => other.to_string(),
+    }
+}
+
+/// Stable codes for the failures of the context and document-index operations, so hosts classify them
+/// by code: a write that lost an optimistic-concurrency race (`Conflict on key ...`) is
+/// `revision_conflict`; a missing key (`Key '<key>' not found in context store`) is
+/// `context_key_not_found`; a rejected integer argument (`... must be a non-negative integer ...`) is
+/// `invalid_argument`. Other failures keep their text and have no code.
+fn context_error_code(op: &str, error: String) -> String {
+    if !(op.starts_with("context.") || op.starts_with("document_index."))
+        || error.starts_with(crate::ffi::CODED_ERROR_PREFIX)
+        || error.starts_with(crate::ffi::INVALID_ARGUMENT_PREFIX)
+    {
+        return error;
+    }
+    if error.starts_with("Conflict on key") {
+        crate::ffi::coded_error("revision_conflict", error)
+    } else if error.starts_with("Key '") && error.ends_with("not found in context store") {
+        crate::ffi::coded_error("context_key_not_found", error)
+    } else if error.contains("must be a non-negative integer") {
+        crate::ffi::invalid_argument(error)
+    } else {
+        error
+    }
+}
+
 pub(super) fn dispatch(
+    op: &str,
+    args: &Value,
+    reg: &UniversalHandleRegistry,
+) -> Option<Result<Value, String>> {
+    dispatch_operation(op, args, reg)
+        .map(|result| result.map_err(|error| context_error_code(op, error)))
+}
+
+fn dispatch_operation(
     op: &str,
     args: &Value,
     reg: &UniversalHandleRegistry,
@@ -432,6 +529,7 @@ pub(super) fn dispatch(
             | "skills.activation.format"
             | "skills.deactivate"
             | "skills.active"
+            | "skills.bind_tool"
             | "skills.activation.transition"
             | "agents_md.create"
             | "agents_md.load"
@@ -481,16 +579,39 @@ pub(super) fn dispatch(
         let result = (|| match op {
             "context.create" => {
                 let id = next_handle("context");
+                let storage_dir = match args.get("storage_dir") {
+                    None | Some(Value::Null) => None,
+                    // Created and canonicalised up front, so file operations work on a new directory.
+                    Some(Value::String(directory)) => Some(
+                        crate::protocols::context_create_storage_dir(directory)?
+                            .to_string_lossy()
+                            .into_owned(),
+                    ),
+                    Some(_) => return Err("storage_dir must be a string".into()),
+                };
+                let limits = document_limits(args, "document_")?;
                 let binding = durable_binding(args, reg)?;
                 let context = match &binding {
                     Some(binding) => load_context(binding)?,
                     None => ContextStore::new(),
-                };
+                }
+                .with_document_limits(limits);
                 reg.contexts.insert(id.clone(), context);
                 if let Some(binding) = binding {
                     reg.context_persistence.insert(id.clone(), binding);
                 }
-                Ok(json!({"handle": id}))
+                if args.get("blackboard_only").and_then(Value::as_bool) == Some(true) {
+                    reg.context_blackboard_only.insert(id.clone(), ());
+                }
+                let mut created = json!({"handle": id});
+                created["document_max_output_chars"] = json!(limits.max_output_chars());
+                created["document_max_read_lines"] = json!(limits.max_read_lines());
+                created["document_full_read_chars"] = json!(limits.full_read_chars());
+                if let Some(directory) = storage_dir {
+                    created["storage_dir"] = json!(directory);
+                    reg.context_storage_dirs.insert(id.clone(), directory);
+                }
+                Ok(created)
             }
             "context.set" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
@@ -528,14 +649,21 @@ pub(super) fn dispatch(
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
                 let context = reg.contexts.get(handle).ok_or("Invalid context handle")?;
                 let key = args.get("key").and_then(Value::as_str).unwrap_or("");
-                match optional_expected_revision(args)? {
-                    None => Ok(json!({"deleted": context.delete(key), "revision": null})),
-                    Some(expected_rev) => {
-                        let revision = context
-                            .delete_with_occ(key, "system", Some(expected_rev))
-                            .map_err(|error| error.to_string())?;
-                        Ok(json!({"deleted": true, "revision": revision}))
+                // The deleted entry's revision is returned; a missing key is `deleted: false`
+                // unless `expected_rev` or `require_existing` is given, which make it an error.
+                let expected_rev = optional_expected_revision(args)?;
+                let require_existing = args
+                    .get("require_existing")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                match context.delete_with_occ(key, "system", expected_rev) {
+                    Ok(revision) => Ok(json!({"deleted": true, "revision": revision})),
+                    Err(crate::context::ContextError::NotFound(_))
+                        if expected_rev.is_none() && !require_existing =>
+                    {
+                        Ok(json!({"deleted": false, "revision": null}))
                     }
+                    Err(error) => Err(error.to_string()),
                 }
             }
             "context.list" => {
@@ -561,12 +689,10 @@ pub(super) fn dispatch(
                 } else {
                     String::new()
                 };
-                if let Some(directory) = args
-                    .get("storage_dir")
-                    .and_then(Value::as_str)
-                    .filter(|directory| !directory.is_empty())
+                if let Some(directory) =
+                    effective_storage_dir(args, reg).filter(|directory| !directory.is_empty())
                 {
-                    let files = list_skill_subdir_files(directory, ".")
+                    let files = list_skill_subdir_files(&directory, ".")
                         .into_iter()
                         .take(10)
                         .collect::<Vec<_>>();
@@ -680,7 +806,7 @@ pub(super) fn dispatch(
                 let start = optional_usize(args, "start_line", 1)?;
                 let end = optional_usize_value(args, "end_line")?;
                 Ok(
-                    json!({"output": context.read_formatted_slice(key, start, end).map_err(|error| error.to_string())?}),
+                    json!({"output": context.read_formatted_slice(key, start, end).map_err(|error| context_read_error(key, error))?}),
                 )
             }
             "context.search_formatted" => {
@@ -694,7 +820,7 @@ pub(super) fn dispatch(
                     .unwrap_or(false);
                 let max_matches = optional_usize(args, "max_matches", 10)?;
                 Ok(
-                    json!({"output": context.search_formatted(key, query, use_regex, max_matches).map_err(|error| error.to_string())?}),
+                    json!({"output": context.search_formatted(key, query, use_regex, max_matches).map_err(|error| context_read_error(key, error))?}),
                 )
             }
             "context.list_formatted" => {
@@ -726,6 +852,15 @@ pub(super) fn dispatch(
                 if !reg.contexts.contains_key(handle) {
                     return Err("Invalid context handle".to_string());
                 }
+                // The context tools' own specs, without the operation bindings below.
+                if let Some(include_artifact_tools) = args
+                    .get("specs_only_with_artifacts")
+                    .and_then(Value::as_bool)
+                {
+                    return Ok(
+                        json!({"tools": ContextStore::agent_tool_specs(include_artifact_tools)}),
+                    );
+                }
                 let agent = args
                     .get("agent_name")
                     .and_then(Value::as_str)
@@ -734,9 +869,14 @@ pub(super) fn dispatch(
                     .get("default_key")
                     .and_then(Value::as_str)
                     .or(Some("longbench_document"));
-                let storage_dir = args.get("storage_dir").and_then(Value::as_str);
+                let storage_dir = effective_storage_dir(args, reg);
+                let storage_dir = storage_dir.as_deref();
                 let mut tools = ContextStore::agent_tool_specs(storage_dir.is_some());
-                if args.get("blackboard_only").and_then(Value::as_bool) == Some(true) {
+                let blackboard_only = args
+                    .get("blackboard_only")
+                    .and_then(Value::as_bool)
+                    .unwrap_or_else(|| reg.context_blackboard_only.contains_key(handle));
+                if blackboard_only {
                     tools.retain(|descriptor| {
                         descriptor.get("name").and_then(Value::as_str) == Some("blackboard")
                     });
@@ -884,7 +1024,7 @@ pub(super) fn dispatch(
                 if let Some(binding) = binding {
                     reg.memory_persistence.insert(id.clone(), binding);
                 }
-                Ok(json!({"handle": id}))
+                Ok(json!({"handle": id, "default_scope": default_scope}))
             }
             "memory.store" => {
                 let h = args.get("handle").and_then(|v| v.as_str()).unwrap_or("");
@@ -1014,26 +1154,31 @@ pub(super) fn dispatch(
                     .scratchpads
                     .get(handle)
                     .ok_or("Invalid scratchpad handle")?;
+                // Entries without their own node id belong to the given node, else to this scratchpad's node.
                 let node_id = args
                     .get("node_id")
                     .and_then(Value::as_str)
-                    .unwrap_or("default");
+                    .unwrap_or(&scratch.node_id)
+                    .to_string();
                 let entries = normalize_scratchpad_entries(
                     args.get("entries")
                         .and_then(Value::as_object)
                         .ok_or("entries must be an object")?,
-                    node_id,
+                    &node_id,
                 )?;
                 let mut merged = 0;
+                let mut applied = serde_json::Map::new();
                 for (key, value, timestamp, source_node) in entries {
                     let value = value.to_string();
                     let before = scratch.get(&key);
-                    scratch.merge_entry(&key, &value, timestamp, &source_node);
+                    let accepted =
+                        scratch.merge_entry_if_newer(&key, &value, timestamp, &source_node);
                     if scratch.get(&key) != before {
                         merged += 1;
                     }
+                    applied.insert(key, Value::Bool(accepted));
                 }
-                Ok(json!({"merged": merged}))
+                Ok(json!({"merged": merged, "applied": applied}))
             }
             "scratchpad.normalize_entries" => {
                 let node_id = args
@@ -1115,6 +1260,10 @@ pub(super) fn dispatch(
                     }),
                 };
                 let mut result = json!({"content": content});
+                if args.get("record").and_then(Value::as_bool) == Some(true) {
+                    result["record"] =
+                        json!(skill_records(&catalog, std::iter::once(name.to_string())).pop());
+                }
                 if args.get("file_path").and_then(Value::as_str).is_none() {
                     result["references"] = json!(skill_directory
                         .map(|directory| list_skill_subdir_files(directory, "references"))
@@ -1137,7 +1286,12 @@ pub(super) fn dispatch(
                     .skills
                     .get(handle)
                     .ok_or("Invalid skill catalog handle")?;
-                Ok(json!({"skills": catalog.list()}))
+                let mut result = json!({"skills": catalog.list()});
+                if args.get("records").and_then(Value::as_bool) == Some(true) {
+                    let names = catalog.list().into_iter().map(|(name, _)| name);
+                    result["records"] = json!(skill_records(&catalog, names));
+                }
+                Ok(result)
             }
             "skills.search" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
@@ -1147,7 +1301,12 @@ pub(super) fn dispatch(
                     .ok_or("Invalid skill catalog handle")?;
                 let query = args.get("query").and_then(Value::as_str).unwrap_or("");
                 let limit = optional_usize(args, "limit", 10)?;
-                Ok(json!({"skills": catalog.search(query, limit)}))
+                let names = catalog.search(query, limit);
+                let mut result = json!({"skills": names});
+                if args.get("records").and_then(Value::as_bool) == Some(true) {
+                    result["records"] = json!(skill_records(&catalog, names.into_iter()));
+                }
+                Ok(result)
             }
             "skills.prompt" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
@@ -1335,6 +1494,34 @@ pub(super) fn dispatch(
                     .ok_or("Invalid skill catalog handle")?;
                 Ok(json!({"active_skills": catalog.active_skills()}))
             }
+            "skills.bind_tool" => {
+                // A tool bound to a catalog skill: an agent run exposes it only while the skill is
+                // active in that catalog (requires_skill + skill_catalog_handle).
+                let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
+                if !reg.skills.contains_key(handle) {
+                    return Err("Invalid skill catalog handle".into());
+                }
+                let mut tool = match args.get("tool") {
+                    Some(Value::Object(tool)) => tool.clone(),
+                    Some(other) => {
+                        return Err(super::invalid_type(format!(
+                            "tool must be an object, got {}",
+                            super::c_api::json_type_name(other)
+                        )))
+                    }
+                    None => return Err(super::invalid_argument("tool is required")),
+                };
+                let skill_name = args
+                    .get("skill_name")
+                    .and_then(Value::as_str)
+                    .filter(|name| !name.trim().is_empty())
+                    .ok_or_else(|| {
+                        super::invalid_argument("skill_name must be a non-empty string")
+                    })?;
+                tool.insert("requires_skill".into(), json!(skill_name));
+                tool.insert("skill_catalog_handle".into(), json!(handle));
+                Ok(json!({"tool": tool}))
+            }
             "skills.activation.transition" => {
                 let action = args
                     .get("action")
@@ -1383,9 +1570,10 @@ pub(super) fn dispatch(
                 let path = args.get("path").and_then(Value::as_str);
                 let file_path = args.get("file_path").and_then(Value::as_str);
                 let id = next_handle("agentsmd");
-                reg.agents_md
-                    .insert(id.clone(), AgentsMdMemory::from_paths(path, file_path));
-                Ok(json!({"handle": id}))
+                let memory = AgentsMdMemory::from_paths(path, file_path);
+                let resolved_path = memory.path.clone();
+                reg.agents_md.insert(id.clone(), memory);
+                Ok(json!({"handle": id, "path": resolved_path}))
             }
             "agents_md.load" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
@@ -1418,12 +1606,11 @@ pub(super) fn dispatch(
             }
 
             "context.check_storage_path" => {
-                let root = args
-                    .get("storage_dir")
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
+                let root = effective_storage_dir(args, reg);
                 let filename = args.get("filename").and_then(Value::as_str).unwrap_or("");
-                Ok(json!({"path": context_check_storage_path(root, filename)?.to_string_lossy()}))
+                Ok(
+                    json!({"path": crate::context_check_storage_path_optional(root.as_deref(), filename)?.to_string_lossy()}),
+                )
             }
             "context.storage.create" => {
                 let root = args
@@ -1435,10 +1622,8 @@ pub(super) fn dispatch(
                 )
             }
             "context.file.write" => {
-                let directory = args
-                    .get("storage_dir")
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
+                let directory = effective_storage_dir(args, reg).unwrap_or_default();
+                let directory = directory.as_str();
                 let filename = args.get("filename").and_then(Value::as_str).unwrap_or("");
                 let content = args.get("content").and_then(Value::as_str).unwrap_or("");
                 let path = context_write_file(directory, filename, content)?;
@@ -1447,12 +1632,18 @@ pub(super) fn dispatch(
                 )
             }
             "context.file.read" => {
-                let directory = args
-                    .get("storage_dir")
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
+                let directory = effective_storage_dir(args, reg).unwrap_or_default();
+                let directory = directory.as_str();
                 let filename = args.get("filename").and_then(Value::as_str).unwrap_or("");
-                let content = context_read_file(directory, filename)?;
+                // A missing artifact is `file_not_found`; any other failure keeps its text and has no code.
+                let content = context_read_file(directory, filename).map_err(|error| {
+                    if error.contains("not found") {
+                        let details = json!({"message": error});
+                        crate::ffi::coded_error_with_details("file_not_found", error, details)
+                    } else {
+                        error
+                    }
+                })?;
                 Ok(json!({"content": content,"output":content}))
             }
             "context.offload_output" => {
@@ -1494,8 +1685,20 @@ pub(super) fn dispatch(
                     .get("relative_path")
                     .and_then(Value::as_str)
                     .unwrap_or("");
-                let content = read_skill_reference(directory, name, path)
-                    .map_err(|(kind, message)| format!("{kind}: {message}"))?;
+                // `permission_denied` (a path outside the skill) or `file_not_found`; details.message is the bare text.
+                let content =
+                    read_skill_reference(directory, name, path).map_err(|(kind, message)| {
+                        let code = if kind == "PermissionError" {
+                            "permission_denied"
+                        } else {
+                            "file_not_found"
+                        };
+                        crate::ffi::coded_error_with_details(
+                            code,
+                            format!("{kind}: {message}"),
+                            json!({"message": message}),
+                        )
+                    })?;
                 Ok(json!({"content": content}))
             }
             "skills.parse_markdown" => {
@@ -1700,6 +1903,32 @@ mod tests {
         );
         assert_eq!(skill_read["content"], "Run tests before release.");
         assert_eq!(skill_read["references"], json!([]));
+        let record = json!({"name": "release", "description": "release checks",
+            "content": "Run tests before release.", "directory": null});
+        let with_record = dispatch_ok(
+            "skills.get",
+            json!({"handle": catalog, "name": "release", "record": true}),
+            &registry,
+        );
+        assert_eq!(with_record["record"], record);
+        let missing = dispatch_ok(
+            "skills.get",
+            json!({"handle": catalog, "name": "absent", "record": true}),
+            &registry,
+        );
+        assert_eq!(missing["record"], Value::Null);
+        let listed = dispatch_ok(
+            "skills.list",
+            json!({"handle": catalog, "records": true}),
+            &registry,
+        );
+        assert_eq!(listed["records"], json!([record.clone()]));
+        let found = dispatch_ok(
+            "skills.search",
+            json!({"handle": catalog, "query": "release", "records": true}),
+            &registry,
+        );
+        assert_eq!(found["records"], json!([record]));
         let skill_tools = dispatch_ok("skills.agent_tools", json!({"handle": catalog}), &registry);
         assert_eq!(skill_tools["tools"][0]["operation"], "skills.search");
         assert_eq!(skill_tools["tools"][1]["operation"], "skills.get");
@@ -2205,6 +2434,36 @@ mod tests {
             )["deleted"],
             false
         );
+        assert!(dispatch(
+            "context.delete",
+            &json!({"handle": context, "key": "entry", "require_existing": true}),
+            &registry
+        )
+        .unwrap()
+        .is_err());
+        dispatch_ok(
+            "context.set",
+            json!({"handle": context, "key": "again", "value": "value"}),
+            &registry,
+        );
+        let unconditional = dispatch_ok(
+            "context.delete",
+            json!({"handle": context, "key": "again", "require_existing": true}),
+            &registry,
+        );
+        assert_eq!(unconditional, json!({"deleted": true, "revision": 1}));
+
+        for include in [false, true] {
+            let specs = dispatch_ok(
+                "context.agent_tools",
+                json!({"handle": context, "specs_only_with_artifacts": include}),
+                &registry,
+            );
+            assert_eq!(
+                specs["tools"],
+                Value::Array(crate::context::ContextStore::agent_tool_specs(include))
+            );
+        }
     }
 
     #[test]
@@ -2653,6 +2912,141 @@ mod tests {
     }
 
     #[test]
+    fn context_handle_storage_dir_backs_storage_operations_and_explicit_dir_wins() {
+        let registry = UniversalHandleRegistry::default();
+        let temporary = tempfile::tempdir().unwrap();
+        let root = temporary.path().join("bound");
+        let other = temporary.path().join("other");
+        let storage_dir = dispatch_ok(
+            "context.storage.create",
+            json!({"storage_dir": root}),
+            &registry,
+        )["path"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let created = dispatch_ok(
+            "context.create",
+            json!({"storage_dir": storage_dir}),
+            &registry,
+        );
+        // The response reports the resolved directory the handle is bound to.
+        assert_eq!(created["storage_dir"], json!(storage_dir));
+        let handle = created["handle"].as_str().unwrap().to_string();
+        let unbound_created = dispatch_ok("context.create", json!({}), &registry);
+        assert!(unbound_created.get("storage_dir").is_none());
+        let unbound = unbound_created["handle"].as_str().unwrap().to_string();
+
+        // No storage_dir in the request: the handle's directory is used.
+        dispatch_ok(
+            "context.file.write",
+            json!({"handle": handle, "filename": "a/result.txt", "content": "bound"}),
+            &registry,
+        );
+        assert_eq!(
+            dispatch_ok(
+                "context.file.read",
+                json!({"handle": handle, "filename": "a/result.txt"}),
+                &registry
+            )["content"],
+            "bound"
+        );
+        assert!(std::path::Path::new(&storage_dir)
+            .join("a/result.txt")
+            .exists());
+        let checked = dispatch_ok(
+            "context.check_storage_path",
+            json!({"handle": handle, "filename": "a/result.txt"}),
+            &registry,
+        );
+        assert!(checked["path"].as_str().unwrap().ends_with("result.txt"));
+        assert!(dispatch(
+            "context.file.read",
+            &json!({"handle": handle, "filename": "../outside.txt"}),
+            &registry
+        )
+        .unwrap()
+        .is_err());
+
+        // The agent tools and the prompt see the directory, too.
+        let tools = dispatch_ok("context.agent_tools", json!({"handle": handle}), &registry);
+        let names: Vec<&str> = tools["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|tool| tool["name"].as_str())
+            .collect();
+        assert!(names.contains(&"write_artifact"), "{names:?}");
+        let write_tool = tools["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == "write_artifact")
+            .unwrap();
+        assert_eq!(
+            write_tool["base_payload"]["storage_dir"],
+            json!(storage_dir)
+        );
+        let unbound_tools =
+            dispatch_ok("context.agent_tools", json!({"handle": unbound}), &registry);
+        assert!(!unbound_tools["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|tool| tool["name"] == "write_artifact"));
+        let prompt = dispatch_ok("context.prompt", json!({"handle": handle}), &registry);
+        assert!(
+            prompt["prompt"]
+                .as_str()
+                .unwrap()
+                .contains("[Context Files:"),
+            "{prompt}"
+        );
+        let unbound_prompt = dispatch_ok("context.prompt", json!({"handle": unbound}), &registry);
+        assert!(!unbound_prompt["prompt"]
+            .as_str()
+            .unwrap()
+            .contains("[Context Files:"));
+
+        // An explicit storage_dir overrides the handle's (existing callers keep working).
+        let other_dir = dispatch_ok(
+            "context.storage.create",
+            json!({"storage_dir": other}),
+            &registry,
+        )["path"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        dispatch_ok(
+            "context.file.write",
+            json!({"handle": handle, "storage_dir": other_dir, "filename": "x.txt", "content": "explicit"}),
+            &registry,
+        );
+        assert!(std::path::Path::new(&other_dir).join("x.txt").exists());
+        assert!(!std::path::Path::new(&storage_dir).join("x.txt").exists());
+
+        // A handle without a directory has none to resolve: Rust's existing empty-root error.
+        let none = dispatch(
+            "context.file.write",
+            &json!({"handle": unbound, "filename": "x.txt", "content": "y"}),
+            &registry,
+        )
+        .unwrap();
+        assert!(none.is_err(), "{none:?}");
+
+        // Bad types are rejected, and closing the handle forgets its directory.
+        assert_eq!(
+            dispatch("context.create", &json!({"storage_dir": 7}), &registry)
+                .unwrap()
+                .unwrap_err(),
+            "storage_dir must be a string"
+        );
+        assert!(registry.context_storage_dirs.contains_key(&handle));
+        crate::ffi::handles::close_registered_handle(&registry, &handle).unwrap();
+        assert!(!registry.context_storage_dirs.contains_key(&handle));
+    }
+
+    #[test]
     fn rust_generates_context_tool_catalog_and_dispatches_shared_actions() {
         let registry = UniversalHandleRegistry::default();
         let handle = dispatch_ok("context.create", json!({}), &registry)["handle"]
@@ -2747,6 +3141,32 @@ mod tests {
         );
         assert_eq!(parsed["frontmatter"]["name"], "release");
         assert_eq!(parsed["body"], "Check the build.");
+    }
+
+    #[test]
+    fn context_create_creates_and_canonicalises_its_storage_dir() {
+        let registry = UniversalHandleRegistry::default();
+        let root = std::env::temp_dir().join(format!("ish-ctx-create-{}", uuid::Uuid::new_v4()));
+        let requested = root.join("nested").join("..").join("store");
+        let handle = dispatch_ok(
+            "context.create",
+            json!({"storage_dir": requested.to_string_lossy()}),
+            &registry,
+        )["handle"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(root.join("store").is_dir());
+        dispatch_ok(
+            "context.file.write",
+            json!({"handle": handle, "filename": "x.txt", "content": "ok"}),
+            &registry,
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join("store").join("x.txt")).unwrap(),
+            "ok"
+        );
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

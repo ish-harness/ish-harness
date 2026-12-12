@@ -1,0 +1,519 @@
+# Agent runs: `NativeRunner` marshals a Python runner (model object, tool objects, Native* handles) into one agent.run operation
+# request and serves the host callbacks of `ish_ffi_agent_{run,stream}_completion_v2`: tools by name, staged tools
+# (`__ish_tool_stage`), a Python model (`__ish_model`, `__ish_draft_model`), policy decisions and lifecycle events.
+# Rust owns the loop, planning, tool dispatch, policy, accounting and errors; this layer only converts values.
+
+import inspect as _inspect
+import itertools as _itertools
+import threading as _threading
+
+_HANDLER_POLICY, _HANDLER_LIFECYCLE, _HANDLER_MODEL, _HANDLER_TOOL_STAGES, _HANDLER_DRAFT = 1, 2, 4, 8, 16
+
+
+class NativeCancellationToken:
+    """A native cancellation token shared with one agent run or workflow."""
+
+    def __init__(self):
+        self._token = _kernel.Token()
+
+    def cancel(self):
+        self._token.cancel()
+
+    def is_cancelled(self):
+        return self._token.is_cancelled()
+
+    def __del__(self):
+        token = getattr(self, "_token", None)
+        if token is not None:
+            token.close()
+
+
+class NativeRegisterScopes:
+    """Worker-scoped host register snapshots (live Python dicts); a worker without its own falls back to the root."""
+
+    def __init__(self, source=None, inherited=None):
+        self._lock = _threading.Lock()
+        self._source, self._inherited = {None: {} if source is None else source}, {None: {} if inherited is None else inherited}
+
+    def source(self, worker_id=None):
+        return self._source.get(worker_id, self._source[None])
+
+    def inherited(self, worker_id=None):
+        return self._inherited.get(worker_id, self._inherited[None])
+
+    def set_source(self, worker_id, value):
+        with self._lock:
+            self._source[worker_id] = value
+
+    def set_inherited(self, worker_id, value):
+        with self._lock:
+            self._inherited[worker_id] = value
+
+    def publish_source(self, worker_id, key, value):
+        """Add one entry to a worker's source register atomically (parallel tools publish concurrently)."""
+        with self._lock:
+            self._source[worker_id] = {**self.source(worker_id), key: value}
+
+    def clone_scopes(self):
+        clone = NativeRegisterScopes()
+        with self._lock:
+            clone._source, clone._inherited = dict(self._source), dict(self._inherited)
+        return clone
+
+
+def prepare_runner_trace_context_py(raw):
+    if not isinstance(raw, dict):
+        raise ValueError("trace_context must be a dict with traceparent and optional tracestate")
+    r = _call("trace.context.parse_headers", {"trace_context": raw})
+    return r["trace_id"], json.dumps(raw, separators=(",", ":"))
+
+
+def runner_checkpoint_execution_fingerprint_py(model, explicit=None):
+    config = None if explicit is not None else _wrap_errors(
+        ValueError, "Could not derive a checkpoint execution fingerprint from model config", _model_config, model)
+    return _call("runner.checkpoint.fingerprint", _drop({"model_config": _object(config), "execution_fingerprint": explicit}))["fingerprint"]
+
+
+_OPAQUE = "__ish_opaque__"
+
+
+def _split_opaque(value, opaque_paths, opaque_ids, path=(), out=None):
+    """JSON copy of `value` with host-only values (listed paths, listed object ids, non-JSON objects) left out;
+    `out` collects (path, original) so they can be put back unchanged."""
+    out = [] if out is None else out
+    if path in opaque_paths or id(value) in opaque_ids:
+        out.append((path, value))
+        return _OPAQUE, out
+    if isinstance(value, dict):
+        return {k: _split_opaque(v, opaque_paths, opaque_ids, path + (k,), out)[0] for k, v in value.items()}, out
+    if isinstance(value, (list, tuple)):
+        return [_split_opaque(v, opaque_paths, opaque_ids, path + (i,), out)[0] for i, v in enumerate(value)], out
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value, out
+    out.append((path, value))
+    return _OPAQUE, out
+
+
+def _wire_path(path):
+    return [str(p) if isinstance(p, str) else p for p in path]
+
+
+def _restore_opaque(value, opaque):
+    for path, original in opaque:
+        if not path:
+            return original
+        target = value
+        for key in path[:-1]:
+            target = target[key]
+        target[path[-1]] = original
+    return value
+
+
+# ---- value conversion -------------------------------------------------------------------------------------------
+
+
+def _plain(value):
+    """A JSON value from a pydantic model, dataclass-like object, mapping or sequence."""
+    if hasattr(value, "model_dump"):
+        return _plain(value.model_dump())
+    if isinstance(value, dict):
+        return {k: _plain(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(v) for v in value]
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if hasattr(value, "__dict__"):
+        return {k: _plain(v) for k, v in vars(value).items() if not k.startswith("_")}
+    return value
+
+
+def _message(item):
+    if isinstance(item, dict):
+        return _plain(item)
+    message = {"role": getattr(item, "role", "user") or "user"}
+    for key in ("content", "name", "tool_call_id", "tool_calls"):
+        value = getattr(item, key, None)
+        if value is not None:
+            message[key] = _plain(value)
+    return message
+
+
+_RESPONSE_FIELDS = ("content", "tool_calls", "prompt_tokens", "completion_tokens", "cached_prompt_tokens", "cache_write_tokens",
+                    "reasoning_tokens", "provider", "model", "estimated_cost_usd", "cost_rate_provenance", "latency_ms")
+
+
+def _fields(item, names):
+    """A dict as it is, or the named attributes of an object (Rust fills absent, null and empty fields)."""
+    return dict(item) if isinstance(item, dict) else {name: getattr(item, name, None) for name in names}
+
+
+# Set for a blocking agent call (Agent.run, Agent.stream, IshClient.run_with_policy, ...): its host handlers answer
+# synchronously, as in every SDK.
+_blocking_call = _contextvars.ContextVar("ish_blocking_call", default=False)
+
+
+def _call_context(blocking):
+    """A copy of this context for one agent call, blocking or asynchronous (see _refuse_awaitable)."""
+    context = _contextvars.copy_context()
+    context.run(_blocking_call.set, blocking)
+    return context
+
+
+def _refuse_awaitable(value):
+    """`value`; in a blocking call an awaitable is closed and its request rejected instead
+    (ish_ffi_callback_reject_async): Rust ends the call with code async_handler_in_sync_call."""
+    if _blocking_call.get() and _inspect.isawaitable(value):
+        getattr(value, "close", lambda: None)()
+        _kernel.lib().ish_ffi_callback_reject_async(_kernel.request_id())
+        raise _kernel._native.Settled()
+    return value
+
+
+# The results of the agent runs a push-form stream (stream_to, stream_sse_to, ...) drives, as Runner records them; the
+# stream's own run ends last.
+_stream_results = _contextvars.ContextVar("ish_stream_results", default=None)
+
+
+def _record_result(result):
+    """`result`, recorded for the push-form stream this run serves, if any."""
+    sink = _stream_results.get()
+    if sink is not None:
+        sink.append(result)
+    return result
+
+
+def _drain(events, on_event):
+    """The blocking push form of a pull stream: `on_event(item)` for each item of `events` (a failing consumer closes
+    the stream, which stops the run), then the result of the run that stream drove."""
+    sink = []
+    token = _stream_results.set(sink)
+    try:
+        for event in events:
+            on_event(event)
+    finally:
+        _stream_results.reset(token)
+        events.close()
+    return sink[-1]
+
+
+async def _drain_async(events, on_event):
+    """The asynchronous push form of an async pull stream: `on_event(item)` for each item, awaited when it returns an
+    awaitable; then the result of the run that stream drove."""
+    sink = []
+    token = _stream_results.set(sink)
+    try:
+        async for event in events:
+            answer = on_event(event)
+            if _inspect.isawaitable(answer):
+                await answer
+    finally:
+        _stream_results.reset(token)
+        await events.aclose()
+    return sink[-1]
+
+
+def _run_fields(run):
+    """The agent.run fields a run form takes as keywords: its parameters but the prompt and the cancellation."""
+    return [name for name in _inspect.signature(run).parameters if name not in ("self", "prompt", "cancellation")]
+
+
+def _refuse_on_loop(call):
+    """Refuses blocking call `call` on a thread running an asyncio event loop, whose own asynchronous work it would
+    block: Rust's host.blocking_call_in_async_context fails with code blocking_call_in_async_context, raised as its
+    typed error (BlockingCallInAsyncContextError), as in every SDK."""
+    if _running_loop() is not None:
+        _call(Op.HostBlockingCallInAsyncContext, {"call": call})
+
+
+def _await_value(value, loop=None):
+    """The result of `value`; an awaitable runs on `loop` (the loop running when the runner was built) or, without
+    one, on a fresh loop. It is cancelled when Rust abandons the request this handler serves (a cancelled run)."""
+    value = _refuse_awaitable(value)
+    stopped = _CallbackLoopError("Async Python callback was created while an event loop was running, but that loop has stopped")
+    return _await_on_loop(value, loop, _kernel.cancellation(), stopped) if _inspect.isawaitable(value) else value
+
+
+
+
+# ---- model ------------------------------------------------------------------------------------------------------
+
+
+def _object(value):
+    """A dict as JSON; any other host value crosses as null."""
+    return _plain(value) if isinstance(value, dict) else None
+
+
+def _probe(owner, name, convert, default=None):
+    """`convert(owner.<name>())` for an optional host hook, or `default` when the hook is absent or fails."""
+    hook = getattr(owner, name, None)
+    try:
+        return convert(hook()) if callable(hook) else default
+    except Exception:
+        return default
+
+
+def _model_handler(model, loop=None):
+    def generate(_name, args):
+        request = json.loads(args)
+        rid = _kernel.request_id()
+        kwargs = {"tools": request.get("tools", []), **({"on_chunk": lambda text: _kernel.chunk(rid, text)} if request.get("stream") else {})}
+        from .primitives.types import ChatMessage
+
+        messages = []
+        for item in request.get("messages", []):
+            try:
+                messages.append(ChatMessage(**item))
+            except Exception:
+                messages.append(item)
+        if getattr(model, "__ish_host_model_provider__", False):
+            from .integrations.models import HostModelRequest
+
+            response = _await_value(loop=loop, value=model.generate(HostModelRequest(messages=messages, tools=kwargs["tools"], output_schema=request.get("output_schema"), options=request.get("options") or {})))
+        elif hasattr(model, "_generate_sync"):
+            response = model._generate_sync(messages, **kwargs)
+        elif hasattr(model, "generate"):
+            response = _await_value(model.generate(messages, **kwargs), loop)
+        elif callable(model):
+            response = _await_value(model(messages), loop)
+        else:
+            raise TypeError("Model object is not callable and has no generate method")
+        return json.dumps(_model_response(response), default=lambda _value: None)
+
+    return generate
+
+
+# ---- tools ------------------------------------------------------------------------------------------------------
+
+
+def _attr(obj, *names, default=None):
+    for target in (obj, getattr(obj, "func", None)):
+        if target is None:
+            continue
+        for name in names:
+            value = getattr(target, name, None)
+            if value is not None:
+                return value
+    return default
+
+
+def _data(value):
+    """An attribute value as data: a method or other callable crosses as null."""
+    return None if callable(value) else value
+
+
+_TOOL_FIELDS = ("raw_handles", "exposed_to_model", "return_direct", "read_only", "mutates", "parallel_safe")
+
+
+def _tool_record(tool, staged):
+    """What agent.host_runner.prepare reads off a tool object; Rust applies the descriptor defaults."""
+    approval = getattr(tool, "is_approval_required", None)
+    secret_inputs = _data(getattr(tool, "secret_inputs", None))
+    return {"name": getattr(tool, "name", None), "description": getattr(tool, "description", None), "staged": staged,
+            "openai_tool": _probe(tool, "to_openai_tool", _object), "parameters_schema": _object(_attr(tool, "parameters_schema")),
+            "requires_approval": bool(approval() if callable(approval) else getattr(tool, "requires_approval", False)),
+            "secret_inputs": None if secret_inputs is None else list(secret_inputs),
+            "unfoldable": _data(_attr(tool, "unfoldable", "x_ish_unfoldable")),
+            "unfold_strategy": _data(_attr(tool, "unfold_strategy", "x_ish_unfold_strategy")),
+            **{key: _data(getattr(tool, key, None)) for key in _TOOL_FIELDS}}
+
+
+def _tool_text(result, loop=None):
+    result = _await_value(result, loop)
+    if not isinstance(result, str):
+        raise TypeError(f"'{type(result).__name__}' object cannot be converted to 'PyString'")
+    return result
+
+
+def _tool_value(result, loop):
+    result = _await_value(result, loop)
+    if not isinstance(result, str):
+        raise TypeError(f"'{type(result).__name__}' object is not an instance of 'str'")
+    return result
+
+
+def _host_function(tool):
+    """What a host tool call invokes: the tool, or in a blocking call a primitive's own function (the primitive's
+    coroutine __call__ answers with an awaitable even for a synchronous function)."""
+    func = getattr(tool, "func", None)
+    return func if _blocking_call.get() and callable(func) and _inspect.iscoroutinefunction(type(tool).__call__) else tool
+
+
+def _tool_handler(tool, loop=None):
+    def invoke(_name, args):
+        arguments = json.loads(args) if args else {}
+        if isinstance(arguments, dict):
+            if callable(tool):
+                return _tool_value(_host_function(tool)(**arguments), loop)
+            return _tool_value(tool.func(**arguments), loop)
+        return _tool_value(_host_function(tool)(arguments), loop)
+
+    return invoke
+
+
+class _StagedTools:
+    """`__ish_tool_stage`: Rust drives each staged tool; the Python invocation state stays here under a token."""
+
+    _ids = _itertools.count(1)
+
+    def __init__(self, tools, loop=None):
+        self.tools, self.pending, self.lock, self.loop = tools, {}, _threading.Lock(), loop
+
+    def __call__(self, _name, args):
+        request = json.loads(args)
+        stage, tool = request["stage"], self.tools[request["tool"]]
+        if stage == "finish":
+            finish = getattr(tool, "finish_tool_output", None)
+            if callable(finish):
+                finish(bool(request.get("publish")))
+            return "null"
+        if stage == "prepare":
+            state = tool._ish_prepare_invocation(request.get("arguments") or {})
+            token = f"ish-inv-{next(self._ids)}"
+            with self.lock:
+                self.pending[token] = state
+            return json.dumps({"arguments": request.get("arguments"), "token": token})
+        with self.lock:
+            state = self.pending.get(request.get("token"))
+            if stage in ("after", "discard"):
+                self.pending.pop(request.get("token"), None)
+        if stage == "discard":
+            return "null"
+        if state is None:
+            raise RuntimeError("Python invocation token is missing")
+        if stage == "normalize":
+            tool._ish_normalize_invocation(state)
+            return "null"
+        if stage == "before":
+            tool._ish_before_invocation(state)
+            return "null"
+        if stage == "invoke":
+            return json.dumps({"output": _tool_text(tool._ish_invoke_prepared(state), self.loop)})
+        return json.dumps({"output": _tool_text(tool._ish_after_invocation(state, request.get("output", "")), self.loop)})
+
+
+# ---- policy and lifecycle ---------------------------------------------------------------------------------------
+
+
+def _json_result_handler(callback, loop=None):
+    """Policy decisions and lifecycle events: a Python failure fails only that request (Rust then denies or fails
+    the step with its own error; when the run fails because of it, the run's error has it as `__cause__`)."""
+
+    def handle(_name, args):
+        result = _await_value(callback(json.loads(args)), loop)
+        return "null" if result is None else json.dumps(_plain(result))
+
+    return handle
+
+
+def _config_fields(config):
+    """NativeRunner's `config_json`: a host's raw text is `config_text` (Rust ignores text it cannot use, with a
+    warning); the Runner's own configuration object is `config`."""
+    return {"config_text": config} if isinstance(config, str) else {"config": config}
+
+
+def _warned(prepared):
+    """agent.host_runner.prepare's result; each of its `warnings` (configuration Rust ignored) is a Python warning."""
+    for warning in prepared.get("warnings", ()):
+        _warnings.warn(warning, stacklevel=3)
+    return prepared
+
+
+# ---- runner -----------------------------------------------------------------------------------------------------
+
+
+def _tool_tables(tools, names, stages):
+    """Host tools by descriptor name: plain tools, and staged tools served through `__ish_tool_stage`."""
+    plain, staged = {}, {}
+    for tool, name, is_staged in zip(tools, names, stages):
+        (staged if is_staged else plain)[name] = tool
+    return plain, staged
+
+
+# ---- host persistence (`__ish_host_persistence`) ----------------------------------------------------------------
+
+# The hooks of a host persistence object Rust calls (host-callbacks.json, host_persistence.hook).
+_PERSISTENCE_HOOKS = @HOST_PERSISTENCE_HOOKS@
+
+
+def _host_hooks(host):
+    """agent.run `host_persistence`: the hooks the host object implements (Rust calls only those), or None."""
+    return None if host is None else {"hooks": [hook for hook in _PERSISTENCE_HOOKS if callable(getattr(host, hook, None))]}
+
+
+def _persistence_handler(host, loop=None):
+    """`__ish_host_persistence` {hook, ...fields}: the host object's hook (sync or async), called with Rust's fields as
+    keywords (as every other SDK's hook takes them one by one); its result as JSON."""
+
+    def serve(_name, args):
+        fields = json.loads(args)
+        hook = fields.pop("hook")
+        return json.dumps(_plain(_await_value(getattr(host, hook)(**fields), loop)))
+
+    return serve
+
+
+# ---- streams (agent.stream.open / next / close) ------------------------------------------------------------------
+
+
+class _RunStream:
+    """One agent run over Rust's pull stream: `start(stream_handle)` (the blocking native run, in a worker thread from
+    the first pull; Rust starts the run at that pull) returns the run's data. `next()` is Rust's next events, verbatim,
+    or None once the run ended (`result` is then its data; its failure is raised). `close(failure)` stops early: Rust
+    cancels the run (with `failure`, a consumer error, the run ends with stream_handler_failed), the stream is drained
+    and the run awaited; a cancelled run is not raised, a consumer failure raises the run's StreamHandlerFailedError
+    with that error as its cause."""
+
+    def __init__(self, start):
+        self.handle, self.start, self.thread, self.outcome, self.result = _call("agent.stream.open", {})["stream"], start, None, (None, None), None
+        self.context = _contextvars.copy_context()  # the run's host callbacks see the caller's context
+
+    def _run(self):
+        try:
+            self.outcome = (self.context.run(self.start, self.handle), None)
+        except BaseException as error:  # noqa: BLE001  (raised by the consumer's thread)
+            self.outcome = (None, error)
+
+    def next(self):
+        if self.thread is None:
+            self.thread = _threading.Thread(target=self._run, daemon=True, name="ish-stream-run")
+            self.thread.start()
+        page = _call("agent.stream.next", {"stream": self.handle})
+        if page["events"] or not page["done"]:
+            return page["events"]
+        self.result = self._end()
+        return None
+
+    def _end(self):
+        if self.thread is not None:
+            self.thread.join()
+        handle, self.handle = self.handle, None
+        _call("handle.close", {"handle": handle})
+        result, error = self.outcome
+        if error is not None:
+            raise error
+        return result
+
+    def close(self, failure=None):
+        if self.handle is None:  # the run already ended
+            return
+        _call("agent.stream.close", _drop({"stream": self.handle, "failure": failure and {"type": type(failure).__name__, "message": str(failure)}}))
+        while self.thread is not None and not _call("agent.stream.next", {"stream": self.handle})["done"]:
+            pass
+        try:
+            self._end()
+        except IshError as error:
+            if failure is not None:
+                raise error from failure
+            if error.code != "stream_cancelled":
+                raise
+
+    def run(self, on_event):
+        """The push form: `on_event(event)` for each event; a failing consumer closes the stream with its failure."""
+        while (events := self.next()) is not None:
+            for event in events:
+                try:
+                    on_event(event)
+                except Exception as failure:  # noqa: BLE001
+                    self.close(failure)
+                    raise
+        return self.result

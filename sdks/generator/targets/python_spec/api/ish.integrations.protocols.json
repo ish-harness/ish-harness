@@ -1,0 +1,101 @@
+{
+  "module": "ish.integrations.protocols",
+  "path": "integrations/protocols/__init__.py",
+  "items": [
+    {
+      "stmt": [
+        "from ish._ops_gen import Op"
+      ]
+    },
+    {
+      "stmt": [
+        "import inspect, json"
+      ]
+    },
+    {
+      "stmt": [
+        "from dataclasses import dataclass, field"
+      ]
+    },
+    {
+      "stmt": [
+        "from typing import Any, Callable, Literal, Optional, Union"
+      ]
+    },
+    {
+      "stmt": [
+        "from ish import _ish_core"
+      ]
+    },
+    {
+      "stmt": [
+        "from ish.primitives.types import _BaseTypeMixin"
+      ]
+    },
+    {
+      "stmt": [
+        "from .mcp import (",
+        "    MCPProtocol,",
+        ")"
+      ]
+    },
+    {
+      "stmt": [
+        "from .hosts import A2ARouter, ACPServer, McpServer",
+        "from ish.facades import AGUIEvent, AGUIStream"
+      ]
+    },
+    {
+      "class": "ACPMessage",
+      "decorators": [
+        "dataclass(slots=True)"
+      ],
+      "bases": "(_BaseTypeMixin)",
+      "items": [
+        {
+          "stmt": [
+            "jsonrpc: str = \"2.0\""
+          ]
+        },
+        {
+          "stmt": [
+            "id: Optional[Union[int, str]] = None"
+          ]
+        },
+        {
+          "stmt": [
+            "method: Optional[str] = None"
+          ]
+        },
+        {
+          "stmt": [
+            "params: Optional[dict[str, Any]] = None"
+          ]
+        },
+        {
+          "stmt": [
+            "result: Optional[Any] = None"
+          ]
+        },
+        {
+          "stmt": [
+            "error: Optional[dict[str, Any]] = None"
+          ]
+        }
+      ]
+    },
+    {
+      "stmt": [
+        "__all__ = [",
+        "    \"MCPProtocol\",",
+        "    \"McpServer\",",
+        "    \"ACPServer\",",
+        "    \"ACPMessage\",",
+        "    \"A2ARouter\",",
+        "    \"AGUIEvent\",",
+        "    \"AGUIStream\",",
+        "]"
+      ]
+    }
+  ]
+}

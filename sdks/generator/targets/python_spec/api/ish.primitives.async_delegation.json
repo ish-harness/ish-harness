@@ -1,0 +1,188 @@
+{
+ "module": "ish.primitives.async_delegation",
+ "path": "primitives/async_delegation.py",
+ "items": [
+  {
+   "stmt": [
+    "from ish._ops_gen import Op"
+   ]
+  },
+  {
+   "stmt": [
+    "import json"
+   ]
+  },
+  {
+   "stmt": [
+    "from dataclasses import dataclass"
+   ]
+  },
+  {
+   "stmt": [
+    "from typing import Any, Callable, Literal, Optional"
+   ]
+  },
+  {
+   "stmt": [
+    "from ish import _ish_core"
+   ]
+  },
+  {
+   "stmt": [
+    "from ish.abi import abi_invoke"
+   ]
+  },
+  {
+   "stmt": [
+    "from .base import Tool"
+   ]
+  },
+  {
+   "stmt": [
+    "from .types import _BaseTypeMixin"
+   ]
+  },
+  {
+   "class": "AsyncJob",
+   "decorators": [
+    "dataclass(slots=True)"
+   ],
+   "bases": "(_BaseTypeMixin)",
+   "items": [
+    {
+     "stmt": [
+      "job_id: str"
+     ]
+    },
+    {
+     "stmt": [
+      "subagent_name: str"
+     ]
+    },
+    {
+     "stmt": [
+      "prompt: str"
+     ]
+    },
+    {
+     "stmt": [
+      "started_at: float"
+     ]
+    },
+    {
+     "stmt": [
+      "status: Literal[\"running\", \"completed\", \"failed\", \"cancelled\", \"interrupted\"] = (",
+      "    \"running\"",
+      ")"
+     ]
+    },
+    {
+     "stmt": [
+      "result: Optional[str] = None"
+     ]
+    },
+    {
+     "stmt": [
+      "error: Optional[str] = None"
+     ]
+    },
+    {
+     "stmt": [
+      "completed_at: Optional[float] = None"
+     ]
+    }
+   ]
+  },
+  {
+   "glue": "_job_handler"
+  },
+  {
+   "class": "AsyncDelegationFleet",
+   "bases": "",
+   "items": [
+    {
+     "stmt": [
+      "\"\"\"Background subagent jobs: Rust owns the job threads, job state, cancellation and drain\n    (ish_ffi_async_jobs_open_fleet_completion and the async_fleet.* operations); the host supplies only the named\n    subagent callbacks, which run as tasks on the event loop that created the fleet.\"\"\""
+     ]
+    },
+    {
+     "glue": "AsyncDelegationFleet.__init__"
+    },
+    {
+     "glue": "AsyncDelegationFleet.register_subagent"
+    },
+    {
+     "def": "get_tools",
+     "sig": "(self) -> list[Tool]",
+     "body": [
+      "definitions = abi_invoke(Op.AsyncFleetToolDefinitions, {\"handle\": self._handle})[\"tools\"]",
+      "return _ish_core._descriptor_tools(Tool, definitions, _ish_core._operation_tool_call(abi_invoke))"
+     ]
+    },
+    {
+     "def": "launch",
+     "sig": "(self, subagent_name: str, prompt: str) -> dict[str, Any]",
+     "body": [
+      "\"\"\"Start a job for a registered subagent; Rust's {job, text}.\"\"\"",
+      "return abi_invoke(Op.AsyncFleetLaunch, {\"handle\": self._handle, \"subagent_name\": subagent_name, \"prompt\": prompt})"
+     ]
+    },
+    {
+     "def": "cancel",
+     "sig": "(self, job_id: str) -> dict[str, Any]",
+     "body": [
+      "\"\"\"Cancel a job; a running callback's task is cancelled.\"\"\"",
+      "return abi_invoke(Op.AsyncFleetCancel, {\"handle\": self._handle, \"job_id\": job_id})"
+     ]
+    },
+    {
+     "def": "get",
+     "sig": "(self, job_id: str) -> Optional[dict[str, Any]]",
+     "body": [
+      "return abi_invoke(Op.AsyncFleetGet, {\"handle\": self._handle, \"job_id\": job_id})[\"job\"]"
+     ]
+    },
+    {
+     "def": "list",
+     "sig": "(self) -> list[dict[str, Any]]",
+     "body": [
+      "return abi_invoke(Op.AsyncFleetList, {\"handle\": self._handle})[\"jobs\"]"
+     ]
+    },
+    {
+     "def": "drain",
+     "async": true,
+     "sig": "(self, timeout_seconds: Optional[float] = None) -> dict[str, Any]",
+     "body": [
+      "\"\"\"Wait until no job runs or `timeout_seconds` (Rust's default when None) elapsed: {idle, running}.\"\"\"",
+      "return await _ish_core._in_thread(abi_invoke, Op.AsyncFleetDrain, _ish_core._drop({\"handle\": self._handle, \"timeout_seconds\": timeout_seconds}))"
+     ]
+    },
+    {
+     "glue": "AsyncDelegationFleet.close"
+    },
+    {
+     "def": "__aenter__",
+     "async": true,
+     "sig": "(self) -> 'AsyncDelegationFleet'",
+     "body": [
+      "return self"
+     ]
+    },
+    {
+     "def": "__aexit__",
+     "async": true,
+     "sig": "(self, *_: Any) -> None",
+     "body": [
+      "await self.close()"
+     ]
+    }
+   ]
+  },
+  {
+   "stmt": [
+    "from ish.facades import AsyncJobStore"
+   ]
+  }
+ ]
+}

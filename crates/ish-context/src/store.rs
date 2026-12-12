@@ -140,6 +140,7 @@ pub struct GrepMatch {
 pub struct ContextStore {
     entries: Arc<RwLock<BTreeMap<String, ContextEntry>>>,
     document_indexes: DocumentIndexCache,
+    document_limits: crate::document::DocumentLimits,
 }
 
 impl ContextStore {
@@ -147,8 +148,20 @@ impl ContextStore {
         Self::default()
     }
 
+    /// A store whose document tools use `limits` instead of the Rust default output caps.
+    pub fn with_document_limits(mut self, limits: crate::document::DocumentLimits) -> Self {
+        self.document_limits = limits;
+        self.document_indexes.write().clear();
+        self
+    }
+
+    /// The output caps of this store's document tools.
+    pub fn document_limits(&self) -> crate::document::DocumentLimits {
+        self.document_limits
+    }
+
     /// Canonical model-facing context tool contracts shared by the ABI and
-    /// PyO3 host adapters. Per-instance routing payloads are added by the ABI
+    /// host adapters. Per-instance routing payloads are added by the ABI
     /// adapter; Python callbacks use the same descriptions and schemas.
     pub fn agent_tool_specs(include_artifact_tools: bool) -> Vec<Value> {
         let mut tools = vec![
@@ -421,7 +434,11 @@ impl ContextStore {
                 return Ok(index.clone());
             }
         }
-        let index = Arc::new(DocumentIndex::new(&source, None));
+        let index = Arc::new(DocumentIndex::with_limits(
+            &source,
+            None,
+            self.document_limits,
+        ));
         self.document_indexes.write().insert(
             key.to_string(),
             (entry.revision, source_hash, index.clone()),

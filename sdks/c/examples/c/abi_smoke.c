@@ -468,7 +468,7 @@ int main(int argc, char **argv) {
     response = stream_policy_cancelable("{}", ignore_event, allow_policy,
                                         &policy_calls, token);
     cancellation_free(token);
-    if (response == NULL || strstr(response, "StreamCancelled") == NULL ||
+    if (response == NULL || strstr(response, "\"stream_cancelled\"") == NULL ||
         policy_calls != 0) {
         fprintf(stderr, "expected pre-cancelled policy stream response: %s\n",
                 response == NULL ? "(null)" : response);
@@ -489,7 +489,7 @@ int main(int argc, char **argv) {
     cancellation_cancel(token);
     response = stream_cancelable("{}", ignore_event, NULL, token);
     cancellation_free(token);
-    if (response == NULL || strstr(response, "StreamCancelled") == NULL) {
+    if (response == NULL || strstr(response, "\"stream_cancelled\"") == NULL) {
         fprintf(stderr, "expected pre-cancelled stream response: %s\n",
                 response == NULL ? "(null)" : response);
         if (response != NULL) {

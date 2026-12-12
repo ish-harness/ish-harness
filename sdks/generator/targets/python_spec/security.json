@@ -1,0 +1,348 @@
+{
+  "functions": {
+    "sanitize_data_plane_py": {
+      "sig": "payload, mask_secrets, mask_pii, custom_patterns",
+      "body": [
+        "h = _call('data_policy.create', _drop({'mask_secrets': mask_secrets, 'mask_pii': mask_pii, 'custom_patterns': [list(p) for p in custom_patterns]}))['handle']",
+        "try:",
+        "    return _call('data_policy.sanitize', {'handle': h, 'payload': payload})['sanitized']",
+        "finally:",
+        "    _call('handle.close', {'handle': h})"
+      ]
+    },
+    "run_wasi_module_py": {
+      "sig": "module, *, profile=None, args=None, env=None, stdin=None, fuel_limit=None",
+      "body": [
+        "import base64",
+        "stdin_bytes = b'' if stdin is None else bytes(stdin)",
+        "r = _call('sandbox.wasm.execute', _drop({'module_b64': base64.b64encode(bytes(module)).decode('ascii'), 'profile': profile, 'args': args, 'env': env, 'stdin_b64': base64.b64encode(stdin_bytes).decode('ascii') if stdin_bytes else None, 'fuel_limit': fuel_limit}))",
+        "result = {k: v for k, v in r.items() if k not in ('stdout_b64', 'stderr_b64')}",
+        "result['stdout'] = base64.b64decode(r['stdout_b64'])",
+        "result['stderr'] = base64.b64decode(r['stderr_b64'])",
+        "return result"
+      ]
+    },
+    "mcp_client_request_py": {
+      "sig": "id, method, params_json, protocol_version, client_name, client_version",
+      "op": "mcp.client.request",
+      "payload": {
+        "id": "id",
+        "method": "method",
+        "params": "json.loads(params_json)",
+        "protocol_version": "protocol_version",
+        "client_name": "client_name",
+        "client_version": "client_version"
+      },
+      "ret": "json.dumps(r, separators=(',', ':'), ensure_ascii=False)"
+    },
+    "mcp_client_notification_py": {
+      "sig": "method, params_json",
+      "op": "mcp.client.notification",
+      "payload": {
+        "method": "method",
+        "params": "json.loads(params_json)"
+      },
+      "ret": "json.dumps(r, separators=(',', ':'), ensure_ascii=False)"
+    },
+    "mcp_client_result_py": {
+      "sig": "response_json, expected_id_json=None",
+      "op": "mcp.client.result",
+      "payload": {
+        "response": "json.loads(response_json)",
+        "expected_id": "None if expected_id_json is None else json.loads(expected_id_json)"
+      },
+      "ret": "json.dumps(r, separators=(',', ':'), ensure_ascii=False)"
+    },
+    "mcp_client_route_response_py": {
+      "sig": "response_json",
+      "op": "mcp.client.route_response",
+      "payload": {
+        "response_json": "response_json"
+      },
+      "ret": "(json.dumps(r['id'], separators=(',', ':'), ensure_ascii=False), json.dumps(r['result'], separators=(',', ':'), ensure_ascii=False) if 'result' in r else None, r.get('error'))"
+    },
+    "mcp_client_tools_py": {
+      "sig": "result_json",
+      "op": "mcp.client.tools",
+      "payload": {
+        "result": "json.loads(result_json)"
+      },
+      "ret": "json.dumps(r['tools'], separators=(',', ':'), ensure_ascii=False)"
+    },
+    "mcp_client_catalog_py": {
+      "sig": "result_json, kind",
+      "op": "mcp.client.catalog",
+      "payload": {
+        "result": "json.loads(result_json)",
+        "kind": "kind"
+      },
+      "ret": "json.dumps(r['items'], separators=(',', ':'), ensure_ascii=False)"
+    },
+    "model_supports_temperature_py": {
+      "sig": "model",
+      "op": "model.supports_temperature",
+      "payload": {
+        "model": "model"
+      },
+      "ret": "r['supported']"
+    }
+  },
+  "classes": {
+    "NativePermissionsManager": {
+      "close": "permissions.remove",
+      "init": {
+        "sig": "self, rules, default_mode",
+        "op": "permissions.create",
+        "payload": {
+          "rules": "[{'paths': list(p), 'operations': list(o), 'mode': m} for p, o, m in rules]",
+          "default_mode": "default_mode"
+        }
+      },
+      "methods": {
+        "check": {
+          "sig": "self, operation, target_path",
+          "op": "permissions.check",
+          "payload": {
+            "operation": "operation",
+            "path": "target_path"
+          },
+          "ret": "r['allowed']"
+        },
+        "explain": {
+          "sig": "self, operation, target_path",
+          "op": "permissions.check",
+          "payload": {
+            "operation": "operation",
+            "path": "target_path"
+          },
+          "ret": "json.dumps(r, separators=(',', ':'), ensure_ascii=False)"
+        },
+        "check_file_tool": {
+          "sig": "self, tool_name, target_path",
+          "op": "permissions.check_file_tool",
+          "payload": {
+            "tool_name": "tool_name",
+            "path": "target_path"
+          },
+          "ret": "r['allowed']"
+        },
+        "explain_file_tool": {
+          "sig": "self, tool_name, target_path",
+          "op": "permissions.explain_file_tool",
+          "payload": {
+            "tool_name": "tool_name",
+            "path": "target_path"
+          },
+          "ret": "None if r['decision'] is None else json.dumps(r['decision'], separators=(',', ':'), ensure_ascii=False)"
+        }
+      }
+    },
+    "NativeDataPlanePolicy": {
+      "init": {
+        "sig": "self, rules, default_mode=None, mask_secrets=None, mask_pii=None, custom_patterns=None",
+        "op": "data_policy.create",
+        "payload": {
+          "rules": "[{'agent_pattern': x[0], 'source_tool_pattern': x[1], **({'target_tool_pattern': x[2]} if len(x) == 4 else {}), 'mode': x[-1]} for x in rules if len(x) in (3, 4)]",
+          "default_mode": "default_mode",
+          "mask_secrets": "mask_secrets",
+          "mask_pii": "mask_pii",
+          "custom_patterns": "None if custom_patterns is None else [list(p) for p in custom_patterns]"
+        },
+        "attrs": {
+          "_mask_secrets": "mask_secrets",
+          "_mask_pii": "mask_pii"
+        }
+      },
+      "methods": {
+        "sanitize": {
+          "sig": "self, payload",
+          "op": "data_policy.sanitize",
+          "payload": {
+            "payload": "payload"
+          },
+          "ret": "r['sanitized']",
+          "pre": [
+            "if not isinstance(payload, str):",
+            "    raise TypeError(f\"argument 'payload': '{type(payload).__name__}' object cannot be converted to 'PyString'\")"
+          ]
+        },
+        "mask_secrets": {
+          "sig": "self",
+          "property": true,
+          "body": [
+            "return self._mask_secrets"
+          ]
+        },
+        "mask_pii": {
+          "sig": "self",
+          "property": true,
+          "body": [
+            "return self._mask_pii"
+          ]
+        },
+        "check_access_with_target": {
+          "sig": "self, calling_agent, target_tool, source_tool",
+          "op": "data_policy.check",
+          "payload": {
+            "agent_name": "calling_agent",
+            "source_tool": "source_tool",
+            "target_tool": "target_tool"
+          },
+          "ret": "r['allowed']"
+        },
+        "check_access": {
+          "sig": "self, calling_agent, source_tool",
+          "op": "data_policy.check",
+          "payload": {
+            "agent_name": "calling_agent",
+            "source_tool": "source_tool",
+            "target_tool": "'*'"
+          },
+          "ret": "r['allowed']"
+        }
+      }
+    },
+    "NativeSandbox": {
+      "init": {
+        "sig": "self, root_dir=None, default_timeout=None, process_sandbox=None, max_cpu_seconds=None, max_memory_bytes=None, strict_cpu=None, strict_memory=None, kernel_isolation=None, network=None",
+        "op": "sandbox.create",
+        "payload": {
+          "root_dir": "root_dir",
+          "default_timeout": "default_timeout",
+          "process_sandbox": "process_sandbox",
+          "max_cpu_seconds": "max_cpu_seconds",
+          "max_memory_bytes": "max_memory_bytes",
+          "strict_cpu": "strict_cpu",
+          "strict_memory": "strict_memory",
+          "kernel_isolation": "kernel_isolation",
+          "network": "network"
+        },
+        "attrs": {
+          "_root_dir": "r['root_dir']",
+          "_backend": "r['kernel_isolation_backend']",
+          "_default_timeout": "r['default_timeout']",
+          "_max_cpu_seconds": "r['max_cpu_seconds']",
+          "_max_memory_bytes": "r['max_memory_bytes']"
+        }
+      },
+      "methods": {
+        "root_dir": {
+          "sig": "self",
+          "body": [
+            "return self._root_dir"
+          ]
+        },
+        "resolve": {
+          "sig": "self, rel",
+          "op": "sandbox.resolve",
+          "payload": {
+            "path": "rel"
+          },
+          "ret": "r['path']"
+        },
+        "read_file": {
+          "sig": "self, path, offset=None, limit=None",
+          "op": "sandbox.read_file",
+          "payload": {
+            "path": "path",
+            "offset": "offset",
+            "limit": "limit"
+          },
+          "ret": "r['output']"
+        },
+        "write_file": {
+          "sig": "self, path, content",
+          "op": "sandbox.write_file",
+          "payload": {
+            "path": "path",
+            "content": "content"
+          },
+          "ret": "r['output']"
+        },
+        "edit_file": {
+          "sig": "self, path, target, replacement",
+          "op": "sandbox.edit_file",
+          "payload": {
+            "path": "path",
+            "target": "target",
+            "replacement": "replacement"
+          },
+          "ret": "r['output']"
+        },
+        "delete": {
+          "sig": "self, path, recursive=None",
+          "op": "sandbox.delete",
+          "payload": {
+            "path": "path",
+            "recursive": "recursive"
+          },
+          "ret": "r['output']"
+        },
+        "ls": {
+          "sig": "self, path=None",
+          "op": "sandbox.ls",
+          "payload": {
+            "path": "path"
+          },
+          "ret": "r['output']"
+        },
+        "glob": {
+          "sig": "self, pattern=None, path=None",
+          "op": "sandbox.glob",
+          "payload": {
+            "pattern": "pattern",
+            "path": "path"
+          },
+          "ret": "r['output']"
+        },
+        "grep": {
+          "sig": "self, query, path=None, case_sensitive=None",
+          "op": "sandbox.grep",
+          "payload": {
+            "query": "query",
+            "path": "path",
+            "case_sensitive": "case_sensitive"
+          },
+          "ret": "r['output']"
+        },
+        "kernel_isolation_backend": {
+          "sig": "self",
+          "body": [
+            "return self._backend"
+          ]
+        },
+        "execute": {
+          "sig": "self, command, timeout=None, network=None",
+          "op": "sandbox.execute",
+          "payload": {
+            "command": "command",
+            "timeout": "timeout",
+            "network": "network"
+          },
+          "offload": true,
+          "ret": "r['output']"
+        },
+        "default_timeout": {
+          "sig": "self",
+          "body": [
+            "return self._default_timeout"
+          ]
+        },
+        "max_cpu_seconds": {
+          "sig": "self",
+          "body": [
+            "return self._max_cpu_seconds"
+          ]
+        },
+        "max_memory_bytes": {
+          "sig": "self",
+          "body": [
+            "return self._max_memory_bytes"
+          ]
+        }
+      }
+    }
+  },
+  "consts": {},
+  "gaps": []
+}

@@ -1,0 +1,71 @@
+{
+ "module": "ish.abi",
+ "path": "abi.py",
+ "items": [
+  {
+   "stmt": [
+    "\"\"\"Typed access to the shared ABI schema catalog and payload validator.\"\"\""
+   ]
+  },
+  {
+   "stmt": [
+    "from __future__ import annotations"
+   ]
+  },
+  {
+   "stmt": [
+    "from ish._ops_gen import Op"
+   ]
+  },
+  {
+   "stmt": [
+    "import json"
+   ]
+  },
+  {
+   "stmt": [
+    "from typing import Any, Optional"
+   ]
+  },
+  {
+   "stmt": [
+    "from . import _ish_core"
+   ]
+  },
+  {
+   "def": "_invoke",
+   "sig": "(operation: str, payload: dict[str, Any]) -> dict[str, Any]",
+   "body": [
+    "return _ish_core._unwrap(operation, _ish_core.ish_invoke_json_py(operation, _ish_core._dumps(payload)))"
+   ]
+  },
+  {
+   "def": "_c",
+   "async": true,
+   "sig": "(_v=None)",
+   "body": [
+    "return _v"
+   ]
+  },
+  {
+   "glue": "abi_invoke"
+  },
+  {
+   "def": "abi_schema",
+   "sig": "(operation: str | None=None) -> dict[str, Any]",
+   "body": [
+    "\"\"\"Return the full Rust ABI catalog or one operation's published schema.\"\"\"",
+    "payload = {} if operation is None else {\"operation\": operation}",
+    "return _invoke(Op.AbiSchema, payload)"
+   ]
+  },
+  {
+   "def": "abi_validate",
+   "sig": "(operation: str, payload: Any) -> dict[str, Any]",
+   "body": [
+    "\"\"\"Validate an operation request against its Rust-published schema.\"\"\"",
+    "return _invoke(Op.AbiValidate, {\"operation\": operation, \"payload\": payload})"
+   ]
+  }
+ ]
+}

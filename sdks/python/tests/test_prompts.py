@@ -1,12 +1,12 @@
-from ish import assemble_system_prompt
+from ish import PromptAssembler
 
 
 def test_prompt_assembly_uses_shared_subagent_and_context_formatting():
-    prompt = assemble_system_prompt(
-        "Base rules",
-        [("researcher", "Find sources")],
-        [("ticket", "T-42")],
-        "Context tools available",
+    prompt = PromptAssembler().assemble(
+        base_instructions="Base rules",
+        subagents=[{"name": "researcher", "description": "Find sources"}],
+        context_projections=[{"key": "ticket", "value": "T-42"}],
+        context_block="Context tools available",
     )
     assert prompt == (
         "Base rules\n\n### Available Subagents\n"
@@ -18,16 +18,15 @@ def test_prompt_assembly_uses_shared_subagent_and_context_formatting():
 
 
 def test_unset_prompt_fields_are_left_to_rust(monkeypatch):
-    import json
-    from ish import _ish_core
+    from ish import _kernel
 
-    original = _ish_core.ish_invoke_json_py
+    original = _kernel.call
     calls = []
 
     def invoke(operation, payload):
-        calls.append((operation, json.loads(payload)))
+        calls.append((operation, payload))
         return original(operation, payload)
 
-    monkeypatch.setattr(_ish_core, "ish_invoke_json_py", invoke)
-    assemble_system_prompt()
+    monkeypatch.setattr(_kernel, "call", invoke)
+    PromptAssembler().assemble()
     assert calls == [("prompt.assemble", {})]

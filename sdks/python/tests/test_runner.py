@@ -1,26 +1,27 @@
 from mock_model import MockModel
+import json
 import pytest
 from types import SimpleNamespace
 from ish import (
     Agent,
-    ApprovalRequired,
-    AnthropicModel,
+    ApprovalRequiredError,
     tool,
     ModelResponse,
-    SQLiteLogger,
+    PersistenceStore,
     ToolCall,
 )
 from ish.primitives.runner import _WrappedModel
 from ish.primitives.types import BudgetExceededError
+from ish.errors import GuardrailConfigurationError, IshError, StreamHandlerFailedError
 
 
 def test_agent_exposes_shared_unfolded_call_limit():
     agent = Agent(model=MockModel(), max_unfolded_calls=7)
     assert agent.runner.max_unfolded_calls == 7
 
-    with pytest.raises(ValueError, match="max_unfolded_calls"):
+    with pytest.raises(IshError, match="max_unfolded_calls"):
         Agent(model=MockModel(), max_unfolded_calls=True)
-    with pytest.raises(ValueError, match="max_unfolded_calls"):
+    with pytest.raises(IshError, match="max_unfolded_calls"):
         Agent(model=MockModel(), max_unfolded_calls=-1)
 
     default_agent = Agent(model=MockModel())
@@ -44,7 +45,7 @@ async def test_agent_run_known_secrets_masks_tool_observations_in_rust():
     )
     agent = Agent(model=model, tools=[reveal_secret])
     try:
-        result = await agent.run("Call the tool", known_secrets=["private-token-456"])
+        result = await agent.run_async("Call the tool", known_secrets=["private-token-456"])
     finally:
         agent.runner.close()
 
@@ -72,7 +73,7 @@ async def test_agent_stream_known_secrets_masks_tool_observations_in_rust():
         model=model, tools=[reveal_secret], known_secrets=["private-token-456"]
     )
     try:
-        events = [event async for event in agent.stream("Call the tool")]
+        events = [event async for event in agent.stream_async("Call the tool")]
         observations = [
             message.content or ""
             for message in agent.last_history
@@ -105,7 +106,7 @@ async def test_agent_forwards_custom_unfolded_call_limit_to_rust():
     agent = Agent(model=model, tools=[collect], max_unfolded_calls=2)
 
     with pytest.raises(RuntimeError, match="exceeds limit of 2"):
-        await agent.run("Collect")
+        await agent.run_async("Collect")
 
 
 @pytest.mark.asyncio
@@ -129,8 +130,8 @@ async def test_shared_approval_gate_blocks_unfolded_host_callback_before_dispatc
     )
     agent = Agent(model=model, tools=[protected_batch])
 
-    with pytest.raises(ApprovalRequired, match="requires manual approval"):
-        await agent.run("Call protected batch")
+    with pytest.raises(ApprovalRequiredError, match="requires manual approval"):
+        await agent.run_async("Call protected batch")
     assert calls == []
 
 
@@ -153,7 +154,7 @@ async def test_agent_reports_cache_token_usage_and_prices_with_configured_rates(
         completion_cost_per_million_tokens=5.0,
     )
 
-    result = await agent.run("hello")
+    result = await agent.run_async("hello")
 
     assert result.model_usages[0]["prompt_tokens"] == 12
     assert result.model_usages[0]["cached_prompt_tokens"] == 4
@@ -172,7 +173,7 @@ async def test_agent_does_not_apply_uncached_rate_to_unpriced_cached_tokens():
         prompt_cost_per_million_tokens=10_000.0,
     )
 
-    result = await agent.run("hello")
+    result = await agent.run_async("hello")
 
     assert result.total_cost_usd == 0.0
     assert not result.cost_estimate_complete
@@ -228,7 +229,8 @@ async def test_runner_forwards_anthropic_prompt_cache_markers_to_http_request():
         name="anthropic_cache_test",
         instructions="Stable test system instructions.",
         tools=[lookup],
-        model=AnthropicModel(
+        model=dict(
+            provider="anthropic",
             model="claude-test",
             api_key="test-key",
             base_url=f"http://127.0.0.1:{server.server_port}",
@@ -236,7 +238,7 @@ async def test_runner_forwards_anthropic_prompt_cache_markers_to_http_request():
         ),
     )
     try:
-        result = await agent.run("A changing request")
+        result = await agent.run_async("A changing request")
     finally:
         agent.runner.close()
         server.shutdown()
@@ -310,7 +312,7 @@ def test_checkpoint_fingerprint_omits_credentials_and_tracks_model_config():
 def test_checkpoint_fingerprint_requires_explicit_value_for_python_model():
     from ish import _ish_core
 
-    with pytest.raises(ValueError, match="explicit execution_fingerprint"):
+    with pytest.raises(IshError, match="explicit execution_fingerprint"):
         _ish_core.runner_checkpoint_execution_fingerprint_py(MockModel())
     assert (
         len(_ish_core.runner_checkpoint_execution_fingerprint_py(MockModel(), "stable-custom-model")) == 64
@@ -321,7 +323,7 @@ def test_checkpoint_fingerprint_requires_explicit_value_for_python_model():
 def test_checkpoint_fingerprint_validates_explicit_value_in_utf8_bytes(explicit):
     from ish import _ish_core
 
-    with pytest.raises(ValueError, match="at most 4096 bytes"):
+    with pytest.raises(IshError, match="at most 4096 bytes"):
         _ish_core.runner_checkpoint_execution_fingerprint_py(MockModel(), explicit)
     assert len(_ish_core.runner_checkpoint_execution_fingerprint_py(MockModel(), "é" * 2048)) == 64
 
@@ -341,13 +343,13 @@ async def test_checkpoint_run_resumes_completed_result_without_replaying_model(
     from ish import RunnerCheckpointStore
 
     model = MockModel([ModelResponse(content="checkpointed result")])
-    persistence = SQLiteLogger(str(tmp_path / "checkpoints.db"))
+    persistence = PersistenceStore(path=str(tmp_path / "checkpoints.db"))
     agent = Agent(model=model, persistence=persistence)
 
-    first = await agent.run(
+    first = await agent.run_async(
         "request", checkpoint_run_id="run-1", execution_fingerprint="mock-v1"
     )
-    resumed = await agent.run(
+    resumed = await agent.run_async(
         "request",
         checkpoint_run_id="run-1",
         resume_checkpoint=True,
@@ -356,7 +358,7 @@ async def test_checkpoint_run_resumes_completed_result_without_replaying_model(
 
     assert first.content == resumed.content == "checkpointed result"
     assert len(model.call_history) == 1
-    checkpoint_store = RunnerCheckpointStore(persistence)
+    checkpoint_store = RunnerCheckpointStore.with_persistence_store(persistence)
     checkpoint = checkpoint_store.get("run-1")
     assert checkpoint is not None
     assert checkpoint["status"] == "completed"
@@ -366,31 +368,29 @@ async def test_checkpoint_run_resumes_completed_result_without_replaying_model(
 @pytest.mark.asyncio
 async def test_checkpoint_completion_atomically_persists_session_history_once(tmp_path):
     model = MockModel([ModelResponse(content="session checkpoint result")])
-    logger = SQLiteLogger(str(tmp_path / "session-checkpoints.db"))
+    logger = PersistenceStore(path=str(tmp_path / "session-checkpoints.db"))
     agent = Agent(model=model, persistence=logger)
 
-    first = await agent.run(
+    first = await agent.run_async(
         "request",
         session_id="session-1",
         checkpoint_run_id="run-session-1",
         execution_fingerprint="mock-v1",
     )
-    saved = await logger.get_session_history("session-1")
-    resumed = await agent.run(
+    saved = logger.get_session_messages(session_id="session-1")
+    resumed = await agent.run_async(
         "request",
         session_id="session-1",
         checkpoint_run_id="run-session-1",
         resume_checkpoint=True,
         execution_fingerprint="mock-v1",
     )
-    saved_after_resume = await logger.get_session_history("session-1")
+    saved_after_resume = logger.get_session_messages(session_id="session-1")
 
     assert first.content == resumed.content == "session checkpoint result"
     assert len(model.call_history) == 1
     assert len(saved) > 0
-    assert [message.model_dump() for message in saved_after_resume] == [
-        message.model_dump() for message in saved
-    ]
+    assert saved_after_resume == saved
 
 
 @pytest.mark.asyncio
@@ -401,7 +401,7 @@ async def test_checkpoint_resumes_after_explicit_model_in_flight_reconciliation(
     import threading
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-    from ish import OpenAICompatibleModel, RunnerCheckpointStore
+    from ish import RunnerCheckpointStore
 
     model_calls = 0
 
@@ -440,9 +440,10 @@ async def test_checkpoint_resumes_after_explicit_model_in_flight_reconciliation(
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    persistence = SQLiteLogger(str(tmp_path / "reconcile-checkpoint.db"))
+    persistence = PersistenceStore(path=str(tmp_path / "reconcile-checkpoint.db"))
     agent = Agent(
-        model=OpenAICompatibleModel(
+        model=dict(
+            provider="openai_chat",
             model="reconcile-model",
             base_url=f"http://127.0.0.1:{server.server_port}/v1",
             api_key="test",
@@ -450,10 +451,10 @@ async def test_checkpoint_resumes_after_explicit_model_in_flight_reconciliation(
         ),
         persistence=persistence,
     )
-    checkpoints = RunnerCheckpointStore(persistence)
+    checkpoints = RunnerCheckpointStore.with_persistence_store(persistence)
     try:
         with pytest.raises(Exception):
-            await agent.run(
+            await agent.run_async(
                 "Recover after provider failure.",
                 checkpoint_run_id="python-reconcile-run",
                 execution_fingerprint="reconcile-model-v1",
@@ -469,7 +470,7 @@ async def test_checkpoint_resumes_after_explicit_model_in_flight_reconciliation(
         )
         assert ready["status"] == "ready"
 
-        recovered = await agent.run(
+        recovered = await agent.run_async(
             "Recover after provider failure.",
             checkpoint_run_id="python-reconcile-run",
             resume_checkpoint=True,
@@ -483,7 +484,7 @@ async def test_checkpoint_resumes_after_explicit_model_in_flight_reconciliation(
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
-        await persistence.close()
+        persistence.close()
 
 
 def test_tool_dispatch_restores_worker_context():
@@ -532,58 +533,23 @@ def test_native_stream_callback_failure_cancels_before_tool_dispatch():
     def broken_consumer(_event):
         raise LookupError("event consumer failed")
 
-    with pytest.raises(LookupError, match="event consumer failed"):
-        native.stream_sync("trace-callback-failure", None, "run", broken_consumer)
+    with pytest.raises(StreamHandlerFailedError, match="event consumer failed") as raised:
+        native.stream_sync({"trace_id": "trace-callback-failure", "user_prompt": "run"}, broken_consumer)
+    assert isinstance(raised.value.__cause__, LookupError)
 
     assert dispatched == []
 
 
-def test_native_runner_cache_tracks_tables_and_stays_bounded():
-    from ish import NativeObjectTable, NativeBlobTable, NativeRunner
-    from ish.primitives.runner import Runner
-
-    runner = Runner(model=MockModel([ModelResponse(content="ok")]))
-    first_native = None
-    tables = []
-    for index in range(6):
-        objects, blobs = NativeObjectTable(), NativeBlobTable()
-        tables.append((blobs, objects))
-        runner.object_table, runner.blob_table = objects, blobs
-        native = runner._build_native_runner(False, [])
-        if index == 0:
-            first_native = native
-        assert NativeRunner._cache_size() <= 4
-
-    assert runner._build_native_runner(False, []) is native
-    runner.object_table, runner.blob_table = tables[0][1], tables[0][0]
-    rebuilt_first = runner._build_native_runner(False, [])
-    assert rebuilt_first is not first_native
-    assert NativeRunner._cache_size() == 4
-
-
-def test_native_runner_cache_tracks_every_rust_runner_option():
+def test_native_runner_is_prepared_for_each_build_with_the_current_options():
     from ish.primitives.runner import Runner
 
     runner = Runner(model=MockModel([ModelResponse(content="ok")]))
     original = runner._build_native_runner(False, [])
+    assert runner._build_native_runner(False, []) is not original  # no host-side runner cache
 
     runner.max_cost_usd = 1.25
     cost_limited = runner._build_native_runner(False, [])
-    assert cost_limited is not original
-
-    runner.max_total_tokens = 800
-    token_limited = runner._build_native_runner(False, [])
-    assert token_limited is not cost_limited
-
-    runner.on_budget_exceeded = "raise"
-    different_budget_action = runner._build_native_runner(False, [])
-    assert different_budget_action is not token_limited
-
-    # Returning to the exact original config may reuse its still-cached runner.
-    runner.max_cost_usd = None
-    runner.max_total_tokens = None
-    runner.on_budget_exceeded = None
-    assert runner._build_native_runner(False, []) is original
+    assert cost_limited._request != original._request
 
 
 @pytest.mark.asyncio
@@ -592,7 +558,7 @@ async def test_cost_budget_without_price_provenance_fails_before_model_call():
     agent = Agent(model=model, max_cost_usd=1.0)
 
     with pytest.raises(RuntimeError, match="cost_rate_provenance"):
-        await agent.run("request")
+        await agent.run_async("request")
     assert model.call_history == []
 
 
@@ -610,7 +576,7 @@ async def test_cost_budget_with_stale_price_provenance_fails_before_model_call()
     )
 
     with pytest.raises(RuntimeError, match="expired|stale"):
-        await agent.run("request")
+        await agent.run_async("request")
     assert model.call_history == []
 
 
@@ -634,7 +600,7 @@ async def test_cost_budget_rejects_usage_using_shared_rates_and_provenance():
     )
 
     with pytest.raises(BudgetExceededError, match=r"Cost budget of \$0\.5000 exceeded"):
-        await agent.run("request")
+        await agent.run_async("request")
 
 
 @pytest.mark.asyncio
@@ -664,7 +630,7 @@ async def test_cost_budget_uses_cached_prompt_rate_for_cached_tokens():
         on_budget_exceeded="raise",
     )
 
-    result = await agent.run("request")
+    result = await agent.run_async("request")
     assert result.content == "within budget"
     assert result.model_usages[0]["cached_prompt_tokens"] == 1
 
@@ -696,14 +662,14 @@ async def test_cost_budget_uses_cache_write_rate_for_cache_creation_tokens():
         on_budget_exceeded="raise",
     )
 
-    result = await agent.run("request")
+    result = await agent.run_async("request")
     assert result.content == "within budget"
     assert result.model_usages[0]["cache_write_tokens"] == 1
 
 
 @pytest.mark.asyncio
 async def test_cost_budget_requires_fresh_provenance_for_every_cascade_provider():
-    from ish.integrations.models import ModelCascade, OpenAICompatibleModel
+    from ish.integrations.models import ModelCascade
 
     fresh = {
         "source": "internal-rate-card",
@@ -712,13 +678,15 @@ async def test_cost_budget_requires_fresh_provenance_for_every_cascade_provider(
     }
     cascade = ModelCascade(
         [
-            OpenAICompatibleModel(
+            dict(
+                provider="openai_chat",
                 model="priced-first",
                 prompt_cost_per_million_tokens=1.0,
                 completion_cost_per_million_tokens=2.0,
                 cost_rate_provenance=fresh,
             ),
-            OpenAICompatibleModel(
+            dict(
+                provider="openai_chat",
                 model="missing-provenance-fallback",
                 prompt_cost_per_million_tokens=1.0,
                 completion_cost_per_million_tokens=2.0,
@@ -728,7 +696,7 @@ async def test_cost_budget_requires_fresh_provenance_for_every_cascade_provider(
     agent = Agent(model=cascade, max_cost_usd=1.0)
 
     with pytest.raises(RuntimeError, match="every selectable model price"):
-        await agent.run("request")
+        await agent.run_async("request")
 
 
 @pytest.mark.asyncio
@@ -750,7 +718,7 @@ async def test_agent_result_exposes_model_cost_rate_provenance():
         ]
     )
 
-    result = await Agent(model=model).run("request")
+    result = await Agent(model=model).run_async("request")
 
     assert result.cost_is_estimate is True
     assert result.model_usages[0]["cost_rate_provenance"] == provenance
@@ -776,22 +744,22 @@ def test_native_runner_cache_tracks_mutable_tool_policy():
 
 
 def test_native_runner_cache_tracks_mutable_rust_model_configuration():
-    from ish.integrations.models import ModelCascade, OpenAICompatibleModel
+    from ish.integrations.models import ModelCascade
     from ish.primitives.runner import Runner
 
-    model = OpenAICompatibleModel(model="gpt-test", max_output_tokens=128)
+    model = {"provider": "openai_chat", "model": "gpt-test", "max_output_tokens": 128}
     runner = Runner(model=model)
     original = runner._build_native_runner(False, [])
 
-    model.max_output_tokens = 256
+    model["max_output_tokens"] = 256
     updated = runner._build_native_runner(False, [])
     assert updated is not original
 
     # Configured cascades are recursively keyed as well as single providers.
-    model2 = OpenAICompatibleModel(model="gpt-test", max_output_tokens=512)
-    cascade_runner = Runner(model=ModelCascade([model2]))
+    cascade = ModelCascade([{"provider": "openai_chat", "model": "gpt-test", "max_output_tokens": 512}])
+    cascade_runner = Runner(model=cascade)
     cascade_original = cascade_runner._build_native_runner(False, [])
-    model2.max_output_tokens = 1024
+    cascade.providers[0]["max_output_tokens"] = 1024
     assert cascade_runner._build_native_runner(False, []) is not cascade_original
 
 
@@ -804,7 +772,7 @@ async def multiply(x: int, y: int) -> int:
 @pytest.mark.asyncio
 async def test_agent_multi_turn_loop(tmp_path):
     db_file = str(tmp_path / "test_traces.db")
-    logger = SQLiteLogger(db_path=db_file)
+    logger = PersistenceStore(path=db_file)
 
     # Setup mock model with a 2-step conversation
     # Step 1: Model requests tool call to multiply(3, 4)
@@ -829,7 +797,7 @@ async def test_agent_multi_turn_loop(tmp_path):
         persistence=logger,
     )
 
-    result = await agent.run("What is 3 times 4?")
+    result = await agent.run_async("What is 3 times 4?")
     assert result.content == "The answer is 12."
     assert result.tool_calls_count == 1
     assert (
@@ -837,19 +805,19 @@ async def test_agent_multi_turn_loop(tmp_path):
     )  # system, user, assistant(tool_call), tool(observation), assistant(final)
 
     # Verify trace persisted in SQLite
-    traces = await logger.list_traces()
+    traces = logger.list_traces()
     assert len(traces) == 1
     assert traces[0]["status"] == "completed"
     assert traces[0]["agent_name"] == "math_bot"
 
     # Verify the run root and its 1 model call + 1 tool call + 1 model call.
-    spans = await logger.list_spans(result.trace_id)
+    spans = logger.list_spans(result.trace_id)
     assert len(spans) == 4
     run_spans = [s for s in spans if s["entity_type"] == "agent_run"]
     assert len(run_spans) == 1
     tool_spans = [s for s in spans if s["entity_type"] == "tool"]
     assert len(tool_spans) == 1
-    assert tool_spans[0]["entity_name"] == "multiply"
+    assert tool_spans[0]["name"] == "multiply"
 
 
 @pytest.mark.asyncio
@@ -866,20 +834,20 @@ async def test_rust_staged_guardrails_block_input_and_buffer_stream_output():
     )
 
     with pytest.raises(GuardrailViolationError) as input_error:
-        await agent.run("blocked-input request")
+        await agent.run_async("blocked-input request")
     assert input_error.value.stage == "input"
     assert input_error.value.violation_type == "ValueError"
     assert input_error.value.message == (
         "Content Policy Violation: Keyword 'blocked-input' is not permitted."
     )
     assert str(input_error.value) == (
-        "input guardrail failed (ValueError): "
+        "GuardrailViolationError: input: ValueError: "
         "Content Policy Violation: Keyword 'blocked-input' is not permitted."
     )
 
     streamed = []
     with pytest.raises(GuardrailViolationError) as output_error:
-        async for event in agent.stream("safe request"):
+        async for event in agent.stream_async("safe request"):
             streamed.append(event)
     assert output_error.value.stage == "output"
     assert output_error.value.violation_type == "ValueError"
@@ -895,11 +863,9 @@ async def test_invalid_rust_guardrail_config_fails_closed():
         model=MockModel([ModelResponse(content="must not run")]),
         guardrails={"input": [{"blocked_keywrods": ["typo"]}]},
     )
-    with pytest.raises(
-        ValueError, match="Invalid Rust guardrail configuration"
-    ) as error:
-        await agent.run("safe request")
-    assert str(error.value).startswith("Invalid Rust guardrail configuration: ")
+    with pytest.raises(GuardrailConfigurationError, match="unknown field `blocked_keywrods`") as error:
+        await agent.run_async("safe request")
+    assert isinstance(error.value, ValueError)
 
 
 @pytest.mark.asyncio
@@ -932,7 +898,7 @@ async def test_rust_tool_input_guardrail_checks_resolved_host_source_data():
     agent.runner.inherited_source_data = {"upstream": "blocked-secret"}
 
     with pytest.raises(GuardrailViolationError) as error:
-        await agent.run("Process the payload")
+        await agent.run_async("Process the payload")
     assert error.value.stage == "tool_input"
     assert called == []
 
@@ -967,7 +933,7 @@ async def test_native_runner_resolves_portable_source_register_before_python_cal
     )
     agent.runner.inherited_source_data = {"upstream": "portable-payload"}
     assert not hasattr(agent.runner, "_dereference_value")
-    result = await agent.run("Consume inherited data")
+    result = await agent.run_async("Consume inherited data")
     assert result.content == "Done"
     assert received == ["portable-payload"]
 
@@ -1009,7 +975,7 @@ async def test_explicit_worker_id_scopes_rust_source_registers_without_worker_to
         resolve_source_data_in_rust=True,
     )
     assert not hasattr(runner, "_dereference_value")
-    result = await runner.run(
+    result = await runner.run_async(
         "worker-test", "", f"WORKER_ID={worker_id} process this", worker_id=worker_id
     )
     assert result.content == "Done"
@@ -1066,8 +1032,8 @@ async def test_same_worker_concurrent_runs_keep_python_register_mirrors_isolated
     )
     runner_ref["runner"] = runner
     results = await asyncio.gather(
-        runner.run("same-worker", "", "WORKER_ID=8 RUN=alpha", worker_id=8),
-        runner.run("same-worker", "", "WORKER_ID=8 RUN=beta", worker_id=8),
+        runner.run_async("same-worker", "", "WORKER_ID=8 RUN=alpha", worker_id=8),
+        runner.run_async("same-worker", "", "WORKER_ID=8 RUN=beta", worker_id=8),
     )
 
     assert [result.content for result in results] == ["Done", "Done"]
@@ -1088,12 +1054,12 @@ async def test_runner_executor_can_be_closed_and_recreated():
         primitives={"noop": noop},
     )
 
-    first = await runner.run("executor-lifecycle", "", "first")
+    first = await runner.run_async("executor-lifecycle", "", "first")
     assert first.content == "first"
     runner.close()
     assert runner._native_executor is None
 
-    second = await runner.run("executor-lifecycle", "", "second")
+    second = await runner.run_async("executor-lifecycle", "", "second")
     assert second.content == "second"
     assert runner._native_executor is not None
     runner.close()
@@ -1112,7 +1078,8 @@ async def test_concurrent_runner_calls_keep_model_usage_spans_per_trace():
         async def start_trace(self, **kwargs):
             return None
 
-        async def log_span(self, context):
+        async def log_span(self, **fields):
+            context = SimpleNamespace(**fields)  # Rust calls each hook with keyword fields
             if context.entity_name == "model_generate":
                 self.model_spans[context.trace_id] = context.output_payload["usage"]
 
@@ -1139,8 +1106,8 @@ async def test_concurrent_runner_calls_keep_model_usage_spans_per_trace():
     persistence = UsagePersistence()
     runner = Runner(model=UsageModel(), persistence=persistence)
     await asyncio.gather(
-        runner.run("usage-agent", "", "slow 31", trace_id="trace-slow"),
-        runner.run("usage-agent", "", "fast 7", trace_id="trace-fast"),
+        runner.run_async("usage-agent", "", "slow 31", trace_id="trace-slow"),
+        runner.run_async("usage-agent", "", "fast 7", trace_id="trace-fast"),
     )
 
     assert persistence.model_spans["trace-slow"]["prompt_tokens"] == 31
@@ -1185,8 +1152,8 @@ async def test_concurrent_runner_calls_keep_agent_identity_per_invocation():
     runner = Runner(model=IdentityModel(), primitives={"report_agent": report_agent})
     runner_ref["runner"] = runner
     await asyncio.gather(
-        runner.run("agent-slow", "", "slow request"),
-        runner.run("agent-fast", "", "fast request"),
+        runner.run_async("agent-slow", "", "slow request"),
+        runner.run_async("agent-fast", "", "fast request"),
     )
 
     assert sorted(observed) == ["agent-fast", "agent-slow"]
@@ -1205,7 +1172,8 @@ async def test_runner_isolates_usage_and_history_across_256_overlapping_runs():
         async def start_trace(self, **kwargs):
             return None
 
-        async def log_span(self, context):
+        async def log_span(self, **fields):
+            context = SimpleNamespace(**fields)  # Rust calls each hook with keyword fields
             if context.entity_name == "model_generate":
                 self.usages[context.trace_id] = context.output_payload["usage"]
 
@@ -1232,7 +1200,7 @@ async def test_runner_isolates_usage_and_history_across_256_overlapping_runs():
     count = 256
     results = await asyncio.gather(
         *(
-            runner.run(
+            runner.run_async(
                 f"agent-{run_id}",
                 "",
                 f"request-{run_id}",
@@ -1268,7 +1236,8 @@ async def test_stream_persists_trace_usage_and_session_history():
         async def start_trace(self, **kwargs):
             self.started.append(kwargs)
 
-        async def log_span(self, context):
+        async def log_span(self, **fields):
+            context = SimpleNamespace(**fields)  # Rust calls each hook with keyword fields
             self.spans.append(context)
 
         async def end_trace(self, **kwargs):
@@ -1294,13 +1263,13 @@ async def test_stream_persists_trace_usage_and_session_history():
     runner = Runner(model=StreamModel(), persistence=persistence)
     events = [
         event
-        async for event in runner.stream(
+        async for event in runner.stream_async(
             agent_name="stream-agent",
             system_prompt="Be helpful",
             user_prompt="current turn",
             trace_id="trace-stream",
             session_id="session-1",
-            existing_history=[
+            history=[
                 ChatMessage(role="user", content="caller-supplied context")
             ],
         )
@@ -1327,7 +1296,7 @@ async def test_stream_persists_trace_usage_and_session_history():
 
 @pytest.mark.asyncio
 async def test_native_sqlite_trace_lifecycle_is_owned_by_rust_for_streams():
-    logger = SQLiteLogger(db_path=":memory:")
+    logger = PersistenceStore(path=":memory:")
     agent = Agent(
         name="native-stream-trace",
         model=MockModel([ModelResponse(content="streamed result")]),
@@ -1336,18 +1305,18 @@ async def test_native_sqlite_trace_lifecycle_is_owned_by_rust_for_streams():
 
     events = [
         event
-        async for event in agent.stream(
+        async for event in agent.stream_async(
             "record the stream",
             trace_id="tr_native_stream_trace",
         )
     ]
 
     assert events
-    traces = await logger.list_traces()
+    traces = logger.list_traces()
     assert len(traces) == 1
     assert traces[0]["trace_id"] == "tr_native_stream_trace"
     assert traces[0]["status"] == "completed"
-    spans = await logger.list_spans("tr_native_stream_trace")
+    spans = logger.list_spans("tr_native_stream_trace")
     assert len(spans) == 2
     assert sum(s["entity_type"] == "model" for s in spans) == 1
     assert sum(s["entity_type"] == "agent_run" for s in spans) == 1
@@ -1386,10 +1355,10 @@ async def test_agent_run_propagates_trace_context_into_native_span_tree():
             ]
         ),
         tools=[trace_echo],
-        persistence=SQLiteLogger(db_path=":memory:"),
+        persistence=PersistenceStore(path=":memory:"),
     )
 
-    result = await agent.run(
+    result = await agent.run_async(
         "run with inbound context",
         trace_id="caller-trace-id-is-overridden",
         trace_context={
@@ -1399,7 +1368,7 @@ async def test_agent_run_propagates_trace_context_into_native_span_tree():
     )
 
     assert result.trace_id == trace_id
-    spans = await agent.persistence.list_spans(result.trace_id)
+    spans = agent.persistence.list_spans(result.trace_id)
     _assert_inbound_trace_span_tree(spans, trace_id, parent_id)
 
 
@@ -1410,10 +1379,10 @@ async def test_agent_run_trace_context_with_checkpoint_keeps_appended_arguments_
     agent = Agent(
         name="trace-context-checkpoint",
         model=MockModel([ModelResponse(content="checkpointed")]),
-        persistence=SQLiteLogger(db_path=":memory:"),
+        persistence=PersistenceStore(path=":memory:"),
     )
 
-    result = await agent.run(
+    result = await agent.run_async(
         "checkpoint with inbound context",
         checkpoint_run_id="trace-context-checkpoint-run",
         execution_fingerprint="mock-v1",
@@ -1421,7 +1390,7 @@ async def test_agent_run_trace_context_with_checkpoint_keeps_appended_arguments_
     )
 
     assert result.trace_id == trace_id
-    spans = await agent.persistence.list_spans(result.trace_id)
+    spans = agent.persistence.list_spans(result.trace_id)
     root = next(span for span in spans if span["entity_type"] == "agent_run")
     assert root["parent_span_id"] == parent_id
 
@@ -1437,7 +1406,8 @@ async def test_python_persistence_fallback_uses_validated_w3c_trace_id():
         async def start_trace(self, **kwargs):
             self.started.append(kwargs)
 
-        async def log_span(self, context):
+        async def log_span(self, **fields):
+            context = SimpleNamespace(**fields)  # Rust calls each hook with keyword fields
             self.spans.append(context)
 
         async def end_trace(self, **kwargs):
@@ -1454,11 +1424,11 @@ async def test_python_persistence_fallback_uses_validated_w3c_trace_id():
         persistence=persistence,
     )
 
-    with pytest.raises(ValueError, match="only accepts traceparent and tracestate"):
-        await agent.run("fallback trace", trace_context={**context, "extra": "unexpected"})
+    with pytest.raises(IshError, match="only accepts traceparent and tracestate"):
+        await agent.run_async("fallback trace", trace_context={**context, "extra": "unexpected"})
     assert not persistence.started
 
-    result = await agent.run("fallback trace", trace_context=context)
+    result = await agent.run_async("fallback trace", trace_context=context)
 
     assert result.trace_id == trace_id
     assert persistence.started[0]["trace_id"] == trace_id
@@ -1489,12 +1459,12 @@ async def test_agent_stream_propagates_trace_context_into_native_span_tree():
             ]
         ),
         tools=[trace_echo_stream],
-        persistence=SQLiteLogger(db_path=":memory:"),
+        persistence=PersistenceStore(path=":memory:"),
     )
 
     events = [
         event
-        async for event in agent.stream(
+        async for event in agent.stream_async(
             "stream with inbound context",
             checkpoint_run_id="trace-context-stream-run",
             execution_fingerprint="mock-v1",
@@ -1506,7 +1476,7 @@ async def test_agent_stream_propagates_trace_context_into_native_span_tree():
     ]
 
     assert events
-    spans = await agent.persistence.list_spans(trace_id)
+    spans = agent.persistence.list_spans(trace_id)
     _assert_inbound_trace_span_tree(spans, trace_id, parent_id)
 
 
@@ -1514,32 +1484,30 @@ async def test_agent_stream_propagates_trace_context_into_native_span_tree():
 async def test_native_sqlite_session_lifecycle_is_owned_by_rust_for_runs_and_streams():
     from ish.primitives.types import ChatMessage
 
-    logger = SQLiteLogger(db_path=":memory:")
-    await logger.save_session_message(
-        "native-run-session", "user", content="stored before run"
+    logger = PersistenceStore(path=":memory:")
+    logger.save_session_message(session_id="native-run-session", role="user", content="stored before run"
     )
     agent = Agent(
         name="native-session-run",
         model=MockModel([ModelResponse(content="run response")]),
         persistence=logger,
     )
-    result = await agent.run(
+    result = await agent.run_async(
         "continue session",
         trace_id="tr_native_session_run",
         session_id="native-run-session",
-        existing_history=[ChatMessage(role="user", content="caller context")],
+        history=[ChatMessage(role="user", content="caller context")],
     )
     assert any(message.content == "stored before run" for message in result.history)
-    saved = await logger.get_session_history("native-run-session")
-    assert [message.content for message in saved] == [
+    saved = logger.get_session_messages(session_id="native-run-session")
+    assert [message["content"] for message in saved] == [
         "stored before run",
         "caller context",
         "continue session",
         "run response",
     ]
 
-    await logger.save_session_message(
-        "native-stream-session", "user", content="stored before stream"
+    logger.save_session_message(session_id="native-stream-session", role="user", content="stored before stream"
     )
     stream_agent = Agent(
         name="native-session-stream",
@@ -1548,15 +1516,15 @@ async def test_native_sqlite_session_lifecycle_is_owned_by_rust_for_runs_and_str
     )
     events = [
         event
-        async for event in stream_agent.stream(
+        async for event in stream_agent.stream_async(
             "continue streamed session",
             trace_id="tr_native_session_stream",
             session_id="native-stream-session",
         )
     ]
     assert events
-    streamed = await logger.get_session_history("native-stream-session")
-    assert [message.content for message in streamed] == [
+    streamed = logger.get_session_messages(session_id="native-stream-session")
+    assert [message["content"] for message in streamed] == [
         "stored before stream",
         "continue streamed session",
         "stream response",
@@ -1585,12 +1553,12 @@ async def test_run_appends_only_new_messages_to_persisted_session_history():
 
     persistence = SessionPersistence()
     runner = Runner(model=SessionModel(), persistence=persistence)
-    result = await runner.run(
+    result = await runner.run_async(
         agent_name="session-agent",
         system_prompt="Be helpful",
         user_prompt="current turn",
         session_id="session-run",
-        existing_history=[ChatMessage(role="user", content="caller-supplied context")],
+        history=[ChatMessage(role="user", content="caller-supplied context")],
     )
 
     assert result.content == "new response"
@@ -1627,7 +1595,8 @@ async def test_compacted_session_persists_current_turn_and_tool_result():
         async def save_session_message(self, **kwargs):
             self.messages.append(kwargs)
 
-        async def log_span(self, context):
+        async def log_span(self, **fields):
+            context = SimpleNamespace(**fields)  # Rust calls each hook with keyword fields
             self.spans.append(context)
 
     class ToolModel(ModelProvider):
@@ -1650,7 +1619,7 @@ async def test_compacted_session_persists_current_turn_and_tool_result():
         context_compaction=True,
         compaction_turn_threshold=4,
     )
-    await runner.run(
+    await runner.run_async(
         agent_name="compact-session-agent",
         system_prompt="Be helpful",
         user_prompt="current compacted turn",
@@ -1693,7 +1662,8 @@ async def test_structured_output_repair_stays_in_rust_run_and_persistence():
         async def start_trace(self, **kwargs):
             return None
 
-        async def log_span(self, context):
+        async def log_span(self, **fields):
+            context = SimpleNamespace(**fields)  # Rust calls each hook with keyword fields
             self.spans.append(context)
 
         async def end_trace(self, **kwargs):
@@ -1718,7 +1688,7 @@ async def test_structured_output_repair_stays_in_rust_run_and_persistence():
 
     persistence, model = Persistence(), RepairModel()
     runner = Runner(model=model, persistence=persistence)
-    result = await runner.run(
+    result = await runner.run_async(
         agent_name="typed-agent",
         system_prompt="Return typed data",
         user_prompt="Give me a name",
@@ -1777,7 +1747,7 @@ async def test_structured_output_repair_exhaustion_is_an_error():
     model = InvalidModel()
     runner = Runner(model=model)
     with pytest.raises(RuntimeError, match="StructuredOutputValidationError"):
-        await runner.run(
+        await runner.run_async(
             agent_name="typed-agent",
             system_prompt="Return typed data",
             user_prompt="Give me a name",
@@ -1801,7 +1771,8 @@ async def test_concurrent_streams_keep_session_and_usage_state_isolated():
         async def start_trace(self, **kwargs):
             return None
 
-        async def log_span(self, context):
+        async def log_span(self, **fields):
+            context = SimpleNamespace(**fields)  # Rust calls each hook with keyword fields
             if context.entity_name == "model_generate":
                 self.usages[context.trace_id] = context.output_payload["usage"]
 
@@ -1836,7 +1807,7 @@ async def test_concurrent_streams_keep_session_and_usage_state_isolated():
     runner = Runner(model=StreamModel(), persistence=persistence)
 
     async def consume(run_id):
-        async for _ in runner.stream(
+        async for _ in runner.stream_async(
             agent_name=f"agent-{run_id}",
             system_prompt="Be helpful",
             user_prompt=f"request-{run_id}",
@@ -1906,13 +1877,13 @@ async def test_closing_stream_cancels_before_model_tool_dispatch():
         tools=[side_effect],
         persistence=persistence,
     )
-    stream = agent.stream("cancel this stream")
+    stream = agent.stream_async("cancel this stream")
     first_event = await asyncio.wait_for(anext(stream), timeout=2)
     assert first_event.event_type == "token"
     assert await asyncio.to_thread(model_started.wait, 2)
 
     await asyncio.wait_for(stream.aclose(), timeout=2)
-    assert await asyncio.to_thread(model_finished.wait, 2)
+    # Rust abandons the pending host model call when the run is cancelled: no tool runs after it.
     assert tool_calls == []
     await asyncio.wait_for(persistence.finished.wait(), 2)
     assert len(persistence.ended) == 1
@@ -1967,7 +1938,7 @@ async def test_parent_task_cancellation_closes_agent_stream_and_marks_trace():
     )
 
     async def consume():
-        async for _event in agent.stream("cancel through parent task"):
+        async for _event in agent.stream_async("cancel through parent task"):
             await asyncio.sleep(10)
 
     task = asyncio.create_task(consume())
@@ -1976,7 +1947,7 @@ async def test_parent_task_cancellation_closes_agent_stream_and_marks_trace():
     with pytest.raises(asyncio.CancelledError):
         await task
 
-    assert await asyncio.to_thread(model_finished.wait, 2)
+    # Rust abandons the pending host model call when the run is cancelled: no tool runs after it.
     assert tool_calls == []
     await asyncio.wait_for(persistence.finished.wait(), 2)
     assert len(persistence.ended) == 1
@@ -2037,7 +2008,7 @@ async def test_phase4_schema_validated_tool_normalization():
     )
 
     agent = Agent(name="stock_bot", model=mock, tools=[fetch_price])
-    res = await agent.run("Get prices")
+    res = await agent.run_async("Get prices")
     assert executed_items == ["AAPL", "GOOGL", "MSFT"]
     assert res.content == "Done"
 
@@ -2053,7 +2024,7 @@ async def test_phase4_schema_validated_tool_normalization():
 
 
 @pytest.mark.asyncio
-async def test_python_tool_exception_propagates_from_requested_callback():
+async def test_python_tool_exception_in_a_fanout_child_is_recoverable():
     @tool(unfoldable=True, name='process', description='Test helper for process.')
     def process(value: str) -> str:
         if value == "bad":
@@ -2064,12 +2035,19 @@ async def test_python_tool_exception_propagates_from_requested_callback():
         ModelResponse(
             content="Processing values",
             tool_calls=[ToolCall(name="process", arguments={"value": ["bad", "good"]})],
-        )
+        ),
+        ModelResponse(content="Recovered", tool_calls=[]),
     ])
-    with pytest.raises(ValueError, match="cannot process bad value"):
-        await Agent(name="recoverable_fanout", model=model, tools=[process]).run(
-            "Process both values"
-        )
+    result = await Agent(name="recoverable_fanout", model=model, tools=[process]).run_async(
+        "Process both values"
+    )
+    composite = json.loads(next(message.content for message in result.history if message.role == "tool"))
+    assert composite["successful_calls"] == 1
+    assert composite["failed_calls"] == 1
+    assert composite["results"][0]["status"] == "error"
+    assert "cannot process bad value" in composite["results"][0]["error"]
+    assert composite["results"][1]["status"] == "success"
+    assert result.content == "Recovered"
 
 
 @pytest.mark.asyncio
@@ -2089,7 +2067,7 @@ async def test_phase4_empty_array_and_fan_out_boundaries():
     )
     agent_empty = Agent(name="empty_bot", model=mock_empty, tools=[batch_worker])
     with pytest.raises(RuntimeError) as empty_error:
-        await agent_empty.run("Run empty")
+        await agent_empty.run_async("Run empty")
     assert empty_error.value.args[0] == (
         "SchemaValidationError: Cannot unfold empty array argument for parameter "
         "'data' in tool 'batch_worker'"
@@ -2113,7 +2091,7 @@ async def test_phase4_empty_array_and_fan_out_boundaries():
         name="overflow_bot", model=mock_overflow, tools=[batch_worker]
     )
     with pytest.raises(RuntimeError) as fan_out_error:
-        await agent_overflow.run("Run overflow")
+        await agent_overflow.run_async("Run overflow")
     assert fan_out_error.value.args[0] == (
         "FanOutLimitExceededError: Unfolded calls count (35) exceeds limit of 32"
     )
@@ -2140,103 +2118,26 @@ async def test_phase4_multiple_unfold_arrays_require_explicit_strategy():
     )
     agent = Agent(name="invalid_unfold_strategy_bot", model=model, tools=[pair_worker])
     with pytest.raises(RuntimeError) as error:
-        await agent.run("Run pair worker")
+        await agent.run_async("Run pair worker")
     assert error.value.args[0] == (
         "SchemaValidationError: Multiple array arguments detected for tool "
         "'pair_worker' without explicit combination strategy ('zip' or 'cartesian_product')"
     )
 
 
-def test_rust_transcript_projection_preserves_python_history_semantics():
-    from ish.primitives.runner import (
-        _messages_after_persisted_session_prefix,
-        _new_run_history_messages,
-    )
-    from ish.primitives.types import ChatMessage, ToolCall
-
-    tool_call = ToolCall(id="call-1", name="lookup", arguments={"key": "value"})
-    tool_request = ChatMessage(role="assistant", tool_calls=[tool_call])
-    tool_result = ChatMessage(
-        role="tool", name="lookup", tool_call_id="call-1", content="found"
-    )
-
-    # Prefix-first matching handles repeated prompts and keeps nested tool calls.
-    previous = [
-        ChatMessage(role="system", content="old system"),
-        ChatMessage(role="user", content="repeat"),
-    ]
-    history = [
-        ChatMessage(role="system", content="run system"),
-        ChatMessage(role="user", content="repeat"),
-        tool_request,
-        tool_result,
-    ]
-    projected = _new_run_history_messages(history, previous, "repeat")
-    assert projected == [tool_request, tool_result]
-    assert projected[0].tool_calls[0].arguments == {"key": "value"}
-
-    # Compacted run history uses value difference and restores a missing prompt.
-    compacted_delta = _new_run_history_messages(
-        [ChatMessage(role="system", content="sys"), tool_result],
-        [
-            ChatMessage(role="user", content="old"),
-            ChatMessage(role="assistant", content="removed"),
-        ],
-        "current",
-    )
-    assert compacted_delta == [ChatMessage(role="user", content="current"), tool_result]
-
-    # Session prefix match excludes systems and returns the exact new suffix.
-    persisted = [
-        ChatMessage(role="system", content="stored"),
-        ChatMessage(role="user", content="old"),
-    ]
-    session_history = [
-        ChatMessage(role="system", content="run"),
-        ChatMessage(role="user", content="old"),
-        ChatMessage(role="user", content="current"),
-        tool_request,
-    ]
-    assert _messages_after_persisted_session_prefix(
-        session_history,
-        persisted,
-        "current",
-        [ChatMessage(role="user", content="caller")],
-    ) == [ChatMessage(role="user", content="current"), tool_request]
-
-    # Compaction keeps caller-supplied context, omits persisted duplicates,
-    # and restores the current prompt when compaction removed it.
-    caller = [
-        ChatMessage(role="system", content="caller system"),
-        ChatMessage(role="user", content="caller"),
-    ]
-    compacted_session = _messages_after_persisted_session_prefix(
-        [ChatMessage(role="assistant", content="shared"), tool_request],
-        [
-            ChatMessage(role="user", content="old"),
-            ChatMessage(role="assistant", content="shared"),
-        ],
-        "current",
-        caller,
-    )
-    assert compacted_session == [
-        ChatMessage(role="user", content="caller"),
-        ChatMessage(role="user", content="current"),
-        tool_request,
-    ]
-
-    # Repeated current prompts remain in compacted history without duplication.
-    assert _messages_after_persisted_session_prefix(
-        [
-            ChatMessage(role="user", content="repeat"),
-            ChatMessage(role="assistant", content="new"),
-        ],
-        [
-            ChatMessage(role="user", content="repeat"),
-            ChatMessage(role="assistant", content="old"),
-        ],
-        "repeat",
-    ) == [
-        ChatMessage(role="user", content="repeat"),
-        ChatMessage(role="assistant", content="new"),
-    ]
+@pytest.mark.asyncio
+async def test_stream_sends_the_same_agent_run_request_as_run():
+    """stream() and stream_sse() take run()'s options and Rust applies them (3.20, 2.21): timeout, approved_actions and
+    delegation are validated by Rust before the model is called, and each event is Rust's (no SDK default)."""
+    model = MockModel([ModelResponse(content="streamed")])
+    agent = Agent(model=model)
+    with pytest.raises(IshError, match="timeout must be a positive finite number"):
+        [event async for event in agent.stream_async("hi", timeout=0)]
+    with pytest.raises(IshError, match="approved_actions entries require a string name and object arguments"):
+        [event async for event in agent.stream_async("hi", approved_actions=[{"name": "x", "arguments": []}])]
+    with pytest.raises(IshError, match="worker_id must be an integer"):
+        [frame async for frame in agent.stream_sse_async("hi", worker_id=1.5)]
+    assert model.call_history == []
+    events = [event async for event in agent.stream_async("hi", timeout=5)]
+    assert events[-1].event_type == "done" and events[-1].data["content"] == "streamed"
+    assert agent.last_history[-1].content == "streamed"

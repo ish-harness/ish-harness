@@ -1,4 +1,4 @@
-use crate::transport::{send_with_retries, shared_http_client};
+use crate::transport::{send_with_retries, shared_http_client, TransportOptions};
 use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION, CONTENT_TYPE};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
@@ -74,6 +74,8 @@ pub struct DecisionsClient {
     pub anthropic_version: String,
     pub extra_headers: HeaderMap,
     pub client: Client,
+    /// Connect timeout and retry backoff settings (`model.decide` fields).
+    pub transport: TransportOptions,
 }
 
 impl DecisionsClient {
@@ -112,6 +114,7 @@ impl DecisionsClient {
             anthropic_version: "2023-06-01".to_string(),
             extra_headers: HeaderMap::new(),
             client: shared_http_client(),
+            transport: TransportOptions::default(),
         }
     }
 
@@ -778,7 +781,7 @@ impl DecisionsClient {
             .json(body)
             .timeout(self.timeout);
 
-        let response = send_with_retries(request, self.retry_attempts)
+        let response = send_with_retries(request, self.retry_attempts, &self.transport)
             .await
             .map_err(|e| format!("Decisions API request failed: {e}"))?;
 
@@ -858,6 +861,126 @@ fn validate_answer_names(
         ));
     }
     Ok(())
+}
+
+/// The `model.decide` operation: build a [`DecisionsClient`] from the request
+/// object, run the decision call on a private current-thread runtime and
+/// return the serialized [`DecisionResponse`]. Shared by ish-core's ABI dispatch
+/// and the standalone `ish-server` binary.
+pub fn decide_from_args(args: &Value) -> Result<Value, String> {
+    let provider = args
+        .get("provider")
+        .and_then(Value::as_str)
+        .unwrap_or("openai");
+    let model = args
+        .get("model")
+        .and_then(Value::as_str)
+        .unwrap_or("gpt-4o-mini");
+    let base_url = args
+        .get("base_url")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let api_key = args
+        .get("api_key")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let input = args
+        .get("input")
+        .and_then(Value::as_str)
+        .ok_or("model.decide requires an 'input' string")?;
+    let raw_questions = args
+        .get("questions")
+        .and_then(Value::as_array)
+        .ok_or("model.decide requires a 'questions' array")?;
+
+    let questions: Vec<DecisionQuestion> =
+        serde_json::from_value(Value::Array(raw_questions.clone()))
+            .map_err(|e| format!("Invalid decision questions schema: {e}"))?;
+
+    let mut client =
+        DecisionsClient::new(provider.to_string(), model.to_string(), base_url, api_key);
+    client.transport = TransportOptions::from_config(args)?;
+    client.client = client.transport.client();
+    if let Some(seconds) = args.get("timeout").and_then(Value::as_f64) {
+        let seconds = if seconds.is_finite() {
+            seconds.clamp(0.1, 86_400.0)
+        } else {
+            60.0
+        };
+        client.timeout = std::time::Duration::from_secs_f64(seconds);
+    }
+    client.retry_attempts = match args.get("retry_attempts") {
+        None | Some(Value::Null) => client.retry_attempts,
+        Some(serde_json::Value::Number(value)) if value.is_f64() => {
+            return Err("ModelConfigurationError: retry_attempts must be an integer".into());
+        }
+        Some(value) => value
+            .as_u64()
+            .unwrap_or(client.retry_attempts as u64)
+            .min(10) as u32,
+    };
+    match args.get("max_tokens") {
+        None | Some(Value::Null) => {}
+        Some(value) => {
+            let tokens = value
+                .as_u64()
+                .filter(|v| *v >= 1 && *v <= u32::MAX as u64)
+                .ok_or("ModelConfigurationError: max_tokens must be a positive 32-bit integer")?;
+            client.max_tokens = tokens as u32;
+        }
+    }
+    match args.get("temperature") {
+        None | Some(Value::Null) => {}
+        Some(value) => {
+            let temp = value
+                .as_f64()
+                .filter(|v| v.is_finite())
+                .ok_or("ModelConfigurationError: temperature must be finite")?;
+            client.temperature = temp;
+        }
+    }
+    match args.get("anthropic_version") {
+        None | Some(Value::Null) => {}
+        Some(value) => {
+            let version = value
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or("ModelConfigurationError: anthropic_version must be a non-empty string")?;
+            client.anthropic_version = version.to_string();
+        }
+    }
+    match args.get("extra_headers") {
+        None | Some(Value::Null) => {}
+        Some(Value::Object(entries)) => {
+            for (raw_name, raw_value) in entries {
+                let value_str = raw_value.as_str().ok_or_else(|| {
+                    format!("ModelConfigurationError: extra_headers['{raw_name}'] must be a string")
+                })?;
+                let header_name = reqwest::header::HeaderName::from_bytes(raw_name.as_bytes())
+                    .map_err(|e| {
+                        format!("ModelConfigurationError: invalid header name '{raw_name}': {e}")
+                    })?;
+                let header_value =
+                    reqwest::header::HeaderValue::from_str(value_str).map_err(|e| {
+                        format!(
+                            "ModelConfigurationError: invalid header value for '{raw_name}': {e}"
+                        )
+                    })?;
+                client.extra_headers.insert(header_name, header_value);
+            }
+        }
+        Some(_) => {
+            return Err("ModelConfigurationError: extra_headers must be a JSON object".into());
+        }
+    }
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| format!("Failed to create async runtime: {e}"))?;
+    let resp = rt.block_on(client.decide(input, &questions))?;
+    serde_json::to_value(resp).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

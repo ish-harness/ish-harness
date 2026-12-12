@@ -1,0 +1,421 @@
+{
+ "items": [
+  {
+   "decl": "SkillActivation",
+   "exported": true,
+   "text": [
+    "",
+    "",
+    "/** Rust-owned skill catalog with shared progressive-disclosure operations. */",
+    "export interface SkillActivation {",
+    "  name: string;",
+    "  description: string;",
+    "  content: string;",
+    "  active_skills: string[];",
+    "  evicted: string[];",
+    "}"
+   ]
+  },
+  {
+   "decl": "MemoryEntry",
+   "exported": true,
+   "text": [
+    "",
+    "",
+    "export interface MemoryEntry extends JsonObject {",
+    "  scope: string;",
+    "  key: string;",
+    "  content: string;",
+    "}"
+   ]
+  },
+  {
+   "decl": "PersistentStateOptions",
+   "exported": true,
+   "text": [
+    "",
+    "",
+    "export interface PersistentStateOptions {",
+    "  persistence?: PersistenceStore;",
+    "  namespace?: string;",
+    "}"
+   ]
+  },
+  {
+   "exported": false,
+   "function": "persistentStatePayload",
+   "text": [
+    "",
+    "",
+    "function persistentStatePayload(options?: PersistentStateOptions): JsonObject {",
+    "  const persistence = options?.persistence;",
+    "  const namespace = options?.namespace;",
+    "  return {",
+    "    ...(persistence === undefined ? {} : { persistence_handle: persistence.handle }),",
+    "    ...(namespace === undefined ? {} : { namespace }),",
+    "  };",
+    "}"
+   ]
+  },
+  {
+   "decl": "ContextEntry",
+   "exported": true,
+   "text": [
+    "",
+    "",
+    "export interface ContextEntry {",
+    "  key: string;",
+    "  value: unknown;",
+    "  author: string;",
+    "  description: string;",
+    "  timestamp: number;",
+    "  revision: number;",
+    "}"
+   ]
+  },
+  {
+   "T": "{ block: JsonObject }",
+   "exported": true,
+   "function": "markPromptCacheable",
+   "indent": 0,
+   "kind": "return",
+   "lead": [
+    "",
+    "",
+    "export function markPromptCacheable(",
+    "  client: IshClient,",
+    "  content: string,",
+    "): JsonObject {"
+   ],
+   "op": "ModelCacheableText",
+   "payload": [
+    [
+     "content",
+     "content"
+    ]
+   ],
+   "ret": "$.block",
+   "via": "client.invoke"
+  },
+  {
+   "function": "bindRustOperationTools",
+   "exported": false,
+   "text": [
+    "",
+    "",
+    "/** Bind Rust-generated operation descriptors to this SDK client's Rust runtime. */",
+    "function bindRustOperationTools(",
+    "  client: Pick<IshClient, \"invoke\">,",
+    "  tools: ToolDefinition[],",
+    "): ToolDefinition[] {",
+    "  return tools.map((tool) => {",
+    "    if (!tool.operation) return tool;",
+    "    const bound: ToolDefinition = {",
+    "      ...tool,",
+    "      execute: (arguments_: JsonValue): string => {",
+    "        const descriptor = tool as unknown as JsonObject;",
+    "        const { operation, payload } = client.invoke<{ operation: string; payload: JsonObject }>(",
+    "          Op.ToolOperationRequest, { tool: descriptor, arguments: arguments_ },",
+    "        );",
+    "        const result = client.invoke<JsonValue>(operation, payload);",
+    "        const { text } = client.invoke<{ text: string | null }>(Op.ToolOperationResult, { tool: descriptor, data: result });",
+    "        return text ?? stringifyJson(result);",
+    "      },",
+    "    };",
+    "    return bound;",
+    "  });",
+    "}"
+   ]
+  },
+  {
+   "exported": false,
+   "function": "serializePlannerTools",
+   "text": [
+    "",
+    "",
+    "function serializePlannerTools(tools: ToolDefinition[]): JsonValue[] {",
+    "  return tools.map(({ execute: _execute, ...definition }) => definition as unknown as JsonValue);",
+    "}"
+   ]
+  },
+  {
+   "exported": false,
+   "function": "normalizeModel",
+   "text": [
+    "",
+    "",
+    "function normalizeModel(",
+    "  model: string | ModelOptions | ops.ModelConfig | ModelCascade | undefined,",
+    "): JsonObject {",
+    "  if (typeof model === \"string\") return { name: model };",
+    "  const normalized =",
+    "    model instanceof ModelCascade",
+    "      ? (model.toModelOptions() as unknown as JsonObject)",
+    "      : ((model ?? {}) as JsonObject);",
+    "  return normalized;",
+    "}"
+   ]
+  },
+  {
+   "decl": "AsyncSubagentHandler",
+   "exported": true,
+   "text": [
+    "",
+    "",
+    "export type AsyncSubagentHandler = (",
+    "  prompt: string,",
+    "  signal?: AbortSignal,",
+    ") => string | Promise<string>;"
+   ]
+  },
+  {
+   "class": "AsyncDelegationFleet",
+   "head": [
+    "",
+    "",
+    "/**",
+    " * Background subagent jobs. Rust owns the job threads, job state, cancellation",
+    " * and drain (ish_ffi_async_jobs_open_fleet_completion and the async_fleet.*",
+    " * operations); the host supplies only the named handlers, which run on this",
+    " * thread's event loop. A cancelled job's handler sees its AbortSignal abort.",
+    " */",
+    "export class AsyncDelegationFleet {"
+   ],
+   "members": [
+    {
+     "text": [
+      "",
+      "  private readonly handle: string;"
+     ]
+    },
+    {
+     "text": [
+      "",
+      "  /** The fleet's job store, usable with the async_jobs.* operations until close. */",
+      "  readonly storeHandle: string;"
+     ]
+    },
+    {
+     "text": [
+      "",
+      "  private readonly subagents = new Map<string, AsyncSubagentHandler>();"
+     ]
+    },
+    {
+     "text": [
+      "",
+      "  private closed = false;"
+     ]
+    },
+    {
+     "text": [
+      "",
+      "  private alive: Promise<void> | undefined;"
+     ]
+    },
+    {
+     "text": [
+      "",
+      "",
+      "  constructor(",
+      "    private readonly client: IshClient,",
+      "    handlers: Readonly<Record<string, AsyncSubagentHandler>> = {},",
+      "    databasePath?: string,",
+      "    options: { maxConcurrency?: number; sqliteSynchronous?: \"OFF\" | \"NORMAL\" | \"FULL\" | \"EXTRA\" } = {},",
+      "  ) {",
+      "    for (const [name, handler] of Object.entries(handlers)) this.subagents.set(name, handler);",
+      "    const opened = parseJson(loadNativeAgentAddon().openAsyncFleet(encodeAbiJson({",
+      "      subagents: [...this.subagents.keys()],",
+      "      ...(databasePath === undefined ? {} : { db_path: databasePath }),",
+      "      ...(options.maxConcurrency === undefined ? {} : { max_concurrency: options.maxConcurrency }),",
+      "      ...(options.sqliteSynchronous === undefined ? {} : { sqlite_synchronous: options.sqliteSynchronous }),",
+      "    }), (json, signal) => this.runJob(json, signal))) as { handle: string; store_handle: string };",
+      "    this.handle = opened.handle;",
+      "    this.storeHandle = opened.store_handle;",
+      "  }"
+     ]
+    },
+    {
+     "text": [
+      "",
+      "",
+      "  /** One job: the subagent's output, as the JSON string Rust records. */",
+      "  private async runJob(invocationJson: string, signal?: AbortSignal): Promise<string> {",
+      "    const { name, arguments: args } = parseJson(invocationJson) as { name: string; arguments: { prompt: string } };",
+      "    return stringifyJson(await this.subagents.get(name)!(args.prompt, signal));",
+      "  }"
+     ]
+    },
+    {
+     "text": [
+      "",
+      "",
+      "  /** Add (or replace) a subagent handler; Rust validates the name and lists it. */",
+      "  registerSubagent(name: string, handler: AsyncSubagentHandler): void {",
+      "    const previous = this.subagents.get(name);",
+      "    this.subagents.set(name, handler);",
+      "    try {",
+      "      this.client.invoke(Op.AsyncFleetRegisterSubagent, { handle: this.handle, name });",
+      "    } catch (error) {",
+      "      if (previous === undefined) this.subagents.delete(name); else this.subagents.set(name, previous);",
+      "      throw error;",
+      "    }",
+      "  }"
+     ]
+    },
+    {
+     "text": [
+      "",
+      "",
+      "  tools(): ToolDefinition[] {",
+      "    const result = this.client.invoke<{ tools: ToolDefinition[] }>(",
+      "      Op.AsyncFleetToolDefinitions,",
+      "      { handle: this.handle },",
+      "    );",
+      "    return bindRustOperationTools(this.client, result.tools).map((tool) => ({",
+      "      ...tool,",
+      "      execute: (arguments_: JsonValue, signal?: AbortSignal) => {",
+      "        const text = tool.execute!(arguments_, signal);",
+      "        this.keepAlive();",
+      "        return text;",
+      "      },",
+      "    }));",
+      "  }"
+     ]
+    },
+    {
+     "text": [
+      "",
+      "",
+      "  getTools(): ToolDefinition[] {",
+      "    return this.tools();",
+      "  }"
+     ]
+    },
+    {
+     "text": [
+      "",
+      "",
+      "  /** Start a job for a registered subagent: Rust's job record and text. */",
+      "  launch(subagentName: string, prompt: string): { job: JsonObject; text: string } {",
+      "    const launched = this.client.invoke<{ job: JsonObject; text: string }>(Op.AsyncFleetLaunch, {",
+      "      handle: this.handle, subagent_name: subagentName, prompt,",
+      "    });",
+      "    this.keepAlive();",
+      "    return launched;",
+      "  }"
+     ]
+    },
+    {
+     "lead": [
+      "",
+      "",
+      "  /** Cancel a job; a running handler's signal aborts. */",
+      "  cancel(jobId: string): JsonObject {"
+     ],
+     "indent": 2,
+     "kind": "return",
+     "via": "this.client.invoke",
+     "T": "JsonObject",
+     "op": "AsyncFleetCancel",
+     "payload": [
+      [
+       "handle",
+       "this.handle"
+      ],
+      [
+       "job_id",
+       "jobId"
+      ]
+     ],
+     "ret": "$"
+    },
+    {
+     "lead": [
+      "",
+      "",
+      "  get(jobId: string): JsonObject | undefined {"
+     ],
+     "indent": 2,
+     "kind": "return",
+     "via": "this.client.invoke",
+     "T": "{ job?: JsonObject | null }",
+     "op": "AsyncFleetGet",
+     "payload": [
+      [
+       "handle",
+       "this.handle"
+      ],
+      [
+       "job_id",
+       "jobId"
+      ]
+     ],
+     "ret": "$.job ?? undefined"
+    },
+    {
+     "lead": [
+      "",
+      "",
+      "  list(): JsonObject[] {"
+     ],
+     "indent": 2,
+     "kind": "return",
+     "via": "this.client.invoke",
+     "T": "{ jobs: JsonObject[] }",
+     "op": "AsyncFleetList",
+     "payload": [
+      [
+       "handle",
+       "this.handle"
+      ]
+     ],
+     "ret": "$.jobs"
+    },
+    {
+     "text": [
+      "",
+      "",
+      "  /** Wait until no job runs, or `timeoutSeconds` (Rust's default when omitted) elapsed. */",
+      "  async drain(timeoutSeconds?: number): Promise<{ idle: boolean; running: number }> {",
+      "    return parseEnvelope(await loadNativeAgentAddon().invokeJsonAsync(Op.AsyncFleetDrain, encodeAbiJson({",
+      "      handle: this.handle,",
+      "      ...(timeoutSeconds === undefined ? {} : { timeout_seconds: timeoutSeconds }),",
+      "    })));",
+      "  }"
+     ]
+    },
+    {
+     "text": [
+      "",
+      "",
+      "  /** Node exits once its event loop is empty, and a job's handler only reaches the loop when Rust calls it: while",
+      "   * jobs run, a pending drain (a native call in flight, Rust's default wait, repeated) keeps the loop alive. */",
+      "  private keepAlive(): void {",
+      "    this.alive ??= this.drain().then(() => this.list().some((job) => job.status === \"running\")).then(",
+      "      (again) => { this.alive = undefined; if (again) this.keepAlive(); },",
+      "      () => { this.alive = undefined; },",
+      "    );",
+      "  }"
+     ]
+    },
+    {
+     "text": [
+      "",
+      "",
+      "  /** Cancel running jobs, wait for them and release the fleet. Idempotent. */",
+      "  async close(): Promise<void> {",
+      "    if (this.closed) return;",
+      "    parseEnvelope(await loadNativeAgentAddon().invokeJsonAsync(Op.AsyncFleetClose, encodeAbiJson({ handle: this.handle })));",
+      "    this.closed = true;",
+      "  }"
+     ]
+    }
+   ],
+   "tail": [
+    "",
+    "}"
+   ]
+  }
+ ]
+}

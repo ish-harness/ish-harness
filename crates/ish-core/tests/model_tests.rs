@@ -346,6 +346,51 @@ fn test_portable_rust_helper_normalizers() {
 }
 
 #[test]
+fn test_model_config_builds_the_agent_model_object() {
+    use ish_core::ish_invoke_json;
+    use serde_json::Value;
+    let invoke = |payload: Value| -> Value {
+        serde_json::from_str(&ish_invoke_json("model.config", &payload.to_string())).unwrap()
+    };
+    // A named provider: the request fields come back as the agent.run model object (`model` becomes `name`).
+    assert_eq!(
+        invoke(
+            json!({"provider":"anthropic","model":"claude-sonnet-4-5","max_output_tokens":256,"api_key":null})
+        )["data"]["config"],
+        json!({"provider":"anthropic","name":"claude-sonnet-4-5","max_output_tokens":256})
+    );
+    // openai_compatible is the OpenAI chat wire at the caller's base_url, which it requires.
+    assert_eq!(
+        invoke(
+            json!({"provider":"openai_compatible","model":"llama3","base_url":"http://localhost:11434/v1"})
+        )["data"]["config"],
+        json!({"provider":"openai_chat","name":"llama3","base_url":"http://localhost:11434/v1"})
+    );
+    let refused = invoke(json!({"provider":"openai_compatible","model":"llama3"}));
+    assert_eq!(refused["ok"], false);
+    assert_eq!(refused["code"], "invalid_argument");
+    // Without a provider Rust infers one from the model name; there is nothing to infer from without a model.
+    assert_eq!(
+        invoke(json!({"model":"claude-3-5-haiku"}))["data"]["config"]["provider"],
+        "anthropic"
+    );
+    assert_eq!(
+        invoke(json!({"model":"gemini-2.0-flash"}))["data"]["config"]["provider"],
+        "gemini"
+    );
+    assert_eq!(invoke(json!({}))["code"], "invalid_argument");
+    // The request schema bounds the fields; no defaults are added.
+    assert_eq!(
+        invoke(json!({"provider":"gemini","retry_attempts":11}))["code"],
+        "invalid_argument"
+    );
+    assert_eq!(
+        invoke(json!({"provider":"openai_chat"}))["data"]["config"],
+        json!({"provider":"openai_chat"})
+    );
+}
+
+#[test]
 fn test_w3c_traceparent_parse_and_format() {
     use ish_core::interceptors::{TraceContext, TraceParent};
 

@@ -7,6 +7,9 @@ use std::time::Duration;
 const MAX_PAGE_RESPONSE_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_PAGE_OUTPUT_CHARS: usize = 1_000_000;
 const DEFAULT_FETCH_TIMEOUT_SECONDS: f64 = 15.0;
+/// `sandbox.execute`'s timeout when neither the call nor `sandbox.create` sets one.
+const DEFAULT_EXECUTE_TIMEOUT_SECONDS: f64 =
+    crate::sandbox::DEFAULT_SANDBOX_COMMAND_TIMEOUT_SECONDS;
 const DEFAULT_FETCH_MAX_REDIRECTS: usize = 5;
 const MAX_FETCH_REDIRECTS: usize = 20;
 const DEFAULT_FETCH_USER_AGENT: &str = "Mozilla/5.0 (compatible; IshHarness/0.1)";
@@ -37,7 +40,9 @@ fn optional_nonnegative_usize(args: &Value, name: &str, default: usize) -> Resul
         Some(value) => value
             .as_u64()
             .and_then(|number| usize::try_from(number).ok())
-            .ok_or_else(|| format!("{name} must be a non-negative integer")),
+            .ok_or_else(|| {
+                super::invalid_argument(format!("{name} must be a non-negative integer"))
+            }),
     }
 }
 
@@ -48,10 +53,9 @@ fn optional_nonnegative_u64(
 ) -> Result<Option<u64>, String> {
     match args.get(name) {
         None | Some(Value::Null) => Ok(default),
-        Some(value) => value
-            .as_u64()
-            .map(Some)
-            .ok_or_else(|| format!("{name} must be a non-negative integer")),
+        Some(value) => value.as_u64().map(Some).ok_or_else(|| {
+            super::invalid_argument(format!("{name} must be a non-negative integer"))
+        }),
     }
 }
 
@@ -259,6 +263,15 @@ fn blocking_get_with_validated_redirects(
     Err("maximum redirect count exceeded".into())
 }
 
+/// A sandbox refusal (a path outside the sandbox root) is `permission_denied`, for every SDK.
+fn sandbox_error_code(error: String) -> String {
+    if error.starts_with("Access denied") {
+        super::coded_error("permission_denied", error)
+    } else {
+        error
+    }
+}
+
 pub(super) fn dispatch(
     op: &str,
     args: &Value,
@@ -289,11 +302,30 @@ pub(super) fn dispatch(
     Some((|| match op {
         "sandbox.create" => {
             let root = args.get("root_dir").and_then(|v| v.as_str()).unwrap_or(".");
+            // Settings for the commands this sandbox's agent tools run; unset keeps Rust's
+            // default (a 30 second timeout, no CPU or memory limit; 0 also means no limit).
+            let defaults = crate::sandbox::SandboxCommandDefaults {
+                default_timeout: super::overrides::positive_f64(args, "default_timeout")?,
+                max_cpu_seconds: super::overrides::nonnegative_u64(args, "max_cpu_seconds")?,
+                max_memory_bytes: super::overrides::nonnegative_u64(args, "max_memory_bytes")?,
+            };
+            let execution = SandboxExecution::from_args(args)?;
             let id = next_handle("sb");
-            let sandbox = LocalSandbox::new(root);
+            let sandbox = LocalSandbox::new(root).with_command_defaults(defaults);
             let kernel_backend = sandbox.kernel_isolation_backend();
+            let root_dir = sandbox.root_dir.to_string_lossy().into_owned();
+            let limits = execution.limits();
+            let resolved = json!({
+                "handle": id,
+                "kernel_isolation_backend": kernel_backend,
+                "root_dir": root_dir,
+                "default_timeout": execution.default_timeout,
+                "max_cpu_seconds": limits.cpu_time_seconds,
+                "max_memory_bytes": limits.memory_bytes,
+            });
             reg.sandboxes.insert(id.clone(), sandbox);
-            Ok(json!({"handle": id, "kernel_isolation_backend": kernel_backend}))
+            reg.sandbox_execution.insert(id, execution);
+            Ok(resolved)
         }
         "sandbox.tools" => {
             let requested = args.get("tool").and_then(Value::as_str);
@@ -302,6 +334,20 @@ pub(super) fn dispatch(
                 tools.retain(|tool| tool["name"] == "eval_code");
             } else {
                 tools.retain(|tool| tool["name"] != "eval_code");
+            }
+            // With a sandbox handle, each tool is bound to that sandbox through its base payload.
+            if let Some(handle) = args.get("handle").and_then(Value::as_str) {
+                if !reg.sandboxes.contains_key(handle) {
+                    return Err(format!("Invalid sandbox handle '{handle}'"));
+                }
+                for tool in &mut tools {
+                    if let Some(object) = tool.as_object_mut() {
+                        let base = object.entry("base_payload").or_insert_with(|| json!({}));
+                        if let Some(base) = base.as_object_mut() {
+                            base.insert("handle".into(), json!(handle));
+                        }
+                    }
+                }
             }
             Ok(json!({"tools": tools}))
         }
@@ -566,12 +612,29 @@ pub(super) fn dispatch(
             let h = args.get("handle").and_then(|v| v.as_str()).unwrap_or("");
             let sb = reg.sandboxes.get(h).ok_or("Invalid sandbox handle")?;
             let command = args.get("command").and_then(Value::as_str).unwrap_or("");
-            let timeout_ms = optional_nonnegative_u64(args, "timeout_ms", Some(30_000))?
-                .expect("timeout default is present");
-            let cpu_time_seconds = optional_nonnegative_u64(args, "cpu_time_seconds", None)?;
-            let memory_bytes = optional_nonnegative_u64(args, "memory_bytes", None)?;
-            let strict_cpu = cpu_time_seconds.is_some();
-            let strict_memory = memory_bytes.is_some();
+            let sandbox_defaults = sb.command_defaults;
+            let timeout_ms = optional_nonnegative_u64(
+                args,
+                "timeout_ms",
+                Some((sandbox_defaults.timeout_seconds() * 1000.0) as u64),
+            )?
+            .expect("timeout default is present");
+            let cpu_time_seconds = optional_nonnegative_u64(
+                args,
+                "cpu_time_seconds",
+                sandbox_defaults.limits().cpu_time_seconds,
+            )?;
+            let memory_bytes = optional_nonnegative_u64(
+                args,
+                "memory_bytes",
+                sandbox_defaults.limits().memory_bytes,
+            )?;
+            // A limit is strict (a limit that cannot be applied fails the command) unless the
+            // caller passes `strict_cpu` / `strict_memory: false` for best-effort limits.
+            let strict_cpu =
+                optional_bool(args, "strict_cpu")?.unwrap_or(cpu_time_seconds.is_some());
+            let strict_memory =
+                optional_bool(args, "strict_memory")?.unwrap_or(memory_bytes.is_some());
             let limits = if args
                 .get("process_sandbox")
                 .and_then(Value::as_bool)
@@ -598,30 +661,39 @@ pub(super) fn dispatch(
                 }
             };
             let timeout = Duration::from_millis(timeout_ms);
-            let result = if args
+            let kernel = args
                 .get("kernel_isolation")
                 .and_then(Value::as_bool)
-                .unwrap_or(false)
-            {
-                // Network access is opt-in for kernel-isolated commands.
-                let network = kernel_network_enabled(args);
-                sb.execute_kernel_process(command, timeout, limits, network)?
-            } else {
-                sb.execute_process(command, timeout, limits)?
-            };
+                .unwrap_or(false);
+            // Network access is opt-in for kernel-isolated commands.
+            let network = kernel.then(|| kernel_network_enabled(args));
+            let result = run_process(&sb, command, timeout, limits, network)?;
             serde_json::to_value(result).map_err(|error| error.to_string())
         }
         "sandbox.execute" => {
             let h = args.get("handle").and_then(Value::as_str).unwrap_or("");
             let sb = reg.sandboxes.get(h).ok_or("Invalid sandbox handle")?;
+            let execution = reg
+                .sandbox_execution
+                .get(h)
+                .map(|entry| entry.value().clone())
+                .unwrap_or_default();
             let command = args.get("command").and_then(Value::as_str).unwrap_or("");
-            let timeout_seconds = args.get("timeout").and_then(Value::as_f64).unwrap_or(30.0);
+            let timeout_seconds = args
+                .get("timeout")
+                .and_then(Value::as_f64)
+                .unwrap_or(execution.default_timeout);
             if !timeout_seconds.is_finite() || timeout_seconds <= 0.0 {
                 return Err("timeout must be a positive finite number".to_string());
             }
             let timeout = Duration::try_from_secs_f64(timeout_seconds)
                 .map_err(|error| format!("Invalid timeout: {error}"))?;
-            let result = sb.execute_process(command, timeout, ProcessLimits::default())?;
+            let network = if execution.kernel_isolation {
+                Some(optional_bool(args, "network")?.unwrap_or(execution.network))
+            } else {
+                None
+            };
+            let result = run_process(&sb, command, timeout, execution.limits(), network)?;
             let output = if result.timed_out {
                 format!("Error: Command timed out after {timeout_seconds} seconds.")
             } else {
@@ -638,7 +710,130 @@ pub(super) fn dispatch(
             Ok(json!({"output": output}))
         }
         _ => unreachable!("operation name was checked above"),
-    })())
+    })()
+    .map_err(sandbox_error_code))
+}
+
+/// Run one shell command; `network` is `Some` for a kernel-isolated command. A cancelable call
+/// (ish_ffi_call_with_completion_handlers) runs the process as a task that a cancelled token
+/// aborts, which kills the child's process group.
+fn run_process(
+    sb: &LocalSandbox,
+    command: &str,
+    timeout: Duration,
+    limits: ProcessLimits,
+    network: Option<bool>,
+) -> Result<crate::sandbox::ProcessExecution, String> {
+    if super::call_cancellation().is_some() {
+        let (command, backend) = match network {
+            Some(network) => {
+                let (wrapped, backend) = sb.kernel_isolated_command(command, network)?;
+                (wrapped, Some(backend.to_string()))
+            }
+            None => (command.to_string(), None),
+        };
+        let sandbox = sb.clone();
+        let mut result = super::run_on_shared_ffi_runtime_no_enter(async move {
+            sandbox
+                .execute_process_async(command, timeout, limits)
+                .await
+        })??;
+        result.isolation_backend = backend;
+        Ok(result)
+    } else if let Some(network) = network {
+        sb.execute_kernel_process(command, timeout, limits, network)
+    } else {
+        sb.execute_process(command, timeout, limits)
+    }
+}
+
+/// How `sandbox.execute` runs the commands of one sandbox: the `sandbox.create` options, with
+/// Rust's defaults (30 s timeout, no limits, no kernel isolation).
+#[derive(Clone, Debug)]
+pub(crate) struct SandboxExecution {
+    pub(crate) default_timeout: f64,
+    process_sandbox: bool,
+    max_cpu_seconds: Option<u64>,
+    max_memory_bytes: Option<u64>,
+    strict_cpu: Option<bool>,
+    strict_memory: Option<bool>,
+    kernel_isolation: bool,
+    network: bool,
+}
+
+impl Default for SandboxExecution {
+    fn default() -> Self {
+        Self {
+            default_timeout: DEFAULT_EXECUTE_TIMEOUT_SECONDS,
+            process_sandbox: false,
+            max_cpu_seconds: None,
+            max_memory_bytes: None,
+            strict_cpu: None,
+            strict_memory: None,
+            kernel_isolation: false,
+            network: false,
+        }
+    }
+}
+
+impl SandboxExecution {
+    fn from_args(args: &Value) -> Result<Self, String> {
+        let default_timeout = match args.get("default_timeout") {
+            None | Some(Value::Null) => DEFAULT_EXECUTE_TIMEOUT_SECONDS,
+            Some(value) => value
+                .as_f64()
+                .filter(|seconds| seconds.is_finite() && *seconds > 0.0)
+                .ok_or("default_timeout must be a positive finite number")?,
+        };
+        Ok(Self {
+            default_timeout,
+            process_sandbox: optional_bool(args, "process_sandbox")?.unwrap_or(false),
+            max_cpu_seconds: optional_nonnegative_u64(args, "max_cpu_seconds", None)?,
+            max_memory_bytes: optional_nonnegative_u64(args, "max_memory_bytes", None)?,
+            strict_cpu: optional_bool(args, "strict_cpu")?,
+            strict_memory: optional_bool(args, "strict_memory")?,
+            kernel_isolation: optional_bool(args, "kernel_isolation")?.unwrap_or(false),
+            network: optional_bool(args, "network")?.unwrap_or(false),
+        })
+    }
+
+    /// The limits of each command. With `process_sandbox`, an unset limit is Rust's process
+    /// sandbox default (best effort) and 0 disables it; otherwise only a positive limit applies.
+    /// A limit the caller set is strict unless `strict_cpu` / `strict_memory` is false.
+    fn limits(&self) -> ProcessLimits {
+        let positive = |limit: Option<u64>| limit.filter(|value| *value > 0);
+        let strict_cpu = self
+            .strict_cpu
+            .unwrap_or(positive(self.max_cpu_seconds).is_some());
+        let strict_memory = self
+            .strict_memory
+            .unwrap_or(positive(self.max_memory_bytes).is_some());
+        if self.process_sandbox {
+            ProcessLimits::process_sandbox(
+                positive(self.max_cpu_seconds),
+                positive(self.max_memory_bytes),
+                strict_cpu,
+                strict_memory,
+                self.max_cpu_seconds == Some(0),
+                self.max_memory_bytes == Some(0),
+            )
+        } else {
+            ProcessLimits {
+                cpu_time_seconds: positive(self.max_cpu_seconds),
+                memory_bytes: positive(self.max_memory_bytes),
+                strict_cpu,
+                strict_memory,
+            }
+        }
+    }
+}
+
+fn optional_bool(args: &Value, field: &str) -> Result<Option<bool>, String> {
+    match args.get(field) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Bool(value)) => Ok(Some(*value)),
+        Some(_) => Err(format!("{field} must be a boolean")),
+    }
 }
 
 fn kernel_network_enabled(args: &Value) -> bool {
@@ -833,7 +1028,10 @@ mod tests {
         )
         .unwrap()
         .unwrap_err();
-        assert_eq!(error, "limit must be a non-negative integer");
+        assert_eq!(
+            error,
+            super::super::invalid_argument("limit must be a non-negative integer")
+        );
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -896,6 +1094,32 @@ mod tests {
         .unwrap();
         assert_eq!(result["timed_out"], true);
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn sandbox_tools_bind_each_tool_to_the_given_handle() {
+        let registry = UniversalHandleRegistry::default();
+        let created = dispatch("sandbox.create", &json!({"root_dir": "."}), &registry)
+            .unwrap()
+            .unwrap();
+        let handle = created["handle"].as_str().unwrap();
+        let catalog = dispatch("sandbox.tools", &json!({"handle": handle}), &registry)
+            .unwrap()
+            .unwrap();
+        let tools = catalog["tools"].as_array().unwrap();
+        assert!(!tools.is_empty());
+        assert!(tools
+            .iter()
+            .all(|tool| tool["base_payload"]["handle"] == handle));
+        assert_eq!(tools[3]["base_payload"]["recursive"], true);
+        let unbound = dispatch("sandbox.tools", &json!({}), &registry)
+            .unwrap()
+            .unwrap();
+        assert!(unbound["tools"][0]["base_payload"].get("handle").is_none());
+        let missing = dispatch("sandbox.tools", &json!({"handle": "sb-missing"}), &registry)
+            .unwrap()
+            .unwrap_err();
+        assert!(missing.contains("Invalid sandbox handle"));
     }
 
     #[test]
@@ -962,6 +1186,62 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("[exit_code: 0]"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn sandbox_create_owns_execute_defaults_and_limits() {
+        let root = std::env::temp_dir().join(format!("ish-ffi-exec-opts-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let registry = UniversalHandleRegistry::default();
+        let plain = dispatch(
+            "sandbox.create",
+            &json!({"root_dir": root.to_string_lossy()}),
+            &registry,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(plain["default_timeout"], 30.0);
+        assert_eq!(plain["max_cpu_seconds"], Value::Null);
+        assert_eq!(plain["max_memory_bytes"], Value::Null);
+        let process = dispatch(
+            "sandbox.create",
+            &json!({"root_dir": root.to_string_lossy(), "process_sandbox": true, "max_memory_bytes": 0, "default_timeout": 0.5}),
+            &registry,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(process["default_timeout"], 0.5);
+        assert_eq!(process["max_cpu_seconds"], 15);
+        assert_eq!(process["max_memory_bytes"], Value::Null);
+        let slept = dispatch(
+            "sandbox.execute",
+            &json!({"handle": process["handle"], "command": "sleep 5"}),
+            &registry,
+        )
+        .unwrap()
+        .unwrap();
+        assert!(
+            slept["output"]
+                .as_str()
+                .unwrap()
+                .contains("timed out after 0.5"),
+            "{slept}"
+        );
+        for bad in [
+            json!({"default_timeout": 0}),
+            json!({"max_cpu_seconds": -1}),
+            json!({"strict_cpu": "yes"}),
+        ] {
+            let mut args = bad.clone();
+            args["root_dir"] = json!(root.to_string_lossy());
+            assert!(
+                dispatch("sandbox.create", &args, &registry)
+                    .unwrap()
+                    .is_err(),
+                "{bad}"
+            );
+        }
         fs::remove_dir_all(root).unwrap();
     }
 

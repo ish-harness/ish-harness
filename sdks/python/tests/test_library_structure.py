@@ -9,14 +9,10 @@ from ish.primitives import (
     tool,
     subagent,
     workflow,
-    step,
     DurableWorkflow,
-    StepPrimitive,
     BasePrimitive,
-    MetricsInterceptor,
     PermissionRule,
     PermissionsManager,
-    PlanStep,
     Plan,
     AsyncJob,
     EntityType,
@@ -25,11 +21,11 @@ from ish.primitives import (
     ChatMessage,
     ToolCall,
     ModelResponse,
-    ApprovalRequired,
+    ApprovalRequiredError,
     StreamEvent,
 )
 from ish.context import (
-    Context,
+    ContextStore,
     ContextEntry,
     ContextCompactor,
     mark_prompt_cacheable,
@@ -40,38 +36,36 @@ from ish.memory import (
 )
 from ish.events import (
     EventBus,
-    ChannelEvent,
+    DurableMailbox,
 )
+from ish import McpClient, McpToolSet, MetricsInterceptor
 from ish.skills import (
     Skill,
-    SkillRegistry,
+    SkillCatalog,
 )
 from ish.integrations import (
     ModelProvider,
-    OpenAICompatibleModel,
-    AnthropicModel,
-    GeminiModel,
-    OpenAIResponsesModel,
-    resolve_model,
     Sandbox,
     LocalSandbox,
     filesystem_tools,
-    eval_code,
-    SQLiteLogger,
+    CodeEvaluator,
+    WebTools,
+    TransactionalSideEffect,
+    PersistenceStore,
     PersistenceProvider,
-    resolve_persistence,
-    HTTPServer,
-    serve,
-    MCPClient,
-    RemoteMCPClient,
-    load_mcp_tools,
+    AgentHttpServer,
+    HttpAgentAdapter,
     ACPServer,
     ACPMessage,
-    A2AMessage,
     A2ARouter,
     AGUIEvent,
 )
 
+
+
+def test_generated_public_api_exports_the_new_top_level_names():
+    for name in ("WorkflowGraphBuilder", "with_delegation", "delegation_from_context", "CodeEvaluator", "WebTools"):
+        assert hasattr(ish, name), name
 
 def test_top_level_concept_submodules():
     """Verify that ish exposes its core concepts as top-level submodules."""
@@ -88,10 +82,9 @@ def test_primitives_exports():
     assert callable(tool)
     assert callable(subagent)
     assert callable(workflow)
-    assert callable(step)
     assert issubclass(Tool, BasePrimitive)
     assert issubclass(Subagent, BasePrimitive)
-    assert issubclass(DurableWorkflow, BasePrimitive)
+    assert not issubclass(DurableWorkflow, BasePrimitive)  # a generated facade over Rust's workflow handle
     assert Agent is not None
     assert Runner is not None
 
@@ -105,7 +98,7 @@ def test_agent_does_not_expose_python_only_memory_aggregation():
 async def test_concept_integration_flow():
     """Build a complete mini-system using the new concept imports."""
     # 1. Context: Working scratchpad
-    ctx = Context()
+    ctx = ContextStore()
     ctx.set("project", "ish-engine")
     ctx.set("architecture", "concept-based")
 
@@ -118,8 +111,8 @@ async def test_concept_integration_flow():
 
     # 4. Events: Signaling
     bus = EventBus()
-    subscription = bus.subscribe("system.*")
-    await bus.publish("system.ready", {"status": "ok"}, source="tester")
+    subscription = bus.subscribe(pattern="system.*")
+    bus.publish("system.ready", payload={"status": "ok"}, source="tester")
 
     assert bus.poll(subscription)["messages"] == ['{"status":"ok"}']
 
@@ -129,10 +122,10 @@ async def test_concept_integration_flow():
         model=model,
         context=ctx,
         instructions=mem.get_system_prompt_block(),
-        tools=mem.get_tools(),
+        tools=mem.agent_tools(),
     )
 
-    res = await agent.run("Verify concept architecture")
+    res = await agent.run_async("Verify concept architecture")
     assert res.content == "Task complete successfully."
-    assert ctx.get("architecture") == "concept-based"
+    assert ctx.get("architecture")["value"] == "concept-based"
     assert mem.get("guideline", scope="agent") == "Keep dependencies zero"

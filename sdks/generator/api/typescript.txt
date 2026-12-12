@@ -1,0 +1,1797 @@
+index: A2AMessage.action: "query" | "delegate" | "handoff" | "response" | "event"
+index: A2AMessage.correlation_id?: string | null
+index: A2AMessage.message_id: string
+index: A2AMessage.payload: JsonValue
+index: A2AMessage.recipient: string
+index: A2AMessage.sender: string
+index: A2AMessage.timestamp: number
+index: A2ARouter.appendMessage(message: A2AMessage): boolean
+index: A2ARouter.clear(): void
+index: A2ARouter.close(): void
+index: A2ARouter.constructor(client: IshClient, options?: { maxMessages?: number; maxBytes?: number; })
+index: A2ARouter.createMessage(sender: string, recipient: string, action: A2AMessage["action"], payload: JsonValue, correlationId?: string): A2AMessage
+index: A2ARouter.history(correlationId?: string, limit?: number): A2AMessage[]
+index: A2ARouter.readonly handle: string
+index: A2ARouter.registerEndpoint(name: string, handler: HostHandler): void
+index: A2ARouter.request(sender: string, recipient: string, action: A2AMessage["action"], payload: JsonValue, token?: bigint): ops.A2aMessageSendResponse
+index: A2ARouter.requestAsync(sender: string, recipient: string, action: A2AMessage["action"], payload: JsonValue, signal?: AbortSignal): Promise<ops.A2aMessageSendResponse>
+index: A2ARouter.route(message: A2AMessage): ops.A2aMessageRouteResponse
+index: A2ARouter.send(message: A2AMessage, token?: bigint): ops.A2aMessageSendResponse
+index: A2ARouter.sendAsync(message: A2AMessage, signal?: AbortSignal): Promise<ops.A2aMessageSendResponse>
+index: A2ARouter.stats(): ops.A2aStatsResponse
+index: A2ARouter.unregisterEndpoint(name: string): boolean
+index: ACPServer.close(): void
+index: ACPServer.constructor(client: IshClient, runner: ACPAgentRunner)
+index: ACPServer.handleRpc(request: string, token?: bigint): JsonObject | null
+index: ACPServer.handleRpcAsync(request: string, signal?: AbortSignal): Promise<JsonObject | null>
+index: ACPServer.readonly handle: string
+index: ACPServer.sessionStatus(sessionId: string): string | undefined
+index: AGUIEvent.constructor(client: IshClient, eventType: "thought" | "token" | "tool_call" | "tool_result" | "todos_updated" | "subagent_event" | "approval_required" | "widget" | "status" | "done", data?: JsonValue, timestamp?: number | null)
+index: AGUIEvent.get data(): JsonValue | undefined
+index: AGUIEvent.get eventType(): "thought" | "token" | "tool_call" | "tool_result" | "todos_updated" | "subagent_event" | "approval_required" | "widget" | "status" | "done"
+index: AGUIEvent.get timestamp(): number | null | undefined
+index: AGUIEvent.toSse(req?: { eventType?: "thought" | "token" | "tool_call" | "tool_result" | "todos_updated" | "subagent_event" | "approval_required" | "widget" | "status" | "done"; data?: JsonValue; timestamp?: number | null; }): string | null
+index: AGUIEvent.validate(req?: { eventType?: "thought" | "token" | "tool_call" | "tool_result" | "todos_updated" | "subagent_event" | "approval_required" | "widget" | "status" | "done"; data?: JsonValue; timestamp?: number | null; }): JsonObject
+index: AGUIStream.close(): void
+index: AGUIStream.closeStream(): boolean
+index: AGUIStream.constructor(client: IshClient)
+index: AGUIStream.emit(req: { eventType: "thought" | "token" | "tool_call" | "tool_result" | "todos_updated" | "subagent_event" | "approval_required" | "widget" | "status" | "done"; data?: JsonValue; timestamp?: number | null; }): number
+index: AGUIStream.handle: string
+index: AGUIStream.receive(req?: { timeoutMs?: number | null; }): JsonObject
+index: AGUIStream.static fromHandle(client: IshClient, handle: string): AGUIStream
+index: AbiValidation.errors: JsonValue[]
+index: AbiValidation.operation: string
+index: AbiValidation.schema_available: boolean
+index: AbiValidation.valid: boolean
+index: Agent.addSubagent(subagent: SubagentDefinition | HostSubagent): this
+index: Agent.addSubagents(subagents: Array<SubagentDefinition | HostSubagent>): this
+index: Agent.addTool(tool: ToolDefinition): this
+index: Agent.addTools(tools: ToolDefinition[]): this
+index: Agent.addWorkflow(workflow: ToolDefinition): this
+index: Agent.addWorkflows(workflows: ToolDefinition[]): this
+index: Agent.close(): void
+index: Agent.constructor(defaults?: AgentOptions)
+index: Agent.getResumeClaim(snapshotId: string): ops.PersistenceSnapshotGetResumeClaimResponse["claim"]
+index: Agent.reconcileResume(snapshotId: string, resolution: "retry" | "completed", processStopped: boolean, safeToRetry?: boolean): boolean
+index: Agent.run(prompt: string, options?: AgentOptions, token?: bigint): AgentResult
+index: Agent.runAsync(prompt: string, options?: AgentOptions, signal?: AbortSignal): Promise<AgentResult>
+index: Agent.runWithPolicy(prompt: string, policy: DataPlanePolicyEngine, options?: AgentOptions, token?: bigint): AgentResult
+index: Agent.runWithPolicyAsync(prompt: string, policy: DataPlanePolicyEngine, options?: AgentOptions, signal?: AbortSignal): Promise<AgentResult>
+index: Agent.stream(prompt: string, options?: AgentOptions, token?: bigint): Iterable<StreamEvent>
+index: Agent.streamAsync(prompt: string, options?: AgentOptions, signal?: AbortSignal): AsyncIterable<StreamEvent>
+index: Agent.streamSse(prompt: string, options?: AgentOptions, token?: bigint): Iterable<string>
+index: Agent.streamSseAsync(prompt: string, options?: AgentOptions, signal?: AbortSignal): AsyncIterable<string>
+index: Agent.streamSseTo(prompt: string, onFrame: (frame: string) => void, options?: AgentOptions, token?: bigint): AgentResult
+index: Agent.streamSseToAsync(prompt: string, onFrame: (frame: string) => void, options?: AgentOptions, signal?: AbortSignal): Promise<AgentResult>
+index: Agent.streamTo(prompt: string, onEvent: (event: StreamEvent) => void, options?: AgentOptions, token?: bigint): AgentResult
+index: Agent.streamToAsync(prompt: string, onEvent: (event: StreamEvent) => void, options?: AgentOptions, signal?: AbortSignal): Promise<AgentResult>
+index: Agent.streamWithPolicy(prompt: string, onEvent: (event: StreamEvent) => void, policy: DataPlanePolicyEngine, options?: AgentOptions, token?: bigint): AgentResult
+index: Agent.streamWithPolicyAsync(prompt: string, onEvent: (event: StreamEvent) => void, policy: DataPlanePolicyEngine, options?: AgentOptions, signal?: AbortSignal): Promise<AgentResult>
+index: AgentHttpServer.address(): ops.HttpServerAddressResponse
+index: AgentHttpServer.constructor(client: IshClient, agent: HttpAgentAdapter, options?: HttpServerOptions)
+index: AgentHttpServer.readonly handle: string
+index: AgentHttpServer.readonly settings: HttpServerOpenResponse
+index: AgentHttpServer.start(): ops.HttpServerStartResponse
+index: AgentHttpServer.stop(): Promise<ops.HttpServerStopResponse>
+index: AgentOptions.context?: ContextStore
+index: AgentOptions.lifecycle?: (request: LifecycleRequest) => LifecycleContext | void | Promise<LifecycleContext | void>
+index: AgentOptions.model?: string | ModelOptions | ops.ModelConfig | ModelCascade | HostModelProvider
+index: AgentOptions.name?: string
+index: AgentOptions.persistence?: HostPersistence
+index: AgentOptions.policy_engine?: DataPlanePolicyEngine
+index: AgentOptions.skill_catalog?: SkillCatalog
+index: AgentOptions.speculative_draft_model?: ModelOptions | ops.ModelConfig | HostModelProvider
+index: AgentOptions.subagents?: Array<SubagentDefinition | HostSubagent>
+index: AgentOptions.tools?: ToolDefinition[]
+index: AgentOptions.workflows?: ToolDefinition[]
+index: AgentRequest.[field: string]: unknown
+index: AgentRequest.addSubagent(subagent: SubagentDefinition | HostSubagent): this
+index: AgentRequest.addSubagents(subagents: Array<SubagentDefinition | HostSubagent>): this
+index: AgentRequest.addTool(tool: ToolDefinition | JsonObject): this
+index: AgentRequest.addTools(tools: Array<ToolDefinition | JsonObject>): this
+index: AgentRequest.addWorkflow(workflow: ToolDefinition | JsonObject): this
+index: AgentRequest.addWorkflows(workflows: Array<ToolDefinition | JsonObject>): this
+index: AgentRequest.constructor(fields?: AgentRunInput)
+index: AgentRequest.subagents?: Array<SubagentDefinition | HostSubagent>
+index: AgentRequest.tools?: Array<ToolDefinition | JsonObject>
+index: AgentRequest.workflows?: Array<ToolDefinition | JsonObject>
+index: AgentRequestFields.[field: string]: unknown
+index: AgentRequestFields.lifecycle?: AgentOptions["lifecycle"]
+index: AgentRequestFields.model?: HostModelProvider | JsonValue
+index: AgentRequestFields.persistence?: HostPersistence
+index: AgentRequestFields.policy_engine?: DataPlanePolicyEngine
+index: AgentRequestFields.speculative_draft_model?: HostModelProvider | JsonValue
+index: AgentRequestFields.subagents?: Array<SubagentDefinition | HostSubagent>
+index: AgentRequestFields.tools?: Array<ToolDefinition | JsonObject>
+index: AgentRequestFields.workflows?: Array<ToolDefinition | JsonObject>
+index: AgentResult.completion_tokens: number
+index: AgentResult.content: string
+index: AgentResult.duration_ms: number
+index: AgentResult.history: JsonValue[]
+index: AgentResult.model_usages: JsonValue[]
+index: AgentResult.prompt_tokens: number
+index: AgentResult.tool_calls_count: number
+index: AgentResult.total_cost_usd: number
+index: AgentResult.total_tokens: number
+index: AgentResult.trace_id: string
+index: AgentsMdMemory.append(req?: { content?: string; }): void
+index: AgentsMdMemory.appendPitfall(req?: { pitfall?: string; context?: string; }): void
+index: AgentsMdMemory.close(): void
+index: AgentsMdMemory.constructor(client: IshClient, req?: { path?: string; filePath?: string; })
+index: AgentsMdMemory.handle: string
+index: AgentsMdMemory.load(): string
+index: AgentsMdMemory.path: string | undefined
+index: AgentsMdMemory.static fromHandle(client: IshClient, handle: string): AgentsMdMemory
+index: AmbiguityError.constructor(message: string, details?: JsonObject, options?: ErrorOptions)
+index: AmbiguityError.get errorClass(): string | undefined
+index: AmbiguityError.get kind(): string | undefined
+index: AmbiguityError.get reference(): string | undefined
+index: AmbiguityError.get resolution(): string | undefined
+index: AmbiguityError.get sources(): JsonValue[] | undefined
+index: AmbiguityError.readonly code: "source_register_ambiguous_local" | "source_register_ambiguous_inherited" | "ambiguity"
+index: ApprovalRequestAction.arguments: JsonObject
+index: ApprovalRequestAction.id: string
+index: ApprovalRequestAction.name: string
+index: ApprovalRequiredError.constructor(message: string, details?: JsonObject, options?: ErrorOptions)
+index: ApprovalRequiredError.get action(): JsonObject | undefined
+index: ApprovalRequiredError.get history(): JsonValue[] | undefined
+index: ApprovalRequiredError.get inheritedSourceData(): JsonObject | undefined
+index: ApprovalRequiredError.get kind(): string | undefined
+index: ApprovalRequiredError.get reason(): string | undefined
+index: ApprovalRequiredError.get snapshotId(): string | undefined
+index: ApprovalRequiredError.get sourceData(): JsonObject | undefined
+index: ApprovalRequiredError.get state(): JsonObject | JsonValue[] | string | number | boolean | null | undefined
+index: ApprovalRequiredError.get stepName(): string | undefined
+index: ApprovalRequiredError.readonly code: "approval_required"
+index: ApprovalResumeSession.close(): void
+index: ApprovalResumeSession.constructor(client: IshClient, req: { snapshotId: string; expectedRevision?: number; approved?: boolean; feedback?: string; }, persistence?: PersistenceStore)
+index: ApprovalResumeSession.finish(req?: { status?: "completed" | "uncertain"; }): boolean
+index: ApprovalResumeSession.handle: string
+index: ApprovalResumeSession.history(req: { history: JsonValue[]; actionResults: JsonObject[]; warning?: string | null; actions?: JsonObject[]; }): JsonValue[]
+index: ApprovalResumeSession.inspect(req?: { verifyEnvironment?: boolean; onDrift?: "warn" | "ignore" | "raise"; baseDir?: string; }): JsonObject
+index: ApprovalResumeSession.saveProgress(req: { history: JsonObject[]; }): JsonObject
+index: ApprovalResumeSession.settle(req: { outcome: "completed" | "failed" | "approval_required"; history?: JsonValue[]; action?: JsonObject; previousSnapshotId?: string; nextSnapshotId?: string; traceId?: string; sourceData?: JsonObject; inheritedSourceData?: JsonObject; }): JsonObject
+index: ApprovalResumeSession.state(): JsonObject
+index: ApprovalResumeSession.static fromHandle(client: IshClient, handle: string): ApprovalResumeSession
+index: AsyncDelegationFleet.cancel(jobId: string): JsonObject
+index: AsyncDelegationFleet.close(): Promise<void>
+index: AsyncDelegationFleet.constructor(client: IshClient, handlers?: Readonly<Record<string, AsyncSubagentHandler>>, databasePath?: string, options?: { maxConcurrency?: number; sqliteSynchronous?: "OFF" | "NORMAL" | "FULL" | "EXTRA"; })
+index: AsyncDelegationFleet.drain(timeoutSeconds?: number): Promise<{ idle: boolean; running: number; }>
+index: AsyncDelegationFleet.get(jobId: string): JsonObject | undefined
+index: AsyncDelegationFleet.getTools(): ToolDefinition[]
+index: AsyncDelegationFleet.launch(subagentName: string, prompt: string): { job: JsonObject; text: string; }
+index: AsyncDelegationFleet.list(): JsonObject[]
+index: AsyncDelegationFleet.readonly storeHandle: string
+index: AsyncDelegationFleet.registerSubagent(name: string, handler: AsyncSubagentHandler): void
+index: AsyncDelegationFleet.tools(): ToolDefinition[]
+index: AsyncHandlerInSyncCallError.constructor(message: string, details?: JsonObject, options?: ErrorOptions)
+index: AsyncHandlerInSyncCallError.readonly code: "async_handler_in_sync_call"
+index: AsyncJobStore.callbackResult(req: { jobId: string; result?: string; error?: string; cancelled?: boolean; }): JsonObject
+index: AsyncJobStore.cancel(req?: { jobId?: string; }): JsonObject
+index: AsyncJobStore.cancelClaimed(req: { jobId: string; workerId: string; claimToken: string; }): JsonObject
+index: AsyncJobStore.claim(req: { workerId: string; leaseSeconds: number; }): JsonObject | null
+index: AsyncJobStore.close(): void
+index: AsyncJobStore.complete(req?: { jobId?: string; result?: string; }): JsonObject
+index: AsyncJobStore.completeClaimed(req: { jobId: string; workerId: string; claimToken: string; result: string; }): JsonObject
+index: AsyncJobStore.constructor(client: IshClient, req?: { sqliteSynchronous?: string | null; dbPath?: string; })
+index: AsyncJobStore.fail(req?: { jobId?: string; error?: string; }): JsonObject
+index: AsyncJobStore.failClaimed(req: { jobId: string; workerId: string; claimToken: string; error: string; }): JsonObject
+index: AsyncJobStore.get(req?: { jobId?: string; }): JsonObject | null
+index: AsyncJobStore.handle: string
+index: AsyncJobStore.launch(req?: { subagentName?: string; prompt?: string; }): JsonObject
+index: AsyncJobStore.list(): JsonObject[]
+index: AsyncJobStore.reconcile(req: { jobId: string; outcome: "completed" | "failed" | "cancelled"; detail: string; }): JsonObject
+index: AsyncJobStore.releaseClaim(req: { jobId: string; workerId: string; claimToken: string; }): boolean
+index: AsyncJobStore.renew(req: { jobId: string; workerId: string; claimToken: string; leaseSeconds: number; }): JsonObject
+index: AsyncJobStore.static fromHandle(client: IshClient, handle: string): AsyncJobStore
+index: AsyncJobStore.toolAction(req: { toolName: "launch_subagent" | "check_subagent" | "update_subagent" | "cancel_subagent" | "list_subagents" | "reconcile_subagent"; arguments: JsonObject; subagents?: string[]; }): JsonObject
+index: AsyncJobStore.update(req?: { jobId?: string; message?: string; }): JsonObject
+index: AsyncJobStore.updateClaimed(req: { jobId: string; workerId: string; claimToken: string; message: string; }): JsonObject
+index: BM25Index.addDocument(req: { text: string; metadata?: JsonValue; }): number
+index: BM25Index.close(): void
+index: BM25Index.constructor(client: IshClient, req?: { k1?: number; b?: number; })
+index: BM25Index.handle: string
+index: BM25Index.numDocs(): number
+index: BM25Index.search(req: { query: string; topK?: number; }): JsonObject[]
+index: BM25Index.static fromHandle(client: IshClient, handle: string): BM25Index
+index: BM25Index.tokenize(req: { text: string; }): string[]
+index: BlobNotFoundError.constructor(message: string, details?: JsonObject, options?: ErrorOptions)
+index: BlobNotFoundError.readonly code: "blob_not_found"
+index: BlobTable.cacheCapacityBytes(): number
+index: BlobTable.cacheStats(): JsonObject
+index: BlobTable.cachedBytes(): number
+index: BlobTable.clear(): void
+index: BlobTable.clearCache(): void
+index: BlobTable.close(): void
+index: BlobTable.constructor(client: IshClient, req?: { directory?: string; cacheCapacityBytes?: number; })
+index: BlobTable.contains(req: { reference: string; }): boolean
+index: BlobTable.delete(req: { reference: string; }): boolean
+index: BlobTable.get(req: { reference: string; }): JsonObject
+index: BlobTable.getPath(req: { reference: string; }): string
+index: BlobTable.handle: string
+index: BlobTable.isEmpty(): boolean
+index: BlobTable.len(): number
+index: BlobTable.metadata(req: { reference: string; }): JsonObject | null
+index: BlobTable.purge(): void
+index: BlobTable.static fromHandle(client: IshClient, handle: string): BlobTable
+index: BlobTable.store(req?: { bytes?: number[]; text?: string; mimeType?: string | null; filename?: string | null; }): JsonObject
+index: BlockingCallInAsyncContextError.constructor(message: string, details?: JsonObject, options?: ErrorOptions)
+index: BlockingCallInAsyncContextError.get call(): string | undefined
+index: BlockingCallInAsyncContextError.readonly code: "blocking_call_in_async_context"
+index: BoundedMailbox.close(): void
+index: BoundedMailbox.constructor(client: IshClient, req?: { maxQueueMessages?: number; maxQueueBytes?: number; maxMessageBytes?: number; maxTenantBacklogBytes?: number; overflowPolicy?: "DropOldest" | "DropNewest" | "Reject" | "Block"; tenantId?: string; })
+index: BoundedMailbox.currentBytes(): number
+index: BoundedMailbox.drainDeliveryGaps(): JsonObject[]
+index: BoundedMailbox.handle: string
+index: BoundedMailbox.isEmpty(): boolean
+index: BoundedMailbox.len(): number
+index: BoundedMailbox.overflowPolicy(): "DropOldest" | "DropNewest" | "Reject" | "Block"
+index: BoundedMailbox.pop(): JsonObject | null
+index: BoundedMailbox.quota(): JsonObject
+index: BoundedMailbox.send(req: { topic: string | null; payload?: JsonValue; messageClass?: string | null; }): number
+index: BoundedMailbox.static fromHandle(client: IshClient, handle: string): BoundedMailbox
+index: BoundedMailbox.staticTelemetryTags(req: { messageClass: string; status: string; }): JsonObject
+index: BoundedMailbox.stats(): JsonObject
+index: BudgetExceededError.constructor(message: string, details?: JsonObject, options?: ErrorOptions)
+index: BudgetExceededError.get kind(): string | undefined
+index: BudgetExceededError.get reason(): string | undefined
+index: BudgetExceededError.get totalCostUsd(): number | undefined
+index: BudgetExceededError.get totalTokens(): number | undefined
+index: BudgetExceededError.readonly code: "budget_exceeded"
+index: CancelledError.constructor(message: string, details?: JsonObject, options?: ErrorOptions)
+index: CancelledError.readonly code: "stream_cancelled"
+index: CheckpointError.constructor(message: string, details?: JsonObject, options?: ErrorOptions)
+index: CheckpointError.get kind(): string | undefined
+index: CheckpointError.get reason(): string | undefined
+index: CheckpointError.readonly code: "checkpoint_error"
+index: CircularDelegationError.constructor(message: string, details?: JsonObject, options?: ErrorOptions)
+index: CircularDelegationError.get chain(): JsonValue[] | undefined
+index: CircularDelegationError.get depth(): number | undefined
+index: CircularDelegationError.get maxDepth(): number | undefined
+index: CircularDelegationError.get targetAgent(): string | undefined
+index: CircularDelegationError.readonly code: "subagent_cycle"
+index: CodeEvaluator.agentTools(req?: { handle?: string; }): ToolDefinition[]
+index: CodeEvaluator.constructor(client: IshClient)
+index: CodeEvaluator.evalCode(req: { code: string; }): string
+index: ContextCompactor.compact(req?: { messages?: JsonObject[]; maxMessages?: number; keepFirst?: number; keepLast?: number; }): JsonObject[]
+index: ContextCompactor.constructor(client: IshClient)
+index: ContextEntry.author: string
+index: ContextEntry.description: string
+index: ContextEntry.key: string
+index: ContextEntry.revision: number
+index: ContextEntry.timestamp: number
+index: ContextEntry.value: unknown
+index: ContextKeyNotFoundError.constructor(message: string, details?: JsonObject, options?: ErrorOptions)
+index: ContextKeyNotFoundError.readonly code: "context_key_not_found"
+index: ContextOffloader.constructor(client: IshClient)
+index: ContextOffloader.offload(req: { output: string; maxBytes?: number; directory?: string; entityName?: string; spanId?: string; previewChars?: number; }): string | null
+index: ContextStore.agentTools(req?: { agentName?: string; defaultKey?: string; blackboardOnly?: boolean; storageDir?: string; specsOnlyWithArtifacts?: boolean | null; }): ToolDefinition[]
+index: ContextStore.append(req: { key: string; content: string; author?: string; expectedRev?: number | null; }): number
+index: ContextStore.blackboardAction(req: { action: "list" | "inspect" | "search" | "compare" | "grep" | "read" | "full_read" | "section" | "project" | "remember" | "evidence" | "write" | "append" | "replace_lines" | "patch" | "delete"; agentName?: string; }): string
+index: ContextStore.checkStoragePath(req: { filename: string; storageDir?: string; }): string
+index: ContextStore.clear(): void
+index: ContextStore.close(): void
+index: ContextStore.compareDocument(req: { key: string; queries: JsonObject[]; limitEach?: number; }): string
+index: ContextStore.constructor(client: IshClient, req?: { documentMaxOutputChars?: number | null; documentMaxReadLines?: number | null; documentFullReadChars?: number | null; namespace?: string; storageDir?: string; blackboardOnly?: boolean | null; }, persistence?: PersistenceStore)
+index: ContextStore.delete(req: { key: string; expectedRev?: number; snapshot?: JsonObject | null; requireExisting?: boolean; }): JsonObject
+index: ContextStore.documentStats(req: { key: string; }): JsonObject
+index: ContextStore.get(req: { key: string; }): JsonObject | null
+index: ContextStore.grep(req: { key: string; pattern: string; contextLines?: number; maxMatches?: number; }): JsonObject[]
+index: ContextStore.handle: string
+index: ContextStore.has(req: { key: string; }): boolean
+index: ContextStore.inspectDocument(req: { key: string; }): string
+index: ContextStore.list(): JsonObject[]
+index: ContextStore.listFormatted(): string
+index: ContextStore.listSections(req: { key: string; }): string
+index: ContextStore.patch(req: { key: string; path: string; content: JsonValue; author?: string; expectedRev?: number | null; }): number
+index: ContextStore.project(req: { key: string; path: string; }): string
+index: ContextStore.prompt(req?: { includeContext?: boolean; storageDir?: string | null; }): string
+index: ContextStore.readBytes(req: { key: string; offset?: number | null; limit?: number | null; }): JsonObject | null
+index: ContextStore.readDocument(req: { key: string; startLine?: number | null; endLine?: number | null; path?: string | null; full?: boolean; }): string
+index: ContextStore.readFile(req: { filename: string; storageDir?: string; }): string
+index: ContextStore.readFormattedSlice(req: { key: string; startLine?: number; endLine?: number; }): string
+index: ContextStore.readLines(req: { key: string; startLine?: number | null; endLine?: number | null; }): JsonObject | null
+index: ContextStore.replaceLines(req: { key: string; replacement: string; startLine?: number | null; endLine?: number | null; author?: string; expectedRev?: number | null; }): number
+index: ContextStore.searchDocument(req: { key: string; query: string; limit?: number; }): string
+index: ContextStore.searchFormatted(req: { key: string; query: string; useRegex?: boolean; maxMatches?: number; }): string
+index: ContextStore.section(req: { key: string; heading?: string | null; maxDepth?: number | null; index?: number | null; }): string
+index: ContextStore.set(req: { key: string; value: JsonValue; author?: string; description?: string; timestamp?: number; expectedRev?: number; }): number
+index: ContextStore.static fromHandle(client: IshClient, handle: string): ContextStore
+index: ContextStore.storageDirectory: string | undefined
+index: ContextStore.toolAction(req: { tool: "write_context" | "read_context" | "list_context" | "grep_context" | "read_context_slice"; agentName?: string; }): string
+index: ContextStore.writeFile(req: { filename: string; content: string; storageDir?: string; }): JsonObject
+index: ControlPlaneServer.address: string | undefined
+index: ControlPlaneServer.adminApiKey: string | undefined
+index: ControlPlaneServer.close(): void
+index: ControlPlaneServer.constructor(client: IshClient, req?: { host?: string; port?: number; workspace?: string; databasePath?: string; uiDir?: string; adminApiKey?: string; corsOrigin?: string; rateLimitEnabled?: boolean; defaultRateLimit?: number; decisionsRateLimit?: number; maxBodyBytes?: number; blobDir?: string; providerApiKeys?: JsonObject; })
+index: ControlPlaneServer.databasePath: string | undefined
+index: ControlPlaneServer.handle: string
+index: ControlPlaneServer.host: string | undefined
+index: ControlPlaneServer.port: number | undefined
+index: ControlPlaneServer.static fromHandle(client: IshClient, handle: string): ControlPlaneServer
+index: ControlPlaneServer.status(): JsonObject
+index: ControlPlaneServer.stop(req?: { timeoutMs?: number; }): JsonObject
+index: ControlPlaneServer.url: string | undefined
+index: ControlPlaneServer.workspace: string | undefined
+index: ControlPlaneStartResult.address: string
+index: ControlPlaneStartResult.admin_api_key?: string
+index: ControlPlaneStartResult.database_path: string
+index: ControlPlaneStartResult.handle: string
+index: ControlPlaneStartResult.host: string
+index: ControlPlaneStartResult.port: number
+index: ControlPlaneStartResult.url: string
+index: ControlPlaneStartResult.workspace: string
+index: ControlPlaneStatus.address: string
+index: ControlPlaneStatus.handle: string
+index: ControlPlaneStatus.host: string
+index: ControlPlaneStatus.port: number
+index: ControlPlaneStatus.running: boolean
+index: ControlPlaneStatus.uptime_seconds: number
+index: ControlPlaneStatus.url: string
+index: ControlPlaneStopResult.drained: boolean
+index: ControlPlaneStopResult.stopped: boolean
+index: CostConfigurationError.constructor(message: string, details?: JsonObject, options?: ErrorOptions)
+index: CostConfigurationError.get kind(): string | undefined
+index: CostConfigurationError.readonly code: "cost_configuration"
+index: CycleDetector.beforeTool(req?: { action?: string; payload?: JsonObject; toolName?: string; }): JsonObject
+index: CycleDetector.close(): void
+index: CycleDetector.constructor(client: IshClient, req?: { maxRepeatedCalls?: number; windowSize?: number; })
+index: CycleDetector.handle: string
+index: CycleDetector.history(): JsonObject[]
+index: CycleDetector.record(req: { toolName: string; payloadHash?: string; }): JsonObject
+index: CycleDetector.recordEvent(req: { toolName: string; payloadJson?: string; }): JsonObject
+index: CycleDetector.static fromHandle(client: IshClient, handle: string): CycleDetector
+index: DataPlanePolicy.check(req?: { agentName?: string; sourceTool?: string; targetTool?: string; }): boolean
+index: DataPlanePolicy.checkWithEngine(req?: { agentName?: string; sourceTool?: string; targetTool?: string; payload?: string | null; }, options?: { policyEngine?: (args: JsonObject, signal?: AbortSignal) => unknown | Promise<unknown>; token?: bigint; }): JsonObject
+index: DataPlanePolicy.checkWithEngineAsync(req?: { agentName?: string; sourceTool?: string; targetTool?: string; payload?: string | null; }, options?: { policyEngine?: (args: JsonObject, signal?: AbortSignal) => unknown | Promise<unknown>; signal?: AbortSignal; }): Promise<JsonObject>
+index: DataPlanePolicy.close(): void
+index: DataPlanePolicy.constructor(client: IshClient, req?: { defaultMode?: string; rules?: JsonObject[]; maskSecrets?: boolean; maskPii?: boolean; customPatterns?: string[][]; })
+index: DataPlanePolicy.describe(): JsonObject
+index: DataPlanePolicy.handle: string
+index: DataPlanePolicy.normalizeCallbackResult(req: { action: "authorize" | "sanitize"; result: JsonValue; }): JsonObject
+index: DataPlanePolicy.payloadLength(req?: { payload?: string | null; }): number
+index: DataPlanePolicy.sanitize(req?: { payload?: string; }): string
+index: DataPlanePolicy.sanitizeNested(req?: { value?: JsonValue; opaquePaths?: JsonValue[][] | null; }): JsonValue
+index: DataPlanePolicy.sanitizeWithEngine(req?: { payload?: string | null; agentName?: string; sourceTool?: string; targetTool?: string; }, options?: { policyEngine?: (args: JsonObject, signal?: AbortSignal) => unknown | Promise<unknown>; token?: bigint; }): string
+index: DataPlanePolicy.sanitizeWithEngineAsync(req?: { payload?: string | null; agentName?: string; sourceTool?: string; targetTool?: string; }, options?: { policyEngine?: (args: JsonObject, signal?: AbortSignal) => unknown | Promise<unknown>; signal?: AbortSignal; }): Promise<string>
+index: DataPlanePolicy.static fromHandle(client: IshClient, handle: string): DataPlanePolicy
+index: DataPlanePolicy.unmaskWithEngine(req: { maskerHandle: string; value?: JsonValue; principal?: string; targetTool?: string; argumentPath?: string; failClosed?: boolean; }, options?: { policyEngine?: (args: JsonObject, signal?: AbortSignal) => unknown | Promise<unknown>; token?: bigint; }): JsonValue
+index: DataPlanePolicy.unmaskWithEngineAsync(req: { maskerHandle: string; value?: JsonValue; principal?: string; targetTool?: string; argumentPath?: string; failClosed?: boolean; }, options?: { policyEngine?: (args: JsonObject, signal?: AbortSignal) => unknown | Promise<unknown>; signal?: AbortSignal; }): Promise<JsonValue>
+index: DataPlanePolicyError.constructor(message: string, details?: JsonObject, options?: ErrorOptions)
+index: DataPlanePolicyError.get kind(): string | undefined
+index: DataPlanePolicyError.get resolution(): string | undefined
+index: DataPlanePolicyError.readonly code: "source_register_policy_error"
+index: DataPlanePolicyViolationError.constructor(message: string, details?: JsonObject, options?: ErrorOptions)
+index: DataPlanePolicyViolationError.get access(): string | undefined
+index: DataPlanePolicyViolationError.get callingAgent(): string | undefined
+index: DataPlanePolicyViolationError.get errorClass(): string | undefined
+index: DataPlanePolicyViolationError.get handle(): string | undefined
+index: DataPlanePolicyViolationError.get kind(): string | undefined
+index: DataPlanePolicyViolationError.get resource(): string | undefined
+index: DataPlanePolicyViolationError.get targetTool(): string | undefined
+index: DataPlanePolicyViolationError.readonly code: "host_handle_access_denied" | "data_plane_policy_violation"
+index: DecisionsClient.constructor(client: IshClient)
+index: DecisionsClient.decide(req: { input: string; questions: JsonObject[]; connectTimeout?: number | null; retryBackoffBase?: number | null; retryBackoffMax?: number | null; provider?: string; model?: string; baseUrl?: string | null; apiKey?: string | null; timeout?: number | null; retryAttempts?: number | null; maxTokens?: number | null; temperature?: number | null; anthropicVersion?: string | null; extraHeaders?: JsonObject | null; }): JsonObject
+index: DecisionsClient.static withDefaults(client: IshClient, defaults: { provider?: JsonValue; model?: JsonValue; baseUrl?: JsonValue; apiKey?: JsonValue; }): DecisionsClient
+index: DocumentIndex.close(): void
+index: DocumentIndex.compare(req: { queries: JsonObject[]; limitEach?: number; }): string
+index: DocumentIndex.constructor(client: IshClient, req: { source: string; maxOutputChars?: number | null; maxReadLines?: number | null; fullReadChars?: number | null; formatHint?: string; handle?: string; })
+index: DocumentIndex.handle: string
+index: DocumentIndex.inspect(): string
+index: DocumentIndex.read(req?: { startLine?: number; endLine?: JsonValue; path?: string; full?: boolean; }): string
+index: DocumentIndex.search(req: { query: string; limit?: number; }): string
+index: DocumentIndex.static fromHandle(client: IshClient, handle: string): DocumentIndex
+index: DocumentIndex.stats(): JsonObject
+index: DurableMailbox.ack(req: { seq: number; leaseToken: string; }): boolean
+index: DurableMailbox.claim(req?: { leaseSeconds?: number; }): JsonObject | null
+index: DurableMailbox.close(): void
+index: DurableMailbox.constructor(client: IshClient, req: { path: string; sqliteSynchronous?: string | null; maxQueueMessages?: number; maxQueueBytes?: number; maxMessageBytes?: number; maxTenantBacklogBytes?: number; tenantId?: string; })
+index: DurableMailbox.currentBytes(): number
+index: DurableMailbox.handle: string
+index: DurableMailbox.isEmpty(): boolean
+index: DurableMailbox.len(): number
+index: DurableMailbox.pop(): JsonObject | null
+index: DurableMailbox.quota(): JsonObject
+index: DurableMailbox.send(req: { topic: string; payload: JsonValue; }): number
+index: DurableMailbox.static fromHandle(client: IshClient, handle: string): DurableMailbox
+index: DurableMailbox.stats(): JsonObject
+index: DurableStepOptions.backoffFactor?: number
+index: DurableStepOptions.backoffSeconds?: number
+index: DurableStepOptions.basePayload?: JsonObject
+index: DurableStepOptions.input: JsonValue
+index: DurableStepOptions.operation: string
+index: DurableStepOptions.position?: number
+index: DurableStepOptions.requiresApproval?: boolean
+index: DurableStepOptions.retries?: number
+index: DurableStepOptions.stepKey?: string
+index: DurableStepOptions.stepName: string
+index: DurableWorkflow.addConditional(from: string, branches: JsonValue[], defaultTo: string): this
+index: DurableWorkflow.addConditionalEdges(from: string, branches: JsonValue[], defaultTo: string): this
+index: DurableWorkflow.addEdge(from: string, to: string): this
+index: DurableWorkflow.addJoinNode(stepId: string, handler: string | ((input: JsonObject) => unknown | Promise<unknown>), options?: JsonObject): this
+index: DurableWorkflow.addJoinStep(stepId: string, handler: string | ((input: JsonObject) => unknown | Promise<unknown>), options?: JsonObject): this
+index: DurableWorkflow.addMapNode(stepId: string, handler: string | ((input: JsonObject) => unknown | Promise<unknown>), itemsPath: string, outputKey: string, maxConcurrency?: number, options?: JsonObject): this
+index: DurableWorkflow.addMapStep(stepId: string, handler: string | ((input: JsonObject) => unknown | Promise<unknown>), itemsPath: string, outputKey: string, maxConcurrency?: number, options?: JsonObject): this
+index: DurableWorkflow.addNode(stepId: string, handler: string | ((input: JsonObject) => unknown | Promise<unknown>), options?: JsonObject): this
+index: DurableWorkflow.addParallel(from: string, ...targets: string[]): this
+index: DurableWorkflow.addParallelEdges(from: string, ...targets: string[]): this
+index: DurableWorkflow.addStep(stepId: string, handler: string | ((input: JsonObject) => unknown | Promise<unknown>), options?: JsonObject): this
+index: DurableWorkflow.approve(req: { snapshotId: string; }): void
+index: DurableWorkflow.close(): void
+index: DurableWorkflow.compensateOnFailure(enabled: boolean): this
+index: DurableWorkflow.constructor(client: IshClient, workflowId: string, req?: { sqliteSynchronous?: string | null; sqliteBusyTimeoutMs?: number | null; path?: string | null; mode?: "Memory" | "Tiered" | "DiskSync"; overflowPolicy?: "Reject" | "ForceFlush" | "Block"; capacity?: number; })
+index: DurableWorkflow.decideStep(req?: { status?: string | null; input?: JsonValue; storedInput?: JsonValue; storedOutput?: JsonValue; requiresApproval?: boolean; }): JsonObject
+index: DurableWorkflow.entry(stepId: string): this
+index: DurableWorkflow.executionClaims(req?: { workflowId?: string; }): JsonObject[]
+index: DurableWorkflow.get workflowId(): string
+index: DurableWorkflow.graph(): JsonObject
+index: DurableWorkflow.handle: string
+index: DurableWorkflow.maxSteps(value: number): this
+index: DurableWorkflow.raiseOnPendingApproval(enabled: boolean): this
+index: DurableWorkflow.reconcileClaim(req: { stepName: string; stepKey: string; resolution: "completed" | "retry"; processStopped: boolean; workflowId?: string; output?: JsonValue; safeToRetry?: boolean; }): JsonObject
+index: DurableWorkflow.reject(req: { snapshotId: string; feedback?: string | null; }): void
+index: DurableWorkflow.retryPolicy(req?: { retries?: number; backoffSeconds?: number; backoffFactor?: number; failedAttempt?: number | null; }): JsonObject
+index: DurableWorkflow.run(initialState: JsonValue, fallback?: (stepName: string, input: JsonObject) => unknown | Promise<unknown>, options?: { token?: bigint; }): JsonObject
+index: DurableWorkflow.runAsync(initialState: JsonValue, fallback?: (stepName: string, input: JsonObject) => unknown | Promise<unknown>, options?: { signal?: AbortSignal; }): Promise<JsonObject>
+index: DurableWorkflow.runHostStep(req: { stepName: string; stepKey: string; workflowId?: string; position?: number; input?: JsonValue; requiresApproval?: boolean; retries?: number; backoffSeconds?: number; backoffFactor?: number; }, execute: (input: JsonValue, signal?: AbortSignal) => unknown | Promise<unknown>, options?: { token?: bigint; }): JsonObject
+index: DurableWorkflow.runHostStepAsync(req: { stepName: string; stepKey: string; workflowId?: string; position?: number; input?: JsonValue; requiresApproval?: boolean; retries?: number; backoffSeconds?: number; backoffFactor?: number; }, execute: (input: JsonValue, signal?: AbortSignal) => unknown | Promise<unknown>, options?: { signal?: AbortSignal; }): Promise<JsonObject>
+index: DurableWorkflow.runStep(req: { operation: string; input?: JsonValue; basePayload?: JsonObject; stepName?: string; workflowId?: string; position?: number; stepKey?: string; retries?: number; backoffSeconds?: number; backoffFactor?: number; requiresApproval?: boolean; }): JsonObject
+index: DurableWorkflow.setReducer(field: string, reducer: string): this
+index: DurableWorkflow.static fromHandle(client: IshClient, handle: string, workflowId: string): DurableWorkflow
+index: DurableWorkflow.static withPersistenceStore(owner: PersistenceStore, workflowId: string): DurableWorkflow
+index: DurableWorkflow.stepKey(req: { stepName: string; position?: number; input?: JsonValue; }): string
+index: DurableWorkflow.steps(req?: { workflowId?: string; }): JsonObject[]
+index: DurableWorkflow.validate(): JsonObject
+index: DurableWorkflow.withMaxSteps(value: number): this
+index: EnvironmentFingerprint.file_hashes: { [path: string]: string; }
+index: EnvironmentFingerprint.timestamp: number
+index: EvalArtifactCase.expected: JsonObject
+index: EvalArtifactCase.id: string
+index: EvalArtifactCase.input?: string
+index: EvalArtifactCase.observed: JsonObject
+index: EvalArtifactCase.tags?: string[]
+index: EvalCase.expected_output_contains?: string
+index: EvalCase.expected_output_schema?: JsonObject
+index: EvalCase.expected_regex?: string
+index: EvalCase.expected_tool_calls?: JsonObject[]
+index: EvalCase.expected_tool_sequence?: string[]
+index: EvalCase.expected_tools?: string[]
+index: EvalCase.forbidden_tools?: string[]
+index: EvalCase.id?: string
+index: EvalCase.input: string
+index: EvalCase.max_tokens?: number
+index: EvalCase.max_turns?: number
+index: EvalCaseResult.case_id: string
+index: EvalCaseResult.cost_usd: number
+index: EvalCaseResult.duration_ms: number
+index: EvalCaseResult.failure_reasons: string[]
+index: EvalCaseResult.output: string
+index: EvalCaseResult.passed: boolean
+index: EvalCaseResult.tokens: number
+index: EvalCaseResult.tools_called: string[]
+index: EvalCaseResult.turns: number
+index: EvaluationClient.aggregate(req?: { results?: JsonObject[]; }): JsonObject
+index: EvaluationClient.aggregateByTag(req: { artifact: JsonObject; }): JsonObject
+index: EvaluationClient.assertCase(req?: { content?: string; turns?: number; totalTokens?: number; toolsCalled?: string[]; expectedTools?: string[]; expectedToolSequence?: string[]; expectedToolCalls?: JsonObject[]; observedToolCalls?: JsonObject[]; forbiddenTools?: string[]; expectedOutputContains?: string; expectedRegex?: string; expectedOutputSchema?: JsonObject; maxTurns?: number; maxTokens?: number; }): JsonObject
+index: EvaluationClient.buildSuite(req: { cases: JsonObject[]; handle?: string; runId?: string; captures?: JsonObject[]; captureArtifact?: boolean; captureInputs?: boolean; }): JsonObject
+index: EvaluationClient.caseId(req?: { input?: string; id?: string; }): string
+index: EvaluationClient.claimRun(req: { handle: string; runId: string; claimedAt?: number; }): JsonObject
+index: EvaluationClient.constructor(client: IshClient)
+index: EvaluationClient.diff(req?: { beforeArtifactJson?: string; afterArtifactJson?: string; beforeCases?: JsonObject[]; afterCases?: JsonObject[]; }): JsonObject
+index: EvaluationClient.evaluateCase(req?: { case?: JsonObject; result?: JsonObject; content?: string; caseId?: string; executionError?: string; cancelled?: boolean; history?: JsonObject[]; durationMs?: number; totalTokens?: number; totalCostUsd?: number; expectedTools?: string[]; expectedToolSequence?: string[]; expectedToolCalls?: JsonObject[]; forbiddenTools?: string[]; expectedOutputContains?: string; expectedRegex?: string; expectedOutputSchema?: JsonObject; maxTurns?: number; maxTokens?: number; agentResult?: JsonObject; }): JsonObject
+index: EvaluationClient.finishRun(req?: { status?: "completed" | "failed" | "cancelled"; cases?: JsonObject[]; captures?: JsonObject[]; captureArtifact?: boolean; captureInputs?: boolean; handle?: string; runId?: string; runHandle?: string; }): JsonObject
+index: EvaluationClient.formatScoreboard(req: { suite: JsonObject; }): string
+index: EvaluationClient.getRun(req: { handle: string; runId: string; }): string | null
+index: EvaluationClient.listRuns(req: { handle: string; limit?: number; }): JsonObject[]
+index: EvaluationClient.normalizeConcurrency(req?: { concurrency?: number; }): number
+index: EvaluationClient.parseJsonl(req: { text: string; }): JsonObject[]
+index: EvaluationClient.prepareRun(req: { cases: JsonObject[]; concurrency?: number; handle?: string; runId?: string; claimedAt?: number; captureArtifact?: boolean; captureInputs?: boolean; scheduler?: boolean; }): JsonObject
+index: EvaluationClient.qualityGate(req: { artifact: JsonObject; policy: JsonObject; }): JsonObject
+index: EvaluationClient.recordRunCase(req?: { startTimer?: boolean; timerHandle?: string; case?: JsonObject; agentResult?: JsonObject; durationMs?: number; result?: JsonObject; runHandle?: string; assignmentId?: string; }): JsonObject
+index: EvaluationClient.releaseRunClaim(req: { handle: string; runId: string; }): boolean
+index: EvaluationClient.replayArtifact(req: { artifact: JsonObject; requireReplayable?: boolean; }): JsonObject
+index: EvaluationClient.saveClaimedRun(req: { handle: string; runId: string; artifactJson: string; createdAt?: number; }): JsonObject
+index: EvaluationClient.saveRun(req: { handle: string; runId: string; artifactJson: string; createdAt?: number; }): JsonObject
+index: EvaluationClient.validateCases(req: { cases: JsonObject[]; }): JsonObject[]
+index: EventBus.agentTools(req?: { agentName?: string | null; }): ToolDefinition[]
+index: EventBus.clearDeliveryFailures(): void
+index: EventBus.clearHistory(): void
+index: EventBus.close(): void
+index: EventBus.constructor(client: IshClient, req?: { subscriptionBuffer?: number | null; grammar?: string; diagnosticCapacity?: number; })
+index: EventBus.deliveryFailures(): JsonObject[]
+index: EventBus.handle: string
+index: EventBus.history(): JsonObject[]
+index: EventBus.inbox(req: { agent: string | null; sinceTimestamp?: number | null; unreadOnly?: boolean | null; }): JsonObject[]
+index: EventBus.matchesTopic(req: { topic: string | null; pattern?: string | null; }): boolean
+index: EventBus.poll(req: { subscription: string | null; limit?: number | null; waitMs?: number | null; cancellationToken?: number | null; }): JsonObject
+index: EventBus.pollAsync(req: { subscription: string | null; limit?: number | null; waitMs?: number | null; }, signal?: AbortSignal): Promise<JsonObject>
+index: EventBus.publish(req: { topic: string | null; payload?: JsonValue; source?: string | null; payloadText?: string | null; }): JsonObject
+index: EventBus.publishBatch(req: { events: JsonObject[]; source?: string | null; }): JsonObject[]
+index: EventBus.runTool(req: { name: string; arguments?: JsonObject; agentName?: string | null; }): JsonObject
+index: EventBus.static fromHandle(client: IshClient, handle: string): EventBus
+index: EventBus.subscribe(req?: { pattern?: string | null; }): string | null
+index: EventBus.topicGrammar: "fnmatch" | "mqtt" | undefined
+index: EventBus.unsubscribe(req: { subscription: string | null; }): boolean
+index: FeatureDisabledError.constructor(message: string, details?: JsonObject, options?: ErrorOptions)
+index: FeatureDisabledError.readonly code: "feature_disabled"
+index: FileNotFoundError.constructor(message: string, details?: JsonObject, options?: ErrorOptions)
+index: FileNotFoundError.readonly code: "file_not_found"
+index: GuardrailChecker.check(req: { payload: string; }): JsonObject | null
+index: GuardrailChecker.checkAll(req: { handles: string[]; stage: "tool_input" | "tool_output"; payload: string; }): JsonObject | null
+index: GuardrailChecker.close(): void
+index: GuardrailChecker.constructor(client: IshClient, req?: { deniedCommands?: string[]; blockedKeywords?: string[]; })
+index: GuardrailChecker.handle: string
+index: GuardrailChecker.static fromHandle(client: IshClient, handle: string): GuardrailChecker
+index: GuardrailConfigurationError.constructor(message: string, details?: JsonObject, options?: ErrorOptions)
+index: GuardrailConfigurationError.get kind(): string | undefined
+index: GuardrailConfigurationError.readonly code: "guardrail_configuration"
+index: GuardrailViolationError.constructor(message: string, details?: JsonObject, options?: ErrorOptions)
+index: GuardrailViolationError.get kind(): string | undefined
+index: GuardrailViolationError.get stage(): string | undefined
+index: GuardrailViolationError.get violationType(): string | undefined
+index: GuardrailViolationError.readonly code: "guardrail_violation"
+index: HandlerTimeoutError.constructor(message: string, details?: JsonObject, options?: ErrorOptions)
+index: HandlerTimeoutError.readonly code: "handler_timeout"
+index: HostCallbackFailedError.constructor(message: string, details?: JsonObject, options?: ErrorOptions)
+index: HostCallbackFailedError.readonly code: "host_callback_failed"
+index: HostCallbackNotRegisteredError.constructor(message: string, details?: JsonObject, options?: ErrorOptions)
+index: HostCallbackNotRegisteredError.readonly code: "host_callback_not_registered"
+index: HostDurableStepOptions.backoffFactor?: number
+index: HostDurableStepOptions.backoffSeconds?: number
+index: HostDurableStepOptions.position?: number
+index: HostDurableStepOptions.requiresApproval?: boolean
+index: HostDurableStepOptions.retries?: number
+index: HostDurableStepOptions.signal?: AbortSignal
+index: HostDurableStepOptions.stepKey?: string
+index: HostModelProvider.generate(request: HostModelRequest, signal?: AbortSignal): HostModelResponse | Promise<HostModelResponse>
+index: HostModelProvider.options?: ModelOptions
+index: HostModelRequest.messages: Array<{ role: string; content?: string | null; name?: string | null; tool_call_id?: string | null; tool_calls?: Array<{ id: string; name: string; arguments: JsonValue; }>; }>
+index: HostModelRequest.options: JsonValue
+index: HostModelRequest.output_schema?: JsonValue
+index: HostModelRequest.tools: JsonValue[]
+index: HostModelResponse.cache_write_tokens?: number
+index: HostModelResponse.cached_prompt_tokens?: number
+index: HostModelResponse.completion_tokens?: number
+index: HostModelResponse.content?: string | null
+index: HostModelResponse.cost_rate_provenance?: JsonObject
+index: HostModelResponse.estimated_cost_usd?: number | null
+index: HostModelResponse.latency_ms?: number
+index: HostModelResponse.model?: string
+index: HostModelResponse.prompt_tokens?: number
+index: HostModelResponse.provider?: string
+index: HostModelResponse.reasoning_tokens?: number
+index: HostModelResponse.tool_calls?: Array<{ id: string; name: string; arguments: JsonValue; }>
+index: HostModelResponse.total_tokens?: number
+index: HostPersistence.endTrace?(fields: HostPersistenceFields): unknown
+index: HostPersistence.getSessionHistory?(fields: HostPersistenceFields): JsonObject[] | null | Promise<JsonObject[] | null>
+index: HostPersistence.logSpan?(fields: HostPersistenceFields): unknown
+index: HostPersistence.saveSessionMessage?(fields: HostPersistenceFields): unknown
+index: HostPersistence.startTrace?(fields: HostPersistenceFields): unknown
+index: HostSubagent.constructor(options: { name: string; description: string; execute: HostSubagentHandler; returnDirect?: boolean; requiresApproval?: boolean; })
+index: HostSubagent.invokeTask(task: string, context?: string, signal?: AbortSignal): unknown | Promise<unknown>
+index: HostSubagent.readonly description: string
+index: HostSubagent.readonly name: string
+index: HostSubagent.readonly requiresApproval: boolean | undefined
+index: HostSubagent.readonly returnDirect: boolean | undefined
+index: HostSubagent.toToolDefinition(): ToolDefinition
+index: HttpAgentAdapter.events?(topic: string, signal: AbortSignal): Iterable<JsonValue> | AsyncIterable<JsonValue>
+index: HttpAgentAdapter.lookupApproval?(snapshotId: string, signal: AbortSignal): JsonValue | Promise<JsonValue>
+index: HttpAgentAdapter.onApprovalRequired?(approval: ApprovalRequiredError, signal: AbortSignal): void | Promise<void>
+index: HttpAgentAdapter.resume?(snapshotId: string, approved: boolean, feedback: JsonValue | undefined, signal: AbortSignal): JsonValue | Promise<JsonValue>
+index: HttpAgentAdapter.run(prompt: string, signal: AbortSignal): JsonValue | Promise<JsonValue>
+index: HttpAgentAdapter.stream?(prompt: string, signal: AbortSignal): Iterable<JsonValue> | AsyncIterable<JsonValue>
+index: HttpRequestValidation.allowed: boolean
+index: HttpRequestValidation.error?: string
+index: HttpRequestValidation.status: number
+index: HttpRoutePlan.action: "health" | "run" | "stream" | "events" | "approval_lookup" | "approval_resume" | "not_found"
+index: HttpRoutePlan.approved?: boolean
+index: HttpRoutePlan.feedback?: JsonValue
+index: HttpRoutePlan.ndjson?: boolean
+index: HttpRoutePlan.path?: string
+index: HttpRoutePlan.prompt?: string
+index: HttpRoutePlan.snapshot_id?: string
+index: HttpRoutePlan.topic?: string
+index: HttpServerOpenResponse.handle: string
+index: HttpServerOpenResponse.handler_deadline_ms: number
+index: HttpServerOpenResponse.handler_timeout_ms: number
+index: HttpServerOpenResponse.host: string
+index: HttpServerOpenResponse.keepalive_seconds: number
+index: HttpServerOpenResponse.max_body_bytes: number
+index: HttpServerOpenResponse.port: number
+index: HttpServerOpenResponse.public_base_url: string | null
+index: HttpServerOpenResponse.request_timeout_seconds: number
+index: HttpServerOpenResponse.webhook_url: string | null
+index: HttpServerOptions.allowPrivateWebhooks?: boolean | null
+index: HttpServerOptions.authToken?: string | null
+index: HttpServerOptions.handlerTimeoutMs?: number | null
+index: HttpServerOptions.host?: string | null
+index: HttpServerOptions.keepaliveSeconds?: number | null
+index: HttpServerOptions.maxBodyBytes?: number | null
+index: HttpServerOptions.port?: number | null
+index: HttpServerOptions.publicBaseUrl?: string | null
+index: HttpServerOptions.requestTimeoutSeconds?: number | null
+index: HttpServerOptions.streamEvents?: boolean | null
+index: HttpServerOptions.webhookMaxRedirects?: number | null
+index: HttpServerOptions.webhookTimeoutSeconds?: number | null
+index: HttpServerOptions.webhookUrl?: string | null
+index: HttpServerPolicy.configureWebhooks(req?: { maxInFlight?: number | null; }): JsonObject
+index: HttpServerPolicy.constructor(client: IshClient)
+index: HttpServerPolicy.jsonBody(req: { data: JsonValue; }): JsonObject
+index: HttpServerPolicy.notifyWebhook(req: { url: string; snapshotId: string; reason: string; action: JsonObject; host?: string; port?: number; publicBaseUrl?: string | null; timeoutSeconds?: number | null; maxRedirects?: number; allowPrivateHosts?: boolean; data?: JsonObject; eventType?: string; timestamp?: number; }): JsonObject
+index: HttpServerPolicy.planRoute(req: { method: string; target: string; body?: string; accept?: string; }): JsonObject
+index: HttpServerPolicy.responsePlan(req?: { outcome?: "ok" | "health" | "approval_required" | "unauthorized" | "bad_request" | "timeout" | "request_too_large" | "not_found" | "lookup_error" | "not_configured" | "server_error" | "resume_error" | "internal_error" | "cancelled" | "handler_timeout"; data?: JsonValue; error?: string; path?: string; snapshotId?: string | null; reason?: string; action?: JsonValue; resumeUrl?: string | null; publicBaseUrl?: string | null; status?: number; }): JsonObject
+index: HttpServerPolicy.sseFrame(req?: { eventType?: string | null; data?: JsonValue; comment?: string; }): string
+index: HttpServerPolicy.streamPlan(req: { format: "sse" | "ndjson"; }): JsonObject
+index: HttpServerPolicy.streamRecord(req: { format: "sse" | "ndjson"; data: JsonValue; eventType?: string | null; comment?: string | null; eventSource?: string | null; chunked?: boolean | null; }): string
+index: HttpServerPolicy.validateBind(req?: { host?: string; hasAuthToken?: boolean; requestTimeoutSeconds?: number | null; port?: number | null; maxBodyBytes?: number | null; publicBaseUrl?: string | null; webhookUrl?: string | null; webhookTimeoutSeconds?: number | null; handlerTimeoutMs?: number | null; keepaliveSeconds?: number | null; }): JsonObject
+index: HttpServerPolicy.validateRequest(req?: { authToken?: string | null; authorization?: string; contentLength?: number; transferEncoding?: string | null; hasContentLength?: boolean; maxBodyBytes?: number; }): JsonObject
+index: InvalidArgumentError.constructor(message: string, details?: JsonObject, options?: ErrorOptions)
+index: InvalidArgumentError.readonly code: "invalid_argument"
+index: InvalidDelegationError.constructor(message: string, details?: JsonObject, options?: ErrorOptions)
+index: InvalidDelegationError.get chain(): JsonValue[] | undefined
+index: InvalidDelegationError.get depth(): number | undefined
+index: InvalidDelegationError.get maxDepth(): number | undefined
+index: InvalidDelegationError.readonly code: "invalid_delegation"
+index: InvalidTypeError.constructor(message: string, details?: JsonObject, options?: ErrorOptions)
+index: InvalidTypeError.readonly code: "invalid_type"
+index: IshClient.a2aClear(request: ops.A2aClearRequest): ops.A2aClearResponse
+index: IshClient.a2aCreate(request?: ops.A2aCreateRequest): ops.A2aCreateResponse
+index: IshClient.a2aEndpointRegister(request: ops.A2aEndpointRegisterRequest): ops.A2aEndpointRegisterResponse
+index: IshClient.a2aEndpointUnregister(request: ops.A2aEndpointUnregisterRequest): ops.A2aEndpointUnregisterResponse
+index: IshClient.a2aHistory(request: ops.A2aHistoryRequest): ops.A2aHistoryResponse
+index: IshClient.a2aLimits(request?: ops.A2aLimitsRequest): ops.A2aLimitsResponse
+index: IshClient.a2aMessageAppend(request: ops.A2aMessageAppendRequest): ops.A2aMessageAppendResponse
+index: IshClient.a2aMessageCreate(request: ops.A2aMessageCreateRequest): ops.A2aMessageCreateResponse
+index: IshClient.a2aMessageRoute(request: ops.A2aMessageRouteRequest): ops.A2aMessageRouteResponse
+index: IshClient.a2aMessageSend(request: ops.A2aMessageSendRequest, handlers: HostHandlers, token?: bigint): ops.A2aMessageSendResponse
+index: IshClient.a2aMessageSendAsync(request: ops.A2aMessageSendRequest, handlers: HostHandlers, signal?: AbortSignal): Promise<ops.A2aMessageSendResponse>
+index: IshClient.a2aStats(request: ops.A2aStatsRequest): ops.A2aStatsResponse
+index: IshClient.abiSchema(request?: ops.AbiSchemaRequest): ops.AbiSchemaResponse
+index: IshClient.abiValidate(request: ops.AbiValidateRequest): ops.AbiValidateResponse
+index: IshClient.acpCompleteTurn(request: ops.AcpCompleteTurnRequest): ops.AcpCompleteTurnResponse
+index: IshClient.acpCreate(request?: ops.AcpCreateRequest): ops.AcpCreateResponse
+index: IshClient.acpHandleRpc(request: ops.AcpHandleRpcRequest): ops.AcpHandleRpcResponse
+index: IshClient.acpServeRpc(request: ops.AcpServeRpcRequest, handlers: HostHandlers, token?: bigint): ops.AcpServeRpcResponse
+index: IshClient.acpServeRpcAsync(request: ops.AcpServeRpcRequest, handlers: HostHandlers, signal?: AbortSignal): Promise<ops.AcpServeRpcResponse>
+index: IshClient.acpSessionStatus(request: ops.AcpSessionStatusRequest): ops.AcpSessionStatusResponse
+index: IshClient.agentHostRunnerPrepare(request?: ops.AgentHostRunnerPrepareRequest): ops.AgentHostRunnerPrepareResponse
+index: IshClient.agentOptionsValidate(request: ops.AgentOptionsValidateRequest): ops.AgentOptionsValidateResponse
+index: IshClient.agentRequestPlan(request?: ops.AgentRequestPlanRequest): ops.AgentRequestPlanResponse
+index: IshClient.agentResumePlan(request: ops.AgentResumePlanRequest): ops.AgentResumePlanResponse
+index: IshClient.agentRun(request?: ops.AgentRunRequest): ops.AgentRunResponse
+index: IshClient.agentStreamClose(request: ops.AgentStreamCloseRequest): ops.AgentStreamCloseResponse
+index: IshClient.agentStreamNext(request: ops.AgentStreamNextRequest): ops.AgentStreamNextResponse
+index: IshClient.agentStreamOpen(request?: ops.AgentStreamOpenRequest): ops.AgentStreamOpenResponse
+index: IshClient.agentsMdAppend(request: ops.AgentsMdAppendRequest): ops.AgentsMdAppendResponse
+index: IshClient.agentsMdAppendPitfall(request: ops.AgentsMdAppendPitfallRequest): ops.AgentsMdAppendPitfallResponse
+index: IshClient.agentsMdCreate(request?: ops.AgentsMdCreateRequest): ops.AgentsMdCreateResponse
+index: IshClient.agentsMdLoad(request: ops.AgentsMdLoadRequest): ops.AgentsMdLoadResponse
+index: IshClient.aguiEventSse(request: ops.AguiEventSseRequest): ops.AguiEventSseResponse
+index: IshClient.aguiEventValidate(request: ops.AguiEventValidateRequest): ops.AguiEventValidateResponse
+index: IshClient.aguiStreamClose(request: ops.AguiStreamCloseRequest): ops.AguiStreamCloseResponse
+index: IshClient.aguiStreamCreate(request?: ops.AguiStreamCreateRequest): ops.AguiStreamCreateResponse
+index: IshClient.aguiStreamEmit(request: ops.AguiStreamEmitRequest): ops.AguiStreamEmitResponse
+index: IshClient.aguiStreamReceive(request: ops.AguiStreamReceiveRequest): ops.AguiStreamReceiveResponse
+index: IshClient.approvalActionsIndex(request: ops.ApprovalActionsIndexRequest): ops.ApprovalActionsIndexResponse
+index: IshClient.approvalActionsValidate(request: ops.ApprovalActionsValidateRequest): ops.ApprovalActionsValidateResponse
+index: IshClient.approvalResumeBegin(request: ops.ApprovalResumeBeginRequest): ops.ApprovalResumeBeginResponse
+index: IshClient.approvalResumeFinish(request: ops.ApprovalResumeFinishRequest): ops.ApprovalResumeFinishResponse
+index: IshClient.approvalResumeHistory(request: ops.ApprovalResumeHistoryRequest): ops.ApprovalResumeHistoryResponse
+index: IshClient.approvalResumeInspect(request: ops.ApprovalResumeInspectRequest): ops.ApprovalResumeInspectResponse
+index: IshClient.approvalResumePersistReapproval(request: ops.ApprovalResumePersistReapprovalRequest): ops.ApprovalResumePersistReapprovalResponse
+index: IshClient.approvalResumeSaveProgress(request: ops.ApprovalResumeSaveProgressRequest): ops.ApprovalResumeSaveProgressResponse
+index: IshClient.approvalResumeSessionBegin(request: ops.ApprovalResumeSessionBeginRequest): ops.ApprovalResumeSessionBeginResponse
+index: IshClient.approvalResumeSessionFinish(request: ops.ApprovalResumeSessionFinishRequest): ops.ApprovalResumeSessionFinishResponse
+index: IshClient.approvalResumeSessionInspect(request: ops.ApprovalResumeSessionInspectRequest): ops.ApprovalResumeSessionInspectResponse
+index: IshClient.approvalResumeSessionSaveProgress(request: ops.ApprovalResumeSessionSaveProgressRequest): ops.ApprovalResumeSessionSaveProgressResponse
+index: IshClient.approvalResumeSessionSettle(request: ops.ApprovalResumeSessionSettleRequest): ops.ApprovalResumeSessionSettleResponse
+index: IshClient.approvalResumeSessionState(request: ops.ApprovalResumeSessionStateRequest): ops.ApprovalResumeSessionStateResponse
+index: IshClient.approvalResumeSettle(request: ops.ApprovalResumeSettleRequest): ops.ApprovalResumeSettleResponse
+index: IshClient.asyncFleetCancel(request: ops.AsyncFleetCancelRequest): ops.AsyncFleetCancelResponse
+index: IshClient.asyncFleetClose(request: ops.AsyncFleetCloseRequest): ops.AsyncFleetCloseResponse
+index: IshClient.asyncFleetDrain(request: ops.AsyncFleetDrainRequest): ops.AsyncFleetDrainResponse
+index: IshClient.asyncFleetGet(request: ops.AsyncFleetGetRequest): ops.AsyncFleetGetResponse
+index: IshClient.asyncFleetLaunch(request: ops.AsyncFleetLaunchRequest): ops.AsyncFleetLaunchResponse
+index: IshClient.asyncFleetList(request: ops.AsyncFleetListRequest): ops.AsyncFleetListResponse
+index: IshClient.asyncFleetRegisterSubagent(request: ops.AsyncFleetRegisterSubagentRequest): ops.AsyncFleetRegisterSubagentResponse
+index: IshClient.asyncFleetToolAction(request: ops.AsyncFleetToolActionRequest): ops.AsyncFleetToolActionResponse
+index: IshClient.asyncFleetToolDefinitions(request: ops.AsyncFleetToolDefinitionsRequest): ops.AsyncFleetToolDefinitionsResponse
+index: IshClient.asyncJobFormat(request: ops.AsyncJobFormatRequest): ops.AsyncJobFormatResponse
+index: IshClient.asyncJobToolDefinitions(request?: ops.AsyncJobToolDefinitionsRequest): ops.AsyncJobToolDefinitionsResponse
+index: IshClient.asyncJobsCallbackResult(request: ops.AsyncJobsCallbackResultRequest): ops.AsyncJobsCallbackResultResponse
+index: IshClient.asyncJobsCancel(request: ops.AsyncJobsCancelRequest): ops.AsyncJobsCancelResponse
+index: IshClient.asyncJobsCancelClaimed(request: ops.AsyncJobsCancelClaimedRequest): ops.AsyncJobsCancelClaimedResponse
+index: IshClient.asyncJobsClaim(request: ops.AsyncJobsClaimRequest): ops.AsyncJobsClaimResponse
+index: IshClient.asyncJobsComplete(request: ops.AsyncJobsCompleteRequest): ops.AsyncJobsCompleteResponse
+index: IshClient.asyncJobsCompleteClaimed(request: ops.AsyncJobsCompleteClaimedRequest): ops.AsyncJobsCompleteClaimedResponse
+index: IshClient.asyncJobsCreate(request?: ops.AsyncJobsCreateRequest): ops.AsyncJobsCreateResponse
+index: IshClient.asyncJobsFail(request: ops.AsyncJobsFailRequest): ops.AsyncJobsFailResponse
+index: IshClient.asyncJobsFailClaimed(request: ops.AsyncJobsFailClaimedRequest): ops.AsyncJobsFailClaimedResponse
+index: IshClient.asyncJobsGet(request: ops.AsyncJobsGetRequest): ops.AsyncJobsGetResponse
+index: IshClient.asyncJobsLaunch(request: ops.AsyncJobsLaunchRequest): ops.AsyncJobsLaunchResponse
+index: IshClient.asyncJobsList(request: ops.AsyncJobsListRequest): ops.AsyncJobsListResponse
+index: IshClient.asyncJobsReconcile(request: ops.AsyncJobsReconcileRequest): ops.AsyncJobsReconcileResponse
+index: IshClient.asyncJobsRelease(request: ops.AsyncJobsReleaseRequest): ops.AsyncJobsReleaseResponse
+index: IshClient.asyncJobsRenew(request: ops.AsyncJobsRenewRequest): ops.AsyncJobsRenewResponse
+index: IshClient.asyncJobsToolAction(request: ops.AsyncJobsToolActionRequest): ops.AsyncJobsToolActionResponse
+index: IshClient.asyncJobsUpdate(request: ops.AsyncJobsUpdateRequest): ops.AsyncJobsUpdateResponse
+index: IshClient.asyncJobsUpdateClaimed(request: ops.AsyncJobsUpdateClaimedRequest): ops.AsyncJobsUpdateClaimedResponse
+index: IshClient.bm25Add(request: ops.Bm25AddRequest): ops.Bm25AddResponse
+index: IshClient.bm25Create(request?: ops.Bm25CreateRequest): ops.Bm25CreateResponse
+index: IshClient.bm25NumDocs(request: ops.Bm25NumDocsRequest): ops.Bm25NumDocsResponse
+index: IshClient.bm25Search(request: ops.Bm25SearchRequest): ops.Bm25SearchResponse
+index: IshClient.bm25Tokenize(request: ops.Bm25TokenizeRequest): ops.Bm25TokenizeResponse
+index: IshClient.callWithHandlers<T = JsonObject>(operation: string, payload: JsonObject, handlers: HostHandlers, token?: bigint): T
+index: IshClient.callWithHandlersAsync<T = JsonObject>(operation: string, payload: JsonObject, handlers: HostHandlers, signal?: AbortSignal): Promise<T>
+index: IshClient.cancel(token: bigint): void
+index: IshClient.close(): void
+index: IshClient.constructor(options?: NativeOptions)
+index: IshClient.contextAgentTools(request: ops.ContextAgentToolsRequest): ops.ContextAgentToolsResponse
+index: IshClient.contextAppend(request: ops.ContextAppendRequest): ops.ContextAppendResponse
+index: IshClient.contextBlackboardAction(request: ops.ContextBlackboardActionRequest): ops.ContextBlackboardActionResponse
+index: IshClient.contextCheckStoragePath(request: ops.ContextCheckStoragePathRequest): ops.ContextCheckStoragePathResponse
+index: IshClient.contextClear(request: ops.ContextClearRequest): ops.ContextClearResponse
+index: IshClient.contextCompactMessages(request?: ops.ContextCompactMessagesRequest): ops.ContextCompactMessagesResponse
+index: IshClient.contextCreate(request?: ops.ContextCreateRequest): ops.ContextCreateResponse
+index: IshClient.contextDelete(request: ops.ContextDeleteRequest): ops.ContextDeleteResponse
+index: IshClient.contextDocumentCompare(request: ops.ContextDocumentCompareRequest): ops.ContextDocumentCompareResponse
+index: IshClient.contextDocumentInspect(request: ops.ContextDocumentInspectRequest): ops.ContextDocumentInspectResponse
+index: IshClient.contextDocumentRead(request: ops.ContextDocumentReadRequest): ops.ContextDocumentReadResponse
+index: IshClient.contextDocumentSearch(request: ops.ContextDocumentSearchRequest): ops.ContextDocumentSearchResponse
+index: IshClient.contextDocumentStats(request: ops.ContextDocumentStatsRequest): ops.ContextDocumentStatsResponse
+index: IshClient.contextFileRead(request: ops.ContextFileReadRequest): ops.ContextFileReadResponse
+index: IshClient.contextFileWrite(request: ops.ContextFileWriteRequest): ops.ContextFileWriteResponse
+index: IshClient.contextGet(request: ops.ContextGetRequest): ops.ContextGetResponse
+index: IshClient.contextGrep(request: ops.ContextGrepRequest): ops.ContextGrepResponse
+index: IshClient.contextHas(request: ops.ContextHasRequest): ops.ContextHasResponse
+index: IshClient.contextList(request: ops.ContextListRequest): ops.ContextListResponse
+index: IshClient.contextListFormatted(request: ops.ContextListFormattedRequest): ops.ContextListFormattedResponse
+index: IshClient.contextOffloadOutput(request: ops.ContextOffloadOutputRequest): ops.ContextOffloadOutputResponse
+index: IshClient.contextPatch(request: ops.ContextPatchRequest): ops.ContextPatchResponse
+index: IshClient.contextProject(request: ops.ContextProjectRequest): ops.ContextProjectResponse
+index: IshClient.contextPrompt(request: ops.ContextPromptRequest): ops.ContextPromptResponse
+index: IshClient.contextPromptProjection(request: ops.ContextPromptProjectionRequest): ops.ContextPromptProjectionResponse
+index: IshClient.contextReadBytes(request: ops.ContextReadBytesRequest): ops.ContextReadBytesResponse
+index: IshClient.contextReadFormatted(request: ops.ContextReadFormattedRequest): ops.ContextReadFormattedResponse
+index: IshClient.contextReadLines(request: ops.ContextReadLinesRequest): ops.ContextReadLinesResponse
+index: IshClient.contextReplaceLines(request: ops.ContextReplaceLinesRequest): ops.ContextReplaceLinesResponse
+index: IshClient.contextSearchFormatted(request: ops.ContextSearchFormattedRequest): ops.ContextSearchFormattedResponse
+index: IshClient.contextSection(request: ops.ContextSectionRequest): ops.ContextSectionResponse
+index: IshClient.contextSections(request: ops.ContextSectionsRequest): ops.ContextSectionsResponse
+index: IshClient.contextSet(request: ops.ContextSetRequest): ops.ContextSetResponse
+index: IshClient.contextStorageCreate(request: ops.ContextStorageCreateRequest): ops.ContextStorageCreateResponse
+index: IshClient.contextToolAction(request: ops.ContextToolActionRequest): ops.ContextToolActionResponse
+index: IshClient.controlPlaneStart(request?: ops.ControlPlaneStartRequest): ops.ControlPlaneStartResponse
+index: IshClient.controlPlaneStatus(request: ops.ControlPlaneStatusRequest): ops.ControlPlaneStatusResponse
+index: IshClient.controlPlaneStop(request: ops.ControlPlaneStopRequest): ops.ControlPlaneStopResponse
+index: IshClient.createCancellationToken(): bigint
+index: IshClient.cryptoInfo(request?: ops.CryptoInfoRequest): ops.CryptoInfoResponse
+index: IshClient.cryptoSha256(request?: ops.CryptoSha256Request): ops.CryptoSha256Response
+index: IshClient.cycleDetectorBeforeTool(request?: ops.CycleDetectorBeforeToolRequest): ops.CycleDetectorBeforeToolResponse
+index: IshClient.cycleDetectorCreate(request?: ops.CycleDetectorCreateRequest): ops.CycleDetectorCreateResponse
+index: IshClient.cycleDetectorHistory(request: ops.CycleDetectorHistoryRequest): ops.CycleDetectorHistoryResponse
+index: IshClient.cycleDetectorRecord(request: ops.CycleDetectorRecordRequest): ops.CycleDetectorRecordResponse
+index: IshClient.cycleDetectorRecordEvent(request: ops.CycleDetectorRecordEventRequest): ops.CycleDetectorRecordEventResponse
+index: IshClient.dataBlobCacheStats(request: ops.DataBlobCacheStatsRequest): ops.DataBlobCacheStatsResponse
+index: IshClient.dataBlobClear(request: ops.DataBlobClearRequest): ops.DataBlobClearResponse
+index: IshClient.dataBlobClearCache(request: ops.DataBlobClearCacheRequest): ops.DataBlobClearCacheResponse
+index: IshClient.dataBlobContains(request: ops.DataBlobContainsRequest): ops.DataBlobContainsResponse
+index: IshClient.dataBlobCreate(request?: ops.DataBlobCreateRequest): ops.DataBlobCreateResponse
+index: IshClient.dataBlobDelete(request: ops.DataBlobDeleteRequest): ops.DataBlobDeleteResponse
+index: IshClient.dataBlobGet(request: ops.DataBlobGetRequest): ops.DataBlobGetResponse
+index: IshClient.dataBlobLen(request: ops.DataBlobLenRequest): ops.DataBlobLenResponse
+index: IshClient.dataBlobMetadata(request: ops.DataBlobMetadataRequest): ops.DataBlobMetadataResponse
+index: IshClient.dataBlobPath(request: ops.DataBlobPathRequest): ops.DataBlobPathResponse
+index: IshClient.dataBlobPurge(request: ops.DataBlobPurgeRequest): ops.DataBlobPurgeResponse
+index: IshClient.dataBlobStore(request: ops.DataBlobStoreRequest): ops.DataBlobStoreResponse
+index: IshClient.dataObjectClear(request: ops.DataObjectClearRequest): ops.DataObjectClearResponse
+index: IshClient.dataObjectContains(request: ops.DataObjectContainsRequest): ops.DataObjectContainsResponse
+index: IshClient.dataObjectCreate(request?: ops.DataObjectCreateRequest): ops.DataObjectCreateResponse
+index: IshClient.dataObjectDelete(request: ops.DataObjectDeleteRequest): ops.DataObjectDeleteResponse
+index: IshClient.dataObjectGet(request: ops.DataObjectGetRequest): ops.DataObjectGetResponse
+index: IshClient.dataObjectGetStr(request: ops.DataObjectGetStrRequest): ops.DataObjectGetStrResponse
+index: IshClient.dataObjectLen(request: ops.DataObjectLenRequest): ops.DataObjectLenResponse
+index: IshClient.dataObjectStore(request: ops.DataObjectStoreRequest): ops.DataObjectStoreResponse
+index: IshClient.dataPolicyCheck(request: ops.DataPolicyCheckRequest): ops.DataPolicyCheckResponse
+index: IshClient.dataPolicyCreate(request?: ops.DataPolicyCreateRequest): ops.DataPolicyCreateResponse
+index: IshClient.dataPolicyDescribe(request: ops.DataPolicyDescribeRequest): ops.DataPolicyDescribeResponse
+index: IshClient.dataPolicyEngineCheck(request: ops.DataPolicyEngineCheckRequest, handlers: HostHandlers, token?: bigint): ops.DataPolicyEngineCheckResponse
+index: IshClient.dataPolicyEngineCheckAsync(request: ops.DataPolicyEngineCheckRequest, handlers: HostHandlers, signal?: AbortSignal): Promise<ops.DataPolicyEngineCheckResponse>
+index: IshClient.dataPolicyEngineSanitize(request: ops.DataPolicyEngineSanitizeRequest, handlers: HostHandlers, token?: bigint): ops.DataPolicyEngineSanitizeResponse
+index: IshClient.dataPolicyEngineSanitizeAsync(request: ops.DataPolicyEngineSanitizeRequest, handlers: HostHandlers, signal?: AbortSignal): Promise<ops.DataPolicyEngineSanitizeResponse>
+index: IshClient.dataPolicyEngineUnmask(request: ops.DataPolicyEngineUnmaskRequest, handlers: HostHandlers, token?: bigint): ops.DataPolicyEngineUnmaskResponse
+index: IshClient.dataPolicyEngineUnmaskAsync(request: ops.DataPolicyEngineUnmaskRequest, handlers: HostHandlers, signal?: AbortSignal): Promise<ops.DataPolicyEngineUnmaskResponse>
+index: IshClient.dataPolicyNormalizeCallbackResult(request: ops.DataPolicyNormalizeCallbackResultRequest): ops.DataPolicyNormalizeCallbackResultResponse
+index: IshClient.dataPolicyPayloadLength(request?: ops.DataPolicyPayloadLengthRequest): ops.DataPolicyPayloadLengthResponse
+index: IshClient.dataPolicySanitize(request: ops.DataPolicySanitizeRequest): ops.DataPolicySanitizeResponse
+index: IshClient.dataPolicySanitizeNested(request: ops.DataPolicySanitizeNestedRequest): ops.DataPolicySanitizeNestedResponse
+index: IshClient.documentIndexCompare(request: ops.DocumentIndexCompareRequest): ops.DocumentIndexCompareResponse
+index: IshClient.documentIndexCreate(request: ops.DocumentIndexCreateRequest): ops.DocumentIndexCreateResponse
+index: IshClient.documentIndexInspect(request: ops.DocumentIndexInspectRequest): ops.DocumentIndexInspectResponse
+index: IshClient.documentIndexRead(request: ops.DocumentIndexReadRequest): ops.DocumentIndexReadResponse
+index: IshClient.documentIndexSearch(request: ops.DocumentIndexSearchRequest): ops.DocumentIndexSearchResponse
+index: IshClient.documentIndexStats(request: ops.DocumentIndexStatsRequest): ops.DocumentIndexStatsResponse
+index: IshClient.envFingerprint(request?: ops.EnvFingerprintRequest): ops.EnvFingerprintResponse
+index: IshClient.envVerify(request?: ops.EnvVerifyRequest): ops.EnvVerifyResponse
+index: IshClient.evalAggregate(request?: ops.EvalAggregateRequest): ops.EvalAggregateResponse
+index: IshClient.evalAggregateByTag(request: ops.EvalAggregateByTagRequest): ops.EvalAggregateByTagResponse
+index: IshClient.evalAssert(request?: ops.EvalAssertRequest): ops.EvalAssertResponse
+index: IshClient.evalCase(request?: ops.EvalCaseRequest): ops.EvalCaseResponse
+index: IshClient.evalCaseId(request?: ops.EvalCaseIdRequest): ops.EvalCaseIdResponse
+index: IshClient.evalDiff(request?: ops.EvalDiffRequest): ops.EvalDiffResponse
+index: IshClient.evalFormatScoreboard(request: ops.EvalFormatScoreboardRequest): ops.EvalFormatScoreboardResponse
+index: IshClient.evalNormalizeConcurrency(request?: ops.EvalNormalizeConcurrencyRequest): ops.EvalNormalizeConcurrencyResponse
+index: IshClient.evalParseJsonl(request: ops.EvalParseJsonlRequest): ops.EvalParseJsonlResponse
+index: IshClient.evalQualityGate(request: ops.EvalQualityGateRequest): ops.EvalQualityGateResponse
+index: IshClient.evalReplayArtifact(request: ops.EvalReplayArtifactRequest): ops.EvalReplayArtifactResponse
+index: IshClient.evalRunClaim(request: ops.EvalRunClaimRequest): ops.EvalRunClaimResponse
+index: IshClient.evalRunFinish(request?: ops.EvalRunFinishRequest): ops.EvalRunFinishResponse
+index: IshClient.evalRunGet(request: ops.EvalRunGetRequest): ops.EvalRunGetResponse
+index: IshClient.evalRunList(request: ops.EvalRunListRequest): ops.EvalRunListResponse
+index: IshClient.evalRunPrepare(request: ops.EvalRunPrepareRequest): ops.EvalRunPrepareResponse
+index: IshClient.evalRunRecordCase(request?: ops.EvalRunRecordCaseRequest): ops.EvalRunRecordCaseResponse
+index: IshClient.evalRunRelease(request: ops.EvalRunReleaseRequest): ops.EvalRunReleaseResponse
+index: IshClient.evalRunSave(request: ops.EvalRunSaveRequest): ops.EvalRunSaveResponse
+index: IshClient.evalRunSaveClaimed(request: ops.EvalRunSaveClaimedRequest): ops.EvalRunSaveClaimedResponse
+index: IshClient.evalSuite(request: ops.EvalSuiteRequest): ops.EvalSuiteResponse
+index: IshClient.evalValidateCases(request: ops.EvalValidateCasesRequest): ops.EvalValidateCasesResponse
+index: IshClient.eventsAgentTools(request?: ops.EventsAgentToolsRequest): ops.EventsAgentToolsResponse
+index: IshClient.eventsClearFailures(request: ops.EventsClearFailuresRequest): ops.EventsClearFailuresResponse
+index: IshClient.eventsClearHistory(request: ops.EventsClearHistoryRequest): ops.EventsClearHistoryResponse
+index: IshClient.eventsCreate(request?: ops.EventsCreateRequest): ops.EventsCreateResponse
+index: IshClient.eventsDurableMailboxAck(request: ops.EventsDurableMailboxAckRequest): ops.EventsDurableMailboxAckResponse
+index: IshClient.eventsDurableMailboxClaim(request: ops.EventsDurableMailboxClaimRequest): ops.EventsDurableMailboxClaimResponse
+index: IshClient.eventsDurableMailboxClose(request: ops.EventsDurableMailboxCloseRequest): ops.EventsDurableMailboxCloseResponse
+index: IshClient.eventsDurableMailboxOpen(request: ops.EventsDurableMailboxOpenRequest): ops.EventsDurableMailboxOpenResponse
+index: IshClient.eventsDurableMailboxPop(request: ops.EventsDurableMailboxPopRequest): ops.EventsDurableMailboxPopResponse
+index: IshClient.eventsDurableMailboxSend(request: ops.EventsDurableMailboxSendRequest): ops.EventsDurableMailboxSendResponse
+index: IshClient.eventsDurableMailboxStats(request: ops.EventsDurableMailboxStatsRequest): ops.EventsDurableMailboxStatsResponse
+index: IshClient.eventsFailures(request: ops.EventsFailuresRequest): ops.EventsFailuresResponse
+index: IshClient.eventsHistory(request: ops.EventsHistoryRequest): ops.EventsHistoryResponse
+index: IshClient.eventsInbox(request: ops.EventsInboxRequest): ops.EventsInboxResponse
+index: IshClient.eventsMailboxCreate(request?: ops.EventsMailboxCreateRequest): ops.EventsMailboxCreateResponse
+index: IshClient.eventsMailboxDeliveryGaps(request: ops.EventsMailboxDeliveryGapsRequest): ops.EventsMailboxDeliveryGapsResponse
+index: IshClient.eventsMailboxPop(request: ops.EventsMailboxPopRequest): ops.EventsMailboxPopResponse
+index: IshClient.eventsMailboxSend(request: ops.EventsMailboxSendRequest): ops.EventsMailboxSendResponse
+index: IshClient.eventsMailboxStats(request: ops.EventsMailboxStatsRequest): ops.EventsMailboxStatsResponse
+index: IshClient.eventsMailboxTelemetryTags(request: ops.EventsMailboxTelemetryTagsRequest): ops.EventsMailboxTelemetryTagsResponse
+index: IshClient.eventsMatchesTopic(request: ops.EventsMatchesTopicRequest): ops.EventsMatchesTopicResponse
+index: IshClient.eventsPoll(request: ops.EventsPollRequest): ops.EventsPollResponse
+index: IshClient.eventsPollAsync(request: ops.EventsPollRequest, signal?: AbortSignal): Promise<ops.EventsPollResponse>
+index: IshClient.eventsPublish(request: ops.EventsPublishRequest): ops.EventsPublishResponse
+index: IshClient.eventsPublishBatch(request: ops.EventsPublishBatchRequest): ops.EventsPublishBatchResponse
+index: IshClient.eventsSubscribe(request: ops.EventsSubscribeRequest): ops.EventsSubscribeResponse
+index: IshClient.eventsToolAction(request: ops.EventsToolActionRequest): ops.EventsToolActionResponse
+index: IshClient.eventsUnsubscribe(request: ops.EventsUnsubscribeRequest): ops.EventsUnsubscribeResponse
+index: IshClient.freeCancellationToken(token: bigint): void
+index: IshClient.get abiVersion(): { major: number; minor: number; }
+index: IshClient.guardrailCheck(request: ops.GuardrailCheckRequest): ops.GuardrailCheckResponse
+index: IshClient.guardrailCheckAll(request: ops.GuardrailCheckAllRequest): ops.GuardrailCheckAllResponse
+index: IshClient.guardrailCreate(request?: ops.GuardrailCreateRequest): ops.GuardrailCreateResponse
+index: IshClient.handleClose(request: ops.HandleCloseRequest): ops.HandleCloseResponse
+index: IshClient.hostBlockingCallInAsyncContext(request: ops.HostBlockingCallInAsyncContextRequest): ops.HostBlockingCallInAsyncContextResponse
+index: IshClient.httpServerAddress(request: ops.HttpServerAddressRequest): ops.HttpServerAddressResponse
+index: IshClient.httpServerStart(request: ops.HttpServerStartRequest): ops.HttpServerStartResponse
+index: IshClient.httpServerStop(request: ops.HttpServerStopRequest): ops.HttpServerStopResponse
+index: IshClient.idGenerate(request?: ops.IdGenerateRequest): ops.IdGenerateResponse
+index: IshClient.invoke<T = JsonValue>(operation: string, payload?: StorageJsonObject): T
+index: IshClient.mcpClientCatalog(request: ops.McpClientCatalogRequest): ops.McpClientCatalogResponse
+index: IshClient.mcpClientCatalogContinue(request: ops.McpClientCatalogContinueRequest): ops.McpClientCatalogContinueResponse
+index: IshClient.mcpClientCatalogPage(request: ops.McpClientCatalogPageRequest): ops.McpClientCatalogPageResponse
+index: IshClient.mcpClientNotification(request: ops.McpClientNotificationRequest): ops.McpClientNotificationResponse
+index: IshClient.mcpClientRequest(request: ops.McpClientRequestRequest): ops.McpClientRequestResponse
+index: IshClient.mcpClientResult(request: ops.McpClientResultRequest): ops.McpClientResultResponse
+index: IshClient.mcpClientRouteResponse(request: ops.McpClientRouteResponseRequest): ops.McpClientRouteResponseResponse
+index: IshClient.mcpClientToolText(request: ops.McpClientToolTextRequest): ops.McpClientToolTextResponse
+index: IshClient.mcpClientTools(request: ops.McpClientToolsRequest): ops.McpClientToolsResponse
+index: IshClient.mcpServerCompleteResult(request: ops.McpServerCompleteResultRequest): ops.McpServerCompleteResultResponse
+index: IshClient.mcpServerCompleteTool(request: ops.McpServerCompleteToolRequest): ops.McpServerCompleteToolResponse
+index: IshClient.mcpServerDispatch(request: ops.McpServerDispatchRequest): ops.McpServerDispatchResponse
+index: IshClient.mcpServerError(request: ops.McpServerErrorRequest): ops.McpServerErrorResponse
+index: IshClient.mcpServerHandle(request: ops.McpServerHandleRequest, handlers: HostHandlers, token?: bigint): ops.McpServerHandleResponse
+index: IshClient.mcpServerHandleAsync(request: ops.McpServerHandleRequest, handlers: HostHandlers, signal?: AbortSignal): Promise<ops.McpServerHandleResponse>
+index: IshClient.mcpServerServeStdio(request: ops.McpServerServeStdioRequest, handlers: HostHandlers, token?: bigint): ops.McpServerServeStdioResponse
+index: IshClient.mcpServerServeStdioAsync(request: ops.McpServerServeStdioRequest, handlers: HostHandlers, signal?: AbortSignal): Promise<ops.McpServerServeStdioResponse>
+index: IshClient.mcpTransportAgentTools(request: ops.McpTransportAgentToolsRequest): ops.McpTransportAgentToolsResponse
+index: IshClient.mcpTransportCall(request: ops.McpTransportCallRequest): ops.McpTransportCallResponse
+index: IshClient.mcpTransportCallTool(request: ops.McpTransportCallToolRequest): ops.McpTransportCallToolResponse
+index: IshClient.mcpTransportClose(request: ops.McpTransportCloseRequest): ops.McpTransportCloseResponse
+index: IshClient.mcpTransportGetPrompt(request: ops.McpTransportGetPromptRequest): ops.McpTransportGetPromptResponse
+index: IshClient.mcpTransportListPrompts(request: ops.McpTransportListPromptsRequest): ops.McpTransportListPromptsResponse
+index: IshClient.mcpTransportListResources(request: ops.McpTransportListResourcesRequest): ops.McpTransportListResourcesResponse
+index: IshClient.mcpTransportListTools(request: ops.McpTransportListToolsRequest): ops.McpTransportListToolsResponse
+index: IshClient.mcpTransportNotify(request: ops.McpTransportNotifyRequest): ops.McpTransportNotifyResponse
+index: IshClient.mcpTransportReadResource(request: ops.McpTransportReadResourceRequest): ops.McpTransportReadResourceResponse
+index: IshClient.mcpTransportRequest(request: ops.McpTransportRequestRequest): ops.McpTransportRequestResponse
+index: IshClient.mcpTransportStart(request?: ops.McpTransportStartRequest): ops.McpTransportStartResponse
+index: IshClient.mcpTransportStartHttp(request: ops.McpTransportStartHttpRequest): ops.McpTransportStartHttpResponse
+index: IshClient.mcpTransportStartStdio(request: ops.McpTransportStartStdioRequest): ops.McpTransportStartStdioResponse
+index: IshClient.memoryAgentTools(request: ops.MemoryAgentToolsRequest): ops.MemoryAgentToolsResponse
+index: IshClient.memoryClear(request: ops.MemoryClearRequest): ops.MemoryClearResponse
+index: IshClient.memoryCreate(request?: ops.MemoryCreateRequest): ops.MemoryCreateResponse
+index: IshClient.memoryGet(request: ops.MemoryGetRequest): ops.MemoryGetResponse
+index: IshClient.memoryPrompt(request: ops.MemoryPromptRequest): ops.MemoryPromptResponse
+index: IshClient.memoryRecall(request: ops.MemoryRecallRequest): ops.MemoryRecallResponse
+index: IshClient.memorySearch(request: ops.MemorySearchRequest): ops.MemorySearchResponse
+index: IshClient.memoryStore(request: ops.MemoryStoreRequest): ops.MemoryStoreResponse
+index: IshClient.metricsCreate(request?: ops.MetricsCreateRequest): ops.MetricsCreateResponse
+index: IshClient.metricsObserver(request: ops.MetricsObserverRequest): ops.MetricsObserverResponse
+index: IshClient.metricsOnLifecycle(request: ops.MetricsOnLifecycleRequest): ops.MetricsOnLifecycleResponse
+index: IshClient.metricsRecordCall(request: ops.MetricsRecordCallRequest): ops.MetricsRecordCallResponse
+index: IshClient.metricsRecordError(request: ops.MetricsRecordErrorRequest): ops.MetricsRecordErrorResponse
+index: IshClient.metricsSnapshot(request: ops.MetricsSnapshotRequest): ops.MetricsSnapshotResponse
+index: IshClient.modelCacheableText(request: ops.ModelCacheableTextRequest): ops.ModelCacheableTextResponse
+index: IshClient.modelCascadeNormalize(request: ops.ModelCascadeNormalizeRequest): ops.ModelCascadeNormalizeResponse
+index: IshClient.modelConfig(request?: ops.ModelConfigRequest): ops.ModelConfigResponse
+index: IshClient.modelDecide(request: ops.ModelDecideRequest): ops.ModelDecideResponse
+index: IshClient.modelGenerate(request: ops.ModelGenerateRequest): ops.ModelGenerateResponse
+index: IshClient.modelProviderNormalize(request: ops.ModelProviderNormalizeRequest): ops.ModelProviderNormalizeResponse
+index: IshClient.modelProviderResolve(request: ops.ModelProviderResolveRequest): ops.ModelProviderResolveResponse
+index: IshClient.modelSupportsTemperature(request: ops.ModelSupportsTemperatureRequest): ops.ModelSupportsTemperatureResponse
+index: IshClient.otelBuildSpan(request?: ops.OtelBuildSpanRequest): ops.OtelBuildSpanResponse
+index: IshClient.otelExporterCreate(request?: ops.OtelExporterCreateRequest): ops.OtelExporterCreateResponse
+index: IshClient.otelExporterDescribe(request: ops.OtelExporterDescribeRequest): ops.OtelExporterDescribeResponse
+index: IshClient.otelExporterObserver(request: ops.OtelExporterObserverRequest): ops.OtelExporterObserverResponse
+index: IshClient.otelExporterOnLifecycle(request: ops.OtelExporterOnLifecycleRequest): ops.OtelExporterOnLifecycleResponse
+index: IshClient.otelExporterSpans(request: ops.OtelExporterSpansRequest): ops.OtelExporterSpansResponse
+index: IshClient.otelHex(request: ops.OtelHexRequest): ops.OtelHexResponse
+index: IshClient.otelProject(request?: ops.OtelProjectRequest): ops.OtelProjectResponse
+index: IshClient.outputExtractStructuredJson(request: ops.OutputExtractStructuredJsonRequest): ops.OutputExtractStructuredJsonResponse
+index: IshClient.permissionsCheck(request: ops.PermissionsCheckRequest): ops.PermissionsCheckResponse
+index: IshClient.permissionsCheckFileTool(request: ops.PermissionsCheckFileToolRequest): ops.PermissionsCheckFileToolResponse
+index: IshClient.permissionsCheckToolCall(request?: ops.PermissionsCheckToolCallRequest): ops.PermissionsCheckToolCallResponse
+index: IshClient.permissionsCreate(request?: ops.PermissionsCreateRequest): ops.PermissionsCreateResponse
+index: IshClient.permissionsDescribe(request: ops.PermissionsDescribeRequest): ops.PermissionsDescribeResponse
+index: IshClient.permissionsExplainFileTool(request: ops.PermissionsExplainFileToolRequest): ops.PermissionsExplainFileToolResponse
+index: IshClient.permissionsRemove(request: ops.PermissionsRemoveRequest): ops.PermissionsRemoveResponse
+index: IshClient.persistenceAwaitDurableAck(request: ops.PersistenceAwaitDurableAckRequest): ops.PersistenceAwaitDurableAckResponse
+index: IshClient.persistenceCreate(request?: ops.PersistenceCreateRequest): ops.PersistenceCreateResponse
+index: IshClient.persistenceFlush(request: ops.PersistenceFlushRequest): ops.PersistenceFlushResponse
+index: IshClient.persistenceInfo(request: ops.PersistenceInfoRequest): ops.PersistenceInfoResponse
+index: IshClient.persistenceIntentClaimIrreversible(request: ops.PersistenceIntentClaimIrreversibleRequest): ops.PersistenceIntentClaimIrreversibleResponse
+index: IshClient.persistenceIntentGet(request: ops.PersistenceIntentGetRequest): ops.PersistenceIntentGetResponse
+index: IshClient.persistenceIntentGetByKey(request: ops.PersistenceIntentGetByKeyRequest): ops.PersistenceIntentGetByKeyResponse
+index: IshClient.persistenceIntentSave(request: ops.PersistenceIntentSaveRequest): ops.PersistenceIntentSaveResponse
+index: IshClient.persistenceIntentUpdate(request: ops.PersistenceIntentUpdateRequest): ops.PersistenceIntentUpdateResponse
+index: IshClient.persistenceLatencySamples(request: ops.PersistenceLatencySamplesRequest): ops.PersistenceLatencySamplesResponse
+index: IshClient.persistencePlanRunSpans(request?: ops.PersistencePlanRunSpansRequest): ops.PersistencePlanRunSpansResponse
+index: IshClient.persistenceResolve(request?: ops.PersistenceResolveRequest): ops.PersistenceResolveResponse
+index: IshClient.persistenceRingBufferStats(request: ops.PersistenceRingBufferStatsRequest): ops.PersistenceRingBufferStatsResponse
+index: IshClient.persistenceSessionGetMessages(request: ops.PersistenceSessionGetMessagesRequest): ops.PersistenceSessionGetMessagesResponse
+index: IshClient.persistenceSessionSaveMessage(request: ops.PersistenceSessionSaveMessageRequest): ops.PersistenceSessionSaveMessageResponse
+index: IshClient.persistenceSnapshotClaimResume(request: ops.PersistenceSnapshotClaimResumeRequest): ops.PersistenceSnapshotClaimResumeResponse
+index: IshClient.persistenceSnapshotFinishResume(request: ops.PersistenceSnapshotFinishResumeRequest): ops.PersistenceSnapshotFinishResumeResponse
+index: IshClient.persistenceSnapshotGet(request: ops.PersistenceSnapshotGetRequest): ops.PersistenceSnapshotGetResponse
+index: IshClient.persistenceSnapshotGetResumeClaim(request: ops.PersistenceSnapshotGetResumeClaimRequest): ops.PersistenceSnapshotGetResumeClaimResponse
+index: IshClient.persistenceSnapshotReconcileResume(request: ops.PersistenceSnapshotReconcileResumeRequest): ops.PersistenceSnapshotReconcileResumeResponse
+index: IshClient.persistenceSnapshotSave(request: ops.PersistenceSnapshotSaveRequest): ops.PersistenceSnapshotSaveResponse
+index: IshClient.persistenceSnapshotSaveClaimed(request: ops.PersistenceSnapshotSaveClaimedRequest): ops.PersistenceSnapshotSaveClaimedResponse
+index: IshClient.persistenceSpanList(request: ops.PersistenceSpanListRequest): ops.PersistenceSpanListResponse
+index: IshClient.persistenceSpanListAll(request: ops.PersistenceSpanListAllRequest): ops.PersistenceSpanListAllResponse
+index: IshClient.persistenceSpanLog(request: ops.PersistenceSpanLogRequest): ops.PersistenceSpanLogResponse
+index: IshClient.persistenceStepGet(request: ops.PersistenceStepGetRequest): ops.PersistenceStepGetResponse
+index: IshClient.persistenceStepResult(request: ops.PersistenceStepResultRequest): ops.PersistenceStepResultResponse
+index: IshClient.persistenceStepSave(request: ops.PersistenceStepSaveRequest): ops.PersistenceStepSaveResponse
+index: IshClient.persistenceTelemetry(request: ops.PersistenceTelemetryRequest): ops.PersistenceTelemetryResponse
+index: IshClient.persistenceTraceFinish(request: ops.PersistenceTraceFinishRequest): ops.PersistenceTraceFinishResponse
+index: IshClient.persistenceTraceList(request: ops.PersistenceTraceListRequest): ops.PersistenceTraceListResponse
+index: IshClient.persistenceTraceStart(request: ops.PersistenceTraceStartRequest): ops.PersistenceTraceStartResponse
+index: IshClient.persistenceWorkflowList(request: ops.PersistenceWorkflowListRequest): ops.PersistenceWorkflowListResponse
+index: IshClient.persistenceWorkflowSteps(request: ops.PersistenceWorkflowStepsRequest): ops.PersistenceWorkflowStepsResponse
+index: IshClient.planAgentTools(request: ops.PlanAgentToolsRequest): ops.PlanAgentToolsResponse
+index: IshClient.planCreate(request?: ops.PlanCreateRequest): ops.PlanCreateResponse
+index: IshClient.planMarkdown(request: ops.PlanMarkdownRequest): ops.PlanMarkdownResponse
+index: IshClient.planSteps(request: ops.PlanStepsRequest): ops.PlanStepsResponse
+index: IshClient.planUpdate(request: ops.PlanUpdateRequest): ops.PlanUpdateResponse
+index: IshClient.promptAssemble(request?: ops.PromptAssembleRequest): ops.PromptAssembleResponse
+index: IshClient.remoteAgentRun(request: ops.RemoteAgentRunRequest): ops.RemoteAgentRunResponse
+index: IshClient.run(request: AgentRunInput, token?: bigint): AgentResult
+index: IshClient.runAsync(request: AgentRunInput, signal?: AbortSignal): Promise<JsonObject>
+index: IshClient.runWithPolicy(request: AgentRunInput, policy: DataPlanePolicyEngine, token?: bigint): JsonObject
+index: IshClient.runWithPolicyAsync(request: AgentRunInput, policy: DataPlanePolicyEngine, signal?: AbortSignal): Promise<JsonObject>
+index: IshClient.runnerCheckpointFingerprint(request?: ops.RunnerCheckpointFingerprintRequest): ops.RunnerCheckpointFingerprintResponse
+index: IshClient.runnerCheckpointGet(request: ops.RunnerCheckpointGetRequest): ops.RunnerCheckpointGetResponse
+index: IshClient.runnerCheckpointReconcile(request: ops.RunnerCheckpointReconcileRequest): ops.RunnerCheckpointReconcileResponse
+index: IshClient.runnerCheckpointValidateControls(request?: ops.RunnerCheckpointValidateControlsRequest): ops.RunnerCheckpointValidateControlsResponse
+index: IshClient.runnerOptionsValidate(request?: ops.RunnerOptionsValidateRequest): ops.RunnerOptionsValidateResponse
+index: IshClient.runnerTranscriptAfterPersistedPrefix(request: ops.RunnerTranscriptAfterPersistedPrefixRequest): ops.RunnerTranscriptAfterPersistedPrefixResponse
+index: IshClient.runnerTranscriptNewRunMessages(request: ops.RunnerTranscriptNewRunMessagesRequest): ops.RunnerTranscriptNewRunMessagesResponse
+index: IshClient.sandboxAssess(request: ops.SandboxAssessRequest): ops.SandboxAssessResponse
+index: IshClient.sandboxCreate(request?: ops.SandboxCreateRequest): ops.SandboxCreateResponse
+index: IshClient.sandboxDelete(request: ops.SandboxDeleteRequest): ops.SandboxDeleteResponse
+index: IshClient.sandboxEditFile(request: ops.SandboxEditFileRequest): ops.SandboxEditFileResponse
+index: IshClient.sandboxEvalExpression(request: ops.SandboxEvalExpressionRequest): ops.SandboxEvalExpressionResponse
+index: IshClient.sandboxExecute(request: ops.SandboxExecuteRequest): ops.SandboxExecuteResponse
+index: IshClient.sandboxGlob(request: ops.SandboxGlobRequest): ops.SandboxGlobResponse
+index: IshClient.sandboxGrep(request: ops.SandboxGrepRequest): ops.SandboxGrepResponse
+index: IshClient.sandboxLs(request: ops.SandboxLsRequest): ops.SandboxLsResponse
+index: IshClient.sandboxProcessExecute(request: ops.SandboxProcessExecuteRequest): ops.SandboxProcessExecuteResponse
+index: IshClient.sandboxProcessFormat(request?: ops.SandboxProcessFormatRequest): ops.SandboxProcessFormatResponse
+index: IshClient.sandboxProcessOptions(request?: ops.SandboxProcessOptionsRequest): ops.SandboxProcessOptionsResponse
+index: IshClient.sandboxReadFile(request: ops.SandboxReadFileRequest): ops.SandboxReadFileResponse
+index: IshClient.sandboxResolve(request: ops.SandboxResolveRequest): ops.SandboxResolveResponse
+index: IshClient.sandboxTools(request?: ops.SandboxToolsRequest): ops.SandboxToolsResponse
+index: IshClient.sandboxWasmExecute(request: ops.SandboxWasmExecuteRequest): ops.SandboxWasmExecuteResponse
+index: IshClient.sandboxWriteFile(request: ops.SandboxWriteFileRequest): ops.SandboxWriteFileResponse
+index: IshClient.schema<T = JsonObject>(operation?: string): T
+index: IshClient.schemaMinify(request: ops.SchemaMinifyRequest): ops.SchemaMinifyResponse
+index: IshClient.schemaProviderNormalize(request?: ops.SchemaProviderNormalizeRequest): ops.SchemaProviderNormalizeResponse
+index: IshClient.scratchpadCreate(request?: ops.ScratchpadCreateRequest): ops.ScratchpadCreateResponse
+index: IshClient.scratchpadExport(request: ops.ScratchpadExportRequest): ops.ScratchpadExportResponse
+index: IshClient.scratchpadGet(request: ops.ScratchpadGetRequest): ops.ScratchpadGetResponse
+index: IshClient.scratchpadMerge(request: ops.ScratchpadMergeRequest): ops.ScratchpadMergeResponse
+index: IshClient.scratchpadSet(request: ops.ScratchpadSetRequest): ops.ScratchpadSetResponse
+index: IshClient.securityCheckDomain(request?: ops.SecurityCheckDomainRequest): ops.SecurityCheckDomainResponse
+index: IshClient.securityFindForgedSecret(request?: ops.SecurityFindForgedSecretRequest): ops.SecurityFindForgedSecretResponse
+index: IshClient.securityMaskerCreate(request?: ops.SecurityMaskerCreateRequest): ops.SecurityMaskerCreateResponse
+index: IshClient.securityMaskerHas(request: ops.SecurityMaskerHasRequest): ops.SecurityMaskerHasResponse
+index: IshClient.securityMaskerInfo(request: ops.SecurityMaskerInfoRequest): ops.SecurityMaskerInfoResponse
+index: IshClient.securityMaskerMask(request: ops.SecurityMaskerMaskRequest): ops.SecurityMaskerMaskResponse
+index: IshClient.securityMaskerRegister(request: ops.SecurityMaskerRegisterRequest): ops.SecurityMaskerRegisterResponse
+index: IshClient.securityMaskerRegisterCapability(request: ops.SecurityMaskerRegisterCapabilityRequest): ops.SecurityMaskerRegisterCapabilityResponse
+index: IshClient.securityMaskerResolve(request: ops.SecurityMaskerResolveRequest): ops.SecurityMaskerResolveResponse
+index: IshClient.securityMaskerRevoke(request: ops.SecurityMaskerRevokeRequest): ops.SecurityMaskerRevokeResponse
+index: IshClient.securityMaskerUnmask(request: ops.SecurityMaskerUnmaskRequest): ops.SecurityMaskerUnmaskResponse
+index: IshClient.securityMaskerUnmaskNested(request: ops.SecurityMaskerUnmaskNestedRequest): ops.SecurityMaskerUnmaskNestedResponse
+index: IshClient.securityMaskerUnmaskNestedHost(request: ops.SecurityMaskerUnmaskNestedHostRequest): ops.SecurityMaskerUnmaskNestedHostResponse
+index: IshClient.securityMaskerValid(request: ops.SecurityMaskerValidRequest): ops.SecurityMaskerValidResponse
+index: IshClient.securitySanitize(request?: ops.SecuritySanitizeRequest): ops.SecuritySanitizeResponse
+index: IshClient.serverConfigureWebhooks(request?: ops.ServerConfigureWebhooksRequest): ops.ServerConfigureWebhooksResponse
+index: IshClient.serverJsonBody(request: ops.ServerJsonBodyRequest): ops.ServerJsonBodyResponse
+index: IshClient.serverNotifyWebhook(request: ops.ServerNotifyWebhookRequest): ops.ServerNotifyWebhookResponse
+index: IshClient.serverResponsePlan(request?: ops.ServerResponsePlanRequest): ops.ServerResponsePlanResponse
+index: IshClient.serverRoute(request: ops.ServerRouteRequest): ops.ServerRouteResponse
+index: IshClient.serverSseFrame(request?: ops.ServerSseFrameRequest): ops.ServerSseFrameResponse
+index: IshClient.serverStreamPlan(request: ops.ServerStreamPlanRequest): ops.ServerStreamPlanResponse
+index: IshClient.serverStreamRecord(request: ops.ServerStreamRecordRequest): ops.ServerStreamRecordResponse
+index: IshClient.serverValidateBind(request?: ops.ServerValidateBindRequest): ops.ServerValidateBindResponse
+index: IshClient.serverValidateRequest(request?: ops.ServerValidateRequestRequest): ops.ServerValidateRequestResponse
+index: IshClient.skillsActivate(request: ops.SkillsActivateRequest): ops.SkillsActivateResponse
+index: IshClient.skillsActivateStateless(request: ops.SkillsActivateStatelessRequest): ops.SkillsActivateStatelessResponse
+index: IshClient.skillsActivationFormat(request?: ops.SkillsActivationFormatRequest): ops.SkillsActivationFormatResponse
+index: IshClient.skillsActivationTransition(request: ops.SkillsActivationTransitionRequest): ops.SkillsActivationTransitionResponse
+index: IshClient.skillsActive(request: ops.SkillsActiveRequest): ops.SkillsActiveResponse
+index: IshClient.skillsAddSearchPath(request: ops.SkillsAddSearchPathRequest): ops.SkillsAddSearchPathResponse
+index: IshClient.skillsAgentTools(request: ops.SkillsAgentToolsRequest): ops.SkillsAgentToolsResponse
+index: IshClient.skillsAttachPrompt(request?: ops.SkillsAttachPromptRequest): ops.SkillsAttachPromptResponse
+index: IshClient.skillsBindTool(request: ops.SkillsBindToolRequest): ops.SkillsBindToolResponse
+index: IshClient.skillsCreate(request?: ops.SkillsCreateRequest): ops.SkillsCreateResponse
+index: IshClient.skillsDeactivate(request: ops.SkillsDeactivateRequest): ops.SkillsDeactivateResponse
+index: IshClient.skillsGet(request: ops.SkillsGetRequest): ops.SkillsGetResponse
+index: IshClient.skillsList(request: ops.SkillsListRequest): ops.SkillsListResponse
+index: IshClient.skillsListFiles(request?: ops.SkillsListFilesRequest): ops.SkillsListFilesResponse
+index: IshClient.skillsParseMarkdown(request?: ops.SkillsParseMarkdownRequest): ops.SkillsParseMarkdownResponse
+index: IshClient.skillsPrompt(request: ops.SkillsPromptRequest): ops.SkillsPromptResponse
+index: IshClient.skillsReadReference(request?: ops.SkillsReadReferenceRequest): ops.SkillsReadReferenceResponse
+index: IshClient.skillsRegister(request: ops.SkillsRegisterRequest): ops.SkillsRegisterResponse
+index: IshClient.skillsRemove(request: ops.SkillsRemoveRequest): ops.SkillsRemoveResponse
+index: IshClient.skillsSearch(request: ops.SkillsSearchRequest): ops.SkillsSearchResponse
+index: IshClient.sqliteDsnParse(request: ops.SqliteDsnParseRequest): ops.SqliteDsnParseResponse
+index: IshClient.sqlitePathIsMemory(request?: ops.SqlitePathIsMemoryRequest): ops.SqlitePathIsMemoryResponse
+index: IshClient.stream(request: AgentRunInput, token?: bigint): Iterable<StreamEvent>
+index: IshClient.streamAsync(request: AgentRunInput, signal?: AbortSignal): AsyncIterable<StreamEvent>
+index: IshClient.streamSse(request: AgentRunInput, token?: bigint): Iterable<string>
+index: IshClient.streamSseAsync(request: AgentRunInput, signal?: AbortSignal): AsyncIterable<string>
+index: IshClient.streamSseTo(request: AgentRunInput, onFrame: (frame: string) => void, token?: bigint): JsonObject
+index: IshClient.streamSseToAsync(request: AgentRunInput, onFrame: (frame: string) => void, signal?: AbortSignal): Promise<JsonObject>
+index: IshClient.streamTo(request: AgentRunInput, onEvent: (event: StreamEvent) => void, token?: bigint): JsonObject
+index: IshClient.streamToAsync(request: AgentRunInput, onEvent: (event: StreamEvent) => void, signal?: AbortSignal): Promise<JsonObject>
+index: IshClient.streamWithPolicy(request: AgentRunInput, onEvent: (event: StreamEvent) => void, policy: DataPlanePolicyEngine, token?: bigint): JsonObject
+index: IshClient.streamWithPolicyAsync(request: AgentRunInput, onEvent: (event: StreamEvent) => void, policy: DataPlanePolicyEngine, signal?: AbortSignal): Promise<JsonObject>
+index: IshClient.subagentGuardCheck(request: ops.SubagentGuardCheckRequest): ops.SubagentGuardCheckResponse
+index: IshClient.subagentTaskNormalize(request: ops.SubagentTaskNormalizeRequest): ops.SubagentTaskNormalizeResponse
+index: IshClient.subagentTaskPrepare(request: ops.SubagentTaskPrepareRequest): ops.SubagentTaskPrepareResponse
+index: IshClient.subagentTaskSchema(request?: ops.SubagentTaskSchemaRequest): ops.SubagentTaskSchemaResponse
+index: IshClient.toolAcceptsSecretPath(request?: ops.ToolAcceptsSecretPathRequest): ops.ToolAcceptsSecretPathResponse
+index: IshClient.toolExecutionMetadataNormalize(request: ops.ToolExecutionMetadataNormalizeRequest): ops.ToolExecutionMetadataNormalizeResponse
+index: IshClient.toolNamesValidate(request?: ops.ToolNamesValidateRequest): ops.ToolNamesValidateResponse
+index: IshClient.toolOpenaiTool(request: ops.ToolOpenaiToolRequest): ops.ToolOpenaiToolResponse
+index: IshClient.toolOperationRequest(request: ops.ToolOperationRequestRequest): ops.ToolOperationRequestResponse
+index: IshClient.toolOperationResult(request: ops.ToolOperationResultRequest): ops.ToolOperationResultResponse
+index: IshClient.toolSchemaFromSignature(request?: ops.ToolSchemaFromSignatureRequest): ops.ToolSchemaFromSignatureResponse
+index: IshClient.traceContextChild(request: ops.TraceContextChildRequest): ops.TraceContextChildResponse
+index: IshClient.traceContextFormat(request: ops.TraceContextFormatRequest): ops.TraceContextFormatResponse
+index: IshClient.traceContextParse(request: ops.TraceContextParseRequest): ops.TraceContextParseResponse
+index: IshClient.traceContextParseHeaders(request: ops.TraceContextParseHeadersRequest): ops.TraceContextParseHeadersResponse
+index: IshClient.validate(operation: string, payload: JsonValue): AbiValidation
+index: IshClient.webFetchPage(request: ops.WebFetchPageRequest): ops.WebFetchPageResponse
+index: IshClient.webTools(request?: ops.WebToolsRequest): ops.WebToolsResponse
+index: IshClient.workflowApprove(request: ops.WorkflowApproveRequest): ops.WorkflowApproveResponse
+index: IshClient.workflowCallbackStepFinish(request: ops.WorkflowCallbackStepFinishRequest): ops.WorkflowCallbackStepFinishResponse
+index: IshClient.workflowCallbackStepPrepare(request: ops.WorkflowCallbackStepPrepareRequest): ops.WorkflowCallbackStepPrepareResponse
+index: IshClient.workflowGraphRunHandlers(request: JsonObject, handlers: Record<string, (input: JsonObject) => unknown>, fallback?: (stepName: string, input: JsonObject) => unknown, token?: bigint): JsonObject
+index: IshClient.workflowGraphRunHandlersAsync(request: JsonObject, handlers: Record<string, (input: JsonObject) => unknown>, fallback?: (stepName: string, input: JsonObject) => unknown, signal?: AbortSignal): Promise<JsonObject>
+index: IshClient.workflowGraphValidate(request: ops.WorkflowGraphValidateRequest): ops.WorkflowGraphValidateResponse
+index: IshClient.workflowPositionsCreate(request?: ops.WorkflowPositionsCreateRequest): ops.WorkflowPositionsCreateResponse
+index: IshClient.workflowPositionsNext(request: ops.WorkflowPositionsNextRequest): ops.WorkflowPositionsNextResponse
+index: IshClient.workflowReconcileClaim(request: ops.WorkflowReconcileClaimRequest): ops.WorkflowReconcileClaimResponse
+index: IshClient.workflowReject(request: ops.WorkflowRejectRequest): ops.WorkflowRejectResponse
+index: IshClient.workflowRetryPolicy(request?: ops.WorkflowRetryPolicyRequest): ops.WorkflowRetryPolicyResponse
+index: IshClient.workflowRunStep(request: ops.WorkflowRunStepRequest): ops.WorkflowRunStepResponse
+index: IshClient.workflowSequenceRunHandlers(request: JsonObject, handlers: Record<string, (input: JsonObject) => unknown>, fallback?: (stepName: string, input: JsonObject) => unknown, token?: bigint): JsonObject
+index: IshClient.workflowSequenceRunHandlersAsync(request: JsonObject, handlers: Record<string, (input: JsonObject) => unknown>, fallback?: (stepName: string, input: JsonObject) => unknown, signal?: AbortSignal): Promise<JsonObject>
+index: IshClient.workflowStepCacheKey(request: ops.WorkflowStepCacheKeyRequest): ops.WorkflowStepCacheKeyResponse
+index: IshClient.workflowStepDecision(request?: ops.WorkflowStepDecisionRequest): ops.WorkflowStepDecisionResponse
+index: IshClient.workflowStepInputMatches(request: ops.WorkflowStepInputMatchesRequest): ops.WorkflowStepInputMatchesResponse
+index: IshClient.workflowStepKey(request: ops.WorkflowStepKeyRequest): ops.WorkflowStepKeyResponse
+index: IshError.code?: string
+index: IshError.constructor(message: string, code?: string, details?: JsonValue, options?: ErrorOptions)
+index: IshError.details?: JsonValue
+index: IshError.get callbackId(): number | undefined
+index: IshError.get callbackKind(): string | undefined
+index: IshError.get callbackName(): string | null | undefined
+index: LifecycleContext.duration_ms?: number | null
+index: LifecycleContext.ended_at_unix_ms?: number | null
+index: LifecycleContext.entity_name: string
+index: LifecycleContext.entity_type: "agent" | "model" | "tool" | "subagent" | "workflow"
+index: LifecycleContext.error?: string | null
+index: LifecycleContext.input_payload?: JsonValue | null
+index: LifecycleContext.metadata: JsonValue
+index: LifecycleContext.output_payload?: JsonValue | null
+index: LifecycleContext.parent_span_id?: string | null
+index: LifecycleContext.span_id: string
+index: LifecycleContext.started_at_unix_ms: number
+index: LifecycleContext.trace_id: string
+index: LifecycleHookFailedError.constructor(message: string, details?: JsonObject, options?: ErrorOptions)
+index: LifecycleHookFailedError.get kind(): string | undefined
+index: LifecycleHookFailedError.readonly code: "lifecycle_hook_failed"
+index: LifecycleRequest.chunk?: string | null
+index: LifecycleRequest.context: LifecycleContext
+index: LifecycleRequest.event: "before_model" | "after_model" | "model_error" | "model_chunk" | "before_tool" | "after_tool" | "tool_error"
+index: ManualReconciliationRequiredError.constructor(message: string, details?: JsonObject, options?: ErrorOptions)
+index: ManualReconciliationRequiredError.readonly code: "manual_reconciliation_required"
+index: McpCatalogError.constructor(message: string, details?: JsonObject, options?: ErrorOptions)
+index: McpCatalogError.readonly code: "catalog_page_limit" | "catalog_cursor_repeated"
+index: McpClient.agentTools(): ToolDefinition[]
+index: McpClient.callTool(req: { name: string; arguments?: JsonObject; }): string
+index: McpClient.close(): void
+index: McpClient.constructor(client: IshClient, req?: { command?: string[]; url?: string; cwd?: string | null; env?: JsonObject | null; headers?: JsonObject | null; timeout?: number; clientName?: string | null; clientVersion?: string | null; maxCatalogPages?: number | null; })
+index: McpClient.getPrompt(req: { name: string; arguments?: JsonObject; }): JsonValue
+index: McpClient.handle: string
+index: McpClient.listPrompts(): JsonObject[]
+index: McpClient.listResources(): JsonObject[]
+index: McpClient.listTools(): ToolDefinition[]
+index: McpClient.notify(req: { method: string; params?: JsonObject; }): void
+index: McpClient.readResource(req: { uri: string; }): JsonValue
+index: McpClient.request(req: { method: string; params?: JsonObject; }): JsonValue
+index: McpClient.static fromHandle(client: IshClient, handle: string): McpClient
+index: McpClient.transport: "stdio" | "http" | undefined
+index: McpProtocol.catalog(result: JsonValue, kind: string): JsonValue[]
+index: McpProtocol.catalogContinue(nextCursor: string | null, seenCursors: string[], pagesReturned: number, maxCatalogPages?: number): boolean
+index: McpProtocol.catalogPage(result: JsonValue, kind: string): { items: JsonValue[]; next_cursor: string | null; }
+index: McpProtocol.clientNotification(method: string, params?: JsonObject): JsonObject
+index: McpProtocol.clientRequest(id: number | string, method: string, params?: JsonObject, options?: { protocolVersion?: string; clientName?: string; clientVersion?: string; }): JsonObject
+index: McpProtocol.clientResult(response: JsonValue, expectedId?: JsonValue): JsonObject
+index: McpProtocol.completeCallback(action: JsonObject, result: JsonValue, callbackError?: boolean, callbackErrorMessage?: string, serverName?: string, serverVersion?: string): JsonObject
+index: McpProtocol.completeResult(id: JsonValue, result: JsonValue, kind?: string, modern?: boolean, options?: { resourceUri?: string; promptDescription?: string; cacheable?: boolean; serverName?: string; serverVersion?: string; }): JsonObject
+index: McpProtocol.completeTool(id: JsonValue, text: string, options?: { isError?: boolean; modern?: boolean; serverName?: string; }): JsonObject
+index: McpProtocol.completeToolResult(id: JsonValue, toolResult: JsonObject, options?: { outputSchema?: JsonObject; isError?: boolean; modern?: boolean; serverName?: string; serverVersion?: string; }): JsonObject
+index: McpProtocol.completeToolValue(id: JsonValue, toolValue: JsonValue, options?: { outputSchema?: JsonObject; isError?: boolean; modern?: boolean; serverName?: string; serverVersion?: string; }): JsonObject
+index: McpProtocol.constructor(client: IshClient)
+index: McpProtocol.routeResponse(responseJson: string): JsonObject
+index: McpProtocol.serverDispatch(request: JsonValue, options?: { serverName?: string; serverVersion?: string; tools?: JsonValue[]; resources?: JsonValue[]; resourceTemplates?: JsonValue[]; prompts?: JsonValue[]; instructions?: string; catalogPageSize?: number; }): JsonObject
+index: McpProtocol.serverError(id: JsonValue, code: number, message: string): JsonObject
+index: McpProtocol.toolText(result: JsonValue): string
+index: McpProtocol.tools(result: JsonValue): JsonValue[]
+index: McpServer.addPrompt(descriptor: JsonObject, handler: HostHandler): void
+index: McpServer.addResource(descriptor: JsonObject, handler: HostHandler): void
+index: McpServer.addTemplate(descriptor: JsonObject, handler: HostHandler): void
+index: McpServer.addTool(descriptor: JsonObject, handler: HostHandler): void
+index: McpServer.constructor(client: IshClient, name?: string | undefined, version?: string | undefined)
+index: McpServer.handleRequest(request: JsonObject | string, token?: bigint): JsonObject | null
+index: McpServer.handleRequestAsync(request: JsonObject | string, signal?: AbortSignal): Promise<JsonObject | null>
+index: McpServer.serveStdio(input?: Readable | number, output?: Writable | number, token?: bigint): number
+index: McpServer.serveStdioAsync(input?: Readable | number, output?: Writable | number, signal?: AbortSignal): Promise<number>
+index: McpServer.setCatalogPageSize(size: number): void
+index: McpServer.setCompletion(handler: HostHandler): void
+index: McpServer.setInstructions(text: string): void
+index: McpServer.static binaryContent(data: Uint8Array, mimeType?: string): JsonObject
+index: McpToolSet.close(): void
+index: McpToolSet.constructor(client: IshClient, req?: { command?: string[]; url?: string; cwd?: string | null; env?: JsonObject | null; headers?: JsonObject | null; timeout?: number; clientName?: string | null; clientVersion?: string | null; maxCatalogPages?: number | null; })
+index: McpToolSet.handle: string
+index: McpToolSet.static fromHandle(client: IshClient, handle: string): McpToolSet
+index: McpToolSet.static withMcpClient(owner: McpClient): McpToolSet
+index: McpToolSet.tools(): ToolDefinition[]
+index: MemoryEntry.content: string
+index: MemoryEntry.key: string
+index: MemoryEntry.scope: string
+index: MemoryStore.agentTools(): ToolDefinition[]
+index: MemoryStore.clear(): void
+index: MemoryStore.close(): void
+index: MemoryStore.constructor(client: IshClient, req?: { defaultScope?: string; namespace?: string; }, persistence?: PersistenceStore)
+index: MemoryStore.get(req: { key: string; scope?: string | null; }): string | null
+index: MemoryStore.getSystemPromptBlock(): string
+index: MemoryStore.handle: string
+index: MemoryStore.recallFormatted(req: { query: string; scope?: string; }): string
+index: MemoryStore.search(req: { query: string; scope?: string | null; }): JsonObject
+index: MemoryStore.static fromHandle(client: IshClient, handle: string): MemoryStore
+index: MemoryStore.store(req: { key: string; content: string; scope?: string; }): void
+index: MetricsInterceptor.callCounts(): JsonObject
+index: MetricsInterceptor.close(): void
+index: MetricsInterceptor.constructor(client: IshClient)
+index: MetricsInterceptor.errorsCount(): number
+index: MetricsInterceptor.handle: string
+index: MetricsInterceptor.metrics(): JsonObject
+index: MetricsInterceptor.observer(req?: { events?: ("before_model" | "after_model" | "model_error" | "model_chunk" | "before_tool" | "after_tool" | "tool_error")[] | null; entityTypes?: ("agent" | "model" | "tool" | "subagent" | "workflow")[] | null; }): ops.LifecycleObserver
+index: MetricsInterceptor.onLifecycle(req: { request: JsonObject; }): void
+index: MetricsInterceptor.recordCall(req?: { entityType?: string; durationMs?: number; }): void
+index: MetricsInterceptor.recordError(): void
+index: MetricsInterceptor.snapshot(): JsonObject
+index: MetricsInterceptor.static fromHandle(client: IshClient, handle: string): MetricsInterceptor
+index: MetricsInterceptor.totalDurationMs(): number
+index: MissingHandleError.constructor(message: string, details?: JsonObject, options?: ErrorOptions)
+index: MissingHandleError.get errorClass(): string | undefined
+index: MissingHandleError.get kind(): string | undefined
+index: MissingHandleError.get reference(): string | undefined
+index: MissingHandleError.get resolution(): string | undefined
+index: MissingHandleError.get targetTool(): string | undefined
+index: MissingHandleError.readonly code: "source_register_missing" | "missing_handle"
+index: ModelCascade.constructor(providers: readonly (ModelOptions | ModelProviderConfig)[])
+index: ModelCascade.readonly providers: readonly ModelProviderConfig[]
+index: ModelCascade.toModelOptions(): ModelOptions
+index: ModelFailureError.constructor(message: string, details?: JsonObject, options?: ErrorOptions)
+index: ModelFailureError.get kind(): string | undefined
+index: ModelFailureError.readonly code: "model_failure"
+index: ModelOptions.name?: string
+index: ModelOptions.providers?: ModelProviderConfig[]
+index: ModelProviderConfig.model: string
+index: ModelProviderFields.[key: string]: JsonValue | ModelProviderConfig[] | undefined
+index: ModelProviderFields.anthropic_prompt_caching?: boolean
+index: ModelProviderFields.api_key?: string
+index: ModelProviderFields.base_url?: string
+index: ModelProviderFields.cache_write_cost_per_million_tokens?: number | null
+index: ModelProviderFields.cached_prompt_cost_per_million_tokens?: number | null
+index: ModelProviderFields.completion_cost_per_million_tokens?: number | null
+index: ModelProviderFields.connect_timeout?: number
+index: ModelProviderFields.cost_rate_provenance?: JsonObject | null
+index: ModelProviderFields.extra_body?: JsonObject | null
+index: ModelProviderFields.extra_headers?: JsonObject | null
+index: ModelProviderFields.max_output_tokens?: number
+index: ModelProviderFields.prompt_cost_per_million_tokens?: number | null
+index: ModelProviderFields.provider?: "openai_chat" | "openai_responses" | "anthropic" | "gemini"
+index: ModelProviderFields.reasoning_effort?: string
+index: ModelProviderFields.retry_attempts?: number
+index: ModelProviderFields.retry_backoff_base?: number
+index: ModelProviderFields.retry_backoff_max?: number
+index: ModelProviderFields.sse_max_line_bytes?: number
+index: ModelProviderFields.store?: boolean
+index: ModelProviderFields.stream_options_include_usage?: boolean | null
+index: ModelProviderFields.temperature?: number
+index: ModelProviderFields.timeout?: number
+index: ModelProviders.anthropic(req?: { model?: string | null; baseUrl?: string | null; apiKey?: string | null; temperature?: number | null; retryAttempts?: number | null; maxOutputTokens?: number | null; timeout?: number | null; reasoningEffort?: string | null; store?: boolean | null; anthropicPromptCaching?: boolean | null; streamOptionsIncludeUsage?: boolean | null; promptCostPerMillionTokens?: number | null; completionCostPerMillionTokens?: number | null; cachedPromptCostPerMillionTokens?: number | null; cacheWriteCostPerMillionTokens?: number | null; extraHeaders?: JsonObject | null; extraBody?: JsonObject | null; connectTimeout?: number | null; retryBackoffBase?: number | null; retryBackoffMax?: number | null; sseMaxLineBytes?: number | null; }): ops.ModelConfig
+index: ModelProviders.constructor(client: IshClient)
+index: ModelProviders.gemini(req?: { model?: string | null; baseUrl?: string | null; apiKey?: string | null; temperature?: number | null; retryAttempts?: number | null; maxOutputTokens?: number | null; timeout?: number | null; reasoningEffort?: string | null; store?: boolean | null; anthropicPromptCaching?: boolean | null; streamOptionsIncludeUsage?: boolean | null; promptCostPerMillionTokens?: number | null; completionCostPerMillionTokens?: number | null; cachedPromptCostPerMillionTokens?: number | null; cacheWriteCostPerMillionTokens?: number | null; extraHeaders?: JsonObject | null; extraBody?: JsonObject | null; connectTimeout?: number | null; retryBackoffBase?: number | null; retryBackoffMax?: number | null; sseMaxLineBytes?: number | null; }): ops.ModelConfig
+index: ModelProviders.openaiChat(req?: { model?: string | null; baseUrl?: string | null; apiKey?: string | null; temperature?: number | null; retryAttempts?: number | null; maxOutputTokens?: number | null; timeout?: number | null; reasoningEffort?: string | null; store?: boolean | null; anthropicPromptCaching?: boolean | null; streamOptionsIncludeUsage?: boolean | null; promptCostPerMillionTokens?: number | null; completionCostPerMillionTokens?: number | null; cachedPromptCostPerMillionTokens?: number | null; cacheWriteCostPerMillionTokens?: number | null; extraHeaders?: JsonObject | null; extraBody?: JsonObject | null; connectTimeout?: number | null; retryBackoffBase?: number | null; retryBackoffMax?: number | null; sseMaxLineBytes?: number | null; }): ops.ModelConfig
+index: ModelProviders.openaiCompatible(req?: { model?: string | null; baseUrl?: string | null; apiKey?: string | null; temperature?: number | null; retryAttempts?: number | null; maxOutputTokens?: number | null; timeout?: number | null; reasoningEffort?: string | null; store?: boolean | null; anthropicPromptCaching?: boolean | null; streamOptionsIncludeUsage?: boolean | null; promptCostPerMillionTokens?: number | null; completionCostPerMillionTokens?: number | null; cachedPromptCostPerMillionTokens?: number | null; cacheWriteCostPerMillionTokens?: number | null; extraHeaders?: JsonObject | null; extraBody?: JsonObject | null; connectTimeout?: number | null; retryBackoffBase?: number | null; retryBackoffMax?: number | null; sseMaxLineBytes?: number | null; }): ops.ModelConfig
+index: ModelProviders.openaiResponses(req?: { model?: string | null; baseUrl?: string | null; apiKey?: string | null; temperature?: number | null; retryAttempts?: number | null; maxOutputTokens?: number | null; timeout?: number | null; reasoningEffort?: string | null; store?: boolean | null; anthropicPromptCaching?: boolean | null; streamOptionsIncludeUsage?: boolean | null; promptCostPerMillionTokens?: number | null; completionCostPerMillionTokens?: number | null; cachedPromptCostPerMillionTokens?: number | null; cacheWriteCostPerMillionTokens?: number | null; extraHeaders?: JsonObject | null; extraBody?: JsonObject | null; connectTimeout?: number | null; retryBackoffBase?: number | null; retryBackoffMax?: number | null; sseMaxLineBytes?: number | null; }): ops.ModelConfig
+index: ModelProviders.resolve(req?: { provider?: string | null; model?: string | null; baseUrl?: string | null; apiKey?: string | null; temperature?: number | null; retryAttempts?: number | null; maxOutputTokens?: number | null; timeout?: number | null; reasoningEffort?: string | null; store?: boolean | null; anthropicPromptCaching?: boolean | null; streamOptionsIncludeUsage?: boolean | null; promptCostPerMillionTokens?: number | null; completionCostPerMillionTokens?: number | null; cachedPromptCostPerMillionTokens?: number | null; cacheWriteCostPerMillionTokens?: number | null; extraHeaders?: JsonObject | null; extraBody?: JsonObject | null; connectTimeout?: number | null; retryBackoffBase?: number | null; retryBackoffMax?: number | null; sseMaxLineBytes?: number | null; }): ops.ModelConfig
+index: ModelUsageError.constructor(message: string, details?: JsonObject, options?: ErrorOptions)
+index: ModelUsageError.get kind(): string | undefined
+index: ModelUsageError.get reason(): string | undefined
+index: ModelUsageError.readonly code: "model_usage_error"
+index: NativeOptions.libraryPath?: string
+index: OTelInterceptor.close(): void
+index: OTelInterceptor.constructor(client: IshClient, req?: { serviceName?: string; endpoint?: string | null; headers?: JsonObject; traceExportData?: string; exportToMemory?: boolean; disabled?: boolean; preset?: string | null; apiKey?: string | null; secretKey?: string | null; genai?: boolean; exportTimeoutMs?: number; })
+index: OTelInterceptor.describe(): JsonObject
+index: OTelInterceptor.disabled: boolean | undefined
+index: OTelInterceptor.endpoint: string | undefined
+index: OTelInterceptor.exportToMemory: boolean | undefined
+index: OTelInterceptor.exportedSpans(): JsonValue[]
+index: OTelInterceptor.genai: boolean | undefined
+index: OTelInterceptor.handle: string
+index: OTelInterceptor.headers(): JsonObject
+index: OTelInterceptor.observer(req?: { events?: ("before_model" | "after_model" | "model_error" | "model_chunk" | "before_tool" | "after_tool" | "tool_error")[] | null; entityTypes?: ("agent" | "model" | "tool" | "subagent" | "workflow")[] | null; }): ops.LifecycleObserver
+index: OTelInterceptor.onLifecycle(req: { request: JsonObject; }): void
+index: OTelInterceptor.preset: string | null | undefined
+index: OTelInterceptor.serviceName: string | undefined
+index: OTelInterceptor.static fromHandle(client: IshClient, handle: string): OTelInterceptor
+index: OTelInterceptor.traceExportData: string | undefined
+index: ObjectTable.clear(): void
+index: ObjectTable.close(): void
+index: ObjectTable.constructor(client: IshClient, req?: { capacityBytes?: number | null; })
+index: ObjectTable.contains(req: { reference: string; }): boolean
+index: ObjectTable.delete(req: { reference: string; }): boolean
+index: ObjectTable.get(req: { reference: string; }): JsonObject | undefined
+index: ObjectTable.getString(req: { reference: string; }): string | null
+index: ObjectTable.handle: string
+index: ObjectTable.len(): number
+index: ObjectTable.static fromHandle(client: IshClient, handle: string): ObjectTable
+index: ObjectTable.store(req?: { bytes?: number[]; text?: string; }): string
+index: PermissionDeniedError.constructor(message: string, details?: JsonObject, options?: ErrorOptions)
+index: PermissionDeniedError.readonly code: "permission_denied"
+index: PermissionRule.mode?: "allow" | "deny"
+index: PermissionRule.operations?: string[]
+index: PermissionRule.paths: string[]
+index: PermissionsManager.check(req?: { operation?: string; path?: string; }): boolean
+index: PermissionsManager.checkFileTool(req: { toolName: string; path: string; }): boolean | null
+index: PermissionsManager.checkToolCall(req?: { inputPayload?: JsonObject; toolName?: string; }): JsonObject
+index: PermissionsManager.close(): void
+index: PermissionsManager.constructor(client: IshClient, req?: { defaultMode?: string; rules?: JsonObject[]; })
+index: PermissionsManager.describe(): JsonObject
+index: PermissionsManager.explain(req?: { operation?: string; path?: string; }): JsonObject
+index: PermissionsManager.explainFileTool(req: { toolName: string; path: string; }): JsonObject | null
+index: PermissionsManager.handle: string
+index: PermissionsManager.static fromHandle(client: IshClient, handle: string): PermissionsManager
+index: PersistenceStore.awaitDurableAck(req: { seq: number; timeoutMs?: number; }): JsonObject
+index: PersistenceStore.claimIrreversibleIntent(req: { intent: JsonObject; }): JsonObject
+index: PersistenceStore.claimResume(req: { snapshotId: string; claimToken: string; expectedRevision: number; }): boolean
+index: PersistenceStore.clearDiagnostics(req?: { diagnosticCapacity?: number; operation?: string; errorType?: string; message?: string; timestamp?: number | null; elapsedMs?: number; }): void
+index: PersistenceStore.close(): void
+index: PersistenceStore.commitLatencySamples(): number[]
+index: PersistenceStore.constructor(client: IshClient, req?: { sqliteSynchronous?: string | null; sqliteBusyTimeoutMs?: number | null; path?: string | null; mode?: "Memory" | "Tiered" | "DiskSync"; overflowPolicy?: "Reject" | "ForceFlush" | "Block"; capacity?: number; })
+index: PersistenceStore.dbPath: string | null | undefined
+index: PersistenceStore.diagnostics(req?: { diagnosticCapacity?: number; operation?: string; errorType?: string; message?: string; timestamp?: number | null; elapsedMs?: number; }): JsonObject
+index: PersistenceStore.executionClaims(req?: { workflowId?: string; }): JsonObject[]
+index: PersistenceStore.finishResume(req: { snapshotId: string; claimToken: string; status: "completed" | "uncertain"; }): boolean
+index: PersistenceStore.finishTrace(req?: { traceId?: string; endTime?: number; status?: string; }): void
+index: PersistenceStore.flush(): number
+index: PersistenceStore.getCommitLatencyPercentiles(req?: { diagnosticCapacity?: number; operation?: string; errorType?: string; message?: string; timestamp?: number | null; elapsedMs?: number; }): JsonObject
+index: PersistenceStore.getIntent(req?: { intentId?: string; }): JsonObject | null
+index: PersistenceStore.getIntentByIdempotencyKey(req?: { idempotencyKey?: string; }): JsonObject | null
+index: PersistenceStore.getResumeClaim(req: { snapshotId: string; }): JsonObject | null
+index: PersistenceStore.getRingBufferStats(): JsonObject
+index: PersistenceStore.getSessionMessages(req?: { sessionId?: string; }): JsonObject[]
+index: PersistenceStore.getSnapshot(req: { snapshotId: string; }): JsonObject | undefined
+index: PersistenceStore.getStep(req?: { snapshotId?: string; }): JsonObject | null
+index: PersistenceStore.getStepResult(req: { workflowId: string; stepName: string; stepKey?: string | null; }): JsonObject | null
+index: PersistenceStore.getWorkflowSteps(req?: { workflowId?: string; }): JsonObject
+index: PersistenceStore.handle: string
+index: PersistenceStore.listSpans(req: { traceId: string; }): JsonObject[]
+index: PersistenceStore.listSpansByTrace(): JsonObject[]
+index: PersistenceStore.listTraces(req?: { limit?: number; }): JsonObject[]
+index: PersistenceStore.listWorkflows(req?: { limit?: number; }): JsonObject[]
+index: PersistenceStore.logSpan(req: { spanId: string; traceId: string; name: string; entityType?: string; parentSpanId?: string | null; output?: JsonValue; durationMs?: number; outputText?: string | null; }): void
+index: PersistenceStore.reconcileResume(req: { snapshotId: string; resolution: "retry" | "completed"; processStopped: boolean; safeToRetry?: boolean; }): boolean
+index: PersistenceStore.recordCommitLatency(req?: { diagnosticCapacity?: number; operation?: string; errorType?: string; message?: string; timestamp?: number | null; elapsedMs?: number; }): void
+index: PersistenceStore.recordDiagnostic(req?: { diagnosticCapacity?: number; operation?: string; errorType?: string; message?: string; timestamp?: number | null; elapsedMs?: number; }): void
+index: PersistenceStore.saveIntent(req: { intent: JsonObject; }): number
+index: PersistenceStore.saveSessionMessage(req?: { sessionId?: string; role?: string; content?: string; toolCalls?: JsonValue; toolCallId?: string; name?: string; createdAt?: number; toolCallsText?: string | null; }): void
+index: PersistenceStore.saveSnapshot(req?: { snapshotId?: string; payload?: JsonValue; updatedAt?: number; payloadText?: string | null; }): void
+index: PersistenceStore.saveSnapshotClaimed(req: { snapshotId: string; expectedRevision: number; claimToken: string; payload: JsonValue; updatedAt?: number; payloadText?: string | null; }): JsonObject
+index: PersistenceStore.saveStep(req?: { snapshotId?: string; workflowId?: string; stepName?: string; stepKey?: string; status?: string; input?: JsonValue; output?: JsonValue; error?: string; durationMs?: number; createdAt?: number; }): string
+index: PersistenceStore.setDiagnosticCapacity(req?: { diagnosticCapacity?: number; operation?: string; errorType?: string; message?: string; timestamp?: number | null; elapsedMs?: number; }): void
+index: PersistenceStore.startTrace(req?: { traceId?: string; agentName?: string; inputPrompt?: string; startTime?: number; }): void
+index: PersistenceStore.static fromHandle(client: IshClient, handle: string): PersistenceStore
+index: PersistenceStore.updateIntentStatus(req?: { intentId?: string; status?: "PendingIntent" | "CommittedIntent" | "Executed" | "Completed" | "Failed" | "ManualReconciliationRequired"; resultJson?: string; result?: JsonValue; error?: string; }): number
+index: PersistenceStore.walMode(): "Memory" | "DiskSync" | "Tiered"
+index: PersistentStateOptions.namespace?: string
+index: PersistentStateOptions.persistence?: PersistenceStore
+index: Plan.agentTools(): ToolDefinition[]
+index: Plan.close(): void
+index: Plan.constructor(client: IshClient)
+index: Plan.handle: string
+index: Plan.static fromHandle(client: IshClient, handle: string): Plan
+index: Plan.steps(): JsonObject[]
+index: Plan.toMarkdown(): string
+index: Plan.updateSteps(req: { steps: JsonObject[]; }): string
+index: PolicyDecision.allowed: boolean
+index: PolicyDecision.reason?: string
+index: PolicyDecision.sanitized_payload?: string | null
+index: ProcessExecution.exit_code: number | null
+index: ProcessExecution.isolation_backend?: string
+index: ProcessExecution.stderr: string
+index: ProcessExecution.stdout: string
+index: ProcessExecution.timed_out: boolean
+index: ProgressiveContext.agentTools(req?: { agentName?: string; defaultKey?: string; storageDir?: string; specsOnlyWithArtifacts?: boolean | null; }): ToolDefinition[]
+index: ProgressiveContext.close(): void
+index: ProgressiveContext.constructor(owner: ContextStore, defaultKey?: string)
+index: ProgressiveContext.get defaultKey(): string | undefined
+index: ProgressiveContext.getTools(req?: { agentName?: string; defaultKey?: string; storageDir?: string; specsOnlyWithArtifacts?: boolean | null; }): ToolDefinition[]
+index: ProgressiveContext.handle: string
+index: ProgressiveContext.static fromHandle(client: IshClient, handle: string, defaultKey?: string): ProgressiveContext
+index: PromptAssembler.assemble(req?: { baseInstructions?: string; subagents?: JsonObject[]; contextProjections?: JsonObject[]; contextBlock?: string | null; }): string
+index: PromptAssembler.constructor(client: IshClient)
+index: PromptCache.constructor(client: IshClient)
+index: PromptCache.markCacheableText(req: { content: string; }): JsonObject
+index: PromptCache.markPromptCacheable(req: { content: string; }): JsonObject
+index: RecursionDepthExceededError.constructor(message: string, details?: JsonObject, options?: ErrorOptions)
+index: RecursionDepthExceededError.get chain(): JsonValue[] | undefined
+index: RecursionDepthExceededError.get depth(): number | undefined
+index: RecursionDepthExceededError.get maxDepth(): number | undefined
+index: RecursionDepthExceededError.readonly code: "subagent_depth_exceeded"
+index: RegisterAccessRule.agent_pattern?: string
+index: RegisterAccessRule.mode?: "allow" | "deny"
+index: RegisterAccessRule.source_tool_pattern?: string
+index: RegisterAccessRule.target_tool_pattern?: string | null
+index: RemoteAgent.constructor(client: IshClient, url: string, apiKey?: string | null, timeout?: number)
+index: RemoteAgent.get apiKey(): string | null | undefined
+index: RemoteAgent.get timeout(): number | undefined
+index: RemoteAgent.get url(): string
+index: RemoteAgent.run(req: { prompt: string; url?: string; apiKey?: string | null; timeout?: number; }): JsonObject
+index: RevisionConflictError.constructor(message: string, details?: JsonObject, options?: ErrorOptions)
+index: RevisionConflictError.readonly code: "revision_conflict"
+index: RunnerCheckpointStore.close(): void
+index: RunnerCheckpointStore.constructor(client: IshClient, req?: { sqliteSynchronous?: string | null; sqliteBusyTimeoutMs?: number | null; path?: string | null; mode?: "Memory" | "Tiered" | "DiskSync"; overflowPolicy?: "Reject" | "ForceFlush" | "Block"; capacity?: number; })
+index: RunnerCheckpointStore.flush(): void
+index: RunnerCheckpointStore.get(req: { runId: string; }): JsonObject | null
+index: RunnerCheckpointStore.handle: string
+index: RunnerCheckpointStore.reconcile(req: { runId: string; expectedRevision: number; sequence: number; state: JsonObject; }): JsonObject | null
+index: RunnerCheckpointStore.static fromHandle(client: IshClient, handle: string): RunnerCheckpointStore
+index: RunnerCheckpointStore.static withPersistenceStore(owner: PersistenceStore): RunnerCheckpointStore
+index: Sandbox.agentTools(req?: { tool?: string; }): ToolDefinition[]
+index: Sandbox.assessProfile(req: { profile: JsonObject; capabilities: JsonObject; }): JsonObject
+index: Sandbox.close(): void
+index: Sandbox.constructor(client: IshClient, req?: { defaultTimeout?: number | null; maxCpuSeconds?: number | null; maxMemoryBytes?: number | null; rootDir?: string; processSandbox?: boolean; strictCpu?: boolean | null; strictMemory?: boolean | null; kernelIsolation?: boolean; network?: boolean; })
+index: Sandbox.delete(req: { path: string; recursive?: boolean; }): string
+index: Sandbox.editFile(req: { path: string; target: string; replacement?: string; }): string
+index: Sandbox.evaluateExpression(req: { code: string; }): string
+index: Sandbox.execute(req: { command: string; timeout?: number; network?: boolean; }): string
+index: Sandbox.executeProcess(req: { command: string; timeoutMs?: number; cpuTimeSeconds?: number | null; memoryBytes?: number | null; processSandbox?: boolean; disableCpuLimit?: boolean; disableMemoryLimit?: boolean; kernelIsolation?: boolean; network?: boolean; strictCpu?: boolean | null; strictMemory?: boolean | null; }): JsonObject
+index: Sandbox.formatProcessOutput(req?: { exitCode?: number | null; stderr?: string; stdout?: string; style?: string; timedOut?: boolean; timeoutSeconds?: number; errorType?: string; errorMessage?: string; }): JsonObject
+index: Sandbox.glob(req?: { pattern?: string; path?: string; }): string
+index: Sandbox.grep(req: { query: string; path?: string; caseSensitive?: boolean; }): string
+index: Sandbox.handle: string
+index: Sandbox.kernelIsolationBackend: string | null | undefined
+index: Sandbox.list(req?: { path?: string; }): string
+index: Sandbox.processOptions(req?: { defaultTimeout?: number; maxCpuSeconds?: number; maxMemoryBytes?: number; timeoutSeconds?: number | null; }): JsonObject
+index: Sandbox.readFile(req: { path: string; offset?: number; limit?: number; }): string
+index: Sandbox.resolve(req: { path: string; }): string
+index: Sandbox.rootDir: string | undefined
+index: Sandbox.runWasiModule(req: { moduleB64: string; profile?: JsonObject; args?: string[]; env?: JsonObject; stdinB64?: string; fuelLimit?: number | null; }): JsonObject
+index: Sandbox.static fromHandle(client: IshClient, handle: string): Sandbox
+index: Sandbox.writeFile(req: { path: string; content?: string; }): string
+index: Scratchpad.close(): void
+index: Scratchpad.constructor(client: IshClient, req?: { nodeId?: string; })
+index: Scratchpad.export(): JsonObject
+index: Scratchpad.get(req: { key: string; }): JsonValue
+index: Scratchpad.handle: string
+index: Scratchpad.merge(req: { entries: JsonObject; nodeId?: string; }): JsonObject
+index: Scratchpad.nodeId: string | undefined
+index: Scratchpad.set(req: { key: string; value: JsonValue; timestamp?: number; }): void
+index: Scratchpad.static fromHandle(client: IshClient, handle: string): Scratchpad
+index: SecretMasker.close(): void
+index: SecretMasker.constructor(client: IshClient, req?: { knownSecrets?: string[]; sessionId?: string; tenantId?: string; defaultTtlSecs?: number; })
+index: SecretMasker.defaultTtlSecs(): number
+index: SecretMasker.handle: string
+index: SecretMasker.hasToken(req?: { token?: string; }): boolean
+index: SecretMasker.info(): JsonObject
+index: SecretMasker.isValidToken(req?: { token?: string; }): boolean
+index: SecretMasker.mask(req?: { text?: string; provenance?: string; }): string
+index: SecretMasker.register(req?: { secret?: string; provenance?: string; }): string
+index: SecretMasker.registerCapability(req?: { secret?: string; provenance?: string; callingPrincipal?: string; allowedTargets?: string[]; allowedArgumentPaths?: string[]; ttlSecs?: number; }): string
+index: SecretMasker.resolveSecretReference(req?: { token?: string; principal?: string; targetTool?: string; argumentPath?: string; policyHandle?: string; }): string
+index: SecretMasker.revokeToken(req?: { token?: string; }): boolean
+index: SecretMasker.sessionId(): string
+index: SecretMasker.static fromHandle(client: IshClient, handle: string): SecretMasker
+index: SecretMasker.tenantId(): string
+index: SecretMasker.unmaskNested(req?: { value?: JsonValue; principal?: string; targetTool?: string; argumentPath?: string; failClosed?: boolean; policyHandle?: string; skipPlainPolicySanitization?: boolean; secretInputPaths?: string[] | null; toolSchema?: JsonValue; opaquePaths?: JsonValue[][] | null; }): JsonValue
+index: SecretMasker.unmaskNestedHost(req?: { value?: JsonValue; principal?: string; targetTool?: string; argumentPath?: string; failClosed?: boolean; policyHandle?: string; skipPlainPolicySanitization?: boolean; secretInputPaths?: string[] | null; toolSchema?: JsonValue; opaquePaths?: JsonValue[][] | null; hostSanitize?: boolean; }): JsonObject
+index: SecretMasker.unmaskText(req?: { text?: string; principal?: string; targetTool?: string; policyHandle?: string; }): string
+index: SecurityClient.checkDomain(req?: { url?: string; allowedDomains?: string[]; defaultAllow?: boolean; }): boolean
+index: SecurityClient.constructor(client: IshClient)
+index: SecurityClient.findForgedSecret(req?: { value?: JsonValue; opaquePaths?: JsonValue[][] | null; }): string | null
+index: SecurityClient.sanitize(req?: { payload?: string; maskSecrets?: boolean; maskPii?: boolean; }): string
+index: SecurityPolicyError.constructor(message: string, details?: JsonObject, options?: ErrorOptions)
+index: SecurityPolicyError.get argumentPath(): string | undefined
+index: SecurityPolicyError.get kind(): string | undefined
+index: SecurityPolicyError.get marker(): string | undefined
+index: SecurityPolicyError.get targetTool(): string | undefined
+index: SecurityPolicyError.readonly code: "security_policy_violation"
+index: SessionPersistenceError.constructor(message: string, details?: JsonObject, options?: ErrorOptions)
+index: SessionPersistenceError.get kind(): string | undefined
+index: SessionPersistenceError.readonly code: "session_history"
+index: SideEffectIntent.arguments_json: string
+index: SideEffectIntent.capability_tier: SideEffectCapabilityTier
+index: SideEffectIntent.created_at: number
+index: SideEffectIntent.error_message?: string | null
+index: SideEffectIntent.idempotency_key: string
+index: SideEffectIntent.intent_id: string
+index: SideEffectIntent.result_json?: string | null
+index: SideEffectIntent.status: SideEffectStatus
+index: SideEffectIntent.step_id: string
+index: SideEffectIntent.tool_name: string
+index: SideEffectIntent.updated_at: number
+index: SkillActivation.active_skills: string[]
+index: SkillActivation.content: string
+index: SkillActivation.description: string
+index: SkillActivation.evicted: string[]
+index: SkillActivation.name: string
+index: SkillCatalog.activate(req: { name: string; maxActive?: number | null; }): JsonObject
+index: SkillCatalog.activateStateless(req: { name: string; activeSkills: string[]; maxActive?: number | null; }): JsonObject
+index: SkillCatalog.activationTransition(req: { activeSkills: string[]; skillName: string; action?: "activate" | "deactivate"; maxActive?: number | null; }): JsonObject
+index: SkillCatalog.activeSkills(): string[]
+index: SkillCatalog.addSearchPath(req?: { path?: string; }): JsonObject
+index: SkillCatalog.agentTools(req?: { maxActive?: number | null; }): ToolDefinition[]
+index: SkillCatalog.attachPrompt(req?: { prompt?: string; catalogPrompt?: string; }): string
+index: SkillCatalog.bindTool(req: { tool: JsonObject; skillName: string; }): JsonObject
+index: SkillCatalog.close(): void
+index: SkillCatalog.constructor(client: IshClient)
+index: SkillCatalog.deactivate(req: { name: string; }): string[]
+index: SkillCatalog.formatActivation(req?: { name?: string; content?: string; includeContent?: boolean; tools?: string[]; subagents?: string[]; memory?: boolean; }): JsonObject
+index: SkillCatalog.get(req: { name: string; filePath?: string; includeDirectory?: boolean; skillDir?: string; record?: boolean; }): string | null
+index: SkillCatalog.getCatalogPrompt(req?: { maxItems?: number | null; catalogFormat?: string | null; }): string
+index: SkillCatalog.handle: string
+index: SkillCatalog.list(): string[][]
+index: SkillCatalog.listFiles(req?: { skillDir?: string; subdir?: string; }): string[]
+index: SkillCatalog.parseMarkdown(req?: { content?: string; }): JsonObject
+index: SkillCatalog.readReference(req?: { skillDir?: string; skillName?: string; relativePath?: string; }): string
+index: SkillCatalog.register(req?: { name?: string; description?: string; content?: string; }): void
+index: SkillCatalog.remove(req?: { name?: string; }): boolean
+index: SkillCatalog.search(req?: { query?: string; limit?: number | null; records?: boolean; }): string[]
+index: SkillCatalog.static fromHandle(client: IshClient, handle: string): SkillCatalog
+index: StatusLookupNotProvidedError.constructor(message: string, details?: JsonObject, options?: ErrorOptions)
+index: StatusLookupNotProvidedError.readonly code: "status_lookup_not_provided"
+index: StorageConnector.delete(collection: string, key: string): boolean | Promise<boolean>
+index: StorageConnector.get(collection: string, key: string): StorageJsonObject | null | Promise<StorageJsonObject | null>
+index: StorageConnector.put(collection: string, key: string, record: StorageJsonObject): void | Promise<void>
+index: StorageConnector.putIf(collection: string, key: string, record: StorageJsonObject, expectedRevision?: StorageInteger): boolean | Promise<boolean>
+index: StorageConnector.query?(collection: string, filters: StorageJsonObject, orderBy?: string, descending?: boolean, limit?: StorageInteger): StorageJsonObject[] | Promise<StorageJsonObject[]>
+index: StorageConnector.scan?(collection: string): StorageJsonObject[] | Promise<StorageJsonObject[]>
+index: StreamEvent.data: JsonValue
+index: StreamEvent.event_id?: string
+index: StreamEvent.event_type: string
+index: StreamEvent.sequence?: number
+index: StreamEvent.session_id?: string
+index: StreamEvent.tool_call_id?: string
+index: StreamEvent.trace_id?: string
+index: StreamHandlerFailedError.constructor(message: string, details?: JsonObject, options?: ErrorOptions)
+index: StreamHandlerFailedError.readonly code: "stream_handler_failed"
+index: StructuredOutputConfigurationError.constructor(message: string, details?: JsonObject, options?: ErrorOptions)
+index: StructuredOutputConfigurationError.get kind(): string | undefined
+index: StructuredOutputConfigurationError.readonly code: "structured_output_configuration"
+index: SubagentDefinition.description?: string
+index: SubagentDefinition.instructions?: string
+index: SubagentDefinition.max_depth?: number
+index: SubagentDefinition.max_turns?: number
+index: SubagentDefinition.model?: ModelOptions | ops.ModelConfig | JsonObject
+index: SubagentDefinition.name: string
+index: SubagentDefinition.pass_by_reference?: boolean
+index: SubagentDefinition.return_direct?: boolean
+index: SubagentDefinition.subagents?: Array<SubagentDefinition | HostSubagent>
+index: SubagentDefinition.tools?: string[]
+index: SubagentSupport.checkRecursion(req: { targetAgent: string; depth: number; chain: string[]; maxDepth: number; enforce?: boolean; }): JsonObject
+index: SubagentSupport.constructor(client: IshClient)
+index: SubagentSupport.normalizeTask(req: { arguments: JsonObject; standalone?: boolean; }): JsonObject
+index: SubagentSupport.prepareTask(req: { prompt: string; sourceData: JsonObject[]; passByReference?: boolean; subagentInstructions?: string; }): JsonObject
+index: SubagentSupport.taskSchema(req?: { standalone?: boolean; subagents?: JsonObject; includeDescription?: boolean; unknownName?: string; hostSubagents?: JsonObject[]; }): JsonObject
+index: ToolDefinition.arguments_field?: string
+index: ToolDefinition.base_payload?: JsonObject
+index: ToolDefinition.description?: string
+index: ToolDefinition.execute?: (arguments_: JsonValue, signal?: AbortSignal) => unknown | Promise<unknown>
+index: ToolDefinition.exposed_to_model?: boolean
+index: ToolDefinition.mutates?: boolean
+index: ToolDefinition.name: string
+index: ToolDefinition.operation?: string
+index: ToolDefinition.output_schema?: JsonObject
+index: ToolDefinition.parallel_safe?: boolean
+index: ToolDefinition.parameters?: JsonObject
+index: ToolDefinition.raw_handles?: boolean
+index: ToolDefinition.read_only?: boolean
+index: ToolDefinition.requires_approval?: boolean
+index: ToolDefinition.requires_skill?: string
+index: ToolDefinition.result_text_field?: string
+index: ToolDefinition.return_direct?: boolean
+index: ToolDefinition.secret_inputs?: string[]
+index: ToolDefinition.skill_catalog_handle?: string
+index: ToolDefinition.unfold_strategy?: "zip" | "cartesian_product"
+index: ToolDefinition.unfoldable?: boolean
+index: ToolDefinitions.constructor(client: IshClient)
+index: ToolDefinitions.toOpenaiTool(req: { name: string; description?: string | null; parametersSchema?: JsonObject | null; minify?: boolean; }): JsonObject
+index: ToolDispatchError.constructor(message: string, details?: JsonObject, options?: ErrorOptions)
+index: ToolDispatchError.get callCount(): number | undefined
+index: ToolDispatchError.get kind(): string | undefined
+index: ToolDispatchError.get limit(): number | undefined
+index: ToolDispatchError.get parameterName(): string | undefined
+index: ToolDispatchError.get reason(): string | undefined
+index: ToolDispatchError.get toolName(): string | undefined
+index: ToolDispatchError.readonly code: "tool_dispatch_error"
+index: ToolExecutionError.constructor(message: string, details?: JsonObject, options?: ErrorOptions)
+index: ToolExecutionError.get kind(): string | undefined
+index: ToolExecutionError.readonly code: "tool_execution"
+index: TraceError.constructor(message: string, details?: JsonObject, options?: ErrorOptions)
+index: TraceError.get kind(): string | undefined
+index: TraceError.readonly code: "trace_error"
+index: TransactionalSideEffect.close(): void
+index: TransactionalSideEffect.constructor(owner: PersistenceStore)
+index: TransactionalSideEffect.execute(req: { intentId: string; stepId: string; idempotencyKey: string; toolName: string; capabilityTier: "StableIdempotency" | "StatusLookup" | "Neither"; arguments?: JsonValue; }, execute: (input: JsonValue, signal?: AbortSignal) => unknown | Promise<unknown>, options?: { statusLookup?: (args: JsonObject, signal?: AbortSignal) => unknown | Promise<unknown>; token?: bigint; }): JsonObject
+index: TransactionalSideEffect.executeAsync(req: { intentId: string; stepId: string; idempotencyKey: string; toolName: string; capabilityTier: "StableIdempotency" | "StatusLookup" | "Neither"; arguments?: JsonValue; }, execute: (input: JsonValue, signal?: AbortSignal) => unknown | Promise<unknown>, options?: { statusLookup?: (args: JsonObject, signal?: AbortSignal) => unknown | Promise<unknown>; signal?: AbortSignal; }): Promise<JsonObject>
+index: TransactionalSideEffect.handle: string
+index: TransactionalSideEffect.static fromHandle(client: IshClient, handle: string): TransactionalSideEffect
+index: UnimplementedError.constructor(message: string, details?: JsonObject, options?: ErrorOptions)
+index: UnimplementedError.readonly code: "not_implemented"
+index: WasiResult.exit_code: number
+index: WasiResult.output_truncated: boolean
+index: WasiResult.stderr: Uint8Array
+index: WasiResult.stdout: Uint8Array
+index: WasiResult.timed_out: boolean
+index: WebTools.agentTools(): ToolDefinition[]
+index: WebTools.constructor(client: IshClient)
+index: WebTools.fetchPage(req: { url: string; maxChars?: number; timeoutSeconds?: number; allowPrivateHosts?: boolean; maxRedirects?: number; userAgent?: string; maxResponseBytes?: number; }): string
+index: WorkflowBranch.to: string
+index: WorkflowBranch.when: WorkflowCondition
+index: WorkflowGraphBuilder.addEdge(key: string, ...values: string[]): this
+index: WorkflowGraphBuilder.addMapFanOut(id: string, handler: string, options?: { outputKey?: JsonValue; itemsPath?: JsonValue; maxConcurrency?: JsonValue; maxVisits?: JsonValue; requiresApproval?: JsonValue; compensate?: JsonValue; join?: JsonValue; }): this
+index: WorkflowGraphBuilder.addNode(node: JsonObject): this
+index: WorkflowGraphBuilder.addParallelEdge(key: string, ...values: string[]): this
+index: WorkflowGraphBuilder.addStep(id: string, handler: string, options?: { outputKey?: JsonValue; itemsPath?: JsonValue; maxConcurrency?: JsonValue; maxVisits?: JsonValue; requiresApproval?: JsonValue; compensate?: JsonValue; join?: JsonValue; }): this
+index: WorkflowGraphBuilder.build(): JsonObject
+index: WorkflowGraphBuilder.compensateOnFailure(value: JsonValue): this
+index: WorkflowGraphBuilder.entry(value: JsonValue): this
+index: WorkflowGraphBuilder.maxSteps(value: JsonValue): this
+index: WorkflowGraphBuilder.setConditionalEdge(key: string, value: JsonValue): this
+index: WorkflowGraphBuilder.setReducer(key: string, value: JsonValue): this
+index: WorkflowPersistenceAdapter.claimWorkflowStep(request: JsonObject): boolean | Promise<boolean>
+index: WorkflowPersistenceAdapter.getStepResult(request: JsonObject): JsonObject | null | Promise<JsonObject | null>
+index: WorkflowPersistenceAdapter.saveStepResult(request: JsonObject): void | Promise<void>
+index: export declare class A2ARouter
+index: export declare class ACPServer
+index: export declare class AGUIEvent
+index: export declare class AGUIStream
+index: export declare class Agent
+index: export declare class AgentHttpServer
+index: export declare class AgentRequest implements AgentRequestFields
+index: export declare class AgentsMdMemory
+index: export declare class AmbiguityError extends IshError
+index: export declare class ApprovalRequiredError extends IshError
+index: export declare class ApprovalResumeSession
+index: export declare class AsyncDelegationFleet
+index: export declare class AsyncHandlerInSyncCallError extends IshError
+index: export declare class AsyncJobStore
+index: export declare class BM25Index
+index: export declare class BlobNotFoundError extends IshError
+index: export declare class BlobTable
+index: export declare class BlockingCallInAsyncContextError extends IshError
+index: export declare class BoundedMailbox
+index: export declare class BudgetExceededError extends IshError
+index: export declare class CancelledError extends IshError
+index: export declare class CheckpointError extends IshError
+index: export declare class CircularDelegationError extends IshError
+index: export declare class CodeEvaluator
+index: export declare class ContextCompactor
+index: export declare class ContextKeyNotFoundError extends IshError
+index: export declare class ContextOffloader
+index: export declare class ContextStore
+index: export declare class ControlPlaneServer
+index: export declare class CostConfigurationError extends IshError
+index: export declare class CycleDetector
+index: export declare class DataPlanePolicy
+index: export declare class DataPlanePolicyError extends IshError
+index: export declare class DataPlanePolicyViolationError extends IshError
+index: export declare class DecisionsClient
+index: export declare class DocumentIndex
+index: export declare class DurableMailbox
+index: export declare class DurableWorkflow
+index: export declare class EvaluationClient
+index: export declare class EventBus
+index: export declare class FeatureDisabledError extends IshError
+index: export declare class FileNotFoundError extends IshError
+index: export declare class GuardrailChecker
+index: export declare class GuardrailConfigurationError extends IshError
+index: export declare class GuardrailViolationError extends IshError
+index: export declare class HandlerTimeoutError extends IshError
+index: export declare class HostCallbackFailedError extends IshError
+index: export declare class HostCallbackNotRegisteredError extends IshError
+index: export declare class HostSubagent
+index: export declare class HttpServerPolicy
+index: export declare class InvalidArgumentError extends IshError
+index: export declare class InvalidDelegationError extends IshError
+index: export declare class InvalidTypeError extends IshError
+index: export declare class IshClient
+index: export declare class IshError extends Error
+index: export declare class LifecycleHookFailedError extends IshError
+index: export declare class ManualReconciliationRequiredError extends IshError
+index: export declare class McpCatalogError extends IshError
+index: export declare class McpClient
+index: export declare class McpProtocol
+index: export declare class McpServer
+index: export declare class McpToolSet
+index: export declare class MemoryStore
+index: export declare class MetricsInterceptor
+index: export declare class MissingHandleError extends IshError
+index: export declare class ModelCascade
+index: export declare class ModelFailureError extends IshError
+index: export declare class ModelProviders
+index: export declare class ModelUsageError extends IshError
+index: export declare class OTelInterceptor
+index: export declare class ObjectTable
+index: export declare class PermissionDeniedError extends IshError
+index: export declare class PermissionsManager
+index: export declare class PersistenceStore
+index: export declare class Plan
+index: export declare class ProgressiveContext
+index: export declare class PromptAssembler
+index: export declare class PromptCache
+index: export declare class RecursionDepthExceededError extends IshError
+index: export declare class RemoteAgent
+index: export declare class RevisionConflictError extends IshError
+index: export declare class RunnerCheckpointStore
+index: export declare class Sandbox
+index: export declare class Scratchpad
+index: export declare class SecretMasker
+index: export declare class SecurityClient
+index: export declare class SecurityPolicyError extends IshError
+index: export declare class SessionPersistenceError extends IshError
+index: export declare class SkillCatalog
+index: export declare class StatusLookupNotProvidedError extends IshError
+index: export declare class StreamHandlerFailedError extends IshError
+index: export declare class StructuredOutputConfigurationError extends IshError
+index: export declare class SubagentSupport
+index: export declare class ToolDefinitions
+index: export declare class ToolDispatchError extends IshError
+index: export declare class ToolExecutionError extends IshError
+index: export declare class TraceError extends IshError
+index: export declare class TransactionalSideEffect
+index: export declare class UnimplementedError extends IshError
+index: export declare class WebTools
+index: export declare class WorkflowGraphBuilder
+index: export declare const workflowCondition: { eq: (path: string, value: JsonValue) => WorkflowCondition; ne: (path: string, value: JsonValue) => WorkflowCondition; gt: (path: string, value: JsonValue) => WorkflowCondition; gte: (path: string, value: JsonValue) => WorkflowCondition; lt: (path: string, value: JsonValue) => WorkflowCondition; lte: (path: string, value: JsonValue) => WorkflowCondition; contains: (path: string, value: JsonValue) => WorkflowCondition; in: (path: string, values: JsonValue) => WorkflowCondition; notIn: (path: string, values: JsonValue) => WorkflowCondition; startsWith: (path: string, value: JsonValue) => WorkflowCondition; exists: (path: string) => WorkflowCondition; isEmpty: (path: string) => WorkflowCondition; all: (...conditions: WorkflowCondition[]) => WorkflowCondition; any: (...conditions: WorkflowCondition[]) => WorkflowCondition; not: (condition: WorkflowCondition) => WorkflowCondition; }
+index: export declare function acceptsSecretPath(client: IshClient, secretInputPaths: string[], schema: JsonValue | undefined, path: string): boolean
+index: export declare function buildOtlpSpan(client: IshClient, options: { serviceName?: string; mode?: string; traceId: string; spanId: string; parentSpanId?: string; entityType?: string; entityName?: string; durationMs?: number; error?: string; attributes?: JsonObject; nowNs?: number; }): JsonValue
+index: export declare function captureEnvironmentFingerprint(client: IshClient, baseDir?: string, maxFiles?: number): EnvironmentFingerprint
+index: export declare function createClient(options?: NativeOptions): IshClient
+index: export declare function cryptoInfo(client: IshClient): JsonObject
+index: export declare function deriveChildTraceContext(client: IshClient, traceparent: string, childSpanId: string, tracestate?: string): JsonValue
+index: export declare function formatTraceparent(client: IshClient, traceId: string, parentId: string, traceFlags?: string): string
+index: export declare function generateId(client: IshClient, prefix?: string, hexChars?: number): string
+index: export declare function markPromptCacheable(client: IshClient, content: string): JsonObject
+index: export declare function modelSupportsTemperature(client: IshClient, model: string): boolean
+index: export declare function openStorageConnector(client: IshClient, connector: StorageConnector, options?: { mode?: "Memory" | "DiskSync" | "Tiered"; capacity?: number; overflowPolicy?: "Reject" | "ForceFlush" | "Block"; }): PersistenceStore
+index: export declare function openWorkflowAdapter(client: IshClient, adapter: WorkflowPersistenceAdapter): PersistenceStore
+index: export declare function parseTraceContext(client: IshClient, traceparent: string, tracestate?: string): JsonValue
+index: export declare function projectOtelValue(client: IshClient, value: JsonValue, mode?: string): JsonValue
+index: export declare function resolvePersistence(client: IshClient, persistence?: string | PersistenceStore | null, options?: { mode?: "Memory" | "DiskSync" | "Tiered"; capacity?: number; overflowPolicy?: "Reject" | "ForceFlush" | "Block"; sqliteSynchronous?: "OFF" | "NORMAL" | "FULL" | "EXTRA"; sqliteBusyTimeoutMs?: number; }): PersistenceStore
+index: export declare function sha256(client: IshClient, text: string): string
+index: export declare function toolSchemaFromSignature(client: IshClient, fn: JsonObject | null, explicit?: { name?: string; description?: string; parametersSchema?: JsonObject; entityType?: string; }): { name: string | null; description: string | null; parameters_schema: JsonObject | null; }
+index: export declare function verifyEnvironmentIntegrity(client: IshClient, fingerprint: EnvironmentFingerprint | { file_hashes: { [path: string]: string; }; }, baseDir?: string): Record<string, { expected: string; current: string; }>
+index: export interface A2AMessage extends JsonObject
+index: export interface AbiValidation extends JsonObject
+index: export interface AgentOptions extends Omit<
+index: export interface AgentRequestFields
+index: export interface AgentResult extends JsonObject
+index: export interface ApprovalRequestAction extends JsonObject
+index: export interface ContextEntry
+index: export interface ControlPlaneStartResult
+index: export interface ControlPlaneStatus
+index: export interface ControlPlaneStopResult
+index: export interface DurableStepOptions
+index: export interface EnvironmentFingerprint extends JsonObject
+index: export interface EvalArtifactCase
+index: export interface EvalCase
+index: export interface EvalCaseResult extends JsonObject
+index: export interface HostDurableStepOptions
+index: export interface HostModelProvider
+index: export interface HostModelRequest
+index: export interface HostModelResponse
+index: export interface HostPersistence
+index: export interface HttpAgentAdapter
+index: export interface HttpRequestValidation extends JsonObject
+index: export interface HttpRoutePlan extends JsonObject
+index: export interface HttpServerOpenResponse
+index: export interface HttpServerOptions
+index: export interface LifecycleContext
+index: export interface LifecycleRequest
+index: export interface MemoryEntry extends JsonObject
+index: export interface ModelOptions extends ModelProviderFields
+index: export interface ModelProviderConfig extends ModelProviderFields
+index: export interface ModelProviderFields
+index: export interface NativeOptions
+index: export interface PermissionRule
+index: export interface PersistentStateOptions
+index: export interface PolicyDecision
+index: export interface ProcessExecution
+index: export interface RegisterAccessRule
+index: export interface SideEffectIntent extends JsonObject
+index: export interface SkillActivation
+index: export interface StorageConnector
+index: export interface StreamEvent
+index: export interface SubagentDefinition
+index: export interface ToolDefinition
+index: export interface WasiResult
+index: export interface WorkflowBranch
+index: export interface WorkflowPersistenceAdapter
+index: export type ACPAgentRunner = (prompt: string, sessionId: string | null, signal?: AbortSignal) => string | Promise<string>
+index: export type AgentRunInput = JsonObject | AgentRequestFields
+index: export type AsyncSubagentHandler = (prompt: string, signal?: AbortSignal) => string | Promise<string>
+index: export type DataPlanePolicyEngine = (request: JsonObject) => boolean | PolicyDecision | Promise<boolean | PolicyDecision>
+index: export type HostPersistenceFields = JsonObject
+index: export type HostSubagentHandler = (task: string, context?: string, signal?: AbortSignal) => unknown | Promise<unknown>
+index: export type JsonObject = { [key: string]: JsonValue; }
+index: export type JsonPrimitive = string | number | boolean | null
+index: export type JsonValue = JsonPrimitive | JsonValue[] | { [key: string]: JsonValue; }
+index: export type LifecycleObserver = { kind: "metrics" | "otel_exporter"; handle: string; events?: LifecycleRequest["event"][]; entity_types?: LifecycleContext["entity_type"][]; }
+index: export type SideEffectCapabilityTier = "StableIdempotency" | "StatusLookup" | "Neither"
+index: export type SideEffectStatus = "PendingIntent" | "CommittedIntent" | "Executed" | "Completed" | "Failed" | "ManualReconciliationRequired"
+index: export type StorageInteger = number | bigint | string
+index: export type StorageJsonObject = { [key: string]: StorageJsonValue | undefined; }
+index: export type StorageJsonValue = JsonPrimitive | bigint | StorageJsonValue[] | { [key: string]: StorageJsonValue; }
+index: export type WorkflowCondition = JsonObject

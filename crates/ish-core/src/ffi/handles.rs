@@ -31,6 +31,9 @@ pub struct OTelExporter {
     pub export_to_memory: bool,
     pub disabled: bool,
     pub genai: bool,
+    pub preset: Option<String>,
+    /// Seconds one export may take.
+    pub export_timeout: f64,
     pub client: reqwest::Client,
     pub spans: Vec<serde_json::Value>,
     pub in_flight: Arc<Semaphore>,
@@ -73,9 +76,19 @@ pub(crate) struct EvalRunState {
     pub created_at: Instant,
 }
 
+/// A claimed approval-resume session held in Rust: the engine session plus the persistence logger it was
+/// claimed on. Revision, claim token and snapshot are threaded here, so hosts never carry them between calls.
+pub(crate) struct ApprovalSessionState {
+    pub session: crate::engine::approval_resume::ApprovalResumeSession,
+    pub logger: SqliteWalLogger,
+    pub finished: bool,
+}
+
 /// Process-wide storage for opaque handles exposed by the C ABI.
 pub struct UniversalHandleRegistry {
     pub sandboxes: DashMap<String, LocalSandbox>,
+    /// How `sandbox.execute` runs commands of a sandbox (the `sandbox.create` options).
+    pub(crate) sandbox_execution: DashMap<String, super::sandbox_fs::SandboxExecution>,
     pub object_tables: DashMap<String, ObjectTable>,
     pub blob_tables: DashMap<String, BlobTable>,
     pub event_buses: DashMap<String, EventBus>,
@@ -87,6 +100,7 @@ pub struct UniversalHandleRegistry {
     pub data_plane_policies: DashMap<String, NativeDataPlanePolicy>,
     pub maskers: DashMap<String, SecretMasker>,
     pub persistence: DashMap<String, SqliteWalLogger>,
+    pub(crate) approval_sessions: DashMap<String, Arc<ParkingMutex<ApprovalSessionState>>>,
     pub(crate) durable_state_locks: DashMap<String, Arc<ParkingMutex<()>>>,
     pub workflow_stores: DashMap<String, Arc<dyn crate::workflows::DurableStepStore>>,
     pub(crate) workflow_positions:
@@ -94,6 +108,11 @@ pub struct UniversalHandleRegistry {
     pub contexts: DashMap<String, ContextStore>,
     pub(crate) document_indexes: DashMap<String, DocumentIndex>,
     pub context_persistence: DashMap<String, DurableStateBinding>,
+    /// Storage directory given to `context.create`; storage-backed context operations use it when
+    /// their request carries no `storage_dir`.
+    pub(crate) context_storage_dirs: DashMap<String, String>,
+    /// Context handles created with `blackboard_only`: their agent tools are the blackboard tool alone.
+    pub(crate) context_blackboard_only: DashMap<String, ()>,
     pub memories: DashMap<String, MemoryStore>,
     pub memory_persistence: DashMap<String, DurableStateBinding>,
     pub bm25: DashMap<String, Bm25Index>,
@@ -106,6 +125,8 @@ pub struct UniversalHandleRegistry {
     pub otel_exporters: DashMap<String, Arc<ParkingMutex<OTelExporter>>>,
     pub guardrails: DashMap<String, GuardrailChecker>,
     pub async_jobs: DashMap<String, AsyncJobStore>,
+    /// Delegation fleets opened by `ish_ffi_async_jobs_open_fleet`; each owns its job threads.
+    pub(crate) async_fleets: DashMap<String, Arc<super::async_fleet::AsyncFleet>>,
     pub a2a_logs: DashMap<String, A2AMessageLog>,
     pub(super) agui_streams: DashMap<String, Arc<super::agui::AguiStream>>,
     pub acp_managers: DashMap<String, AcpSessionManager>,
@@ -120,6 +141,7 @@ impl Default for UniversalHandleRegistry {
     fn default() -> Self {
         Self {
             sandboxes: DashMap::new(),
+            sandbox_execution: DashMap::new(),
             object_tables: DashMap::new(),
             blob_tables: DashMap::new(),
             event_buses: DashMap::new(),
@@ -131,12 +153,15 @@ impl Default for UniversalHandleRegistry {
             data_plane_policies: DashMap::new(),
             maskers: DashMap::new(),
             persistence: DashMap::new(),
+            approval_sessions: DashMap::new(),
             durable_state_locks: DashMap::new(),
             workflow_stores: DashMap::new(),
             workflow_positions: DashMap::new(),
             contexts: DashMap::new(),
             document_indexes: DashMap::new(),
             context_persistence: DashMap::new(),
+            context_storage_dirs: DashMap::new(),
+            context_blackboard_only: DashMap::new(),
             memories: DashMap::new(),
             memory_persistence: DashMap::new(),
             bm25: DashMap::new(),
@@ -149,6 +174,7 @@ impl Default for UniversalHandleRegistry {
             otel_exporters: DashMap::new(),
             guardrails: DashMap::new(),
             async_jobs: DashMap::new(),
+            async_fleets: DashMap::new(),
             a2a_logs: DashMap::new(),
             agui_streams: DashMap::new(),
             acp_managers: DashMap::new(),
@@ -188,6 +214,7 @@ enum HandleKind {
     DataPlanePolicy,
     Masker,
     Persistence,
+    ApprovalSession,
     WorkflowStore,
     WorkflowPositions,
     Context,
@@ -203,10 +230,12 @@ enum HandleKind {
     OTelExporter,
     Guardrail,
     AsyncJobs,
+    AsyncFleet,
     A2A,
     AguiStream,
     Acp,
     McpClient,
+    AgentStream,
 }
 
 fn handle_kind(handle: &str) -> Option<HandleKind> {
@@ -222,6 +251,7 @@ fn handle_kind(handle: &str) -> Option<HandleKind> {
         ("policy_", HandleKind::DataPlanePolicy),
         ("masker_", HandleKind::Masker),
         ("wal_", HandleKind::Persistence),
+        ("approval_session_", HandleKind::ApprovalSession),
         ("workflow_store_", HandleKind::WorkflowStore),
         ("workflow_positions_", HandleKind::WorkflowPositions),
         ("context_", HandleKind::Context),
@@ -237,10 +267,12 @@ fn handle_kind(handle: &str) -> Option<HandleKind> {
         ("otel_exporter_", HandleKind::OTelExporter),
         ("guardrail_", HandleKind::Guardrail),
         ("async_jobs_", HandleKind::AsyncJobs),
+        ("async_fleet_", HandleKind::AsyncFleet),
         ("a2a_", HandleKind::A2A),
         ("agui_stream_", HandleKind::AguiStream),
         ("acp_", HandleKind::Acp),
         ("mcp_client_", HandleKind::McpClient),
+        (super::stream::STREAM_HANDLE_PREFIX, HandleKind::AgentStream),
     ]
     .into_iter()
     .find_map(|(prefix, kind)| handle.starts_with(prefix).then_some(kind))
@@ -254,7 +286,10 @@ pub(super) fn close_registered_handle(
         return Ok(false);
     };
     let closed = match kind {
-        HandleKind::Sandbox => reg.sandboxes.remove(handle).is_some(),
+        HandleKind::Sandbox => {
+            reg.sandbox_execution.remove(handle);
+            reg.sandboxes.remove(handle).is_some()
+        }
         HandleKind::ObjectTable => reg.object_tables.remove(handle).is_some(),
         HandleKind::BlobTable => reg.blob_tables.remove(handle).is_some(),
         HandleKind::EventBus => {
@@ -290,6 +325,7 @@ pub(super) fn close_registered_handle(
                 false
             }
         }
+        HandleKind::AgentStream => super::stream::close_handle(handle),
         HandleKind::Mailbox => reg.mailboxes.remove(handle).is_some(),
         HandleKind::DurableMailbox => reg.durable_mailboxes.remove(handle).is_some(),
         HandleKind::Permissions => reg.permissions.remove(handle).is_some(),
@@ -306,8 +342,11 @@ pub(super) fn close_registered_handle(
             }
             reg.persistence.remove(handle).is_some()
         }
+        HandleKind::ApprovalSession => reg.approval_sessions.remove(handle).is_some(),
         HandleKind::Context => {
             reg.context_persistence.remove(handle);
+            reg.context_storage_dirs.remove(handle);
+            reg.context_blackboard_only.remove(handle);
             reg.contexts.remove(handle).is_some()
         }
         HandleKind::DocumentIndex => reg.document_indexes.remove(handle).is_some(),
@@ -332,6 +371,7 @@ pub(super) fn close_registered_handle(
         }
         HandleKind::Guardrail => reg.guardrails.remove(handle).is_some(),
         HandleKind::AsyncJobs => reg.async_jobs.remove(handle).is_some(),
+        HandleKind::AsyncFleet => super::async_fleet::close_fleet(reg, handle),
         HandleKind::A2A => reg.a2a_logs.remove(handle).is_some(),
         HandleKind::AguiStream => {
             if let Some((_, stream)) = reg.agui_streams.remove(handle) {
@@ -383,6 +423,7 @@ mod tests {
             ("metrics_1", HandleKind::Metrics),
             ("guardrail_1", HandleKind::Guardrail),
             ("async_jobs_1", HandleKind::AsyncJobs),
+            ("async_fleet_1", HandleKind::AsyncFleet),
             ("a2a_1", HandleKind::A2A),
             ("acp_1", HandleKind::Acp),
             ("mcp_client_1", HandleKind::McpClient),

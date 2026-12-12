@@ -36,10 +36,10 @@ def run(label: str, commands: list[list[str]], cwd: Path) -> tuple[str, int, str
 
 
 def export_java_package() -> None:
-    source = Path.home() / ".m2/repository/io/github/ish-harness/ish-harness/0.1.2"
+    source = Path.home() / ".m2/repository/io/github/ish-harness/ish-harness/0.1.3"
     destination = ROOT / "dist/java-package"
     destination.mkdir(parents=True, exist_ok=True)
-    for name in ("ish-harness-0.1.2.jar", "ish-harness-0.1.2.pom"):
+    for name in ("ish-harness-0.1.3.jar", "ish-harness-0.1.3.pom"):
         shutil.copy2(source / name, destination / name)
 
 
@@ -61,9 +61,8 @@ def main() -> int:
         (
             "C#",
             [
-                ["dotnet", "run", "--project", "sdks/csharp/tests/Ish.Tests.csproj", "--configuration", "Release"],
-                ["dotnet", "pack", "sdks/csharp/Ish.csproj", "--configuration", "Release", "--output", "dist/nuget"],
-                ["dotnet", "pack", "sdks/csharp/aspnet/Ish.AspNetCore.csproj", "--configuration", "Release", "--output", "dist/nuget"],
+                ["dotnet", "run", "--project", "sdks/csharp/tests/Ish.Harness.Tests.csproj", "--configuration", "Release"],
+                ["dotnet", "pack", "sdks/csharp/Ish.Harness.csproj", "--configuration", "Release", "--output", "dist/nuget"],
             ],
             ROOT,
         ),

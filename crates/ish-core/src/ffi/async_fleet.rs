@@ -1,0 +1,1517 @@
+//! Async delegation fleet: Rust owns the job threads, cancellation and drain.
+//!
+//! `AsyncDelegationFleet` used to be host code in every SDK: a name-to-handler map, one
+//! goroutine/task/thread per job, a cancel map, `async_jobs.callback_result` reporting and a
+//! drain on close. The fleet now lives here once. The host supplies only the named subagent
+//! handlers, through the [`HostCall`] trait: the C ABI entry point
+//! `ish_ffi_async_jobs_open_fleet` implements it over a tool-shaped callback
+//! `(handler_name, args_json) -> result_json` that stays registered until the fleet is closed.
+//!
+//! The callback is called on Rust-owned threads, possibly several at once:
+//!
+//! * `<subagent name>` with `{"job_id", "prompt"}` runs one job on its own thread and must return
+//!   the subagent output as a JSON string. A failing handler (nonzero status) fails the job; if a
+//!   cancel was requested first, the job counts as cancelled instead.
+//! * `__ish_cancel` with `{"job_id"}` asks the host to stop that job's handler; the handler is
+//!   expected to return soon afterwards. The host answers `false` when that job's handler is not
+//!   running on its side (yet): Rust asks again until it is delivered or the job finished, so the
+//!   host keeps no cancel bookkeeping of its own. Any other answer ends the request.
+//!
+//! Each job also carries a cancellation token passed to [`HostCall::call_cancelable`]: the
+//! completion form `ish_ffi_async_jobs_open_fleet_completion` stops waiting for the job's request
+//! when it is cancelled and tells the host with the generic `__ish_cancel` notice (id 0, the
+//! request id), so asynchronous hosts cancel the job's task like any abandoned request.
+//!
+//! Job state transitions are the Rust-owned ones of `async_jobs.tool_action` and
+//! `async_jobs.callback_result`; this module only schedules and cancels the host work.
+
+use super::async_jobs;
+use super::handles::UniversalHandleRegistry;
+use super::host_ops::HostCall;
+use super::next_handle;
+use crate::protocols::AsyncJobStore;
+use parking_lot::{Condvar, Mutex};
+use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::Arc;
+use std::thread::{JoinHandle, ThreadId};
+use std::time::{Duration, Instant};
+use tokio_util::sync::CancellationToken;
+
+/// Reserved handler name that asks the host to cancel one running job.
+pub(crate) const CANCEL_HANDLER: &str = "__ish_cancel";
+const CLOSED_ERROR: &str = "AsyncDelegationFleet is closed";
+const INVALID_HANDLE: &str = "Invalid async fleet handle";
+const DEFAULT_DRAIN_SECONDS: f64 = 30.0;
+/// First and longest wait between two `__ish_cancel` calls the host answered `false`.
+const CANCEL_RETRY_START: Duration = Duration::from_micros(100);
+const CANCEL_RETRY_MAX: Duration = Duration::from_millis(5);
+
+/// One job between `start` and the end of its thread.
+struct RunningJob {
+    /// Cancelled once a cancel was requested for the job.
+    token: CancellationToken,
+    /// True once the host handler was called: only then does a cancel reach the host.
+    host_called: bool,
+}
+
+struct FleetState {
+    closed: bool,
+    /// Running jobs, by job id.
+    running: HashMap<String, RunningJob>,
+    /// Job threads currently inside the host handler (bounded by `max_concurrency`).
+    active: usize,
+    threads: Vec<(ThreadId, JoinHandle<()>)>,
+    /// `__ish_cancel` helper threads that have not finished yet. `shutdown` waits for them so the
+    /// host callback is never released while one of them can still call it.
+    pending_cancels: usize,
+}
+
+thread_local! {
+    /// True on a `__ish_cancel` helper thread, so a cancel handler that closes its own fleet does
+    /// not wait for itself.
+    static ON_CANCEL_HELPER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Marks one `__ish_cancel` helper as finished, even on a panic.
+struct CancelGuard(Arc<FleetInner>);
+
+impl Drop for CancelGuard {
+    fn drop(&mut self) {
+        let mut state = self.0.state.lock();
+        state.pending_cancels -= 1;
+        self.0.cancels_done.notify_all();
+    }
+}
+
+struct FleetInner {
+    store: AsyncJobStore,
+    store_handle: String,
+    /// Subagent names the fleet serves; `async_fleet.register_subagent` appends to it.
+    subagents: Mutex<Vec<String>>,
+    host: Arc<dyn HostCall + Send>,
+    on_close: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    state: Mutex<FleetState>,
+    idle: Condvar,
+    cancels_done: Condvar,
+    /// Most job handlers running at once; `None` (the default) is unbounded.
+    max_concurrency: Option<usize>,
+    /// Wakes job threads waiting for a free handler slot.
+    slots: Condvar,
+}
+
+/// A delegation fleet. Dropping the last reference shuts it down like `close`.
+pub(crate) struct AsyncFleet {
+    inner: Arc<FleetInner>,
+}
+
+impl Drop for AsyncFleet {
+    fn drop(&mut self) {
+        self.inner.shutdown();
+    }
+}
+
+/// Removes a finished job from the running table and wakes drain waiters, even on a panic.
+struct JobGuard {
+    inner: Arc<FleetInner>,
+    job_id: String,
+}
+
+impl Drop for JobGuard {
+    fn drop(&mut self) {
+        let mut state = self.inner.state.lock();
+        state.running.remove(&self.job_id);
+        if state.running.is_empty() {
+            self.inner.idle.notify_all();
+        }
+    }
+}
+
+impl FleetInner {
+    fn ensure_open(&self) -> Result<(), String> {
+        if self.state.lock().closed {
+            Err(CLOSED_ERROR.into())
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Ask the host to cancel the job's handler. Does nothing for a job that is not running; a job
+    /// whose handler was not called yet is cancelled in Rust without a host notice.
+    fn cancel_job(self: &Arc<Self>, job_id: &str) {
+        let flag = {
+            let mut state = self.state.lock();
+            let Some(job) = state.running.get(job_id) else {
+                return;
+            };
+            let flag = job.token.clone();
+            if !job.host_called {
+                drop(state);
+                flag.cancel();
+                self.slots.notify_all();
+                return;
+            }
+            state.pending_cancels += 1;
+            flag
+        };
+        let _pending = CancelGuard(self.clone());
+        flag.cancel();
+        let inner = self.clone();
+        let id = job_id.to_owned();
+        // A fresh thread keeps the host callback out of any Tokio context of the caller.
+        let _ = super::run_on_host_callback_thread_sync("ish-async-fleet-cancel", move || {
+            ON_CANCEL_HELPER.with(|flag| flag.set(true));
+            inner.deliver_cancel(&id);
+        });
+    }
+
+    /// Send `__ish_cancel` until the host has it. The host answers `false` while the job's
+    /// handler has not started on its side yet; Rust then asks again (with a short backoff)
+    /// until the host answers anything else or the job is no longer running under this cancel.
+    /// The host therefore keeps only its running handlers: Rust owns the cancel that arrives
+    /// early and never sends one after the handler returned.
+    fn deliver_cancel(&self, job_id: &str) {
+        let args = json!({"job_id": job_id});
+        let mut backoff = CANCEL_RETRY_START;
+        loop {
+            if !matches!(
+                self.host.call(CANCEL_HANDLER, &args),
+                Ok(Value::Bool(false))
+            ) {
+                return;
+            }
+            let still_cancelling = {
+                let state = self.state.lock();
+                state
+                    .running
+                    .get(job_id)
+                    .is_some_and(|job| job.token.is_cancelled())
+            };
+            if !still_cancelling {
+                return;
+            }
+            std::thread::sleep(backoff);
+            backoff = (backoff * 2).min(CANCEL_RETRY_MAX);
+        }
+    }
+
+    /// Run the job's subagent handler on its own thread and record the outcome.
+    fn start(self: &Arc<Self>, job: &Value) -> Result<(), String> {
+        let job_id = job
+            .get("job_id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        let name = job
+            .get("subagent_name")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        let prompt = job
+            .get("prompt")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        let flag = CancellationToken::new();
+        let mut state = self.state.lock();
+        if state.closed {
+            drop(state);
+            // The fleet closed between planning and scheduling: the job never runs.
+            let _ = self.store.cancel(&job_id);
+            return Err(CLOSED_ERROR.into());
+        }
+        state.threads.retain(|(_, thread)| !thread.is_finished());
+        state.running.insert(
+            job_id.clone(),
+            RunningJob {
+                token: flag.clone(),
+                host_called: false,
+            },
+        );
+        let inner = self.clone();
+        let thread_job = job_id.clone();
+        let spawned = std::thread::Builder::new()
+            .name("ish-async-subagent".into())
+            .spawn(move || inner.run_job(thread_job, name, prompt, flag));
+        match spawned {
+            Ok(thread) => {
+                state.threads.push((thread.thread().id(), thread));
+                Ok(())
+            }
+            Err(error) => {
+                state.running.remove(&job_id);
+                if state.running.is_empty() {
+                    self.idle.notify_all();
+                }
+                drop(state);
+                let message = format!("failed to start subagent thread: {error}");
+                let _ = self
+                    .store
+                    .record_callback_result(&job_id, "", Some(&message), false);
+                Ok(())
+            }
+        }
+    }
+
+    fn run_job(
+        self: Arc<Self>,
+        job_id: String,
+        name: String,
+        prompt: String,
+        cancel: CancellationToken,
+    ) {
+        let _guard = JobGuard {
+            inner: self.clone(),
+            job_id: job_id.clone(),
+        };
+        // Wait for a handler slot when the fleet bounds its concurrency.
+        {
+            let mut state = self.state.lock();
+            if let Some(limit) = self.max_concurrency {
+                while state.active >= limit && !cancel.is_cancelled() && !state.closed {
+                    self.slots.wait_for(&mut state, Duration::from_millis(50));
+                }
+            }
+            if cancel.is_cancelled() || state.closed {
+                drop(state);
+                let _ = self.store.record_callback_result(&job_id, "", None, true);
+                return;
+            }
+            state.active += 1;
+            if let Some(job) = state.running.get_mut(&job_id) {
+                job.host_called = true;
+            }
+        }
+        let outcome = catch_unwind(AssertUnwindSafe(|| {
+            self.host.call_cancelable_awaited(
+                &name,
+                &json!({"job_id": job_id, "prompt": prompt}),
+                &cancel,
+            )
+        }));
+        {
+            let mut state = self.state.lock();
+            state.active -= 1;
+            self.slots.notify_one();
+        }
+        let (result, error, cancelled) = match outcome {
+            Ok(Ok(Value::String(text))) => (text, None, false),
+            Ok(Ok(_)) => (
+                String::new(),
+                Some(format!("subagent handler '{name}' must return a string")),
+                false,
+            ),
+            Ok(Err(message)) => {
+                let cancelled = cancel.is_cancelled();
+                (String::new(), (!cancelled).then_some(message), cancelled)
+            }
+            Err(_) => (
+                String::new(),
+                Some("subagent callback panicked".to_string()),
+                false,
+            ),
+        };
+        let _ = self
+            .store
+            .record_callback_result(&job_id, &result, error.as_deref(), cancelled);
+    }
+
+    /// Cancel every running job, wait for the job threads, then release the host callback.
+    /// Idempotent; a handler that closes its own fleet is not joined from its own thread.
+    fn shutdown(self: &Arc<Self>) {
+        let (running, threads) = {
+            let mut state = self.state.lock();
+            if state.closed {
+                return;
+            }
+            state.closed = true;
+            self.slots.notify_all();
+            (
+                state.running.keys().cloned().collect::<Vec<_>>(),
+                std::mem::take(&mut state.threads),
+            )
+        };
+        for job_id in running {
+            let _ = self.store.cancel(&job_id);
+            self.cancel_job(&job_id);
+        }
+        let current = std::thread::current().id();
+        for (id, thread) in threads {
+            if id != current {
+                let _ = thread.join();
+            }
+        }
+        {
+            // Another thread may still be inside a `__ish_cancel` host call; a helper that closes
+            // its own fleet is itself the one pending cancel (its caller waits on it).
+            let own = usize::from(ON_CANCEL_HELPER.with(|flag| flag.get()));
+            let mut state = self.state.lock();
+            while state.pending_cancels > own {
+                self.cancels_done.wait(&mut state);
+            }
+        }
+        if let Some(on_close) = self.on_close.lock().take() {
+            on_close();
+        }
+    }
+}
+
+impl AsyncFleet {
+    pub(crate) fn store_handle(&self) -> &str {
+        &self.inner.store_handle
+    }
+
+    pub(crate) fn shutdown(&self) {
+        self.inner.shutdown();
+    }
+
+    fn tool_action(
+        &self,
+        reg: &UniversalHandleRegistry,
+        tool_name: &str,
+        arguments: Value,
+    ) -> Result<Value, String> {
+        self.inner.ensure_open()?;
+        let result = async_jobs::dispatch(
+            "async_jobs.tool_action",
+            &json!({
+                "handle": self.inner.store_handle,
+                "tool_name": tool_name,
+                "arguments": arguments,
+                "subagents": *self.inner.subagents.lock(),
+            }),
+            reg,
+        )
+        .ok_or("async_jobs.tool_action operation is unavailable")??;
+        match result.get("action").and_then(Value::as_str) {
+            Some("launch") => self
+                .inner
+                .start(result.get("job").unwrap_or(&Value::Null))?,
+            Some("cancel")
+                if result.get("cancel_callback").and_then(Value::as_bool) == Some(true) =>
+            {
+                let job_id = result
+                    .pointer("/job/job_id")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                self.inner.cancel_job(job_id);
+            }
+            _ => {}
+        }
+        Ok(result)
+    }
+
+    /// Wait until no job thread is running. `false` means the timeout elapsed first.
+    fn drain(&self, timeout: Duration) -> bool {
+        let deadline = Instant::now() + timeout;
+        let mut state = self.inner.state.lock();
+        while !state.running.is_empty() {
+            if self.inner.idle.wait_until(&mut state, deadline).timed_out() {
+                return state.running.is_empty();
+            }
+        }
+        true
+    }
+}
+
+/// Open a fleet: validate the subagent names, register the job store and the fleet, and return
+/// `{"handle", "store_handle"}`. `on_close` runs once when the fleet is closed, after its job
+/// threads are joined. On an error nothing is registered and `on_close` is dropped uncalled.
+pub(crate) fn open_fleet(
+    reg: &UniversalHandleRegistry,
+    options: &Value,
+    host: Arc<dyn HostCall + Send>,
+    on_close: Box<dyn FnOnce() + Send>,
+) -> Result<Value, String> {
+    let mut seen = HashSet::new();
+    let mut subagents = Vec::new();
+    match options.get("subagents") {
+        None | Some(Value::Null) => {}
+        Some(Value::Array(names)) => {
+            for name in names {
+                let name = name
+                    .as_str()
+                    .ok_or("subagents must be an array of strings")?;
+                AsyncJobStore::validate_subagent_name(name).map_err(|error| error.to_string())?;
+                if seen.insert(name.to_owned()) {
+                    subagents.push(name.to_owned());
+                }
+            }
+        }
+        Some(_) => return Err("subagents must be an array of strings".into()),
+    }
+    // Unset keeps Rust's defaults: unbounded concurrency, SQLite synchronous FULL.
+    let max_concurrency = super::overrides::positive_usize(options, "max_concurrency")?;
+    let synchronous = super::overrides::sqlite_synchronous(options, "sqlite_synchronous")?;
+    let store = match options.get("db_path") {
+        None | Some(Value::Null) => AsyncJobStore::new(),
+        Some(Value::String(path)) => {
+            AsyncJobStore::open_sqlite_with_synchronous(path, synchronous)?
+        }
+        Some(_) => return Err("db_path must be a string".into()),
+    };
+    let store_handle = next_handle("async_jobs");
+    let handle = next_handle("async_fleet");
+    let fleet = AsyncFleet {
+        inner: Arc::new(FleetInner {
+            store: store.clone(),
+            store_handle: store_handle.clone(),
+            subagents: Mutex::new(subagents),
+            host,
+            on_close: Mutex::new(Some(on_close)),
+            state: Mutex::new(FleetState {
+                closed: false,
+                running: HashMap::new(),
+                active: 0,
+                threads: Vec::new(),
+                pending_cancels: 0,
+            }),
+            idle: Condvar::new(),
+            cancels_done: Condvar::new(),
+            max_concurrency,
+            slots: Condvar::new(),
+        }),
+    };
+    reg.async_jobs.insert(store_handle.clone(), store);
+    reg.async_fleets.insert(handle.clone(), Arc::new(fleet));
+    Ok(json!({"handle": handle, "store_handle": store_handle, "max_concurrency": max_concurrency}))
+}
+
+/// Close a fleet handle: cancel its running jobs, join them, call `on_close` and release the job
+/// store. `false` when the handle is not an open fleet.
+pub(super) fn close_fleet(reg: &UniversalHandleRegistry, handle: &str) -> bool {
+    let Some((_, fleet)) = reg.async_fleets.remove(handle) else {
+        return false;
+    };
+    fleet.shutdown();
+    reg.async_jobs.remove(fleet.store_handle());
+    true
+}
+
+fn fleet(reg: &UniversalHandleRegistry, args: &Value) -> Result<Arc<AsyncFleet>, String> {
+    let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
+    reg.async_fleets
+        .get(handle)
+        .map(|entry| entry.value().clone())
+        .ok_or_else(|| INVALID_HANDLE.to_string())
+}
+
+fn required_str<'a>(args: &'a Value, field: &str, op: &str) -> Result<&'a str, String> {
+    args.get(field)
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("{op} requires {field}"))
+}
+
+/// The arguments of a fleet tool call: the `arguments` object when present, otherwise every
+/// top-level field other than `handle` and `tool_name`. The second form is what the agent loop
+/// sends when it runs a fleet tool descriptor as a Rust operation tool.
+fn tool_arguments(args: &Value) -> Result<Value, String> {
+    match args.get("arguments") {
+        Some(Value::Object(_)) => Ok(args["arguments"].clone()),
+        Some(Value::Null) | None => {
+            let mut rest = args.as_object().cloned().unwrap_or_default();
+            rest.remove("handle");
+            rest.remove("tool_name");
+            Ok(Value::Object(rest))
+        }
+        Some(_) => Err("arguments must be an object".into()),
+    }
+}
+
+pub(super) fn dispatch(
+    op: &str,
+    args: &Value,
+    reg: &UniversalHandleRegistry,
+) -> Option<Result<Value, String>> {
+    if !matches!(
+        op,
+        "async_fleet.tool_definitions"
+            | "async_fleet.register_subagent"
+            | "async_fleet.tool_action"
+            | "async_fleet.launch"
+            | "async_fleet.cancel"
+            | "async_fleet.get"
+            | "async_fleet.list"
+            | "async_fleet.drain"
+            | "async_fleet.close"
+    ) {
+        return None;
+    }
+    Some((|| match op {
+        "async_fleet.tool_definitions" => {
+            fleet(reg, args)?;
+            let handle_name = args["handle"].clone();
+            let mut tools = async_jobs::dispatch("async_job.tool_definitions", &json!({}), reg)
+                .ok_or("async_job.tool_definitions operation is unavailable")??;
+            for tool in tools["tools"].as_array_mut().into_iter().flatten() {
+                let name = tool["name"].clone();
+                tool["operation"] = json!("async_fleet.tool_action");
+                tool["base_payload"] = json!({"handle": handle_name, "tool_name": name});
+                tool["result_text_field"] = json!("text");
+            }
+            Ok(tools)
+        }
+        "async_fleet.register_subagent" => {
+            let fleet = fleet(reg, args)?;
+            fleet.inner.ensure_open()?;
+            let name = required_str(args, "name", op)?;
+            AsyncJobStore::validate_subagent_name(name).map_err(|error| error.to_string())?;
+            let mut subagents = fleet.inner.subagents.lock();
+            let added = !subagents.iter().any(|known| known == name);
+            if added {
+                subagents.push(name.to_owned());
+            }
+            Ok(json!({"registered": added, "subagents": *subagents}))
+        }
+        "async_fleet.tool_action" => {
+            let fleet = fleet(reg, args)?;
+            let tool_name = required_str(args, "tool_name", op)?;
+            fleet.tool_action(reg, tool_name, tool_arguments(args)?)
+        }
+        "async_fleet.launch" => {
+            let fleet = fleet(reg, args)?;
+            let result = fleet.tool_action(
+                reg,
+                "launch_subagent",
+                json!({
+                    "subagent_name": required_str(args, "subagent_name", op)?,
+                    "prompt": args.get("prompt").and_then(Value::as_str).unwrap_or(""),
+                }),
+            )?;
+            let text = result["text"].clone();
+            if result.get("action").and_then(Value::as_str) != Some("launch") {
+                return Err(text.as_str().unwrap_or("launch was refused").to_owned());
+            }
+            Ok(json!({"job": result["job"], "text": text}))
+        }
+        "async_fleet.cancel" => {
+            let fleet = fleet(reg, args)?;
+            fleet.tool_action(
+                reg,
+                "cancel_subagent",
+                json!({"job_id": required_str(args, "job_id", op)?}),
+            )
+        }
+        "async_fleet.get" => {
+            let fleet = fleet(reg, args)?;
+            let job_id = required_str(args, "job_id", op)?;
+            Ok(json!({"job": fleet.inner.store.get(job_id)?}))
+        }
+        "async_fleet.list" => {
+            let fleet = fleet(reg, args)?;
+            Ok(json!({"jobs": fleet.inner.store.list()?}))
+        }
+        "async_fleet.drain" => {
+            let fleet = fleet(reg, args)?;
+            let seconds = match args.get("timeout_seconds") {
+                None | Some(Value::Null) => DEFAULT_DRAIN_SECONDS,
+                Some(value) => value
+                    .as_f64()
+                    .filter(|value| value.is_finite() && *value >= 0.0)
+                    .ok_or("timeout_seconds must be a non-negative number")?,
+            };
+            let idle = fleet.drain(Duration::from_secs_f64(seconds.min(86_400.0)));
+            Ok(json!({"idle": idle, "running": fleet.inner.state.lock().running.len()}))
+        }
+        "async_fleet.close" => {
+            let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
+            if close_fleet(reg, handle) {
+                Ok(json!({"closed": true}))
+            } else {
+                Err(INVALID_HANDLE.into())
+            }
+        }
+        _ => unreachable!("operation name was checked above"),
+    })())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::mpsc;
+
+    type Answer = Box<dyn Fn(&str, &Value) -> Result<Value, String> + Send + Sync>;
+
+    struct Mock {
+        calls: Mutex<Vec<(String, Value)>>,
+        answer: Answer,
+    }
+
+    impl HostCall for Mock {
+        fn call(&self, name: &str, args: &Value) -> Result<Value, String> {
+            self.calls.lock().push((name.to_owned(), args.clone()));
+            (self.answer)(name, args)
+        }
+    }
+
+    struct Fixture {
+        reg: UniversalHandleRegistry,
+        handle: String,
+        host: Arc<Mock>,
+        closed: Arc<AtomicUsize>,
+    }
+
+    fn open(
+        options: Value,
+        answer: impl Fn(&str, &Value) -> Result<Value, String> + Send + Sync + 'static,
+    ) -> Result<Fixture, String> {
+        let reg = UniversalHandleRegistry::default();
+        let host = Arc::new(Mock {
+            calls: Mutex::new(Vec::new()),
+            answer: Box::new(answer),
+        });
+        let closed = Arc::new(AtomicUsize::new(0));
+        let counter = closed.clone();
+        let opened = open_fleet(
+            &reg,
+            &options,
+            host.clone(),
+            Box::new(move || {
+                counter.fetch_add(1, Ordering::SeqCst);
+            }),
+        )?;
+        Ok(Fixture {
+            handle: opened["handle"].as_str().unwrap().to_owned(),
+            reg,
+            host,
+            closed,
+        })
+    }
+
+    impl Fixture {
+        fn op(&self, op: &str, mut args: Value) -> Result<Value, String> {
+            args["handle"] = json!(self.handle);
+            dispatch(op, &args, &self.reg).expect("fleet operation")
+        }
+
+        fn launch(&self, name: &str, prompt: &str) -> String {
+            let result = self
+                .op(
+                    "async_fleet.tool_action",
+                    json!({"tool_name": "launch_subagent", "arguments": {"subagent_name": name, "prompt": prompt}}),
+                )
+                .unwrap();
+            assert_eq!(result["action"], "launch");
+            result["job"]["job_id"].as_str().unwrap().to_owned()
+        }
+
+        fn drain(&self) {
+            let drained = self
+                .op("async_fleet.drain", json!({"timeout_seconds": 10}))
+                .unwrap();
+            assert_eq!(drained["idle"], true, "{drained}");
+        }
+
+        fn job(&self, id: &str) -> Value {
+            self.op("async_fleet.get", json!({"job_id": id})).unwrap()["job"].clone()
+        }
+
+        fn calls(&self) -> Vec<(String, Value)> {
+            self.host.calls.lock().clone()
+        }
+
+        /// Wait until the host handler of the job was called.
+        fn wait_started(&self, id: &str) {
+            for _ in 0..2000 {
+                if self
+                    .calls()
+                    .iter()
+                    .any(|(name, args)| name != CANCEL_HANDLER && args["job_id"] == id)
+                {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            panic!("the handler of {id} never started");
+        }
+    }
+
+    fn echo(name: &str, args: &Value) -> Result<Value, String> {
+        match name {
+            "worker" => Ok(json!(format!("did {}", args["prompt"].as_str().unwrap()))),
+            "broken" => Err("worker exploded".into()),
+            "wrong_type" => Ok(json!({"not": "a string"})),
+            "panics" => panic!("boom"),
+            other => Err(format!("unexpected handler {other}")),
+        }
+    }
+
+    fn all_subagents() -> Value {
+        json!({"subagents": ["worker", "broken", "wrong_type", "panics"]})
+    }
+
+    #[test]
+    fn open_validates_names_dedupes_and_registers_handles() {
+        let fixture = open(json!({"subagents": ["a", "b", "a"]}), echo).unwrap();
+        assert!(fixture.handle.starts_with("async_fleet_"));
+        assert_eq!(fixture.reg.async_fleets.len(), 1);
+        let store_handle = fixture
+            .reg
+            .async_fleets
+            .get(&fixture.handle)
+            .unwrap()
+            .store_handle()
+            .to_owned();
+        assert!(fixture.reg.async_jobs.contains_key(&store_handle));
+        let tools = fixture
+            .reg
+            .async_fleets
+            .get(&fixture.handle)
+            .unwrap()
+            .inner
+            .subagents
+            .lock()
+            .clone();
+        assert_eq!(tools, ["a", "b"]);
+        assert!(open(json!({"subagents": [" "]}), echo)
+            .err()
+            .unwrap()
+            .contains("must not be blank"));
+        assert!(open(json!({"subagents": [1]}), echo).is_err());
+        assert!(open(json!({"subagents": "a"}), echo).is_err());
+        assert!(open(json!({"db_path": 3}), echo).is_err());
+    }
+
+    #[test]
+    fn register_subagent_adds_a_name_to_a_running_fleet() {
+        let fixture = open(json!({"subagents": ["broken"]}), echo).unwrap();
+        let refused = fixture
+            .op(
+                "async_fleet.tool_action",
+                json!({"tool_name": "launch_subagent", "arguments": {"subagent_name": "worker", "prompt": "x"}}),
+            )
+            .unwrap();
+        assert_ne!(refused["action"], "launch", "{refused}");
+        let added = fixture
+            .op("async_fleet.register_subagent", json!({"name": "worker"}))
+            .unwrap();
+        assert_eq!(
+            added,
+            json!({"registered": true, "subagents": ["broken", "worker"]})
+        );
+        let again = fixture
+            .op("async_fleet.register_subagent", json!({"name": "worker"}))
+            .unwrap();
+        assert_eq!(again["registered"], false);
+        assert!(fixture
+            .op("async_fleet.register_subagent", json!({"name": " "}))
+            .unwrap_err()
+            .contains("must not be blank"));
+        assert!(fixture
+            .op("async_fleet.register_subagent", json!({}))
+            .unwrap_err()
+            .contains("requires name"));
+        let id = fixture.launch("worker", "late");
+        fixture.drain();
+        assert_eq!(fixture.job(&id)["status"], "completed");
+        fixture.op("async_fleet.close", json!({})).unwrap();
+        assert_eq!(
+            dispatch(
+                "async_fleet.register_subagent",
+                &json!({"handle": fixture.handle, "name": "x"}),
+                &fixture.reg
+            )
+            .unwrap()
+            .unwrap_err(),
+            INVALID_HANDLE
+        );
+    }
+
+    #[test]
+    fn a_failed_open_registers_nothing_and_never_calls_on_close() {
+        let reg = UniversalHandleRegistry::default();
+        let host = Arc::new(Mock {
+            calls: Mutex::new(Vec::new()),
+            answer: Box::new(echo),
+        });
+        let closed = Arc::new(AtomicUsize::new(0));
+        let counter = closed.clone();
+        let result = open_fleet(
+            &reg,
+            &json!({"subagents": [""]}),
+            host,
+            Box::new(move || {
+                counter.fetch_add(1, Ordering::SeqCst);
+            }),
+        );
+        assert!(result.is_err());
+        assert!(reg.async_fleets.is_empty() && reg.async_jobs.is_empty());
+        assert_eq!(closed.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn tool_definitions_run_as_rust_operations_on_the_fleet() {
+        let fixture = open(all_subagents(), echo).unwrap();
+        let tools = fixture
+            .op("async_fleet.tool_definitions", json!({}))
+            .unwrap();
+        let tools = tools["tools"].as_array().unwrap();
+        let names: Vec<_> = tools
+            .iter()
+            .map(|tool| tool["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "launch_subagent",
+                "check_subagent",
+                "update_subagent",
+                "cancel_subagent",
+                "list_subagents",
+                "reconcile_subagent"
+            ]
+        );
+        for tool in tools {
+            assert_eq!(tool["operation"], "async_fleet.tool_action");
+            assert_eq!(tool["result_text_field"], "text");
+            assert_eq!(tool["base_payload"]["handle"], fixture.handle.as_str());
+            assert_eq!(tool["base_payload"]["tool_name"], tool["name"]);
+        }
+        assert!(dispatch(
+            "async_fleet.tool_definitions",
+            &json!({"handle": "nope"}),
+            &fixture.reg
+        )
+        .unwrap()
+        .is_err());
+    }
+
+    #[test]
+    fn the_agent_loop_form_with_top_level_arguments_launches_a_job() {
+        let fixture = open(all_subagents(), echo).unwrap();
+        let result = fixture
+            .op(
+                "async_fleet.tool_action",
+                json!({"tool_name": "launch_subagent", "subagent_name": "worker", "prompt": "top"}),
+            )
+            .unwrap();
+        assert_eq!(result["action"], "launch");
+        fixture.drain();
+        let job = fixture.job(result["job"]["job_id"].as_str().unwrap());
+        assert_eq!(job["status"], "completed");
+        assert_eq!(job["result"], "did top");
+        assert!(fixture
+            .op(
+                "async_fleet.tool_action",
+                json!({"tool_name": "launch_subagent", "arguments": 3}),
+            )
+            .is_err());
+    }
+
+    #[test]
+    fn a_launched_job_runs_on_a_rust_thread_and_completes() {
+        let fixture = open(all_subagents(), echo).unwrap();
+        let id = fixture.launch("worker", "build it");
+        fixture.drain();
+        let job = fixture.job(&id);
+        assert_eq!(job["status"], "completed");
+        assert_eq!(job["result"], "did build it");
+        assert_eq!(
+            fixture.calls(),
+            [(
+                "worker".to_string(),
+                json!({"job_id": id, "prompt": "build it"})
+            )]
+        );
+        let checked = fixture
+            .op(
+                "async_fleet.tool_action",
+                json!({"tool_name": "check_subagent", "arguments": {"job_id": id}}),
+            )
+            .unwrap();
+        assert!(checked["text"].as_str().unwrap().contains("COMPLETED"));
+        assert_eq!(
+            fixture.op("async_fleet.list", json!({})).unwrap()["jobs"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn a_failing_handler_fails_the_job_with_its_error_text() {
+        let fixture = open(all_subagents(), echo).unwrap();
+        let id = fixture.launch("broken", "x");
+        fixture.drain();
+        let job = fixture.job(&id);
+        assert_eq!(job["status"], "failed");
+        assert_eq!(job["error"], "worker exploded");
+    }
+
+    #[test]
+    fn a_non_string_handler_result_fails_the_job() {
+        let fixture = open(all_subagents(), echo).unwrap();
+        let id = fixture.launch("wrong_type", "x");
+        fixture.drain();
+        let job = fixture.job(&id);
+        assert_eq!(job["status"], "failed");
+        assert!(job["error"]
+            .as_str()
+            .unwrap()
+            .contains("must return a string"));
+    }
+
+    #[test]
+    fn a_panicking_handler_fails_the_job_and_leaves_the_fleet_usable() {
+        let fixture = open(all_subagents(), echo).unwrap();
+        let id = fixture.launch("panics", "x");
+        fixture.drain();
+        let job = fixture.job(&id);
+        assert_eq!(job["status"], "failed");
+        assert_eq!(job["error"], "subagent callback panicked");
+        let again = fixture.launch("worker", "still alive");
+        fixture.drain();
+        assert_eq!(fixture.job(&again)["status"], "completed");
+    }
+
+    #[test]
+    fn an_unknown_subagent_is_refused_without_a_job_or_a_host_call() {
+        let fixture = open(all_subagents(), echo).unwrap();
+        let refused = fixture
+            .op(
+                "async_fleet.tool_action",
+                json!({"tool_name": "launch_subagent", "arguments": {"subagent_name": "ghost", "prompt": "x"}}),
+            )
+            .unwrap();
+        assert_eq!(refused["action"], "respond");
+        assert!(refused["text"].as_str().unwrap().contains("ghost"));
+        let direct = fixture
+            .op(
+                "async_fleet.launch",
+                json!({"subagent_name": "ghost", "prompt": "x"}),
+            )
+            .unwrap_err();
+        assert!(direct.contains("ghost"), "{direct}");
+        assert!(fixture
+            .op("async_fleet.launch", json!({"prompt": "x"}))
+            .is_err());
+        assert!(fixture.calls().is_empty());
+        assert!(fixture.op("async_fleet.list", json!({})).unwrap()["jobs"]
+            .as_array()
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn direct_launch_returns_the_job_and_runs_it() {
+        let fixture = open(all_subagents(), echo).unwrap();
+        let launched = fixture
+            .op(
+                "async_fleet.launch",
+                json!({"subagent_name": "worker", "prompt": "direct"}),
+            )
+            .unwrap();
+        assert_eq!(launched["job"]["status"], "running");
+        assert!(launched["text"].as_str().unwrap().contains("worker"));
+        fixture.drain();
+        assert_eq!(
+            fixture.job(launched["job"]["job_id"].as_str().unwrap())["result"],
+            "did direct"
+        );
+    }
+
+    /// Blocks every job until its cancel request arrives, then fails the way a cancelled host
+    /// context does.
+    fn blocking_fleet() -> Fixture {
+        let release: Arc<Mutex<HashSet<String>>> = Arc::default();
+        let released = release.clone();
+        open(json!({"subagents": ["slow"]}), move |name, args| {
+            let id = args["job_id"].as_str().unwrap_or("").to_owned();
+            if name == CANCEL_HANDLER {
+                released.lock().insert(id);
+                return Ok(json!(null));
+            }
+            for _ in 0..2000 {
+                if release.lock().contains(&id) {
+                    return Err("context canceled".into());
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Ok(json!("finished without cancel"))
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn cancel_marks_the_job_cancelled_and_signals_the_host_handler() {
+        let fixture = blocking_fleet();
+        let id = fixture.launch("slow", "long");
+        fixture.wait_started(&id);
+        let cancelled = fixture
+            .op("async_fleet.cancel", json!({"job_id": id}))
+            .unwrap();
+        assert_eq!(cancelled["action"], "cancel");
+        assert_eq!(cancelled["cancel_callback"], true);
+        assert_eq!(cancelled["job"]["status"], "cancelled");
+        fixture.drain();
+        let job = fixture.job(&id);
+        assert_eq!(job["status"], "cancelled", "{job}");
+        assert!(
+            job["error"].is_null(),
+            "a cancelled handler is not a failure: {job}"
+        );
+        let cancels: Vec<_> = fixture
+            .calls()
+            .into_iter()
+            .filter(|(name, _)| name == CANCEL_HANDLER)
+            .collect();
+        assert_eq!(
+            cancels,
+            [(CANCEL_HANDLER.to_string(), json!({"job_id": id}))]
+        );
+    }
+
+    #[test]
+    fn a_job_cancelled_before_its_handler_starts_never_reaches_the_host() {
+        let fixture = open(
+            json!({"subagents": ["slow"], "max_concurrency": 1}),
+            |name, args| {
+                if name == CANCEL_HANDLER {
+                    return Ok(json!(null));
+                }
+                std::thread::sleep(Duration::from_millis(200));
+                Ok(args["prompt"].clone())
+            },
+        )
+        .unwrap();
+        let first = fixture.launch("slow", "a");
+        fixture.wait_started(&first);
+        let queued = fixture.launch("slow", "b");
+        fixture
+            .op("async_fleet.cancel", json!({"job_id": queued}))
+            .unwrap();
+        fixture.drain();
+        assert_eq!(fixture.job(&first)["status"], "completed");
+        assert_eq!(fixture.job(&queued)["status"], "cancelled");
+        assert!(fixture
+            .calls()
+            .iter()
+            .all(|(_, args)| args["job_id"] != queued));
+    }
+
+    #[test]
+    fn max_concurrency_bounds_the_handlers_running_at_once() {
+        let running = Arc::new(AtomicUsize::new(0));
+        let peak = Arc::new(AtomicUsize::new(0));
+        let (now, high) = (running.clone(), peak.clone());
+        let fixture = open(
+            json!({"subagents": ["pair"], "max_concurrency": 2}),
+            move |_, args| {
+                let current = now.fetch_add(1, Ordering::SeqCst) + 1;
+                high.fetch_max(current, Ordering::SeqCst);
+                std::thread::sleep(Duration::from_millis(30));
+                now.fetch_sub(1, Ordering::SeqCst);
+                Ok(args["prompt"].clone())
+            },
+        )
+        .unwrap();
+        let ids: Vec<_> = (0..6)
+            .map(|n| fixture.launch("pair", &format!("p{n}")))
+            .collect();
+        fixture.drain();
+        assert!(peak.load(Ordering::SeqCst) <= 2, "{peak:?}");
+        for id in &ids {
+            assert_eq!(fixture.job(id)["status"], "completed");
+        }
+        for bad in [json!(0), json!(-1), json!("2")] {
+            let refused = open(json!({"subagents": ["pair"], "max_concurrency": bad}), echo)
+                .err()
+                .expect("an invalid max_concurrency is refused");
+            assert!(refused.starts_with("ISH_INVALID_ARGUMENT:"), "{refused}");
+        }
+    }
+
+    #[test]
+    fn cancelling_a_finished_missing_or_unknown_job_does_not_signal_the_host() {
+        let fixture = open(all_subagents(), echo).unwrap();
+        let id = fixture.launch("worker", "x");
+        fixture.drain();
+        // The Rust store refuses to cancel a job that is no longer running (as it always has).
+        let finished = fixture
+            .op("async_fleet.cancel", json!({"job_id": id}))
+            .unwrap_err();
+        assert!(finished.contains("is not running"), "{finished}");
+        assert_eq!(fixture.job(&id)["status"], "completed");
+        let missing = fixture
+            .op("async_fleet.cancel", json!({"job_id": "job-missing"}))
+            .unwrap();
+        assert!(missing["text"].as_str().unwrap().contains("No job found"));
+        assert!(fixture
+            .calls()
+            .iter()
+            .all(|(name, _)| name != CANCEL_HANDLER));
+        assert!(fixture.op("async_fleet.cancel", json!({})).is_err());
+    }
+
+    #[test]
+    fn a_cancel_the_host_cannot_deliver_yet_is_retried_until_its_handler_runs() {
+        // The host answers false until its handler for the job is "registered"; Rust keeps asking.
+        let started: Arc<Mutex<HashSet<String>>> = Arc::default();
+        let cancelled: Arc<Mutex<HashSet<String>>> = Arc::default();
+        let (seen_started, seen_cancelled) = (started.clone(), cancelled.clone());
+        let fixture = open(json!({"subagents": ["late"]}), move |name, args| {
+            let id = args["job_id"].as_str().unwrap_or("").to_owned();
+            if name == CANCEL_HANDLER {
+                if !seen_started.lock().contains(&id) {
+                    return Ok(json!(false));
+                }
+                seen_cancelled.lock().insert(id);
+                return Ok(json!(true));
+            }
+            // The handler "registers" only after a delay, so the first cancels find nothing.
+            std::thread::sleep(Duration::from_millis(30));
+            seen_started.lock().insert(id.clone());
+            for _ in 0..2000 {
+                if seen_cancelled.lock().contains(&id) {
+                    return Err("context canceled".into());
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Ok(json!("finished without cancel"))
+        })
+        .unwrap();
+        let id = fixture.launch("late", "x");
+        // Rust called the handler, which has not "registered" on the host side yet.
+        fixture.wait_started(&id);
+        fixture
+            .op("async_fleet.cancel", json!({"job_id": id}))
+            .unwrap();
+        fixture.drain();
+        assert_eq!(fixture.job(&id)["status"], "cancelled");
+        assert!(cancelled.lock().contains(&id));
+        let attempts = fixture
+            .calls()
+            .iter()
+            .filter(|(name, _)| name == CANCEL_HANDLER)
+            .count();
+        assert!(attempts > 1, "the undelivered cancel was retried");
+        assert!(started.lock().contains(&id));
+    }
+
+    #[test]
+    fn a_handler_that_succeeds_after_a_cancel_does_not_resurrect_the_job() {
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let release_rx = Mutex::new(release_rx);
+        let fixture = open(json!({"subagents": ["stubborn"]}), move |name, _| {
+            if name == CANCEL_HANDLER {
+                return Ok(json!(null));
+            }
+            let _ = release_rx.lock().recv_timeout(Duration::from_secs(10));
+            Ok(json!("late result"))
+        })
+        .unwrap();
+        let id = fixture.launch("stubborn", "x");
+        fixture
+            .op("async_fleet.cancel", json!({"job_id": id}))
+            .unwrap();
+        release_tx.send(()).unwrap();
+        fixture.drain();
+        let job = fixture.job(&id);
+        assert_eq!(job["status"], "cancelled");
+        assert_ne!(job["result"], "late result");
+    }
+
+    #[test]
+    fn jobs_run_concurrently_on_separate_threads() {
+        let barrier = Arc::new(std::sync::Barrier::new(3));
+        let wait = barrier.clone();
+        let fixture = open(json!({"subagents": ["pair"]}), move |_, args| {
+            // Three handlers can only pass the barrier if they run at the same time.
+            wait.wait();
+            Ok(json!(args["prompt"].as_str().unwrap().to_owned()))
+        })
+        .unwrap();
+        let ids: Vec<_> = (0..3)
+            .map(|n| fixture.launch("pair", &format!("p{n}")))
+            .collect();
+        fixture.drain();
+        for (n, id) in ids.iter().enumerate() {
+            assert_eq!(fixture.job(id)["result"], format!("p{n}"));
+        }
+    }
+
+    #[test]
+    fn close_cancels_running_jobs_joins_them_and_calls_on_close_once() {
+        let fixture = blocking_fleet();
+        let first = fixture.launch("slow", "a");
+        let second = fixture.launch("slow", "b");
+        fixture.wait_started(&first);
+        fixture.wait_started(&second);
+        assert_eq!(
+            fixture.op("async_fleet.close", json!({})).unwrap(),
+            json!({"closed": true})
+        );
+        assert_eq!(fixture.closed.load(Ordering::SeqCst), 1);
+        assert!(fixture.reg.async_fleets.is_empty());
+        assert!(fixture.reg.async_jobs.is_empty());
+        let cancels = fixture
+            .calls()
+            .iter()
+            .filter(|(name, _)| name == CANCEL_HANDLER)
+            .count();
+        assert_eq!(cancels, 2);
+        // The handle is gone, so every operation (and a second close) is refused.
+        for op in ["async_fleet.get", "async_fleet.list", "async_fleet.close"] {
+            assert_eq!(
+                fixture.op(op, json!({"job_id": first})).unwrap_err(),
+                INVALID_HANDLE
+            );
+        }
+        let _ = second;
+    }
+
+    #[test]
+    fn close_waits_for_a_pending_cancel_helper_before_on_close() {
+        // The cancel host call blocks until released; a concurrent close must not call on_close
+        // (which frees the host's user data) while that helper is still inside the host.
+        let (entered_tx, entered_rx) = mpsc::channel::<()>();
+        let entered_tx = Mutex::new(entered_tx);
+        let release: Arc<(Mutex<bool>, Condvar)> = Arc::default();
+        let gate = release.clone();
+        // The job runs until its cancel reached the host, so the cancel always finds it running.
+        let cancel_seen = Arc::new(AtomicBool::new(false));
+        let seen = cancel_seen.clone();
+        let fixture = open(json!({"subagents": ["slow"]}), move |name, _| {
+            if name == CANCEL_HANDLER {
+                seen.store(true, Ordering::SeqCst);
+                let _ = entered_tx.lock().send(());
+                let (flag, cv) = &*gate;
+                let mut open = flag.lock();
+                while !*open {
+                    cv.wait(&mut open);
+                }
+                return Ok(json!(null));
+            }
+            while !seen.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Err("context canceled".into())
+        })
+        .unwrap();
+        let id = fixture.launch("slow", "long");
+        let fleet = fixture
+            .reg
+            .async_fleets
+            .get(&fixture.handle)
+            .unwrap()
+            .clone();
+        let canceller = {
+            let fleet = fleet.clone();
+            let id = id.clone();
+            std::thread::spawn(move || fleet.inner.cancel_job(&id))
+        };
+        entered_rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the cancel helper reached the host");
+        let closer = {
+            let fleet = fleet.clone();
+            std::thread::spawn(move || fleet.shutdown())
+        };
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(
+            fixture.closed.load(Ordering::SeqCst),
+            0,
+            "on_close ran while a cancel helper was still in the host"
+        );
+        *release.0.lock() = true;
+        release.1.notify_all();
+        canceller.join().unwrap();
+        closer.join().unwrap();
+        assert_eq!(fixture.closed.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn the_job_records_survive_in_the_store_as_cancelled_after_close() {
+        let fixture = blocking_fleet();
+        let id = fixture.launch("slow", "a");
+        let fleet = fixture
+            .reg
+            .async_fleets
+            .get(&fixture.handle)
+            .unwrap()
+            .clone();
+        let store = fleet.inner.store.clone();
+        fleet.shutdown();
+        assert_eq!(store.get(&id).unwrap().unwrap()["status"], "cancelled");
+        assert_eq!(fixture.closed.load(Ordering::SeqCst), 1);
+        // A second shutdown, and the final drop, never call on_close again.
+        fleet.shutdown();
+        drop(fleet);
+        fixture.reg.async_fleets.clear();
+        assert_eq!(fixture.closed.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            fixture
+                .op(
+                    "async_fleet.launch",
+                    json!({"subagent_name": "slow", "prompt": "x"})
+                )
+                .unwrap_err(),
+            INVALID_HANDLE
+        );
+    }
+
+    #[test]
+    fn a_closed_fleet_refuses_new_work_with_the_closed_error() {
+        let fixture = open(all_subagents(), echo).unwrap();
+        let fleet = fixture
+            .reg
+            .async_fleets
+            .get(&fixture.handle)
+            .unwrap()
+            .clone();
+        fleet.shutdown();
+        for args in [
+            json!({"tool_name": "launch_subagent", "arguments": {"subagent_name": "worker", "prompt": "x"}}),
+            json!({"tool_name": "list_subagents"}),
+        ] {
+            assert_eq!(
+                fixture.op("async_fleet.tool_action", args).unwrap_err(),
+                CLOSED_ERROR
+            );
+        }
+        assert!(fixture.calls().is_empty());
+    }
+
+    #[test]
+    fn handle_close_closes_the_fleet_and_drop_is_the_fallback() {
+        let fixture = blocking_fleet();
+        fixture.launch("slow", "a");
+        assert!(
+            super::super::handles::close_registered_handle(&fixture.reg, &fixture.handle).unwrap()
+        );
+        assert_eq!(fixture.closed.load(Ordering::SeqCst), 1);
+        assert!(fixture.reg.async_jobs.is_empty());
+        assert!(
+            !super::super::handles::close_registered_handle(&fixture.reg, &fixture.handle).unwrap()
+        );
+
+        let dropped = blocking_fleet();
+        dropped.launch("slow", "a");
+        let closed = dropped.closed.clone();
+        drop(dropped);
+        assert_eq!(closed.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_handler_that_closes_its_own_fleet_does_not_deadlock() {
+        let slot: Arc<Mutex<Option<Arc<AsyncFleet>>>> = Arc::default();
+        let inner_slot = slot.clone();
+        let fixture = open(json!({"subagents": ["closer"]}), move |name, _| {
+            if name == CANCEL_HANDLER {
+                return Ok(json!(null));
+            }
+            let fleet = inner_slot.lock().clone().unwrap();
+            fleet.shutdown();
+            Ok(json!("closed from inside"))
+        })
+        .unwrap();
+        *slot.lock() = Some(
+            fixture
+                .reg
+                .async_fleets
+                .get(&fixture.handle)
+                .unwrap()
+                .clone(),
+        );
+        let id = fixture.launch("closer", "x");
+        // The job thread closes the fleet; wait for on_close, then check the store.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while fixture.closed.load(Ordering::SeqCst) == 0 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(fixture.closed.load(Ordering::SeqCst), 1);
+        let store = slot.lock().take().unwrap().inner.store.clone();
+        assert_eq!(store.get(&id).unwrap().unwrap()["status"], "cancelled");
+    }
+
+    #[test]
+    fn drain_times_out_while_a_job_is_still_running() {
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let release_rx = Mutex::new(release_rx);
+        let fixture = open(json!({"subagents": ["wait"]}), move |name, _| {
+            if name == CANCEL_HANDLER {
+                return Ok(json!(null));
+            }
+            let _ = release_rx.lock().recv_timeout(Duration::from_secs(10));
+            Ok(json!("done"))
+        })
+        .unwrap();
+        let id = fixture.launch("wait", "x");
+        let busy = fixture
+            .op("async_fleet.drain", json!({"timeout_seconds": 0.05}))
+            .unwrap();
+        assert_eq!(busy, json!({"idle": false, "running": 1}));
+        assert!(fixture
+            .op("async_fleet.drain", json!({"timeout_seconds": -1}))
+            .is_err());
+        assert!(fixture
+            .op("async_fleet.drain", json!({"timeout_seconds": "soon"}))
+            .is_err());
+        release_tx.send(()).unwrap();
+        fixture.drain();
+        assert_eq!(fixture.job(&id)["status"], "completed");
+    }
+
+    #[test]
+    fn the_job_store_is_shared_with_the_async_jobs_operations() {
+        let fixture = open(all_subagents(), echo).unwrap();
+        let store_handle = fixture
+            .reg
+            .async_fleets
+            .get(&fixture.handle)
+            .unwrap()
+            .store_handle()
+            .to_owned();
+        let id = fixture.launch("worker", "shared");
+        fixture.drain();
+        let listed = async_jobs::dispatch(
+            "async_jobs.get",
+            &json!({"handle": store_handle, "job_id": id}),
+            &fixture.reg,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(listed["job"]["status"], "completed");
+    }
+
+    #[test]
+    fn a_durable_fleet_persists_its_jobs() {
+        let dir = std::env::temp_dir().join(format!("ish-fleet-{}", next_handle("t")));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("jobs.db");
+        let fixture = open(
+            json!({"subagents": ["worker"], "db_path": path.to_str().unwrap()}),
+            echo,
+        )
+        .unwrap();
+        let id = fixture.launch("worker", "durable");
+        fixture.drain();
+        let reopened = AsyncJobStore::open_sqlite(&path).unwrap();
+        assert_eq!(reopened.get(&id).unwrap().unwrap()["result"], "did durable");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn unknown_operations_and_handles_are_not_claimed_or_are_refused() {
+        let reg = UniversalHandleRegistry::default();
+        assert!(dispatch("async_fleet.nope", &json!({}), &reg).is_none());
+        for op in [
+            "async_fleet.tool_definitions",
+            "async_fleet.tool_action",
+            "async_fleet.launch",
+            "async_fleet.cancel",
+            "async_fleet.get",
+            "async_fleet.list",
+            "async_fleet.drain",
+            "async_fleet.close",
+        ] {
+            let error = dispatch(op, &json!({"handle": "async_fleet_x"}), &reg)
+                .unwrap()
+                .unwrap_err();
+            assert_eq!(error, INVALID_HANDLE, "{op}");
+        }
+    }
+}

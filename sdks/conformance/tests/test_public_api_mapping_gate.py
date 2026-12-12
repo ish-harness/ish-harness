@@ -32,7 +32,9 @@ def _run_gate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, row: dict, mappin
     monkeypatch.setattr(inventory, "run", lambda command, cwd=inventory.ROOT: "")
     inventory.HERE.mkdir(parents=True, exist_ok=True)
 
-    for sdk in ("python", "typescript", "csharp", "java", "go"):
+    # Go, C# and Java are generated and not inventoried; their coverage check is exercised by test_generated_sdks.
+    monkeypatch.setattr(inventory.generated_sdks, "verify", lambda: [])
+    for sdk in ("python", "typescript"):
         monkeypatch.setattr(inventory, f"{sdk}_surface", lambda sdk=sdk: [row] if sdk == "python" else [])
 
     (inventory.HERE / "public-api-map.json").write_text(json.dumps({"schema_version": 1, "items": mapping}))
@@ -151,6 +153,12 @@ def test_mapping_gate_rejects_missing_structured_parameters(
         _run_gate(tmp_path, monkeypatch, row, {})
 
 
+def assert_typescript_agent_options_inherit_generated_request() -> None:
+    index = (ROOT / "sdks/typescript/src/index.ts").read_text(encoding="utf-8")
+    start = index.index("export interface AgentOptions")
+    assert "ops.AgentRunRequest" in index[start:index.index("> {", start)]
+
+
 def test_checkpoint_controls_are_mapped_to_behavior_contracts() -> None:
     surface = json.loads((ROOT / "sdks/conformance/public-api-surface.json").read_text())
     by_path = {item["public_path"]: item for item in surface["api_items"]}
@@ -158,26 +166,19 @@ def test_checkpoint_controls_are_mapped_to_behavior_contracts() -> None:
     portable_paths = (
         "ish.primitives.agent.Agent.run",
         "ish.primitives.agent.Agent.stream",
-        "ish.AgentOptions.checkpoint_run_id",
-        "ish.AgentOptions.resume_checkpoint",
-        "ish.AgentOptions.execution_fingerprint",
-        "Ish.Harness.AgentRunRequest.CheckpointRunId",
-        "Ish.Harness.AgentRunRequest.ResumeCheckpoint",
-        "Ish.Harness.AgentRunRequest.ExecutionFingerprint",
-        "ish.AgentRunRequest.CheckpointRunId",
-        "ish.AgentRunRequest.ResumeCheckpoint",
-        "ish.AgentRunRequest.ExecutionFingerprint",
     )
     for path in portable_paths:
         assert "agent.checkpoint-options" in by_path[path]["mapping"].get("contract_ids", [])
 
-    java_paths = (
-        "io.github.ishharness.IshClient.AgentRequest.checkpointRunId",
-        "io.github.ishharness.IshClient.AgentRequest.resumeCheckpoint",
-        "io.github.ishharness.IshClient.AgentRequest.executionFingerprint",
-    )
-    for path in java_paths:
-        assert "host.agent-checkpoint-adapters" in by_path[path]["mapping"].get("host_contract_ids", [])
+    # Go, C# and Java are generated from the agent.run schema: the checkpoint options are generated request members.
+    # TypeScript AgentOptions extends the generated ops.AgentRunRequest, so they are its generated members too.
+    assert_typescript_agent_options_inherit_generated_request()
+    for source in (ROOT / "sdks/go/ish/types_gen.go", ROOT / "sdks/csharp/ish/Agent.g.cs",
+                   ROOT / "sdks/java/src/main/java/io/github/ishharness/AgentRunRequest.java",
+                   ROOT / "sdks/typescript/src/generated/ops.ts"):
+        text = source.read_text(encoding="utf-8")
+        for field in ("checkpoint_run_id", "resume_checkpoint", "execution_fingerprint"):
+            assert f'"{field}' in text or f"  {field}?:" in text, (source.name, field)
 
     capabilities = json.loads((ROOT / "sdks/conformance/capabilities.json").read_text())
     checkpoint_contract = next(
@@ -197,19 +198,13 @@ def test_checkpoint_controls_are_mapped_to_behavior_contracts() -> None:
 def test_approved_action_surface_is_mapped_to_behavior_contracts() -> None:
     surface = json.loads((ROOT / "sdks/conformance/public-api-surface.json").read_text())
     by_path = {item["public_path"]: item for item in surface["api_items"]}
-    for path in (
-        "ish.primitives.agent.Agent.run",
-        "ish.AgentOptions.approved_actions",
-        "Ish.Harness.AgentTool.RequiresApproval",
-        "ish.AgentRunRequest.ApprovedActions",
-        "ish.AgentTool.RequiresApproval",
-    ):
-        assert "agent.tool-dispatch" in by_path[path]["mapping"].get("contract_ids", [])
-    for path in (
-        "io.github.ishharness.IshClient.AgentRequest.approvedActions",
-        "io.github.ishharness.IshClient.AgentToolOptions.requiresApproval",
-    ):
-        assert "host.agent-approved-action-adapter" in by_path[path]["mapping"].get("host_contract_ids", [])
+    assert "agent.tool-dispatch" in by_path["ish.primitives.agent.Agent.run"]["mapping"].get("contract_ids", [])
+    assert_typescript_agent_options_inherit_generated_request()
+    for source in (ROOT / "sdks/go/ish/types_gen.go", ROOT / "sdks/csharp/ish/Agent.g.cs",
+                   ROOT / "sdks/java/src/main/java/io/github/ishharness/AgentRunRequest.java",
+                   ROOT / "sdks/typescript/src/generated/ops.ts"):
+        text = source.read_text(encoding="utf-8")
+        assert '"approved_actions' in text or "  approved_actions?:" in text, source.name
 
     capabilities = json.loads((ROOT / "sdks/conformance/capabilities.json").read_text())
     dispatch_contract = next(
@@ -226,25 +221,16 @@ def test_persistence_intent_and_step_operations_map_to_shared_rust_contracts() -
     contracts = {contract["id"]: contract for contract in capabilities["portable_contracts"]}
     operations = {
         "persistence.intent.claim_irreversible": {
-            "python": "ish.NativeSqliteWalLogger.claim_irreversible_intent",
+            "python": "ish.facades.PersistenceStore.claim_irreversible_intent",
             "typescript": "ish.PersistenceStore.claimIrreversibleIntent",
-            "csharp": "Ish.Harness.PersistenceStore.ClaimIrreversibleIntent",
-            "java": "io.github.ishharness.PersistenceStore.claimIrreversibleIntent",
-            "go": "ish.PersistenceStore.ClaimIrreversibleIntent",
         },
         "persistence.intent.update": {
-            "python": "ish.NativeSqliteWalLogger.update_intent_status",
+            "python": "ish.facades.PersistenceStore.update_intent_status",
             "typescript": "ish.PersistenceStore.updateIntentStatus",
-            "csharp": "Ish.Harness.PersistenceStore.UpdateIntentStatus",
-            "java": "io.github.ishharness.PersistenceStore.updateIntentStatus",
-            "go": "ish.PersistenceStore.UpdateIntentStatus",
         },
         "persistence.step.save": {
-            "python": "ish.NativeSqliteWalLogger.save_step_snapshot",
+            "python": "ish.facades.PersistenceStore.save_step",
             "typescript": "ish.PersistenceStore.saveStep",
-            "csharp": "Ish.Harness.PersistenceStore.SaveStep",
-            "java": "io.github.ishharness.PersistenceStore.saveStep",
-            "go": "ish.PersistenceStore.SaveStep",
         },
     }
     expected_contracts = {

@@ -1,0 +1,224 @@
+#@ _run_python_awaitable
+def _run_python_awaitable(awaitable: Any) -> Any:
+    """The result of a host callback's awaitable for a blocking caller: on the loop it is bound to, else this thread's
+    running loop, else the run's callback loop, else a fresh loop; the run's cancellation token cancels it."""
+    if not inspect.isawaitable(_ish_core._refuse_awaitable(awaitable)):
+        return awaitable
+    current, (bound, loop) = _ish_core._running_loop(), _bound_loop(awaitable)
+    loop = _ish_core._or(loop, _ish_core._or(current, _current_callback_loop.get()))
+    if loop is current is not None:
+        awaitable.close() if inspect.iscoroutine(awaitable) else None
+        _ish_core._refuse_on_loop("Agent.run")
+    stopped = RuntimeError("Async Python callback is bound to an event loop that is not running") if bound else None
+    return _ish_core._await_on_loop(awaitable, loop, _current_native_cancellation.get(), stopped)
+
+#@ _bound_loop
+def _bound_loop(awaitable: Any) -> tuple[bool, Any]:
+    """Whether the awaitable is a future or task bound to a loop, and that loop (None when it cannot tell)."""
+    owner = getattr(awaitable, "get_loop", None)
+    try:
+        return callable(owner), owner() if callable(owner) else None
+    except RuntimeError:
+        return True, None
+
+#@ _WrappedTool.to_openai_tool
+def to_openai_tool(self, minify: bool = True) -> dict[str, Any]:
+    if callable(getattr(self.func, "to_openai_tool", None)):
+        return self.func.to_openai_tool(minify=minify)
+    return {"type": "function", "function": {"name": self.name, "description": self.description, **_ish_core._drop({"parameters": _ish_core._opt(_provider_json_schema, self.parameters_schema)})}}
+
+#@ _WrappedTool.finish_tool_output
+def finish_tool_output(self, publish):
+    value = self._pending_source_values.pop(0) if self._pending_source_values else None
+    if value is not None and publish:
+        self._publish_source_value(value)
+
+#@ _WrappedTool.__call__
+def __call__(self, *args, **kwargs):
+    arguments = {**kwargs, **(args[0] if args and isinstance(args[0], dict) else {})}
+    worker_id = arguments.get("worker_id")
+    token = None if worker_id is None else _current_worker_id.set(_ish_core.runner_worker_id_py(worker_id))
+    try:
+        state = self._prepare_invocation(arguments)
+        self._normalize_invocation(state)
+        return self._finish_invocation(state, self._execute_prepared_invocation(state))
+    finally:
+        if token is not None:
+            _current_worker_id.reset(token)
+
+#@ _WrappedTool._execute_prepared_invocation
+def _execute_prepared_invocation(self, state: dict[str, Any]) -> str:
+    callback_token = _inside_native_tool_callback.set(True)
+    try:
+        result = _run_python_awaitable(self.func(**state["arguments"]))
+    finally:
+        _inside_native_tool_callback.reset(callback_token)
+    # All SDKs cross this callback boundary with JSON text: plain text as-is, other values in the shared wire shape.
+    source_value = result if isinstance(result, str) else json.dumps(result, ensure_ascii=False, separators=(",", ":"))
+    self._pending_source_values.append(source_value) if self.defer_source_publication else state.update(source_value=source_value)
+    return source_value
+
+#@ _WrappedModel.generate
+def generate(self, messages, tools=None, **kwargs):
+    if hasattr(messages, "messages") and hasattr(messages, "output_schema"):
+        request = type(messages)(messages=messages.messages, tools=messages.tools, output_schema=messages.output_schema, options=messages.options)
+        return _run_python_awaitable(self._async_generate(request))
+    if callable(self._sync_generate):
+        return self._sync_generate(messages, tools=tools, **kwargs)
+    if callable(self._async_generate):
+        return _run_python_awaitable(self._async_generate(messages, tools=tools, **kwargs))
+    raise TypeError("Model must provide a callable generate method")
+
+#@ Runner._init_host_state
+def _init_host_state(self, blob_table, object_table):
+    if object_table is not None and not isinstance(object_table, ObjectTable):
+        raise TypeError("object_table must be an ObjectTable")
+    if blob_table is not None and not isinstance(blob_table, BlobTable):
+        raise TypeError("blob_table must be a BlobTable")
+    self.blob_table = blob_table if blob_table is not None else BlobTable()
+    self.object_table = object_table if object_table is not None else ObjectTable()
+    self._register_scopes = _ish_core.NativeRegisterScopes()
+    self._native_executor_lock, self._native_executor = threading.Lock(), None
+
+#@ Runner._get_native_executor
+def _get_native_executor(self) -> ThreadPoolExecutor:
+    with self._native_executor_lock:
+        if self._native_executor is None:
+            self._native_executor = ThreadPoolExecutor(thread_name_prefix=f"ish-runner-{id(self):x}")
+        return self._native_executor
+
+#@ Runner.close
+def close(self, wait: bool = True) -> None:
+    with self._native_executor_lock:
+        executor, self._native_executor = (self._native_executor, None)
+    if executor is not None:
+        executor.shutdown(wait=wait, cancel_futures=not wait)
+
+#@ Runner._build_native_runner
+def _build_native_runner(self, barrier_active: bool, artifacts: list[str], structured_output_schema: Optional[dict[str, Any]] = None,
+                         structured_output_retries: Optional[int] = None, timeout: Optional[float] = None,
+                         known_secrets: Optional[list[str]] = None, policy_engine: Any = None) -> Any:
+    policy, draft, persistence = self.data_plane_policy, self.speculative_draft_model, self._native_trace_logger()
+    engine, draft_config = _ish_core._or(policy_engine, self.policy_engine), None if draft is None else _ish_core._model_config(draft)
+    native_policy = policy if engine is None else None
+    config = self._native_config(known_secrets, structured_output_schema, structured_output_retries, draft_config)
+    options = _ish_core._drop({"artifact_barrier": _ish_core._nonempty(barrier_active), "expected_artifacts": _ish_core._nonempty(artifacts), "max_artifact_retries": self.max_artifact_retries})
+    return _ish_core.NativeRunner(
+        model=_WrappedModel(self.model, self), tools=list(self._wrapped_tools().values()), workflows=list(self._wrapped_tools(self.workflows).values()),
+        max_turns=self.max_turns, config_json=config, secret_masker=self.secret_masker, policy=native_policy,
+        blob_table=self.blob_table, object_table=self.object_table, persistence=persistence,
+        speculative_draft_model=None if draft_config is not None else draft, policy_engine=engine,
+        lifecycle_observer=self.native_lifecycle, context_store=self.context_store, model_timeout_override=timeout,
+        host_subagent_callback=self.host_subagent_callback, host_persistence=self._persistence_host(), **options,
+    )
+
+#@ Runner._get_active_tool_schemas
+def _get_active_tool_schemas(self):
+    return [self.primitives[n].to_openai_tool() if hasattr(self.primitives[n], 'to_openai_tool') else {'type': 'function', 'function': {'name': n, 'description': getattr(self.primitives[n], 'description', '')}} for n in sorted(self.primitives.keys()) if getattr(self.primitives[n], 'entity_type', None) != EntityType.SUBAGENT]
+
+#@ Runner._native_trace_logger
+def _native_trace_logger(self):
+    return self.persistence if isinstance(self.persistence, PersistenceStore) else None
+
+#@ Runner._persistence_host
+def _persistence_host(self):
+    """A persistence object that is not the native SQLite logger is a host persistence object: Rust calls its hooks."""
+    return None if self.persistence is None or self._native_trace_logger() is not None else self.persistence
+
+#@ Runner.run_async
+async def run_async(self, agent_name: str, system_prompt: str, user_prompt: str, trace_id: Optional[str] = None,
+        history: Optional[list[ChatMessage]] = None, session_id: Optional[str] = None,
+        expected_artifacts: Optional[list[str]] = None, artifact_barrier: Optional[bool] = None,
+        checkpoint_run_id: Optional[str] = None, resume_checkpoint: bool = False, execution_fingerprint: Optional[str] = None,
+        trace_context: Optional[dict[str, Any]] = None, worker_id: Optional[int] = None,
+        approved_actions: Optional[list[dict[str, Any]]] = None, structured_output_schema: Optional[dict[str, Any]] = None,
+        structured_output_retries: Optional[int] = None, timeout: Optional[float] = None,
+        known_secrets: Optional[list[str]] = None, delegation: Optional[dict[str, Any]] = None,
+        policy_engine: Optional[Callable[[dict[str, Any]], Any]] = None, cancellation: Optional[Any] = None) -> AgentResult:
+    """One agent.run request: Rust validates it, plans it, runs it and calls the host persistence hooks it declares."""
+    loop, cancellation, context = asyncio.get_running_loop(), _ish_core._or(cancellation, _ish_core.NativeCancellationToken()), _ish_core._call_context(False)
+    fields, native = context.run(self._prepare_run, loop, cancellation, agent_name, system_prompt, user_prompt, trace_id, history,
+                                 session_id, expected_artifacts, artifact_barrier, checkpoint_run_id, resume_checkpoint, execution_fingerprint,
+                                 trace_context, worker_id, approved_actions, structured_output_schema, structured_output_retries, timeout,
+                                 known_secrets, delegation, policy_engine)
+    # Cancelling the awaiting task stops the run in Rust; its answer (stream_cancelled) is the cancellation's cause.
+    return self._result(await _ish_core._await_blocking(self._get_native_executor(), cancellation, context.run, native.run_sync, fields, cancellation))
+
+#@ Runner.stream_async
+async def stream_async(self, agent_name: str, system_prompt: str, user_prompt: str, trace_id: Optional[str] = None,
+        history: Optional[list[ChatMessage]] = None, session_id: Optional[str] = None,
+        expected_artifacts: Optional[list[str]] = None, artifact_barrier: Optional[bool] = None,
+        checkpoint_run_id: Optional[str] = None, resume_checkpoint: bool = False, execution_fingerprint: Optional[str] = None,
+        trace_context: Optional[dict[str, Any]] = None, worker_id: Optional[int] = None,
+        approved_actions: Optional[list[dict[str, Any]]] = None, structured_output_schema: Optional[dict[str, Any]] = None,
+        structured_output_retries: Optional[int] = None, timeout: Optional[float] = None,
+        known_secrets: Optional[list[str]] = None, delegation: Optional[dict[str, Any]] = None,
+        policy_engine: Optional[Callable[[dict[str, Any]], Any]] = None, cancellation: Optional[Any] = None) -> AsyncIterator[StreamEvent]:
+    """The same agent.run request as run_async(), over Rust's pull stream: each event as Rust sends it; stopping early
+    closes the stream and waits for the run (its cancellation is not raised); a run failure is raised after the events."""
+    loop, cancellation, context = asyncio.get_running_loop(), _ish_core._or(cancellation, _ish_core.NativeCancellationToken()), _ish_core._call_context(False)
+    fields, native = context.run(self._prepare_run, loop, cancellation, agent_name, system_prompt, user_prompt, trace_id, history,
+                                 session_id, expected_artifacts, artifact_barrier, checkpoint_run_id, resume_checkpoint, execution_fingerprint,
+                                 trace_context, worker_id, approved_actions, structured_output_schema, structured_output_retries, timeout,
+                                 known_secrets, delegation, policy_engine)
+    executor, ended = self._get_native_executor(), False
+    stream = context.run(native._stream, fields, cancellation)
+    try:
+        while (events := await loop.run_in_executor(executor, stream.next)) is not None:
+            for event in events:
+                yield self._stream_event(event)
+        ended = True
+    finally:
+        if ended is False:  # stopped early: Rust cancels the run and abandons its pending host requests
+            cancellation.cancel()
+            await asyncio.shield(loop.run_in_executor(executor, stream.close))
+    self._result(stream.result)
+
+#@ Runner.run
+def run(self, agent_name: str, system_prompt: str, user_prompt: str, trace_id: Optional[str] = None,
+        history: Optional[list[ChatMessage]] = None, session_id: Optional[str] = None,
+        expected_artifacts: Optional[list[str]] = None, artifact_barrier: Optional[bool] = None,
+        checkpoint_run_id: Optional[str] = None, resume_checkpoint: bool = False, execution_fingerprint: Optional[str] = None,
+        trace_context: Optional[dict[str, Any]] = None, worker_id: Optional[int] = None,
+        approved_actions: Optional[list[dict[str, Any]]] = None, structured_output_schema: Optional[dict[str, Any]] = None,
+        structured_output_retries: Optional[int] = None, timeout: Optional[float] = None,
+        known_secrets: Optional[list[str]] = None, delegation: Optional[dict[str, Any]] = None,
+        policy_engine: Optional[Callable[[dict[str, Any]], Any]] = None, cancellation: Optional[Any] = None) -> AgentResult:
+    """The blocking form of run_async, the same request: host handlers answer synchronously on Rust's request threads (an
+    awaitable answer ends the run with code async_handler_in_sync_call, as in every SDK)."""
+    _ish_core._refuse_on_loop("Runner.run")
+    cancellation, context = _ish_core._or(cancellation, _ish_core.NativeCancellationToken()), _ish_core._call_context(True)
+    fields, native = context.run(self._prepare_run, None, cancellation, agent_name, system_prompt, user_prompt, trace_id, history,
+                                 session_id, expected_artifacts, artifact_barrier, checkpoint_run_id, resume_checkpoint, execution_fingerprint,
+                                 trace_context, worker_id, approved_actions, structured_output_schema, structured_output_retries, timeout,
+                                 known_secrets, delegation, policy_engine)
+    return self._result(context.run(native.run_sync, fields, cancellation))
+
+#@ Runner.stream
+def stream(self, agent_name: str, system_prompt: str, user_prompt: str, trace_id: Optional[str] = None,
+        history: Optional[list[ChatMessage]] = None, session_id: Optional[str] = None,
+        expected_artifacts: Optional[list[str]] = None, artifact_barrier: Optional[bool] = None,
+        checkpoint_run_id: Optional[str] = None, resume_checkpoint: bool = False, execution_fingerprint: Optional[str] = None,
+        trace_context: Optional[dict[str, Any]] = None, worker_id: Optional[int] = None,
+        approved_actions: Optional[list[dict[str, Any]]] = None, structured_output_schema: Optional[dict[str, Any]] = None,
+        structured_output_retries: Optional[int] = None, timeout: Optional[float] = None,
+        known_secrets: Optional[list[str]] = None, delegation: Optional[dict[str, Any]] = None,
+        policy_engine: Optional[Callable[[dict[str, Any]], Any]] = None, cancellation: Optional[Any] = None) -> Iterator[StreamEvent]:
+    """The blocking form of stream_async, the same request and events; host handlers answer synchronously (see run)."""
+    _ish_core._refuse_on_loop("Runner.stream")
+    cancellation, context = _ish_core._or(cancellation, _ish_core.NativeCancellationToken()), _ish_core._call_context(True)
+    fields, native = context.run(self._prepare_run, None, cancellation, agent_name, system_prompt, user_prompt, trace_id, history,
+                                 session_id, expected_artifacts, artifact_barrier, checkpoint_run_id, resume_checkpoint, execution_fingerprint,
+                                 trace_context, worker_id, approved_actions, structured_output_schema, structured_output_retries, timeout,
+                                 known_secrets, delegation, policy_engine)
+    stream, ended = context.run(native._stream, fields, cancellation), False
+    try:
+        while (events := stream.next()) is not None:
+            for event in events:
+                yield self._stream_event(event)
+        ended = True
+    finally:
+        if ended is False:  # stopped early: Rust cancels the run and abandons its pending host requests
+            cancellation.cancel()
+            stream.close()
+    self._result(stream.result)

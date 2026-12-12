@@ -241,7 +241,7 @@ impl CoreRunner {
 
         for (item_index, (item, result)) in prepared.into_iter().zip(results).enumerate() {
             *ctx.total_tool_calls += 1;
-            let raw_observation = match result {
+            let raw_observation = match result.map_err(ToolCallError::strip_recoverable) {
                 Ok(observation) => observation,
                 Err(ToolCallError::Fatal(error)) => {
                     for tool in cleanup_tools.iter().skip(item_index) {

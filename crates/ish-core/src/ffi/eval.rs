@@ -384,6 +384,14 @@ pub(super) fn dispatch(
             Ok(json!({"concurrency": concurrency}))
         }
         "eval.case_id" => {
+            // An explicit, non-empty case id is kept; otherwise the id is derived from the input.
+            if let Some(id) = args
+                .get("id")
+                .and_then(Value::as_str)
+                .filter(|id| !id.is_empty())
+            {
+                return Ok(json!({"id": id}));
+            }
             let input = args.get("input").and_then(Value::as_str).unwrap_or("");
             Ok(json!({"id": crate::protocols::evaluation_case_id(input)}))
         }
@@ -1212,12 +1220,19 @@ pub(super) fn dispatch(
                 .ok_or("Invalid persistence handle")?;
             let limit = match args.get("limit") {
                 None => 100,
-                Some(value) => value
-                    .as_u64()
-                    .ok_or("eval.run.list limit must be an integer between 1 and 1000")?
-                    as usize,
+                Some(value) => value.as_u64().ok_or_else(|| {
+                    super::invalid_argument(
+                        "eval.run.list limit must be an integer between 1 and 1000",
+                    )
+                })? as usize,
             };
-            let runs = logger.list_eval_runs(limit)?;
+            let runs = logger.list_eval_runs(limit).map_err(|error| {
+                if error.starts_with("limit must be between") {
+                    super::invalid_argument(error)
+                } else {
+                    error
+                }
+            })?;
             Ok(json!({"runs": runs}))
         }
         "eval.assert" => {

@@ -1,0 +1,758 @@
+//! Completion-mode `agent.run` extras: staged host tools (handlers bit 8), a host speculative
+//! draft model (bit 16) and the typed error details of the run error envelope.
+
+use super::c_api::*;
+use super::completion::*;
+use super::{agent_run_error_envelope, ish_ffi_free, IshCancellationToken};
+use crate::runner::{
+    ApprovalRequiredDetails, BudgetExceededDetails, CoreRunnerError, GuardrailViolationDetails,
+    HostHandleAccessError, ModelUsageError, RunnerCheckpointError, SourceRegisterResolutionError,
+    ToolDispatchError,
+};
+use parking_lot::Mutex;
+use serde_json::{json, Value};
+use std::ffi::{CStr, CString};
+use std::os::raw::{c_char, c_void};
+
+/// Scripted host: records every request and answers it from a fresh thread.
+#[derive(Default)]
+struct Host {
+    log: Mutex<Vec<(String, Value)>>,
+    /// `(stage, error text)`: that stage is failed with `ish_ffi_callback_fail`.
+    fail_stage: Option<(&'static str, &'static str)>,
+    /// Token count the scripted model reports (budget tests).
+    model_tokens: u64,
+    /// The session history `get_session_history` returns (host persistence tests).
+    persisted: Value,
+    /// A host persistence hook that fails.
+    fail_hook: Option<&'static str>,
+    /// A cancellation token the first model request cancels instead of answering.
+    cancel_on_model: usize,
+}
+
+impl Host {
+    fn stages(&self) -> Vec<String> {
+        self.log
+            .lock()
+            .iter()
+            .filter(|(name, _)| name == "__ish_tool_stage")
+            .map(|(_, request)| request["stage"].as_str().unwrap().to_string())
+            .collect()
+    }
+    fn requests(&self, name: &str) -> Vec<Value> {
+        self.log
+            .lock()
+            .iter()
+            .filter(|(requested, _)| requested == name)
+            .map(|(_, request)| request.clone())
+            .collect()
+    }
+}
+
+fn answer(host: &Host, name: &str, request: &Value) -> Result<String, String> {
+    match name {
+        "__ish_host_persistence" => {
+            let hook = request["hook"].as_str().unwrap();
+            if host.fail_hook == Some(hook) {
+                return Err(format!("{hook} failed"));
+            }
+            Ok(if hook == "get_session_history" {
+                host.persisted.to_string()
+            } else {
+                "null".to_string()
+            })
+        }
+        "__ish_model" => {
+            let has_tool_result = request["messages"]
+                .as_array()
+                .is_some_and(|messages| messages.iter().any(|message| message["role"] == "tool"));
+            let mut response = if has_tool_result {
+                json!({"content": "finished", "tool_calls": []})
+            } else {
+                json!({"content": null, "tool_calls":
+                    [{"id": "call_1", "name": "echo", "arguments": {"x": 1}}]})
+            };
+            response["prompt_tokens"] = json!(host.model_tokens);
+            Ok(response.to_string())
+        }
+        "__ish_draft_model" => Ok(json!({"content": "draft", "tool_calls": []}).to_string()),
+        "__ish_tool_stage" => {
+            let stage = request["stage"].as_str().unwrap();
+            if let Some((failing, text)) = host.fail_stage {
+                if failing == stage {
+                    return Err(text.to_string());
+                }
+            }
+            match stage {
+                "prepare" => Ok(json!({"arguments": {"x": 2}, "token": "tok-1"}).to_string()),
+                "invoke" => Ok(json!({"output": "invoked"}).to_string()),
+                "after" => Ok(json!({
+                    "output": format!("after:{}", request["output"].as_str().unwrap())
+                })
+                .to_string()),
+                _ => Ok("null".to_string()),
+            }
+        }
+        _ => Ok("{}".to_string()),
+    }
+}
+
+unsafe extern "C" fn notify(id: u64, name: *const c_char, args: *const c_char, data: *mut c_void) {
+    if id == 0 {
+        return;
+    }
+    let host = &*(data as *const Host);
+    let name = CStr::from_ptr(name).to_string_lossy().into_owned();
+    let text = CStr::from_ptr(args).to_string_lossy().into_owned();
+    let request = serde_json::from_str(&text).unwrap_or(Value::String(text));
+    host.log.lock().push((name.clone(), request.clone()));
+    if name == "__ish_model" && host.cancel_on_model != 0 {
+        // Leave the request pending: Rust abandons it when the token is cancelled.
+        ish_ffi_cancellation_token_cancel(host.cancel_on_model as *const IshCancellationToken);
+        return;
+    }
+    let result = answer(host, &name, &request);
+    // Complete inline: the run thread is not the notify caller, so this cannot deadlock.
+    match result {
+        Ok(text) => {
+            let text = CString::new(text).unwrap();
+            assert_eq!(ish_ffi_callback_complete(id, text.as_ptr()), COMPLETION_OK);
+        }
+        Err(text) => {
+            let text = CString::new(text).unwrap();
+            assert_eq!(ish_ffi_callback_fail(id, text.as_ptr()), COMPLETION_OK);
+        }
+    }
+}
+
+fn run(payload: Value, host: &Host, handlers: u32) -> Value {
+    let payload = CString::new(payload.to_string()).unwrap();
+    let response = unsafe {
+        ish_ffi_agent_run_completion_v2(
+            payload.as_ptr(),
+            Some(notify),
+            host as *const Host as *mut c_void,
+            std::ptr::null(),
+            0,
+            handlers,
+        )
+    };
+    let text = unsafe { CStr::from_ptr(response).to_string_lossy().into_owned() };
+    unsafe { ish_ffi_free(response) };
+    serde_json::from_str(&text).unwrap()
+}
+
+fn staged_payload() -> Value {
+    json!({
+        "agent_name": "staged",
+        "system_prompt": "s",
+        "user_prompt": "p",
+        "model": {"provider": "openai_chat", "name": "m"},
+        "tools": [{
+            "name": "echo", "description": "d", "staged": true,
+            "parameters": {"type": "object", "properties": {"x": {"type": "integer"}}},
+        }],
+    })
+}
+
+#[test]
+fn staged_tool_runs_every_stage_in_rust_order() {
+    let host = Host::default();
+    let out = run(staged_payload(), &host, HANDLER_MODEL | HANDLER_TOOL_STAGES);
+    assert_eq!(out["ok"], true, "{out}");
+    assert_eq!(
+        host.stages(),
+        [
+            "prepare",
+            "normalize",
+            "before",
+            "invoke",
+            "after",
+            "finish"
+        ]
+    );
+    let log = host.log.lock().clone();
+    let stage = |name: &str| {
+        log.iter()
+            .find(|(requested, request)| {
+                requested == "__ish_tool_stage" && request["stage"] == name
+            })
+            .unwrap()
+            .1
+            .clone()
+    };
+    let prepare = stage("prepare");
+    assert_eq!(prepare["tool"], "echo");
+    assert_eq!(prepare["token"], Value::Null);
+    assert_eq!(prepare["arguments"], json!({"x": 1}));
+    // The prepared (normalized) arguments and the adapter token flow to every later stage.
+    for name in ["normalize", "before", "invoke", "after"] {
+        let request = stage(name);
+        assert_eq!(request["token"], "tok-1", "{name}");
+        assert_eq!(request["arguments"], json!({"x": 2}), "{name}");
+    }
+    assert_eq!(stage("after")["output"], "invoked");
+    assert_eq!(stage("finish")["publish"], true);
+    // The model saw the after-stage output as the tool observation.
+    let last = host.requests("__ish_model").pop().unwrap();
+    assert!(last.to_string().contains("after:invoked"), "{last}");
+}
+
+#[test]
+fn staged_tool_requires_the_handler_bit() {
+    let host = Host::default();
+    let out = run(staged_payload(), &host, HANDLER_MODEL);
+    assert_eq!(out["ok"], false, "{out}");
+    assert!(out["error"].as_str().unwrap().contains("bit 8"), "{out}");
+}
+
+#[test]
+fn recoverable_stage_failure_is_discarded_and_reported_to_the_model() {
+    let host = Host {
+        fail_stage: Some(("invoke", "backend said no")),
+        ..Host::default()
+    };
+    let out = run(staged_payload(), &host, HANDLER_MODEL | HANDLER_TOOL_STAGES);
+    assert_eq!(out["ok"], true, "{out}");
+    let stages = host.stages();
+    assert!(stages.contains(&"discard".to_string()), "{stages:?}");
+    assert!(!stages.contains(&"after".to_string()), "{stages:?}");
+    let last = host.requests("__ish_model").pop().unwrap();
+    assert!(last.to_string().contains("backend said no"), "{last}");
+}
+
+#[test]
+fn fatal_stage_failure_fails_the_run() {
+    let host = Host {
+        fail_stage: Some((
+            "before",
+            r#"{"type":"SecurityPolicyError","message":"policy refused","code":"security_policy_violation"}"#,
+        )),
+        ..Host::default()
+    };
+    let out = run(staged_payload(), &host, HANDLER_MODEL | HANDLER_TOOL_STAGES);
+    assert_eq!(out["ok"], false, "{out}");
+    assert_eq!(out["error"], "policy refused", "{out}");
+    assert_eq!(out["code"], "security_policy_violation", "{out}");
+    assert!(host.stages().contains(&"discard".to_string()));
+}
+
+fn draft_payload(draft: Value) -> Value {
+    json!({
+        "agent_name": "draft",
+        "system_prompt": "s",
+        "user_prompt": "p",
+        "model": {"provider": "openai_chat", "name": "m"},
+        "tools": [{
+            "name": "echo", "description": "d", "read_only": true,
+            "parameters": {"type": "object", "properties": {}},
+        }],
+        "speculative_draft_model": draft,
+    })
+}
+
+#[test]
+fn host_draft_model_is_served_through_notify() {
+    let host = Host::default();
+    let out = run(
+        draft_payload(json!({"host": true})),
+        &host,
+        HANDLER_MODEL | HANDLER_DRAFT_MODEL,
+    );
+    assert_eq!(out["ok"], true, "{out}");
+    assert!(!host.requests("__ish_draft_model").is_empty());
+    assert!(!host.requests("__ish_model").is_empty());
+}
+
+#[test]
+fn host_draft_model_requires_the_handler_bit() {
+    let host = Host::default();
+    let out = run(draft_payload(json!({"host": true})), &host, HANDLER_MODEL);
+    assert_eq!(out["ok"], false, "{out}");
+    assert!(out["error"].as_str().unwrap().contains("bit 16"), "{out}");
+}
+
+#[test]
+fn unknown_handler_bits_remain_an_error() {
+    let host = Host::default();
+    let out = run(staged_payload(), &host, 32);
+    assert_eq!(out["ok"], false, "{out}");
+}
+
+#[test]
+fn budget_exceeded_reaches_the_envelope_end_to_end() {
+    let host = Host {
+        model_tokens: 100,
+        ..Host::default()
+    };
+    let mut payload = staged_payload();
+    payload["max_total_tokens"] = json!(10);
+    payload["on_budget_exceeded"] = json!("raise");
+    let out = run(payload, &host, HANDLER_MODEL | HANDLER_TOOL_STAGES);
+    assert_eq!(out["ok"], false, "{out}");
+    assert_eq!(out["code"], "budget_exceeded", "{out}");
+    assert_eq!(out["details"]["kind"], "budget_exceeded");
+    assert_eq!(out["details"]["total_tokens"], 100);
+    assert!(out["details"]["reason"].is_string());
+}
+
+fn envelope_of(error: CoreRunnerError) -> Value {
+    agent_run_error_envelope(super::typed_runner_error_text(&error))
+}
+
+#[test]
+fn every_runner_error_variant_carries_kind_code_and_fields() {
+    use crate::runner::SecurityPolicyViolationDetails;
+    let cases: Vec<(CoreRunnerError, Option<&str>, Value)> = vec![
+        (
+            CoreRunnerError::ApprovalRequired(ApprovalRequiredDetails {
+                reason: "r".into(),
+                snapshot_id: "s1".into(),
+                action: json!({"name": "ship"}),
+                paused_state: json!({"history": [{"role": "user", "content": "hi"}],
+                                     "source_data": {"a": 1}, "inherited_source_data": {}}),
+            }),
+            Some("approval_required"),
+            json!({"kind": "approval_required", "reason": "r", "snapshot_id": "s1",
+                   "action": {"name": "ship"}, "history": [{"role": "user", "content": "hi"}],
+                   "source_data": {"a": 1}, "inherited_source_data": {}}),
+        ),
+        (
+            CoreRunnerError::BudgetExceeded(BudgetExceededDetails {
+                reason: "tokens".into(),
+                total_tokens: 7,
+                total_cost_usd: 0.5,
+            }),
+            Some("budget_exceeded"),
+            json!({"kind": "budget_exceeded", "reason": "tokens", "total_tokens": 7,
+                   "total_cost_usd": 0.5}),
+        ),
+        (
+            CoreRunnerError::HostHandleAccess(HostHandleAccessError::Denied {
+                calling_agent: "a".into(),
+                target_tool: "t".into(),
+                resource: "blob".into(),
+                handle: "h".into(),
+                callback_failure: None,
+            }),
+            Some("host_handle_access_denied"),
+            json!({"kind": "host_handle_access", "access": "denied", "calling_agent": "a",
+                   "target_tool": "t", "resource": "blob", "handle": "h"}),
+        ),
+        (
+            CoreRunnerError::HostHandleAccess(HostHandleAccessError::Cancelled),
+            Some("stream_cancelled"),
+            json!({"kind": "host_handle_access", "access": "cancelled"}),
+        ),
+        (
+            CoreRunnerError::SourceRegisterResolution(SourceRegisterResolutionError::Missing {
+                reference: "$SOURCE_DATA".into(),
+                target_tool: "t".into(),
+            }),
+            Some("source_register_missing"),
+            json!({"kind": "source_register_resolution", "resolution": "missing",
+                   "reference": "$SOURCE_DATA", "target_tool": "t"}),
+        ),
+        (
+            CoreRunnerError::SourceRegisterResolution(
+                SourceRegisterResolutionError::AmbiguousLocal {
+                    reference: "r".into(),
+                    sources: vec!["a".into(), "b".into()],
+                },
+            ),
+            Some("source_register_ambiguous_local"),
+            json!({"kind": "source_register_resolution", "resolution": "ambiguous_local",
+                   "reference": "r", "sources": ["a", "b"]}),
+        ),
+        (
+            CoreRunnerError::SourceRegisterResolution(
+                SourceRegisterResolutionError::AmbiguousInherited {
+                    reference: "r".into(),
+                    sources: vec!["c".into()],
+                },
+            ),
+            Some("source_register_ambiguous_inherited"),
+            json!({"kind": "source_register_resolution", "resolution": "ambiguous_inherited",
+                   "reference": "r", "sources": ["c"]}),
+        ),
+        (
+            CoreRunnerError::SourceRegisterResolution(SourceRegisterResolutionError::PolicyError {
+                message: "m".into(),
+            }),
+            Some("source_register_policy_error"),
+            json!({"kind": "source_register_resolution", "resolution": "policy_error",
+                   "message": "m"}),
+        ),
+        (
+            CoreRunnerError::SecurityPolicyViolation(Box::new(SecurityPolicyViolationDetails {
+                target_tool: "t".into(),
+                argument_path: "a.b".into(),
+                marker: Some("tok".into()),
+                error: crate::permissions::SecurityPolicyError::General("denied".into()),
+            })),
+            Some("security_policy_violation"),
+            json!({"kind": "security_policy_violation", "target_tool": "t",
+                   "argument_path": "a.b", "marker": "tok"}),
+        ),
+        (
+            CoreRunnerError::GuardrailViolation(GuardrailViolationDetails {
+                stage: "input".into(),
+                violation_type: "pii".into(),
+                message: "no".into(),
+            }),
+            Some("guardrail_violation"),
+            json!({"kind": "guardrail_violation", "stage": "input", "violation_type": "pii",
+                   "message": "no"}),
+        ),
+        (
+            CoreRunnerError::GuardrailConfiguration("bad".into()),
+            Some("guardrail_configuration"),
+            json!({"kind": "guardrail_configuration", "message": "bad"}),
+        ),
+        (
+            CoreRunnerError::CostConfiguration("bad".into()),
+            Some("cost_configuration"),
+            json!({"kind": "cost_configuration", "message": "bad"}),
+        ),
+        (
+            CoreRunnerError::StructuredOutputConfiguration("bad".into()),
+            Some("structured_output_configuration"),
+            json!({"kind": "structured_output_configuration", "message": "bad"}),
+        ),
+        (
+            CoreRunnerError::SessionHistory("h".into()),
+            Some("session_history"),
+            json!({"kind": "session_history", "message": "h"}),
+        ),
+        (
+            CoreRunnerError::Trace("t".into()),
+            Some("trace_error"),
+            json!({"kind": "trace", "message": "t"}),
+        ),
+        (
+            CoreRunnerError::ToolExecution("x".into()),
+            Some("tool_execution"),
+            json!({"kind": "tool_execution", "message": "x"}),
+        ),
+        (
+            CoreRunnerError::Checkpoint(RunnerCheckpointError::MissingLogger),
+            Some("checkpoint_error"),
+            json!({"kind": "checkpoint", "reason": "missing_logger"}),
+        ),
+        (
+            CoreRunnerError::ModelUsage(ModelUsageError::MissingCostProvenance),
+            Some("model_usage_error"),
+            json!({"kind": "model_usage", "reason": "missing_cost_provenance"}),
+        ),
+        (
+            CoreRunnerError::ToolDispatch(ToolDispatchError::FanOutLimitExceeded {
+                call_count: 9,
+                limit: 4,
+            }),
+            Some("tool_dispatch_error"),
+            json!({"kind": "tool_dispatch", "reason": "fan_out_limit_exceeded",
+                   "call_count": 9, "limit": 4}),
+        ),
+        (
+            CoreRunnerError::Other("DataPlanePolicyViolationError: nope".into()),
+            Some("data_plane_policy_violation"),
+            json!({"kind": "other", "error_class": "DataPlanePolicyViolationError",
+                   "message": "nope"}),
+        ),
+        (
+            CoreRunnerError::Other("MissingHandleError: gone".into()),
+            Some("missing_handle"),
+            json!({"kind": "other", "error_class": "MissingHandleError", "message": "gone"}),
+        ),
+        (
+            CoreRunnerError::Other("AmbiguityError: two".into()),
+            Some("ambiguity"),
+            json!({"kind": "other", "error_class": "AmbiguityError", "message": "two"}),
+        ),
+        (
+            CoreRunnerError::Other("plain".into()),
+            None,
+            json!({"kind": "other", "message": "plain"}),
+        ),
+    ];
+    for (error, code, expected) in cases {
+        let envelope = envelope_of(error.clone());
+        assert_eq!(envelope["ok"], false);
+        assert_eq!(
+            envelope.get("code").and_then(Value::as_str),
+            code,
+            "{error}"
+        );
+        let details = envelope["details"].as_object().unwrap_or_else(|| {
+            panic!("no details for {error}: {envelope}");
+        });
+        for (key, value) in expected.as_object().unwrap() {
+            assert_eq!(details.get(key), Some(value), "{error}: {key}");
+        }
+    }
+}
+
+#[test]
+fn approval_required_has_the_rust_text_and_full_details() {
+    let envelope = envelope_of(CoreRunnerError::ApprovalRequired(ApprovalRequiredDetails {
+        reason: "r".into(),
+        snapshot_id: "s1".into(),
+        action: json!({"name": "ship", "arguments": {"x": 1}, "id": "c1"}),
+        paused_state: json!({"history": [{"role": "user", "content": "hi"}],
+                             "source_data": {"doc": "d"}, "inherited_source_data": {"up": "u"}}),
+    }));
+    // One message for every SDK; the data is in the details.
+    assert_eq!(envelope["error"], "Approval required: r");
+    assert_eq!(envelope["code"], "approval_required");
+    assert_eq!(envelope["details"]["snapshot_id"], "s1");
+    // Every SDK's typed approval error carries the full field set from the details.
+    assert_eq!(envelope["details"]["kind"], "approval_required");
+    assert_eq!(envelope["details"]["reason"], "r");
+    assert_eq!(envelope["details"]["action"]["id"], "c1");
+    assert_eq!(envelope["details"]["history"][0]["content"], "hi");
+    assert_eq!(envelope["details"]["source_data"], json!({"doc": "d"}));
+    assert_eq!(
+        envelope["details"]["inherited_source_data"],
+        json!({"up": "u"})
+    );
+}
+
+/// `mcp.transport.agent_tools` descriptors run inside `agent.run` through `mcp.transport.call`
+/// (the conformance MCP stdio fixture; skipped where no `python3` is on PATH).
+#[test]
+fn mcp_agent_tools_run_through_the_transport() {
+    let python_available = std::process::Command::new("python3")
+        .arg("-c")
+        .arg("pass")
+        .status()
+        .is_ok_and(|status| status.success());
+    if !python_available {
+        return;
+    }
+    let invoke = |op: &str, payload: Value| -> Value {
+        let out: Value =
+            serde_json::from_str(&crate::ffi::ish_invoke_json(op, &payload.to_string())).unwrap();
+        assert_eq!(out["ok"], true, "{op}: {out}");
+        out["data"].clone()
+    };
+    let fixture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../sdks/conformance/fixtures/mcp_stdio_server.py"
+    );
+    let handle = invoke(
+        "mcp.transport.start_stdio",
+        json!({"command": ["python3", fixture], "timeout": 10}),
+    )["handle"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let tools = invoke("mcp.transport.agent_tools", json!({"handle": handle}))["tools"].clone();
+    assert_eq!(tools[0]["name"], "echo");
+    assert_eq!(
+        tools[0]["description"],
+        "Echo a value over the MCP transport"
+    );
+    let host = Host::default();
+    let out = run(
+        json!({
+            "agent_name": "mcp",
+            "system_prompt": "s",
+            "user_prompt": "p",
+            "model": {"provider": "openai_chat", "name": "m"},
+            "tools": tools,
+        }),
+        &host,
+        HANDLER_MODEL,
+    );
+    assert_eq!(out["ok"], true, "{out}");
+    // The model's {"x": 1} reached the MCP server as the call's arguments; its text came back.
+    let last = host.requests("__ish_model").pop().unwrap();
+    assert!(last.to_string().contains("transport:None"), "{last}");
+    // No tool request reached the host: Rust ran the call.
+    assert!(host
+        .log
+        .lock()
+        .iter()
+        .all(|(name, _)| name == "__ish_model"));
+    invoke("mcp.transport.close", json!({"handle": handle}));
+}
+
+fn persistence_payload(host_persistence: Value) -> Value {
+    json!({
+        "agent_name": "keeper",
+        "system_prompt": "s",
+        "user_prompt": "p",
+        "trace_id": "tr_host",
+        "session_id": "sess-1",
+        "history": [{"role": "user", "content": "caller turn"}],
+        "model": {"provider": "openai_chat", "name": "m"},
+        "tools": [{"name": "echo", "description": "d", "parameters": {"type": "object", "properties": {}}}],
+        "registered_tools": ["echo"],
+        "host_persistence": host_persistence,
+    })
+}
+
+fn hooks(host: &Host) -> Vec<String> {
+    host.requests("__ish_host_persistence")
+        .iter()
+        .map(|request| request["hook"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// The 0.1.2 Python host persistence object, owned by Rust: start_trace, the session history
+/// before the caller's, one log_span per planned span, end_trace, then the new session messages.
+#[test]
+fn host_persistence_hooks_run_in_the_0_1_2_order() {
+    let host = Host {
+        persisted: json!([{"role": "user", "content": "earlier"}, {"role": "assistant", "content": "before"}]),
+        ..Host::default()
+    };
+    let out = run(persistence_payload(json!(true)), &host, HANDLER_MODEL);
+    assert_eq!(out["ok"], true, "{out}");
+    assert_eq!(
+        hooks(&host),
+        [
+            "start_trace",
+            "get_session_history",
+            "log_span",
+            "log_span",
+            "log_span",
+            "end_trace",
+            "save_session_message",
+            "save_session_message",
+            "save_session_message",
+            "save_session_message",
+            "save_session_message"
+        ]
+    );
+    let calls = host.requests("__ish_host_persistence");
+    assert_eq!(calls[0]["trace_id"], "tr_host");
+    assert_eq!(calls[0]["agent_name"], "keeper");
+    assert_eq!(calls[0]["input_prompt"], "p");
+    assert!(calls[0]["start_time"].as_f64().unwrap() > 1.0e9);
+    assert_eq!(calls[1]["session_id"], "sess-1");
+    // The model saw the persisted session before the caller's history.
+    let first = host.requests("__ish_model").remove(0).to_string();
+    assert!(
+        first.find("earlier").unwrap() < first.find("caller turn").unwrap(),
+        "{first}"
+    );
+    let span_types: Vec<_> = calls[2..5]
+        .iter()
+        .map(|c| c["entity_type"].clone())
+        .collect();
+    assert_eq!(span_types, [json!("model"), json!("tool"), json!("model")]);
+    let span_id = calls[2]["span_id"].as_str().unwrap();
+    let suffix = span_id.strip_prefix("sp_model_tr_host_1_").unwrap();
+    assert!(
+        suffix.len() == 6 && suffix.chars().all(|c| c.is_ascii_hexdigit()),
+        "{span_id}"
+    );
+    assert_eq!(calls[3]["entity_name"], "echo");
+    assert_eq!(calls[2]["input_payload"], json!({}));
+    assert_eq!(calls[5]["output_response"], "finished");
+    assert!(calls[5]["duration_ms"].as_f64().unwrap() >= 0.0);
+    // The session gains the caller's turn, then this run's turns.
+    let saved: Vec<_> = calls[6..]
+        .iter()
+        .map(|c| (c["role"].clone(), c["content"].clone()))
+        .collect();
+    assert_eq!(saved[0], (json!("user"), json!("caller turn")));
+    assert_eq!(saved[1], (json!("user"), json!("p")));
+    assert_eq!(saved[4], (json!("assistant"), json!("finished")));
+    assert!(calls[6..].iter().all(|c| c["session_id"] == "sess-1"));
+}
+
+#[test]
+fn host_persistence_declares_its_hooks_and_failures_follow_0_1_2() {
+    // Only declared hooks are called.
+    let host = Host::default();
+    let out = run(
+        persistence_payload(json!({"hooks": ["end_trace"]})),
+        &host,
+        HANDLER_MODEL,
+    );
+    assert_eq!(out["ok"], true, "{out}");
+    assert_eq!(hooks(&host), ["end_trace"]);
+    // start_trace and end_trace failures are ignored ...
+    for hook in ["start_trace", "end_trace"] {
+        let host = Host {
+            fail_hook: Some(hook),
+            ..Host::default()
+        };
+        let out = run(persistence_payload(json!(true)), &host, HANDLER_MODEL);
+        assert_eq!(out["ok"], true, "{hook}: {out}");
+    }
+    // ... the others fail the run with the host's error.
+    for hook in ["get_session_history", "log_span", "save_session_message"] {
+        let host = Host {
+            fail_hook: Some(hook),
+            ..Host::default()
+        };
+        let out = run(persistence_payload(json!(true)), &host, HANDLER_MODEL);
+        assert_eq!(out["ok"], false, "{hook}: {out}");
+        assert!(
+            out["error"]
+                .as_str()
+                .unwrap()
+                .contains(&format!("{hook} failed")),
+            "{out}"
+        );
+    }
+    let store: Value = serde_json::from_str(&crate::ffi::ish_invoke_json(
+        "persistence.create",
+        r#"{"mode":"Memory"}"#,
+    ))
+    .unwrap();
+    let mut both = persistence_payload(json!(true));
+    both["persistence_handle"] = store["data"]["handle"].clone();
+    let out = run(both, &Host::default(), HANDLER_MODEL);
+    assert!(
+        out["error"]
+            .as_str()
+            .unwrap()
+            .contains("persistence_handle"),
+        "{out}"
+    );
+    let out = run(
+        persistence_payload(json!({"hooks": ["flush"]})),
+        &Host::default(),
+        HANDLER_MODEL,
+    );
+    assert_eq!(out["ok"], false, "{out}");
+}
+
+#[test]
+fn a_cancelled_stream_ends_the_host_trace_as_cancelled() {
+    unsafe extern "C" fn ignore_event(_: *const c_char, _: *mut c_void) {}
+    let token = ish_ffi_cancellation_token_new();
+    let host = Host {
+        cancel_on_model: token as usize,
+        ..Host::default()
+    };
+    let payload = CString::new(persistence_payload(json!(true)).to_string()).unwrap();
+    let response = unsafe {
+        ish_ffi_agent_stream_completion_v2(
+            payload.as_ptr(),
+            Some(ignore_event),
+            Some(notify),
+            &host as *const Host as *mut c_void,
+            token,
+            0,
+            HANDLER_MODEL,
+        )
+    };
+    let out: Value =
+        serde_json::from_str(&unsafe { CStr::from_ptr(response) }.to_string_lossy()).unwrap();
+    unsafe {
+        ish_ffi_free(response);
+        ish_ffi_cancellation_token_free(token);
+    }
+    assert_eq!(out["code"], "stream_cancelled", "{out}");
+    let calls = host.requests("__ish_host_persistence");
+    let last = calls.last().unwrap();
+    assert_eq!(last["hook"], "end_trace", "{calls:?}");
+    assert_eq!(last["status"], "cancelled");
+    assert_eq!(last["error"], "StreamCancelled: consumer closed the stream");
+    assert!(!hooks(&host).contains(&"log_span".to_string()));
+}

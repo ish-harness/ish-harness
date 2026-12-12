@@ -7,70 +7,330 @@ use crate::permissions::{
 use serde_json::{json, Value};
 use std::sync::OnceLock;
 
+/// Options for `security.masker.unmask_nested`: the host-independent parameters
+/// of the Python `NativeSecretMasker.unmask_nested` adapter.
+struct UnmaskOptions<'a> {
+    principal: &'a str,
+    target_tool: &'a str,
+    policy: Option<&'a NativeDataPlanePolicy>,
+    fail_closed: bool,
+    skip_plain_policy_sanitization: bool,
+    /// Present when the caller supplied a tool backend: `(secret_input_paths, schema)`.
+    tool_backend: Option<(Vec<String>, Option<Value>)>,
+    /// Paths (arrays of object keys / array indexes) whose values are returned unchanged.
+    opaque_paths: Vec<Vec<Value>>,
+}
+
+/// Parses `opaque_paths`: an array of paths, each an array of string keys / integer indexes.
+fn parse_opaque_paths(args: &Value) -> Result<Vec<Vec<Value>>, String> {
+    match args.get("opaque_paths") {
+        None | Some(Value::Null) => Ok(Vec::new()),
+        Some(Value::Array(paths)) => paths
+            .iter()
+            .map(|path| match path {
+                Value::Array(segments)
+                    if segments
+                        .iter()
+                        .all(|s| s.is_string() || s.is_u64() || s.is_i64()) =>
+                {
+                    Ok(segments.clone())
+                }
+                _ => Err(
+                    "opaque_paths must be an array of paths (arrays of strings/integers)".into(),
+                ),
+            })
+            .collect(),
+        Some(_) => {
+            Err("opaque_paths must be an array of paths (arrays of strings/integers)".into())
+        }
+    }
+}
+
+/// Nested JSON walk shared by `data_policy.sanitize_nested` and `security.find_forged_secret`.
+fn sanitize_nested_json(
+    value: &Value,
+    policy: &NativeDataPlanePolicy,
+    opaque: &[Vec<Value>],
+    segments: &mut Vec<Value>,
+) -> Value {
+    if opaque.iter().any(|path| path == segments) {
+        return value.clone();
+    }
+    match value {
+        Value::String(text) => Value::String(policy.sanitize(text)),
+        Value::Array(items) => Value::Array(
+            items
+                .iter()
+                .enumerate()
+                .map(|(index, child)| {
+                    segments.push(json!(index));
+                    let out = sanitize_nested_json(child, policy, opaque, segments);
+                    segments.pop();
+                    out
+                })
+                .collect(),
+        ),
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .map(|(key, child)| {
+                    segments.push(json!(key));
+                    let out = sanitize_nested_json(child, policy, opaque, segments);
+                    segments.pop();
+                    (key.clone(), out)
+                })
+                .collect(),
+        ),
+        _ => value.clone(),
+    }
+}
+
+fn find_forged_secret_path(
+    value: &Value,
+    opaque: &[Vec<Value>],
+    segments: &mut Vec<Value>,
+    display: String,
+) -> Option<String> {
+    if opaque.iter().any(|path| path == segments) {
+        return None;
+    }
+    match value {
+        Value::String(text) => text.contains("[SECRET:").then_some(display),
+        Value::Array(items) => items.iter().enumerate().find_map(|(index, child)| {
+            segments.push(json!(index));
+            let found =
+                find_forged_secret_path(child, opaque, segments, format!("{display}[{index}]"));
+            segments.pop();
+            found
+        }),
+        Value::Object(map) => map.iter().find_map(|(key, child)| {
+            segments.push(json!(key));
+            let child_display = if display.is_empty() {
+                key.clone()
+            } else {
+                format!("{display}.{key}")
+            };
+            let found = find_forged_secret_path(child, opaque, segments, child_display);
+            segments.pop();
+            found
+        }),
+        _ => None,
+    }
+}
+
+/// `security.masker.unmask_nested`; `ignore_policy` drops `policy_handle` (a host sanitizes instead).
+/// A refusal of the secret-unmasking policy (`SecurityPolicyError: ...`) carries the stable code
+/// `security_policy_violation`; other errors keep their text.
+fn security_policy_code(error: String) -> String {
+    if error.starts_with("SecurityPolicyError") {
+        let details = serde_json::json!({"message": error});
+        crate::ffi::coded_error_with_details("security_policy_violation", error, details)
+    } else {
+        error
+    }
+}
+
+pub(super) fn unmask_nested_value(
+    args: &Value,
+    reg: &UniversalHandleRegistry,
+    ignore_policy: bool,
+) -> Result<Value, String> {
+    let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
+    let masker = reg
+        .maskers
+        .get(handle)
+        .ok_or("Invalid secret masker handle")?;
+    let value = args.get("value").cloned().unwrap_or(Value::Null);
+    let principal = args
+        .get("principal")
+        .and_then(Value::as_str)
+        .unwrap_or("agent");
+    let target = args
+        .get("target_tool")
+        .and_then(Value::as_str)
+        .unwrap_or("*");
+    let path = args
+        .get("argument_path")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let fail_closed = args
+        .get("fail_closed")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let policy = args
+        .get("policy_handle")
+        .filter(|_| !ignore_policy)
+        .and_then(Value::as_str)
+        .and_then(|handle| reg.data_plane_policies.get(handle));
+    let string_list = |key: &str| -> Result<Option<Vec<String>>, String> {
+        match args.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::Array(items)) => items
+                .iter()
+                .map(|item| {
+                    item.as_str()
+                        .map(str::to_string)
+                        .ok_or_else(|| format!("{key} must be an array of strings"))
+                })
+                .collect::<Result<Vec<_>, _>>()
+                .map(Some),
+            Some(_) => Err(format!("{key} must be an array of strings")),
+        }
+    };
+    let secret_input_paths = string_list("secret_input_paths")?;
+    let tool_schema = args.get("tool_schema").filter(|v| !v.is_null()).cloned();
+    let tool_backend = if secret_input_paths.is_some() || tool_schema.is_some() {
+        Some((secret_input_paths.unwrap_or_default(), tool_schema))
+    } else {
+        None
+    };
+    let options = UnmaskOptions {
+        principal,
+        target_tool: target,
+        policy: policy.as_deref(),
+        fail_closed,
+        skip_plain_policy_sanitization: args
+            .get("skip_plain_policy_sanitization")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        tool_backend,
+        opaque_paths: parse_opaque_paths(args)?,
+    };
+    unmask_json_value(&value, &masker, path, &mut Vec::new(), &options)
+}
+
+/// Paths (as in `opaque_paths`) of the strings of `unmasked` a host sanitizer must process: every
+/// string, except, with `skip_plain`, one whose input was a string without a `[SECRET:` token. Objects
+/// and arrays are followed only where the input had the same shape.
+pub(super) fn host_sanitize_paths(
+    original: &Value,
+    unmasked: &Value,
+    skip_plain: bool,
+    segments: &mut Vec<Value>,
+    out: &mut Vec<Value>,
+) {
+    match (unmasked, original) {
+        (Value::String(_), Value::String(text)) if skip_plain && !text.contains("[SECRET:") => {}
+        (Value::String(_), _) => out.push(Value::Array(segments.clone())),
+        (Value::Object(map), Value::Object(input)) => {
+            for (key, child) in map {
+                segments.push(json!(key));
+                host_sanitize_paths(
+                    input.get(key).unwrap_or(&Value::Null),
+                    child,
+                    skip_plain,
+                    segments,
+                    out,
+                );
+                segments.pop();
+            }
+        }
+        (Value::Array(items), Value::Array(input)) => {
+            for (index, (child, before)) in items.iter().zip(input).enumerate() {
+                segments.push(json!(index));
+                host_sanitize_paths(before, child, skip_plain, segments, out);
+                segments.pop();
+            }
+        }
+        _ => {}
+    }
+}
+
 fn unmask_json_value(
     value: &Value,
     masker: &SecretMasker,
-    principal: &str,
-    target_tool: &str,
     argument_path: &str,
-    policy: Option<&NativeDataPlanePolicy>,
-    fail_closed: bool,
+    segments: &mut Vec<Value>,
+    opts: &UnmaskOptions<'_>,
 ) -> Result<Value, String> {
+    if opts.opaque_paths.iter().any(|p| p == segments) {
+        return Ok(value.clone());
+    }
+    let sanitize = |text: String| -> String {
+        match opts.policy.filter(|p| p.mask_secrets || p.mask_pii) {
+            Some(policy) => policy.sanitize(&text),
+            None => text,
+        }
+    };
     match value {
         Value::String(text) => {
-            let mut output = if fail_closed {
-                static TOKENS: OnceLock<regex::Regex> = OnceLock::new();
-                let tokens =
-                    TOKENS.get_or_init(|| regex::Regex::new(r"\[SECRET:[a-zA-Z0-9_-]+\]").unwrap());
-                let mut resolved = text.clone();
-                for token in tokens.find_iter(text) {
-                    if !masker.has_token(token.as_str()) {
+            if !text.contains("[SECRET:") {
+                if opts.skip_plain_policy_sanitization {
+                    return Ok(value.clone());
+                }
+                return Ok(Value::String(sanitize(text.clone())));
+            }
+            if opts.tool_backend.is_none() && !opts.fail_closed {
+                let resolved = masker.unmask_str_with_policy(
+                    text,
+                    opts.principal,
+                    opts.target_tool,
+                    opts.policy,
+                );
+                return Ok(Value::String(sanitize(resolved)));
+            }
+            static TOKENS: OnceLock<regex::Regex> = OnceLock::new();
+            let tokens =
+                TOKENS.get_or_init(|| regex::Regex::new(r"\[SECRET:[a-zA-Z0-9_-]+\]").unwrap());
+            let mut resolved = text.clone();
+            for token in tokens.find_iter(text) {
+                let token = token.as_str();
+                if !masker.has_token(token) {
+                    return Err(format!(
+                        "SecurityPolicyError: Forged or unissued secret reference '{token}' rejected by anti-injection gate"
+                    ));
+                }
+                if let Some((paths, schema)) = &opts.tool_backend {
+                    if !crate::runner::accepts_secret_at_path(paths, schema.as_ref(), argument_path)
+                    {
                         return Err(format!(
-                            "Forged or unissued secret reference '{}' rejected",
-                            token.as_str()
+                            "SecurityPolicyError: Tool '{}' parameter '{}' is missing 'x-ish-secret-input' annotation",
+                            opts.target_tool, argument_path
                         ));
                     }
-                    let reference = crate::permissions::SecretRef(token.as_str().to_string());
-                    let secret = masker
-                        .resolve_secret_reference(
-                            &reference,
-                            &crate::permissions::Principal(principal.to_string()),
-                            &crate::permissions::CanonicalToolId(target_tool.to_string()),
-                            &crate::permissions::ArgumentPath(
-                                if argument_path.is_empty() {
-                                    "*"
-                                } else {
-                                    argument_path
-                                }
-                                .to_string(),
-                            ),
-                            policy,
-                        )
-                        .map_err(|error| error.to_string())?;
-                    resolved = resolved.replace(token.as_str(), &secret.0);
                 }
-                resolved
-            } else {
-                masker.unmask_str_with_policy(text, principal, target_tool, policy)
-            };
-            if let Some(policy) = policy.filter(|policy| policy.mask_secrets || policy.mask_pii) {
-                output = policy.sanitize(&output);
+                let reference = crate::permissions::SecretRef(token.to_string());
+                let path = if argument_path.is_empty() {
+                    "*"
+                } else {
+                    argument_path
+                };
+                match masker.resolve_secret_reference(
+                    &reference,
+                    &crate::permissions::Principal(opts.principal.to_string()),
+                    &crate::permissions::CanonicalToolId(opts.target_tool.to_string()),
+                    &crate::permissions::ArgumentPath(path.to_string()),
+                    opts.policy,
+                ) {
+                    Ok(secret) => resolved = resolved.replace(token, &secret.0),
+                    Err(crate::permissions::SecurityPolicyError::SanitizationOverride(
+                        redacted,
+                    )) => resolved = resolved.replace(token, &redacted),
+                    Err(error) => {
+                        let text = error.to_string();
+                        return Err(if text.starts_with("SecurityPolicyError:") {
+                            text
+                        } else {
+                            format!("SecurityPolicyError: {text}")
+                        });
+                    }
+                }
             }
-            Ok(Value::String(output))
+            Ok(Value::String(sanitize(resolved)))
         }
         Value::Array(values) => values
             .iter()
             .enumerate()
             .map(|(index, child)| {
-                unmask_json_value(
+                segments.push(json!(index));
+                let out = unmask_json_value(
                     child,
                     masker,
-                    principal,
-                    target_tool,
                     &format!("{argument_path}[{index}]"),
-                    policy,
-                    fail_closed,
-                )
+                    segments,
+                    opts,
+                );
+                segments.pop();
+                out
             })
             .collect::<Result<Vec<_>, _>>()
             .map(Value::Array),
@@ -82,16 +342,10 @@ fn unmask_json_value(
                 } else {
                     format!("{argument_path}.{key}")
                 };
-                unmask_json_value(
-                    child,
-                    masker,
-                    principal,
-                    target_tool,
-                    &child_path,
-                    policy,
-                    fail_closed,
-                )
-                .map(|resolved| (key.clone(), resolved))
+                segments.push(json!(key));
+                let out = unmask_json_value(child, masker, &child_path, segments, opts);
+                segments.pop();
+                out.map(|resolved| (key.clone(), resolved))
             })
             .collect::<Result<serde_json::Map<_, _>, _>>()
             .map(Value::Object),
@@ -112,10 +366,14 @@ pub(super) fn dispatch(
             | "permissions.explain_file_tool"
             | "permissions.check_tool_call"
             | "permissions.remove"
+            | "permissions.describe"
             | "data_policy.create"
+            | "data_policy.describe"
             | "data_policy.check"
             | "data_policy.payload_length"
             | "data_policy.sanitize"
+            | "data_policy.sanitize_nested"
+            | "security.find_forged_secret"
             | "data_policy.normalize_callback_result"
             | "security.masker.create"
             | "security.masker.register"
@@ -128,6 +386,7 @@ pub(super) fn dispatch(
             | "security.masker.register_capability"
             | "security.masker.resolve"
             | "security.masker.unmask_nested"
+            | "security.masker.unmask_nested_host"
             | "security.sanitize"
             | "security.check_domain"
     ) {
@@ -243,6 +502,17 @@ pub(super) fn dispatch(
             };
             Ok(json!({"allowed":allowed,"reason":reason,"target":target,"message":message}))
         }
+        "permissions.describe" => {
+            // The manager as JSON, defaults applied: permissions.create accepts it unchanged.
+            let h = args.get("handle").and_then(Value::as_str).unwrap_or("");
+            let pm = reg.permissions.get(h).ok_or("Invalid permissions handle")?;
+            let rules = pm
+                .rules
+                .iter()
+                .map(|rule| json!({"paths": rule.paths, "operations": rule.operations, "mode": rule.mode}))
+                .collect::<Vec<_>>();
+            Ok(json!({"rules": rules, "default_mode": pm.default_mode}))
+        }
         "permissions.remove" => {
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
             Ok(json!({"removed": reg.permissions.remove(handle).is_some()}))
@@ -311,6 +581,34 @@ pub(super) fn dispatch(
             reg.data_plane_policies.insert(id.clone(), policy);
             Ok(json!({"handle": id}))
         }
+        "data_policy.describe" => {
+            // The policy as JSON, defaults applied (an unset target pattern is "*"):
+            // data_policy.create accepts it unchanged.
+            let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
+            let policy = reg
+                .data_plane_policies
+                .get(handle)
+                .ok_or("Invalid data policy handle")?;
+            let rules = policy
+                .rules
+                .iter()
+                .map(|rule| {
+                    json!({
+                        "agent_pattern": rule.agent_pattern,
+                        "source_tool_pattern": rule.source_tool_pattern,
+                        "target_tool_pattern": rule.target_tool_pattern.as_deref().unwrap_or("*"),
+                        "mode": rule.mode,
+                    })
+                })
+                .collect::<Vec<_>>();
+            Ok(json!({
+                "rules": rules,
+                "default_mode": policy.default_mode,
+                "mask_secrets": policy.mask_secrets,
+                "mask_pii": policy.mask_pii,
+                "custom_patterns": policy.custom_patterns,
+            }))
+        }
         "data_policy.check" => {
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
             let policy = reg
@@ -345,8 +643,31 @@ pub(super) fn dispatch(
                 .data_plane_policies
                 .get(handle)
                 .ok_or("Invalid data policy handle")?;
-            let payload = args.get("payload").and_then(Value::as_str).unwrap_or("");
+            let payload = match args.get("payload") {
+                None | Some(Value::Null) => "",
+                Some(Value::String(payload)) => payload,
+                Some(_) => return Err("payload must be a string or null".into()),
+            };
             Ok(json!({"sanitized": policy.sanitize(payload)}))
+        }
+        "data_policy.sanitize_nested" => {
+            let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
+            let policy = reg
+                .data_plane_policies
+                .get(handle)
+                .ok_or("Invalid data policy handle")?;
+            let value = args.get("value").cloned().unwrap_or(Value::Null);
+            let opaque = parse_opaque_paths(args)?;
+            Ok(
+                json!({"sanitized": sanitize_nested_json(&value, &policy, &opaque, &mut Vec::new())}),
+            )
+        }
+        "security.find_forged_secret" => {
+            let value = args.get("value").unwrap_or(&Value::Null);
+            let opaque = parse_opaque_paths(args)?;
+            Ok(
+                json!({"path": find_forged_secret_path(value, &opaque, &mut Vec::new(), String::new())}),
+            )
         }
         "data_policy.normalize_callback_result" => {
             let action = match args.get("action").and_then(Value::as_str) {
@@ -532,45 +853,35 @@ pub(super) fn dispatch(
                 Err(crate::permissions::SecurityPolicyError::SanitizationOverride(redacted)) => {
                     Ok(json!({"secret": redacted}))
                 }
-                Err(error) => Err(error.to_string()),
+                // Every refusal is a secret-policy violation with the stable code.
+                Err(error) => Err(security_policy_code(error.to_string())),
             }
         }
         "security.masker.unmask_nested" => {
-            let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-            let masker = reg
-                .maskers
-                .get(handle)
-                .ok_or("Invalid secret masker handle")?;
-            let value = args.get("value").cloned().unwrap_or(Value::Null);
-            let principal = args
-                .get("principal")
-                .and_then(Value::as_str)
-                .unwrap_or("agent");
-            let target = args
-                .get("target_tool")
-                .and_then(Value::as_str)
-                .unwrap_or("*");
-            let path = args
-                .get("argument_path")
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            let fail_closed = args
-                .get("fail_closed")
+            unmask_nested_value(args, reg, false).map_err(security_policy_code)
+        }
+        "security.masker.unmask_nested_host" => {
+            // A host policy with its own sanitizer: Rust applies no policy and names the strings
+            // the host sanitizer must process.
+            let host_sanitize = args
+                .get("host_sanitize")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
-            let policy = args
-                .get("policy_handle")
-                .and_then(Value::as_str)
-                .and_then(|handle| reg.data_plane_policies.get(handle));
-            Ok(unmask_json_value(
-                &value,
-                &masker,
-                principal,
-                target,
-                path,
-                policy.as_deref(),
-                fail_closed,
-            )?)
+            let value =
+                unmask_nested_value(args, reg, host_sanitize).map_err(security_policy_code)?;
+            let mut paths = Vec::new();
+            if host_sanitize {
+                host_sanitize_paths(
+                    args.get("value").unwrap_or(&Value::Null),
+                    &value,
+                    args.get("skip_plain_policy_sanitization")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
+                    &mut Vec::new(),
+                    &mut paths,
+                );
+            }
+            Ok(json!({"value": value, "host_sanitize_paths": paths}))
         }
         "security.masker.revoke" => {
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
@@ -663,6 +974,74 @@ mod tests {
         .expect("data policy operation")
         .expect("sanitize payload");
         assert_ne!(sanitized["sanitized"], "api_key=abcdefghijklmnop1234");
+    }
+
+    #[test]
+    fn nested_sanitize_and_forged_secret_scan_honor_opaque_paths() {
+        let registry = UniversalHandleRegistry::default();
+        let policy = dispatch(
+            "data_policy.create",
+            &json!({"default_mode": "allow", "mask_pii": true}),
+            &registry,
+        )
+        .unwrap()
+        .unwrap();
+        let handle = policy["handle"].as_str().unwrap();
+        let sanitized = dispatch(
+            "data_policy.sanitize_nested",
+            &json!({
+                "handle": handle,
+                "value": {"contact": {"email": "alice@example.com"}, "host_path": "bob@example.com",
+                          "items": ["call 212-555-0199"], "n": 3},
+                "opaque_paths": [["host_path"]],
+            }),
+            &registry,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            sanitized["sanitized"]["contact"]["email"],
+            "[REDACTED_EMAIL]"
+        );
+        assert_eq!(sanitized["sanitized"]["host_path"], "bob@example.com");
+        assert_eq!(sanitized["sanitized"]["items"][0], "call [REDACTED_PHONE]");
+        assert_eq!(sanitized["sanitized"]["n"], 3);
+        assert!(dispatch(
+            "data_policy.sanitize_nested",
+            &json!({"handle": "missing", "value": 1}),
+            &registry
+        )
+        .unwrap()
+        .is_err());
+
+        let found = |value: serde_json::Value, opaque: serde_json::Value| {
+            dispatch(
+                "security.find_forged_secret",
+                &json!({"value": value, "opaque_paths": opaque}),
+                &registry,
+            )
+            .unwrap()
+            .unwrap()["path"]
+                .clone()
+        };
+        assert_eq!(
+            found(
+                json!({"ordinary": ["ok", {"token": "[SECRET:forged]"}]}),
+                json!([])
+            ),
+            "ordinary[1].token"
+        );
+        assert_eq!(
+            found(json!({"a": ["plain", {"t": "safe"}]}), json!([])),
+            serde_json::Value::Null
+        );
+        assert_eq!(
+            found(
+                json!({"opaque_path": {"value": "[SECRET:x]"}, "list": ["[SECRET:y]"]}),
+                json!([["opaque_path"], ["list", 0]])
+            ),
+            serde_json::Value::Null
+        );
     }
 
     #[test]
@@ -830,6 +1209,88 @@ mod tests {
             "capability-secret-1"
         );
 
+        // Host-independent options of unmask_nested (tool backend, opaque paths, plain skip).
+        let plain = dispatch(
+            "security.masker.unmask_nested",
+            &json!({
+                "handle": handle, "principal": "worker-7", "target_tool": "payments.charge",
+                "skip_plain_policy_sanitization": true,
+                "value": {"keep": [token], "plain": "ok", "opaque": "[SECRET:forged]"},
+                "opaque_paths": [["opaque"]],
+                "argument_path": ""
+            }),
+            &registry,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(plain["opaque"], "[SECRET:forged]");
+        assert_eq!(plain["plain"], "ok");
+        let plain_masker = dispatch(
+            "security.masker.create",
+            &json!({"known_secrets": [], "session_id": "s", "tenant_id": "t"}),
+            &registry,
+        )
+        .unwrap()
+        .unwrap();
+        let plain_handle = plain_masker["handle"].as_str().unwrap();
+        let plain_token = dispatch(
+            "security.masker.register",
+            &json!({"handle": plain_handle, "secret": "plain-secret", "provenance": "test"}),
+            &registry,
+        )
+        .unwrap()
+        .unwrap()["reference"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let backend_denied = dispatch("security.masker.unmask_nested", &json!({
+            "handle": plain_handle, "target_tool": "t.run",
+            "value": {"note": plain_token}, "secret_input_paths": [], "tool_schema": {"type": "object"}
+        }), &registry).unwrap();
+        let denied_text = backend_denied.unwrap_err();
+        assert!(denied_text.contains("x-ish-secret-input"), "{denied_text}");
+        let backend_ok = dispatch(
+            "security.masker.unmask_nested",
+            &json!({
+                "handle": plain_handle, "target_tool": "t.run",
+                "value": {"note": plain_token}, "secret_input_paths": ["note"]
+            }),
+            &registry,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(backend_ok["note"], "plain-secret");
+        let backend_allowed = dispatch(
+            "security.masker.unmask_nested",
+            &json!({
+                "handle": handle, "principal": "worker-7", "target_tool": "payments.charge",
+                "value": {"payload": {"credentials": {"api_key": token}}},
+                "secret_input_paths": ["payload.credentials.api_key"]
+            }),
+            &registry,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            backend_allowed["payload"]["credentials"]["api_key"],
+            "capability-secret-1"
+        );
+        let forged = dispatch(
+            "security.masker.unmask_nested",
+            &json!({
+                "handle": handle, "fail_closed": true, "value": ["[SECRET:forged-token]"]
+            }),
+            &registry,
+        )
+        .unwrap();
+        let forged = crate::ffi::agent_run_error_envelope(forged.unwrap_err());
+        assert_eq!(forged["code"], "security_policy_violation");
+        assert!(forged["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("SecurityPolicyError: Forged or unissued secret reference"));
+        assert_eq!(forged["details"]["message"], forged["error"]);
+
         let denied = dispatch("security.masker.resolve", &json!({
             "handle": handle, "token": token, "principal": "untrusted", "target_tool": "payments.charge",
             "argument_path": "payload.credentials.api_key"
@@ -918,5 +1379,34 @@ mod tests {
         )
         .unwrap()
         .is_err());
+    }
+}
+
+#[cfg(test)]
+mod unmask_nested_host_tests {
+    use super::host_sanitize_paths;
+    use serde_json::json;
+
+    #[test]
+    fn host_sanitize_paths_follow_the_input_shape() {
+        let original = json!({"a": "plain", "b": "[SECRET:x]", "c": [1, "y"], "d": {"e": "z"}});
+        let unmasked = json!({"a": "plain", "b": "secret", "c": [1, "y"], "d": {"e": "z"}});
+        let mut paths = Vec::new();
+        host_sanitize_paths(&original, &unmasked, true, &mut Vec::new(), &mut paths);
+        assert_eq!(paths, vec![json!(["b"])]);
+        let mut all = Vec::new();
+        host_sanitize_paths(&original, &unmasked, false, &mut Vec::new(), &mut all);
+        assert_eq!(
+            all,
+            vec![
+                json!(["a"]),
+                json!(["b"]),
+                json!(["c", 1]),
+                json!(["d", "e"])
+            ]
+        );
+        let mut root = Vec::new();
+        host_sanitize_paths(&json!("s"), &json!("s"), false, &mut Vec::new(), &mut root);
+        assert_eq!(root, vec![json!([])]);
     }
 }

@@ -46,13 +46,35 @@ pub fn default_base_url(provider: &str) -> &'static str {
     }
 }
 
+/// The environment variables holding a provider's API key, in lookup order.
+pub fn api_key_env_names(provider: &str) -> &'static [&'static str] {
+    match provider {
+        "anthropic" => &["ANTHROPIC_API_KEY"],
+        "gemini" => &["GEMINI_API_KEY"],
+        _ => &["OPENAI_API_KEY", "AZURE_AI_KEY"],
+    }
+}
+
+/// The configuration error of a model call with no API key to the provider's own endpoint (a
+/// custom base_url, such as a local or proxy server, may need none). Checked before each request.
+pub fn missing_api_key_error(provider: &str, base_url: &str, api_key: &str) -> Option<String> {
+    (api_key.is_empty() && base_url.trim_end_matches('/') == default_base_url(provider)).then(
+        || {
+            format!(
+                "no API key for provider '{provider}': pass api_key or set {}",
+                api_key_env_names(provider).join(" or ")
+            )
+        },
+    )
+}
+
+/// The API key from the provider's environment variables (the first one set and not empty), read
+/// when the model is built for a run; empty when none is set.
 pub fn default_api_key(provider: &str) -> String {
-    let name = match provider {
-        "anthropic" => "ANTHROPIC_API_KEY",
-        "gemini" => "GEMINI_API_KEY",
-        _ => "OPENAI_API_KEY",
-    };
-    std::env::var(name).unwrap_or_default()
+    api_key_env_names(provider)
+        .iter()
+        .find_map(|name| std::env::var(name).ok().filter(|value| !value.is_empty()))
+        .unwrap_or_default()
 }
 
 /// Construct the provider backend described by an agent model JSON value.
@@ -125,8 +147,10 @@ fn provider_from_config(
     let api_key = config
         .get("api_key")
         .and_then(Value::as_str)
+        .filter(|key| !key.is_empty())
         .map(str::to_owned)
         .unwrap_or_else(|| default_api_key(&provider));
+
     let temperature = config
         .get("temperature")
         .and_then(Value::as_f64)
@@ -176,6 +200,7 @@ fn provider_from_config(
             )
             .with_timeout_seconds(timeout)
             .with_retry_attempts(retries)
+            .with_transport_options(crate::transport::TransportOptions::from_config(config)?)
             .with_cost_rates(
                 config
                     .get("prompt_cost_per_million_tokens")
@@ -198,7 +223,10 @@ fn provider_from_config(
 
 #[cfg(test)]
 mod tests {
-    use super::{infer_provider, provider_from_config};
+    use super::{
+        api_key_env_names, default_base_url, infer_provider, missing_api_key_error,
+        provider_from_config,
+    };
     use serde_json::json;
 
     #[test]
@@ -260,5 +288,19 @@ mod tests {
 
         let clamped = json!({"model":"gpt-4.1", "retry_attempts":11});
         assert!(provider_from_config(&clamped, None).is_ok());
+    }
+
+    #[test]
+    fn only_the_providers_own_endpoint_needs_an_api_key() {
+        let gemini = default_base_url("gemini");
+        let error = missing_api_key_error("gemini", gemini, "").unwrap();
+        assert!(error.contains("GEMINI_API_KEY"), "{error}");
+        assert!(missing_api_key_error("gemini", &format!("{gemini}/"), "").is_some());
+        assert!(missing_api_key_error("gemini", gemini, "key").is_none());
+        assert!(missing_api_key_error("gemini", "http://127.0.0.1:9/v1", "").is_none());
+        assert_eq!(
+            api_key_env_names("openai_chat"),
+            ["OPENAI_API_KEY", "AZURE_AI_KEY"]
+        );
     }
 }

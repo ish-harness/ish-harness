@@ -1,0 +1,6819 @@
+{
+  "a_blocking_call_in_an_async_context_is_refused_with_rusts_code": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "accepted_tool_result_published_to_context": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "context_handle",
+        "instructions",
+        "tools"
+      ]
+    },
+    "context.agent_tools": {
+      "csharp": [
+        "agent_name",
+        "default_key",
+        "handle",
+        "storage_dir"
+      ],
+      "go": [
+        "agent_name",
+        "default_key",
+        "handle",
+        "storage_dir"
+      ],
+      "java": [
+        "agent_name",
+        "default_key",
+        "handle",
+        "storage_dir"
+      ],
+      "python": [
+        "agent_name",
+        "default_key",
+        "handle",
+        "storage_dir"
+      ],
+      "typescript": [
+        "agent_name",
+        "default_key",
+        "handle",
+        "storage_dir"
+      ]
+    },
+    "context.prompt": {
+      "csharp": [
+        "handle",
+        "include_context",
+        "storage_dir"
+      ],
+      "go": [
+        "handle",
+        "include_context",
+        "storage_dir"
+      ],
+      "java": [
+        "handle",
+        "include_context",
+        "storage_dir"
+      ],
+      "python": [
+        "handle",
+        "include_context",
+        "storage_dir"
+      ],
+      "typescript": [
+        "handle",
+        "include_context",
+        "storage_dir"
+      ]
+    }
+  },
+  "agent_anthropic_stream_events": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "agent_approved_action_grants_matching_tool_call": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "agent_calls_have_blocking_and_async_forms": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "agent_checkpoint_fingerprint_requires_run_id": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "agent_checkpoint_resume_requires_run_id": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "agent_checkpoint_resumes_completed_run_without_model_replay": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    },
+    "persistence.create": {
+      "csharp": [
+        "path"
+      ],
+      "go": [
+        "mode",
+        "path"
+      ],
+      "java": [
+        "path"
+      ],
+      "python": [
+        "path"
+      ],
+      "typescript": []
+    }
+  },
+  "agent_checkpoint_run_id_rejects_empty": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "agent_checkpoint_stream_fingerprint_requires_run_id": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "agent_checkpoint_stream_resume_requires_run_id": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "agent_checkpoint_stream_resumes_completed_run_without_model_replay": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    },
+    "persistence.create": {
+      "csharp": [
+        "path"
+      ],
+      "go": [
+        "mode",
+        "path"
+      ],
+      "java": [
+        "path"
+      ],
+      "python": [
+        "path"
+      ],
+      "typescript": []
+    }
+  },
+  "agent_checkpoint_stream_run_id_rejects_empty": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "agent_gemini_stream_events": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "agent_openai_chat_stream_events": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "tools"
+      ]
+    }
+  },
+  "agent_openai_responses_stream_events": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "agent_policy_calls_are_on_agent_and_client_in_every_form": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "agent_reasoning_effort_overrides_every_cascade_member": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "agent_reasoning_effort_overrides_the_model": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "agent_resume_claim_and_reconcile": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "agent_run_history_reaches_the_model": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "agent_runner_option_and_transcript_helpers": {
+    "agent.host_runner.prepare": {
+      "csharp": [
+        "config",
+        "host_model_options",
+        "host_model_provider",
+        "model_config",
+        "model_timeout_override"
+      ],
+      "go": [
+        "config",
+        "host_model_options",
+        "host_model_provider",
+        "model_config",
+        "model_timeout_override"
+      ],
+      "java": [
+        "config",
+        "host_model_options",
+        "host_model_provider",
+        "model_config",
+        "model_timeout_override"
+      ],
+      "python": [
+        "artifact_barrier",
+        "config",
+        "expected_artifacts",
+        "handles",
+        "host_model_options",
+        "host_model_provider",
+        "max_artifact_retries",
+        "model_config",
+        "model_timeout_override",
+        "speculative_draft_model",
+        "tools"
+      ],
+      "typescript": [
+        "config",
+        "host_model_options",
+        "host_model_provider",
+        "model_config",
+        "model_timeout_override"
+      ]
+    },
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "agent_sse_every_stream_form": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "agent_sse_frames_sync_and_async": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "agent_stream_with_policy_sanitizes": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "agent_streams_have_every_form_on_agent_and_client": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "agent_tools_workflows_subagents_register_as_lists_or_one_at_a_time": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "subagents",
+        "tools",
+        "workflows"
+      ]
+    }
+  },
+  "agent_trace_context_parents_persisted_spans": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    },
+    "persistence.create": {
+      "csharp": [
+        "mode"
+      ],
+      "go": [
+        "mode"
+      ],
+      "java": [
+        "mode"
+      ],
+      "python": [
+        "path"
+      ],
+      "typescript": [
+        "mode"
+      ]
+    }
+  },
+  "agent_trace_context_rejects_malformed_traceparent": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    },
+    "persistence.create": {
+      "csharp": [
+        "mode"
+      ],
+      "go": [
+        "mode"
+      ],
+      "java": [
+        "mode"
+      ],
+      "python": [
+        "path"
+      ],
+      "typescript": [
+        "mode"
+      ]
+    }
+  },
+  "agent_workflows_are_workflow_tools": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools",
+        "workflows"
+      ]
+    }
+  },
+  "agents_md_load_append_and_pitfall": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "anthropic_cache_write_cost_accounting": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "anthropic_prompt_caching_override": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "approval_resume_rust_history_and_settlement": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "approval_resume_session_held_in_rust": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "approval_resume_session_inspect_settle": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "artifact_barrier_accepts_present_artifact": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "artifact_barrier_retries_and_reports_missing": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "assistant_output_guardrail_blocks_final_response": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "before_and_after_model_mutation": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "before_model_failure_stops_dispatch": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "before_tool_argument_mutation": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "blob_binary_reference_resolves": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    },
+    "data.blob.store": {
+      "csharp": [
+        "bytes",
+        "handle"
+      ],
+      "go": [
+        "bytes",
+        "handle"
+      ],
+      "java": [
+        "bytes",
+        "handle",
+        "mime_type"
+      ],
+      "python": [
+        "bytes",
+        "handle"
+      ],
+      "typescript": [
+        "bytes",
+        "handle"
+      ]
+    }
+  },
+  "blob_roundtrip_and_scratchpad_lww": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    },
+    "data.blob.create": {
+      "csharp": [
+        "cache_capacity_bytes",
+        "directory"
+      ],
+      "go": [
+        "cache_capacity_bytes",
+        "directory"
+      ],
+      "java": [
+        "cache_capacity_bytes",
+        "directory"
+      ],
+      "python": [
+        "cache_capacity_bytes",
+        "directory"
+      ],
+      "typescript": [
+        "cache_capacity_bytes",
+        "directory"
+      ]
+    }
+  },
+  "blob_text_reference_resolves": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    },
+    "data.blob.store": {
+      "csharp": [
+        "handle",
+        "text"
+      ],
+      "go": [
+        "handle",
+        "text"
+      ],
+      "java": [
+        "bytes",
+        "handle",
+        "mime_type"
+      ],
+      "python": [
+        "handle",
+        "text"
+      ],
+      "typescript": [
+        "handle",
+        "text"
+      ]
+    }
+  },
+  "bounded_mailbox_stats_fields": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "cancel_reaches_rust_and_the_host_callback_with_one_code": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "circuit_breaker_trips_after_repeated_tool_call": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "context_compaction_at_threshold_does_not_compact": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "context_compaction_preserves_anchors": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "context_document_search_and_line_read": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    },
+    "context.agent_tools": {
+      "csharp": [
+        "agent_name",
+        "default_key",
+        "handle",
+        "storage_dir"
+      ],
+      "go": [
+        "agent_name",
+        "default_key",
+        "handle",
+        "storage_dir"
+      ],
+      "java": [
+        "agent_name",
+        "default_key",
+        "handle",
+        "storage_dir"
+      ],
+      "python": [
+        "agent_name",
+        "default_key",
+        "handle"
+      ],
+      "typescript": [
+        "agent_name",
+        "default_key",
+        "handle"
+      ]
+    },
+    "context.blackboard.action": {
+      "csharp": [
+        "action",
+        "agent_name",
+        "content",
+        "default_key",
+        "handle",
+        "key"
+      ],
+      "go": [
+        "action",
+        "agent_name",
+        "content",
+        "default_key",
+        "handle",
+        "key"
+      ],
+      "java": [
+        "action",
+        "agent_name",
+        "content",
+        "default_key",
+        "handle",
+        "key"
+      ],
+      "python": [
+        "action",
+        "agent_name",
+        "content",
+        "default_key",
+        "handle",
+        "key"
+      ],
+      "typescript": [
+        "action",
+        "agent_name",
+        "content",
+        "default_key",
+        "handle",
+        "key"
+      ]
+    },
+    "context.create": {
+      "csharp": [],
+      "go": [],
+      "java": [],
+      "python": [
+        "storage_dir"
+      ],
+      "typescript": [
+        "storage_dir"
+      ]
+    },
+    "context.document.compare": {
+      "csharp": [
+        "handle",
+        "key",
+        "limit_each",
+        "queries"
+      ],
+      "go": [
+        "handle",
+        "key",
+        "limit_each",
+        "queries"
+      ],
+      "java": [
+        "handle",
+        "key",
+        "limit_each",
+        "queries"
+      ],
+      "python": [
+        "handle",
+        "key",
+        "limit_each",
+        "queries"
+      ],
+      "typescript": [
+        "handle",
+        "key",
+        "limit_each",
+        "queries"
+      ]
+    },
+    "context.document.read": {
+      "csharp": [
+        "end_line",
+        "full",
+        "handle",
+        "key",
+        "start_line"
+      ],
+      "go": [
+        "end_line",
+        "full",
+        "handle",
+        "key",
+        "start_line"
+      ],
+      "java": [
+        "end_line",
+        "full",
+        "handle",
+        "key",
+        "start_line"
+      ],
+      "python": [
+        "end_line",
+        "full",
+        "handle",
+        "key",
+        "start_line"
+      ],
+      "typescript": [
+        "end_line",
+        "full",
+        "handle",
+        "key",
+        "start_line"
+      ]
+    },
+    "context.document.search": {
+      "csharp": [
+        "handle",
+        "key",
+        "limit",
+        "query"
+      ],
+      "go": [
+        "handle",
+        "key",
+        "limit",
+        "query"
+      ],
+      "java": [
+        "handle",
+        "key",
+        "limit",
+        "query"
+      ],
+      "python": [
+        "handle",
+        "key",
+        "limit",
+        "query"
+      ],
+      "typescript": [
+        "handle",
+        "key",
+        "limit",
+        "query"
+      ]
+    },
+    "context.file.read": {
+      "csharp": [
+        "filename",
+        "storage_dir"
+      ],
+      "go": [
+        "filename",
+        "storage_dir"
+      ],
+      "java": [
+        "filename",
+        "storage_dir"
+      ],
+      "python": [
+        "filename",
+        "handle"
+      ],
+      "typescript": [
+        "filename",
+        "handle"
+      ]
+    },
+    "context.file.write": {
+      "csharp": [
+        "content",
+        "filename",
+        "storage_dir"
+      ],
+      "go": [
+        "content",
+        "filename",
+        "storage_dir"
+      ],
+      "java": [
+        "content",
+        "filename",
+        "storage_dir"
+      ],
+      "python": [
+        "content",
+        "filename",
+        "handle"
+      ],
+      "typescript": [
+        "content",
+        "filename",
+        "handle"
+      ]
+    },
+    "context.grep": {
+      "csharp": [
+        "context_lines",
+        "handle",
+        "key",
+        "max_matches",
+        "pattern"
+      ],
+      "go": [
+        "context_lines",
+        "handle",
+        "key",
+        "max_matches",
+        "pattern"
+      ],
+      "java": [
+        "context_lines",
+        "handle",
+        "key",
+        "max_matches",
+        "pattern"
+      ],
+      "python": [
+        "context_lines",
+        "handle",
+        "key",
+        "max_matches",
+        "pattern"
+      ],
+      "typescript": [
+        "context_lines",
+        "handle",
+        "key",
+        "max_matches",
+        "pattern"
+      ]
+    },
+    "context.patch": {
+      "csharp": [
+        "author",
+        "content",
+        "expected_rev",
+        "handle",
+        "key",
+        "path"
+      ],
+      "go": [
+        "author",
+        "content",
+        "expected_rev",
+        "handle",
+        "key",
+        "path"
+      ],
+      "java": [
+        "author",
+        "content",
+        "expected_rev",
+        "handle",
+        "key",
+        "path"
+      ],
+      "python": [
+        "author",
+        "content",
+        "expected_rev",
+        "handle",
+        "key",
+        "path"
+      ],
+      "typescript": [
+        "author",
+        "content",
+        "expected_rev",
+        "handle",
+        "key",
+        "path"
+      ]
+    },
+    "context.replace_lines": {
+      "csharp": [
+        "author",
+        "end_line",
+        "expected_rev",
+        "handle",
+        "key",
+        "replacement",
+        "start_line"
+      ],
+      "go": [
+        "author",
+        "end_line",
+        "expected_rev",
+        "handle",
+        "key",
+        "replacement",
+        "start_line"
+      ],
+      "java": [
+        "author",
+        "end_line",
+        "expected_rev",
+        "handle",
+        "key",
+        "replacement",
+        "start_line"
+      ],
+      "python": [
+        "author",
+        "end_line",
+        "expected_rev",
+        "handle",
+        "key",
+        "replacement",
+        "start_line"
+      ],
+      "typescript": [
+        "author",
+        "end_line",
+        "expected_rev",
+        "handle",
+        "key",
+        "replacement",
+        "start_line"
+      ]
+    },
+    "context.search_formatted": {
+      "csharp": [
+        "handle",
+        "key",
+        "max_matches",
+        "query",
+        "use_regex"
+      ],
+      "go": [
+        "handle",
+        "key",
+        "max_matches",
+        "query",
+        "use_regex"
+      ],
+      "java": [
+        "handle",
+        "key",
+        "max_matches",
+        "query",
+        "use_regex"
+      ],
+      "python": [
+        "handle",
+        "key",
+        "max_matches",
+        "query"
+      ],
+      "typescript": [
+        "handle",
+        "key",
+        "max_matches",
+        "query",
+        "use_regex"
+      ]
+    },
+    "context.section": {
+      "csharp": [
+        "handle",
+        "heading",
+        "key",
+        "max_depth"
+      ],
+      "go": [
+        "handle",
+        "heading",
+        "key",
+        "max_depth"
+      ],
+      "java": [
+        "handle",
+        "heading",
+        "key",
+        "max_depth"
+      ],
+      "python": [
+        "handle",
+        "heading",
+        "key",
+        "max_depth"
+      ],
+      "typescript": [
+        "handle",
+        "heading",
+        "key",
+        "max_depth"
+      ]
+    },
+    "context.set": {
+      "csharp": [
+        "expected_rev",
+        "handle",
+        "key",
+        "value"
+      ],
+      "go": [
+        "expected_rev",
+        "handle",
+        "key",
+        "value"
+      ],
+      "java": [
+        "author",
+        "description",
+        "expected_rev",
+        "handle",
+        "key",
+        "value"
+      ],
+      "python": [
+        "expected_rev",
+        "handle",
+        "key",
+        "value"
+      ],
+      "typescript": [
+        "expected_rev",
+        "handle",
+        "key",
+        "value"
+      ]
+    }
+  },
+  "context_offload_tool_output": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "context_state_roundtrip": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    },
+    "context.set": {
+      "csharp": [
+        "handle",
+        "key",
+        "value"
+      ],
+      "go": [
+        "handle",
+        "key",
+        "value"
+      ],
+      "java": [
+        "author",
+        "description",
+        "handle",
+        "key",
+        "value"
+      ],
+      "python": [
+        "author",
+        "handle",
+        "key",
+        "value"
+      ],
+      "typescript": [
+        "handle",
+        "key",
+        "value"
+      ]
+    },
+    "persistence.create": {
+      "csharp": [
+        "mode",
+        "path"
+      ],
+      "go": [
+        "mode",
+        "path"
+      ],
+      "java": [
+        "mode",
+        "overflow_policy",
+        "path"
+      ],
+      "python": [
+        "path"
+      ],
+      "typescript": [
+        "mode",
+        "path"
+      ]
+    }
+  },
+  "context_window_tokens_triggers_compaction": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "control_plane_lifecycle": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "cost_budget_exceeded": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "custom_storage_connector_roundtrip_and_cas": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "data_policy_engine_methods": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "data_policy_handle_sanitizes_source_payload": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "durable_workflow_facade_methods": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "evaluation_artifact_gate_and_tag_aggregation": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    },
+    "eval.diff": {
+      "csharp": [
+        "after_artifact_json",
+        "before_artifact_json"
+      ],
+      "go": [
+        "after_artifact_json",
+        "after_cases",
+        "before_artifact_json",
+        "before_cases"
+      ],
+      "java": [
+        "after_artifact_json",
+        "before_artifact_json"
+      ],
+      "python": [
+        "after_artifact_json",
+        "before_artifact_json"
+      ],
+      "typescript": [
+        "after_artifact_json",
+        "before_artifact_json"
+      ]
+    },
+    "eval.suite": {
+      "csharp": [
+        "capture_artifact",
+        "capture_inputs",
+        "captures",
+        "cases"
+      ],
+      "go": [
+        "capture_artifact",
+        "capture_inputs",
+        "captures",
+        "cases",
+        "handle",
+        "run_id"
+      ],
+      "java": [
+        "cases"
+      ],
+      "python": [
+        "capture_artifact",
+        "capture_inputs",
+        "captures",
+        "cases"
+      ],
+      "typescript": [
+        "capture_artifact",
+        "capture_inputs",
+        "captures",
+        "cases"
+      ]
+    }
+  },
+  "event_bus_subscription_and_poll": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    },
+    "events.create": {
+      "csharp": [],
+      "go": [
+        "diagnostic_capacity"
+      ],
+      "java": [],
+      "python": [],
+      "typescript": []
+    },
+    "events.poll": {
+      "csharp": [
+        "limit",
+        "subscription"
+      ],
+      "go": [
+        "limit",
+        "subscription"
+      ],
+      "java": [
+        "limit",
+        "subscription"
+      ],
+      "python": [
+        "handle",
+        "limit",
+        "subscription"
+      ],
+      "typescript": [
+        "handle",
+        "limit",
+        "subscription"
+      ]
+    }
+  },
+  "event_bus_wait_is_cancellable": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    },
+    "events.poll": {
+      "csharp": [
+        "cancellation_token",
+        "subscription",
+        "wait_ms"
+      ],
+      "go": [
+        "cancellation_token",
+        "subscription",
+        "wait_ms"
+      ],
+      "java": [
+        "cancellation_token",
+        "subscription",
+        "wait_ms"
+      ],
+      "python": [
+        "cancellation_token",
+        "handle",
+        "subscription",
+        "wait_ms"
+      ],
+      "typescript": [
+        "cancellation_token",
+        "handle",
+        "subscription",
+        "wait_ms"
+      ]
+    }
+  },
+  "facade_agui_event_and_stream": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "facade_async_job_store_claim_and_reconcile": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "facade_bm25_index_and_plan": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "facade_compactor_prompt_and_subagent_support": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "facade_delegation_scope": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "facade_durable_mailbox_stats_and_quota": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "facade_event_bus_grammar_and_wait_poll": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "facade_guardrail_checker_and_cycle_detector": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "facade_object_and_blob_tables": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    },
+    "data.blob.create": {
+      "csharp": [
+        "directory"
+      ],
+      "go": [
+        "directory"
+      ],
+      "java": [
+        "directory"
+      ],
+      "python": [
+        "directory"
+      ],
+      "typescript": [
+        "directory"
+      ]
+    }
+  },
+  "facade_scratchpad_merge_default_node": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "facade_secret_masker_and_security_client": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "facade_transactional_side_effect_status_lookup": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "facade_web_tools_and_code_evaluator": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "facade_workflow_graph_builder": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "handle_backed_store_operations": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "host_handlers_have_sync_and_async_forms_of_every_kind": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "host_subagents",
+        "instructions",
+        "tools",
+        "workflows"
+      ]
+    }
+  },
+  "host_model_callback": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "host_subagent_callback_dispatch": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "host_subagents",
+        "instructions",
+        "tools"
+      ]
+    },
+    "subagent.task.schema": {
+      "csharp": [
+        "host_subagents",
+        "include_description"
+      ],
+      "go": [
+        "subagents"
+      ],
+      "java": [
+        "host_subagents",
+        "include_description"
+      ],
+      "python": [
+        "host_subagents",
+        "include_description"
+      ],
+      "typescript": [
+        "host_subagents",
+        "include_description"
+      ]
+    }
+  },
+  "host_tool_approval_pauses_the_run_in_every_sdk": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "http_server_policy": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    },
+    "server.response_plan": {
+      "csharp": [
+        "action",
+        "data",
+        "error",
+        "outcome",
+        "path",
+        "reason",
+        "resume_url",
+        "snapshot_id",
+        "status"
+      ],
+      "go": [
+        "action",
+        "data",
+        "error",
+        "outcome",
+        "path",
+        "reason",
+        "snapshot_id",
+        "status"
+      ],
+      "java": [
+        "action",
+        "data",
+        "error",
+        "outcome",
+        "path",
+        "reason",
+        "snapshot_id",
+        "status"
+      ],
+      "python": [
+        "action",
+        "data",
+        "error",
+        "outcome",
+        "path",
+        "reason",
+        "resume_url",
+        "snapshot_id",
+        "status"
+      ],
+      "typescript": [
+        "action",
+        "data",
+        "error",
+        "outcome",
+        "path",
+        "reason",
+        "resume_url",
+        "snapshot_id",
+        "status"
+      ]
+    },
+    "server.route": {
+      "csharp": [
+        "accept",
+        "body",
+        "method",
+        "target"
+      ],
+      "go": [
+        "accept",
+        "body",
+        "method",
+        "target"
+      ],
+      "java": [
+        "accept",
+        "body",
+        "method",
+        "target"
+      ],
+      "python": [
+        "accept",
+        "body",
+        "method",
+        "target"
+      ],
+      "typescript": [
+        "accept",
+        "body",
+        "method",
+        "target"
+      ]
+    },
+    "server.stream_record": {
+      "csharp": [
+        "comment",
+        "data",
+        "event_source",
+        "format"
+      ],
+      "go": [
+        "comment",
+        "data",
+        "event_source",
+        "format"
+      ],
+      "java": [
+        "comment",
+        "data",
+        "event_source",
+        "format"
+      ],
+      "python": [
+        "comment",
+        "data",
+        "event_source",
+        "format"
+      ],
+      "typescript": [
+        "comment",
+        "data",
+        "event_source",
+        "format"
+      ]
+    },
+    "server.validate_bind": {
+      "csharp": [
+        "has_auth_token",
+        "host",
+        "request_timeout_seconds"
+      ],
+      "go": [
+        "has_auth_token",
+        "host",
+        "request_timeout_seconds"
+      ],
+      "java": [
+        "has_auth_token",
+        "host",
+        "request_timeout_seconds"
+      ],
+      "python": [
+        "has_auth_token",
+        "host",
+        "request_timeout_seconds"
+      ],
+      "typescript": [
+        "has_auth_token",
+        "host",
+        "request_timeout_seconds"
+      ]
+    },
+    "server.validate_request": {
+      "csharp": [
+        "auth_token",
+        "authorization",
+        "content_length",
+        "has_content_length",
+        "max_body_bytes",
+        "transfer_encoding"
+      ],
+      "go": [
+        "auth_token",
+        "authorization",
+        "content_length",
+        "has_content_length",
+        "max_body_bytes",
+        "transfer_encoding"
+      ],
+      "java": [
+        "auth_token",
+        "authorization",
+        "content_length",
+        "has_content_length",
+        "max_body_bytes",
+        "transfer_encoding"
+      ],
+      "python": [
+        "auth_token",
+        "authorization",
+        "content_length",
+        "has_content_length",
+        "max_body_bytes",
+        "transfer_encoding"
+      ],
+      "typescript": [
+        "auth_token",
+        "authorization",
+        "content_length",
+        "has_content_length",
+        "max_body_bytes",
+        "transfer_encoding"
+      ]
+    }
+  },
+  "input_guardrail_blocks_model_dispatch": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "json_numbers_are_exact_and_nan_is_rejected_by_rust": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    },
+    "events.poll": {
+      "csharp": [
+        "subscription"
+      ],
+      "go": [
+        "subscription"
+      ],
+      "java": [
+        "subscription"
+      ],
+      "python": [
+        "handle",
+        "subscription"
+      ],
+      "typescript": [
+        "handle",
+        "subscription"
+      ]
+    }
+  },
+  "known_secrets_mask_tool_output_is_shared": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "literal_argument_sanitization_is_shared": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "mailbox_a2a_numeric_limit_validation": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "max_turns_minimum": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "mcp_acp_a2a_agui_portable_adapters": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    },
+    "agui.event.validate": {
+      "csharp": [
+        "data",
+        "event_type"
+      ],
+      "go": [
+        "data",
+        "event_type",
+        "timestamp"
+      ],
+      "java": [
+        "data",
+        "event_type",
+        "timestamp"
+      ]
+    },
+    "mcp.server.handle": {
+      "csharp": [
+        "prompts",
+        "registered_handlers",
+        "request",
+        "resource_templates",
+        "resources",
+        "server_name",
+        "server_version",
+        "tools"
+      ],
+      "go": [
+        "registered_handlers",
+        "request",
+        "server_name",
+        "server_version",
+        "tools"
+      ],
+      "java": [
+        "registered_handlers",
+        "request",
+        "server_name",
+        "server_version",
+        "tools"
+      ],
+      "python": [
+        "prompts",
+        "registered_handlers",
+        "request",
+        "resource_templates",
+        "resources",
+        "server_name",
+        "server_version",
+        "tools"
+      ],
+      "typescript": [
+        "prompts",
+        "registered_handlers",
+        "request",
+        "resource_templates",
+        "resources",
+        "server_name",
+        "server_version",
+        "tools"
+      ]
+    },
+    "mcp.server.serve_stdio": {
+      "csharp": [
+        "prompts",
+        "registered_handlers",
+        "resource_templates",
+        "resources",
+        "tools"
+      ],
+      "go": [
+        "registered_handlers",
+        "server_name",
+        "server_version",
+        "tools"
+      ],
+      "java": [
+        "registered_handlers",
+        "tools"
+      ],
+      "python": [
+        "prompts",
+        "registered_handlers",
+        "resource_templates",
+        "resources",
+        "tools"
+      ],
+      "typescript": [
+        "prompts",
+        "registered_handlers",
+        "resource_templates",
+        "resources",
+        "tools"
+      ]
+    },
+    "mcp.transport.call": {
+      "csharp": [
+        "action",
+        "handle",
+        "params"
+      ],
+      "go": [
+        "action",
+        "handle",
+        "params"
+      ],
+      "java": [
+        "action",
+        "handle",
+        "params"
+      ]
+    }
+  },
+  "mcp_client_facade": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "mcp_tool_set_facade": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "mcp_transport_agent_tools_descriptors_run_through_the_transport": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "memory_store_parameters_and_tools": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    },
+    "persistence.create": {
+      "csharp": [
+        "mode",
+        "path"
+      ],
+      "go": [
+        "mode",
+        "path"
+      ],
+      "java": [
+        "mode",
+        "overflow_policy",
+        "path"
+      ],
+      "python": [
+        "path"
+      ],
+      "typescript": [
+        "mode",
+        "path"
+      ]
+    }
+  },
+  "metrics_interceptor_facade": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "model_generate_single_completion": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "model_providers_facade": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "model_retry_attempt_boundaries": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "nano_preset_applies_rust_tombstone_defaults": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "object_table_binary_reference_resolves": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "object_table_handle_resolves_tool_reference": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    },
+    "data.object.store": {
+      "csharp": [
+        "handle",
+        "text"
+      ],
+      "go": [
+        "handle",
+        "text"
+      ],
+      "java": [
+        "bytes",
+        "handle"
+      ],
+      "python": [
+        "bytes",
+        "handle"
+      ],
+      "typescript": [
+        "handle",
+        "text"
+      ]
+    }
+  },
+  "observation_tombstone_preserves_recent_result": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "otel_exporter_preset_resolution": {
+    "otel.exporter.create": {
+      "csharp": [
+        "api_key",
+        "endpoint",
+        "export_to_memory",
+        "genai",
+        "headers",
+        "preset",
+        "service_name",
+        "trace_export_data"
+      ],
+      "java": [
+        "api_key",
+        "disabled",
+        "endpoint",
+        "export_to_memory",
+        "genai",
+        "headers",
+        "preset",
+        "service_name",
+        "trace_export_data"
+      ],
+      "python": [
+        "api_key",
+        "endpoint",
+        "export_to_memory",
+        "genai",
+        "headers",
+        "preset",
+        "service_name",
+        "trace_export_data"
+      ],
+      "typescript": [
+        "api_key",
+        "endpoint",
+        "export_to_memory",
+        "genai",
+        "headers",
+        "preset",
+        "service_name",
+        "trace_export_data"
+      ]
+    },
+    "otel.resolve_exporter": {
+      "csharp": [
+        "api_key",
+        "endpoint",
+        "export_to_memory",
+        "genai",
+        "headers",
+        "langfuse_host",
+        "preset",
+        "secret_key",
+        "service_name",
+        "trace_export_data"
+      ],
+      "go": [
+        "api_key",
+        "endpoint",
+        "headers",
+        "langfuse_host",
+        "preset",
+        "secret_key"
+      ],
+      "java": [
+        "api_key",
+        "disabled",
+        "endpoint",
+        "export_to_memory",
+        "genai",
+        "headers",
+        "langfuse_host",
+        "preset",
+        "secret_key",
+        "service_name",
+        "trace_export_data"
+      ],
+      "python": [
+        "api_key",
+        "endpoint",
+        "export_to_memory",
+        "genai",
+        "headers",
+        "langfuse_host",
+        "preset",
+        "secret_key",
+        "service_name",
+        "trace_export_data"
+      ],
+      "typescript": [
+        "api_key",
+        "endpoint",
+        "export_to_memory",
+        "genai",
+        "headers",
+        "langfuse_host",
+        "preset",
+        "secret_key",
+        "service_name",
+        "trace_export_data"
+      ]
+    }
+  },
+  "otel_interceptor_facade": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "permissions_and_data_policy_defaults_and_overrides": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    },
+    "security.masker.create": {
+      "csharp": [
+        "default_ttl_secs",
+        "session_id",
+        "tenant_id"
+      ],
+      "go": [
+        "default_ttl_secs",
+        "known_secrets",
+        "session_id",
+        "tenant_id"
+      ],
+      "java": [
+        "default_ttl_secs",
+        "session_id",
+        "tenant_id"
+      ],
+      "python": [
+        "default_ttl_secs",
+        "session_id",
+        "tenant_id"
+      ],
+      "typescript": [
+        "default_ttl_secs",
+        "known_secrets",
+        "session_id",
+        "tenant_id"
+      ]
+    },
+    "security.masker.resolve": {
+      "csharp": [
+        "handle",
+        "token"
+      ],
+      "go": [
+        "argument_path",
+        "handle",
+        "principal",
+        "target_tool",
+        "token"
+      ],
+      "java": [
+        "handle",
+        "token"
+      ],
+      "python": [
+        "handle",
+        "token"
+      ],
+      "typescript": [
+        "handle",
+        "token"
+      ]
+    }
+  },
+  "persistence_failed_write_diagnostics": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "persistence_irreversible_claim_and_completed_replay": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    },
+    "persistence.create": {
+      "csharp": [
+        "mode"
+      ],
+      "go": [],
+      "java": [],
+      "python": [
+        "path"
+      ],
+      "typescript": []
+    },
+    "persistence.step.save": {
+      "csharp": [
+        "duration_ms",
+        "handle",
+        "input",
+        "output",
+        "snapshot_id",
+        "step_key",
+        "step_name",
+        "workflow_id"
+      ],
+      "go": [
+        "duration_ms",
+        "handle",
+        "input",
+        "output",
+        "snapshot_id",
+        "step_key",
+        "step_name",
+        "workflow_id"
+      ],
+      "java": [
+        "duration_ms",
+        "handle",
+        "input",
+        "output",
+        "snapshot_id",
+        "status",
+        "step_key",
+        "step_name",
+        "workflow_id"
+      ],
+      "python": [
+        "duration_ms",
+        "handle",
+        "input",
+        "output",
+        "snapshot_id",
+        "step_key",
+        "step_name",
+        "workflow_id"
+      ],
+      "typescript": [
+        "duration_ms",
+        "handle",
+        "input",
+        "output",
+        "snapshot_id",
+        "step_key",
+        "step_name",
+        "workflow_id"
+      ]
+    },
+    "persistence.trace.finish": {
+      "csharp": [
+        "handle",
+        "trace_id"
+      ],
+      "go": [
+        "handle",
+        "status",
+        "trace_id"
+      ],
+      "java": [
+        "handle",
+        "trace_id"
+      ],
+      "python": [
+        "handle",
+        "trace_id"
+      ],
+      "typescript": [
+        "handle",
+        "trace_id"
+      ]
+    },
+    "persistence.trace.list": {
+      "csharp": [
+        "handle"
+      ],
+      "go": [
+        "handle",
+        "limit"
+      ],
+      "java": [
+        "handle"
+      ],
+      "python": [
+        "handle"
+      ],
+      "typescript": [
+        "handle"
+      ]
+    },
+    "persistence.trace.start": {
+      "csharp": [
+        "handle",
+        "trace_id"
+      ],
+      "go": [
+        "agent_name",
+        "handle",
+        "input_prompt",
+        "trace_id"
+      ],
+      "java": [
+        "handle",
+        "trace_id"
+      ],
+      "python": [
+        "handle",
+        "trace_id"
+      ],
+      "typescript": [
+        "handle",
+        "trace_id"
+      ]
+    },
+    "persistence.workflow.list": {
+      "csharp": [
+        "handle"
+      ],
+      "go": [
+        "handle",
+        "limit"
+      ],
+      "java": [
+        "handle"
+      ],
+      "python": [
+        "handle"
+      ],
+      "typescript": [
+        "handle"
+      ]
+    }
+  },
+  "persistence_numeric_limit_defaults_zero_and_invalid_values": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    },
+    "persistence.create": {
+      "csharp": [
+        "capacity",
+        "mode"
+      ],
+      "go": [
+        "capacity",
+        "mode",
+        "overflow_policy"
+      ],
+      "java": [
+        "capacity",
+        "mode"
+      ],
+      "python": [
+        "capacity",
+        "mode",
+        "path"
+      ],
+      "typescript": [
+        "capacity",
+        "mode"
+      ]
+    },
+    "persistence.step.save": {
+      "csharp": [
+        "handle",
+        "input",
+        "output",
+        "snapshot_id",
+        "step_name",
+        "workflow_id"
+      ],
+      "go": [
+        "handle",
+        "input",
+        "output",
+        "snapshot_id",
+        "step_name",
+        "workflow_id"
+      ],
+      "java": [
+        "duration_ms",
+        "handle",
+        "input",
+        "output",
+        "snapshot_id",
+        "status",
+        "step_name",
+        "workflow_id"
+      ],
+      "python": [
+        "handle",
+        "input",
+        "output",
+        "snapshot_id",
+        "step_name",
+        "workflow_id"
+      ],
+      "typescript": [
+        "handle",
+        "input",
+        "output",
+        "snapshot_id",
+        "step_name",
+        "workflow_id"
+      ]
+    },
+    "persistence.trace.finish": {
+      "csharp": [
+        "handle",
+        "trace_id"
+      ],
+      "go": [
+        "handle",
+        "status",
+        "trace_id"
+      ],
+      "java": [
+        "handle",
+        "trace_id"
+      ],
+      "python": [
+        "handle",
+        "trace_id"
+      ],
+      "typescript": [
+        "handle",
+        "trace_id"
+      ]
+    },
+    "persistence.trace.list": {
+      "csharp": [
+        "handle",
+        "limit"
+      ],
+      "go": [
+        "handle",
+        "limit"
+      ],
+      "java": [
+        "handle",
+        "limit"
+      ],
+      "python": [
+        "handle",
+        "limit"
+      ],
+      "typescript": [
+        "handle",
+        "limit"
+      ]
+    },
+    "persistence.trace.start": {
+      "csharp": [
+        "handle",
+        "trace_id"
+      ],
+      "go": [
+        "agent_name",
+        "handle",
+        "input_prompt",
+        "trace_id"
+      ],
+      "java": [
+        "handle",
+        "trace_id"
+      ],
+      "python": [
+        "handle",
+        "trace_id"
+      ],
+      "typescript": [
+        "handle",
+        "trace_id"
+      ]
+    },
+    "persistence.workflow.list": {
+      "csharp": [
+        "handle",
+        "limit"
+      ],
+      "go": [
+        "handle",
+        "limit"
+      ],
+      "java": [
+        "handle",
+        "limit"
+      ],
+      "python": [
+        "handle",
+        "limit"
+      ],
+      "typescript": [
+        "handle",
+        "limit"
+      ]
+    }
+  },
+  "persistence_reapproval_spans_and_info": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "persistence_resolve_opens_reuses_and_refuses": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "persistence_snapshot_payload_validation": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "persistence_store_db_path": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "persistence_store_diagnostics": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "plan_state_normalization_and_markdown": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "plan_tool_agent_roundtrip": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "policy_rules_json_round_trip": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "portable_nested_subagent_scopes_context": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "context_handle",
+        "instructions",
+        "subagents",
+        "tools"
+      ]
+    },
+    "context.agent_tools": {
+      "csharp": [
+        "agent_name",
+        "default_key",
+        "handle",
+        "storage_dir"
+      ],
+      "go": [
+        "agent_name",
+        "default_key",
+        "handle",
+        "storage_dir"
+      ],
+      "java": [
+        "agent_name",
+        "default_key",
+        "handle",
+        "storage_dir"
+      ],
+      "python": [
+        "agent_name",
+        "default_key",
+        "handle",
+        "storage_dir"
+      ],
+      "typescript": [
+        "agent_name",
+        "default_key",
+        "handle",
+        "storage_dir"
+      ]
+    },
+    "context.prompt": {
+      "csharp": [
+        "handle",
+        "include_context",
+        "storage_dir"
+      ],
+      "go": [
+        "handle",
+        "include_context",
+        "storage_dir"
+      ],
+      "java": [
+        "handle",
+        "include_context",
+        "storage_dir"
+      ],
+      "python": [
+        "handle",
+        "include_context",
+        "storage_dir"
+      ],
+      "typescript": [
+        "handle",
+        "include_context",
+        "storage_dir"
+      ]
+    }
+  },
+  "portable_rust_helper_apis": {
+    "agent.host_runner.prepare": {
+      "csharp": [
+        "artifact_barrier",
+        "config",
+        "handles",
+        "host_model_options",
+        "host_model_provider",
+        "max_turns",
+        "model_config",
+        "model_timeout_override",
+        "speculative_draft_model",
+        "tools"
+      ],
+      "go": [
+        "artifact_barrier",
+        "config",
+        "handles",
+        "host_model_options",
+        "host_model_provider",
+        "max_turns",
+        "model_config",
+        "model_timeout_override",
+        "speculative_draft_model",
+        "tools"
+      ],
+      "java": [
+        "artifact_barrier",
+        "config",
+        "handles",
+        "host_model_options",
+        "host_model_provider",
+        "max_turns",
+        "model_config",
+        "model_timeout_override",
+        "speculative_draft_model",
+        "tools"
+      ],
+      "python": [
+        "artifact_barrier",
+        "config",
+        "expected_artifacts",
+        "handles",
+        "host_model_options",
+        "host_model_provider",
+        "max_artifact_retries",
+        "max_turns",
+        "model_config",
+        "model_timeout_override",
+        "speculative_draft_model",
+        "tools"
+      ],
+      "typescript": [
+        "artifact_barrier",
+        "config",
+        "handles",
+        "host_model_options",
+        "host_model_provider",
+        "max_turns",
+        "model_config",
+        "model_timeout_override",
+        "speculative_draft_model",
+        "tools"
+      ]
+    },
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    },
+    "bm25.search": {
+      "csharp": [
+        "handle",
+        "query"
+      ],
+      "go": [
+        "handle",
+        "query",
+        "top_k"
+      ],
+      "java": [
+        "handle",
+        "query"
+      ],
+      "python": [
+        "handle",
+        "query"
+      ],
+      "typescript": [
+        "handle",
+        "query"
+      ]
+    },
+    "context.offload_output": {
+      "csharp": [
+        "directory",
+        "entity_name",
+        "max_bytes",
+        "output",
+        "preview_chars",
+        "span_id"
+      ],
+      "go": [
+        "directory",
+        "entity_name",
+        "max_bytes",
+        "output",
+        "preview_chars",
+        "span_id"
+      ],
+      "java": [
+        "directory",
+        "entity_name",
+        "max_bytes",
+        "output",
+        "preview_chars",
+        "span_id"
+      ],
+      "python": [
+        "directory",
+        "entity_name",
+        "max_bytes",
+        "output",
+        "preview_chars",
+        "span_id"
+      ],
+      "typescript": [
+        "directory",
+        "entity_name",
+        "max_bytes",
+        "output",
+        "preview_chars",
+        "span_id"
+      ]
+    }
+  },
+  "portable_subagent_child_model_return_direct": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "subagents",
+        "tools"
+      ]
+    }
+  },
+  "portable_subagent_child_tool_allowlist": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "subagents",
+        "tools"
+      ]
+    }
+  },
+  "portable_subagent_defaults_without_child_overrides": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "subagents",
+        "tools"
+      ]
+    }
+  },
+  "portable_subagent_depth_and_reference_inheritance": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "context_handle",
+        "instructions",
+        "subagents",
+        "tools"
+      ]
+    },
+    "context.agent_tools": {
+      "csharp": [
+        "agent_name",
+        "default_key",
+        "handle",
+        "storage_dir"
+      ],
+      "go": [
+        "agent_name",
+        "default_key",
+        "handle",
+        "storage_dir"
+      ],
+      "java": [
+        "agent_name",
+        "default_key",
+        "handle",
+        "storage_dir"
+      ],
+      "python": [
+        "agent_name",
+        "default_key",
+        "handle",
+        "storage_dir"
+      ],
+      "typescript": [
+        "agent_name",
+        "default_key",
+        "handle",
+        "storage_dir"
+      ]
+    },
+    "context.prompt": {
+      "csharp": [
+        "handle",
+        "include_context",
+        "storage_dir"
+      ],
+      "go": [
+        "handle",
+        "include_context",
+        "storage_dir"
+      ],
+      "java": [
+        "handle",
+        "include_context",
+        "storage_dir"
+      ],
+      "python": [
+        "handle",
+        "include_context",
+        "storage_dir"
+      ],
+      "typescript": [
+        "handle",
+        "include_context",
+        "storage_dir"
+      ]
+    }
+  },
+  "protocol_and_telemetry_formatting_helpers": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    },
+    "tool.schema_from_signature": {
+      "csharp": [
+        "description",
+        "function",
+        "name"
+      ],
+      "go": [
+        "description",
+        "function",
+        "name"
+      ],
+      "java": [
+        "description",
+        "function",
+        "name"
+      ],
+      "python": [
+        "description",
+        "entity_type",
+        "function",
+        "name",
+        "parameters_schema"
+      ],
+      "typescript": [
+        "description",
+        "function",
+        "name"
+      ]
+    }
+  },
+  "protocol_event_wire_state_boundaries": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "provider_anthropic_wire": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "provider_cascade_exhaustion_reports_error": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "provider_cascade_falls_back_after_transient_error": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "provider_error_and_lifecycle_order": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "provider_gemini_wire": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "provider_openai_responses_wire": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "provider_responses_option_overrides": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "provider_retry_default": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "provider_retry_one_override": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "provider_tool_call_anthropic": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "provider_tool_call_gemini": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "provider_tool_call_openai_responses": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "request_timeout_overrides_model_timeout": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "runner_checkpoint_store_reconciles_uncertain_state": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    },
+    "persistence.create": {
+      "csharp": [
+        "path"
+      ],
+      "go": [
+        "mode",
+        "path"
+      ],
+      "java": [
+        "path"
+      ],
+      "python": [
+        "path"
+      ],
+      "typescript": []
+    }
+  },
+  "rust_codes_helper_mcp_catalog_and_resume_errors": {
+    "agent.options.validate": {
+      "csharp": [],
+      "go": [],
+      "java": [],
+      "python": [
+        "options"
+      ],
+      "typescript": []
+    },
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "rust_default_overrides_pass_through": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    },
+    "data.object.create": {
+      "csharp": [
+        "capacity_bytes"
+      ],
+      "go": [
+        "capacity_bytes"
+      ],
+      "java": [
+        "capacity_bytes"
+      ],
+      "python": [
+        "capacity_bytes"
+      ],
+      "typescript": [
+        "capacity_bytes"
+      ]
+    }
+  },
+  "rust_default_system_prompt": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "tools"
+      ]
+    }
+  },
+  "rust_owned_error_codes": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "rust_owned_run_controls_workflow_handlers_and_fleet_cancel": {
+    "agent.request.plan": {
+      "csharp": [
+        "agent_name",
+        "context_prompt",
+        "instructions",
+        "skill_prompt"
+      ],
+      "go": [
+        "agent_name",
+        "context_prompt",
+        "instructions",
+        "skill_prompt"
+      ],
+      "java": [
+        "agent_name",
+        "context_prompt",
+        "instructions",
+        "skill_prompt"
+      ],
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "context_prompt",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "skill_prompt",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "context_prompt",
+        "instructions",
+        "skill_prompt",
+        "tools"
+      ]
+    }
+  },
+  "rust_owned_sandbox_model_key_persistence_and_delegation": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "sandbox_kernel_isolation_fails_closed": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    },
+    "sandbox.create": {
+      "csharp": [
+        "root_dir"
+      ],
+      "go": [
+        "root_dir"
+      ],
+      "java": [
+        "root_dir"
+      ],
+      "python": [
+        "kernel_isolation",
+        "network",
+        "root_dir"
+      ],
+      "typescript": [
+        "root_dir"
+      ]
+    },
+    "sandbox.process.execute": {
+      "csharp": [
+        "command",
+        "handle",
+        "kernel_isolation",
+        "network",
+        "timeout_ms"
+      ],
+      "go": [
+        "command",
+        "handle",
+        "kernel_isolation",
+        "network",
+        "process_sandbox",
+        "timeout_ms"
+      ],
+      "java": [
+        "command",
+        "handle",
+        "kernel_isolation",
+        "network",
+        "timeout_ms"
+      ],
+      "typescript": [
+        "command",
+        "handle",
+        "kernel_isolation",
+        "network",
+        "timeout_ms"
+      ]
+    }
+  },
+  "sandbox_web_tool_catalog_and_local_url_rejection": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    },
+    "sandbox.create": {
+      "csharp": [
+        "root_dir"
+      ],
+      "go": [
+        "root_dir"
+      ],
+      "java": [
+        "root_dir"
+      ],
+      "python": [
+        "max_cpu_seconds",
+        "process_sandbox",
+        "root_dir"
+      ],
+      "typescript": [
+        "root_dir"
+      ]
+    },
+    "sandbox.delete": {
+      "csharp": [
+        "handle",
+        "path",
+        "recursive"
+      ],
+      "go": [
+        "handle",
+        "path",
+        "recursive"
+      ],
+      "java": [
+        "handle",
+        "path",
+        "recursive"
+      ],
+      "python": [
+        "handle",
+        "path",
+        "recursive"
+      ],
+      "typescript": [
+        "handle",
+        "path",
+        "recursive"
+      ]
+    },
+    "sandbox.grep": {
+      "csharp": [
+        "handle",
+        "path",
+        "query"
+      ],
+      "go": [
+        "case_sensitive",
+        "handle",
+        "path",
+        "query"
+      ],
+      "java": [
+        "handle",
+        "path",
+        "query"
+      ],
+      "python": [
+        "handle",
+        "path",
+        "query"
+      ],
+      "typescript": [
+        "handle",
+        "path",
+        "query"
+      ]
+    },
+    "sandbox.process.execute": {
+      "csharp": [
+        "command",
+        "handle",
+        "process_sandbox",
+        "timeout_ms"
+      ],
+      "go": [
+        "command",
+        "cpu_time_seconds",
+        "handle",
+        "process_sandbox",
+        "timeout_ms"
+      ],
+      "java": [
+        "command",
+        "cpu_time_seconds",
+        "handle",
+        "process_sandbox",
+        "timeout_ms"
+      ],
+      "typescript": [
+        "command",
+        "cpu_time_seconds",
+        "handle",
+        "process_sandbox",
+        "timeout_ms"
+      ]
+    },
+    "sandbox.read_file": {
+      "csharp": [
+        "handle",
+        "limit",
+        "offset",
+        "path"
+      ],
+      "go": [
+        "handle",
+        "limit",
+        "offset",
+        "path"
+      ],
+      "java": [
+        "handle",
+        "limit",
+        "offset",
+        "path"
+      ],
+      "python": [
+        "handle",
+        "limit",
+        "offset",
+        "path"
+      ],
+      "typescript": [
+        "handle",
+        "limit",
+        "offset",
+        "path"
+      ]
+    },
+    "sandbox.tools": {
+      "csharp": [],
+      "go": [],
+      "java": [],
+      "python": [],
+      "typescript": [
+        "handle"
+      ]
+    },
+    "security.check_domain": {
+      "csharp": [
+        "allowed_domains",
+        "default_allow",
+        "url"
+      ],
+      "go": [
+        "allowed_domains",
+        "default_allow",
+        "url"
+      ],
+      "java": [
+        "allowed_domains",
+        "default_allow",
+        "url"
+      ],
+      "python": [
+        "allowed_domains",
+        "default_allow",
+        "url"
+      ],
+      "typescript": [
+        "allowed_domains",
+        "default_allow",
+        "url"
+      ]
+    }
+  },
+  "secret_masker_handle_masks_tool_output": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "server_response_framing_is_rust_owned": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "server_webhook_settings_are_rust_owned": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "skill_agent_progressive_activation": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "max_active_skills",
+        "skill_catalog_handle",
+        "tools"
+      ]
+    },
+    "skills.prompt": {
+      "csharp": [
+        "catalog_format",
+        "handle",
+        "max_items"
+      ],
+      "go": [
+        "catalog_format",
+        "handle",
+        "max_items"
+      ],
+      "java": [
+        "catalog_format",
+        "handle",
+        "max_items"
+      ],
+      "python": [
+        "catalog_format",
+        "handle",
+        "max_items"
+      ],
+      "typescript": [
+        "catalog_format",
+        "handle",
+        "max_items"
+      ]
+    }
+  },
+  "skill_agent_search_read_activate_roundtrip": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "max_active_skills",
+        "skill_catalog_handle",
+        "tools"
+      ]
+    },
+    "skills.prompt": {
+      "csharp": [
+        "catalog_format",
+        "handle",
+        "max_items"
+      ],
+      "go": [
+        "catalog_format",
+        "handle",
+        "max_items"
+      ],
+      "java": [
+        "catalog_format",
+        "handle",
+        "max_items"
+      ],
+      "python": [
+        "catalog_format",
+        "handle",
+        "max_items"
+      ],
+      "typescript": [
+        "catalog_format",
+        "handle",
+        "max_items"
+      ]
+    }
+  },
+  "skill_catalog_bind_tool": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "skill_catalog_limit_defaults_zero_and_negative": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    },
+    "skills.search": {
+      "csharp": [
+        "handle",
+        "limit",
+        "query"
+      ],
+      "go": [
+        "handle",
+        "limit",
+        "query"
+      ],
+      "java": [
+        "handle",
+        "limit",
+        "query"
+      ],
+      "python": [
+        "handle",
+        "limit",
+        "query"
+      ],
+      "typescript": [
+        "handle",
+        "limit",
+        "query"
+      ]
+    }
+  },
+  "skill_search_activation_and_lru_capacity": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    },
+    "skills.list_files": {
+      "csharp": [
+        "skill_dir"
+      ],
+      "go": [
+        "skill_dir",
+        "subdir"
+      ],
+      "java": [
+        "skill_dir",
+        "subdir"
+      ],
+      "python": [
+        "skill_dir"
+      ],
+      "typescript": [
+        "skill_dir"
+      ]
+    }
+  },
+  "source_register_inherited_data_resolution": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "source_register_reference_passthrough_host_tool": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "source_register_reference_rust_resolution": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "source_register_resolution_rust_default": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "sovereign_mode_masks_secret_is_shared": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "speculative_readonly_prefetch": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "stream_pull_is_one_rust_pull_stream": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "structured_output_invalid_schema_type": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "structured_output_nested_schema_shape": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "structured_output_repairs_once": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "structured_output_retry_default": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "structured_output_retry_maximum_clamps": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "structured_output_retry_negative_defaults": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "structured_output_terminal_invalid": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "structured_output_valid_without_retry": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "subagent_invalid_configuration_rejected_before_dispatch": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "system_prompt_assembly_and_cache_block": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "temperature_default": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "temperature_maximum": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "temperature_minimum": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "token_budget_exceeded": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "tool_array_empty_rejected_before_dispatch": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "tool_array_fanout_limit_rejects_before_execution": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "tool_array_fanout_unfolds_each_item": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "tool_array_invalid_strategy_rejected_by_runtime": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "tool_array_zip_and_cartesian_product": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "tool_array_zip_unequal_lengths": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "tool_definitions_openai_tool": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "tool_errors_raise_ends_the_run_with_the_host_error": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "tool_errors_report_shows_the_host_failure_to_the_model": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "tool_input_guardrail_blocks_dispatch": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "tool_input_guardrail_denies_command": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "tool_metadata_defaults_parallel_safe": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "tool_metadata_parallel_safe_false_override": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "tool_metadata_read_only_false_mutates_false": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "tool_metadata_read_only_true_mutates_true": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "tool_output_auto_virtualization": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "tool_output_guardrail_blocks_result_publication": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "usage_and_cost_accounting": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "workflow_approval_rejects_before_callback": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "workflow_approval_resume_and_replay": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "workflow_callback_adapter_replay": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "workflow_callback_step_rust_lifecycle": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "workflow_fanout_conditional_loop_and_replay": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    },
+    "bm25.search": {
+      "csharp": [
+        "handle",
+        "query"
+      ],
+      "go": [
+        "handle",
+        "query",
+        "top_k"
+      ],
+      "java": [
+        "handle",
+        "query"
+      ],
+      "python": [
+        "handle",
+        "query"
+      ],
+      "typescript": [
+        "handle",
+        "query"
+      ]
+    },
+    "context.offload_output": {
+      "csharp": [
+        "directory",
+        "entity_name",
+        "max_bytes",
+        "output",
+        "preview_chars",
+        "span_id"
+      ],
+      "go": [
+        "directory",
+        "entity_name",
+        "max_bytes",
+        "output",
+        "preview_chars",
+        "span_id"
+      ],
+      "java": [
+        "directory",
+        "entity_name",
+        "max_bytes",
+        "output",
+        "preview_chars",
+        "span_id"
+      ],
+      "python": [
+        "directory",
+        "entity_name",
+        "max_bytes",
+        "output",
+        "preview_chars",
+        "span_id"
+      ],
+      "typescript": [
+        "directory",
+        "entity_name",
+        "max_bytes",
+        "output",
+        "preview_chars",
+        "span_id"
+      ]
+    },
+    "persistence.create": {
+      "csharp": [
+        "mode"
+      ],
+      "go": [
+        "mode"
+      ],
+      "java": [
+        "capacity",
+        "mode",
+        "overflow_policy"
+      ],
+      "python": [
+        "mode"
+      ],
+      "typescript": [
+        "mode"
+      ]
+    },
+    "persistence.step.save": {
+      "python": [
+        "duration_ms",
+        "handle",
+        "input",
+        "snapshot_id",
+        "status",
+        "step_key",
+        "step_name",
+        "workflow_id"
+      ],
+      "typescript": [
+        "duration_ms",
+        "error",
+        "handle",
+        "input",
+        "output",
+        "snapshot_id",
+        "status",
+        "step_key",
+        "step_name",
+        "workflow_id"
+      ]
+    }
+  },
+  "workflow_pending_approval_raise_is_rust_owned": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    },
+    "persistence.create": {
+      "csharp": [
+        "mode"
+      ],
+      "go": [
+        "mode"
+      ],
+      "java": [
+        "mode"
+      ],
+      "python": [
+        "mode"
+      ],
+      "typescript": []
+    }
+  },
+  "workflow_positions_callback_steps_and_run_step": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  },
+  "workflow_spec_validation": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    },
+    "bm25.search": {
+      "csharp": [
+        "handle",
+        "query"
+      ],
+      "go": [
+        "handle",
+        "query",
+        "top_k"
+      ],
+      "java": [
+        "handle",
+        "query"
+      ],
+      "python": [
+        "handle",
+        "query"
+      ],
+      "typescript": [
+        "handle",
+        "query"
+      ]
+    },
+    "context.offload_output": {
+      "csharp": [
+        "directory",
+        "entity_name",
+        "max_bytes",
+        "output",
+        "preview_chars",
+        "span_id"
+      ],
+      "go": [
+        "directory",
+        "entity_name",
+        "max_bytes",
+        "output",
+        "preview_chars",
+        "span_id"
+      ],
+      "java": [
+        "directory",
+        "entity_name",
+        "max_bytes",
+        "output",
+        "preview_chars",
+        "span_id"
+      ],
+      "python": [
+        "directory",
+        "entity_name",
+        "max_bytes",
+        "output",
+        "preview_chars",
+        "span_id"
+      ],
+      "typescript": [
+        "directory",
+        "entity_name",
+        "max_bytes",
+        "output",
+        "preview_chars",
+        "span_id"
+      ]
+    }
+  },
+  "workflow_subagent_portable_operation_matrix": {
+    "agent.request.plan": {
+      "python": [
+        "agent_name",
+        "context_handle",
+        "context_keys",
+        "host_subagents",
+        "instructions",
+        "max_active_skills",
+        "order_host_tools",
+        "skill_catalog_handle",
+        "subagents",
+        "tools"
+      ],
+      "typescript": [
+        "agent_name",
+        "instructions",
+        "tools"
+      ]
+    }
+  }
+}

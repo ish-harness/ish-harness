@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""Audit: every successful response Rust really returned must validate against its closed response schema.
+
+The recorded responses come from the Rust dispatcher itself. Set ``ISH_ABI_RESPONSE_TRACE_FILE=<file>`` while
+running anything that calls ``ish_invoke_json`` (a conformance run, an SDK unit-test run, the generated Go SDK);
+every call appends ``operation<TAB>response envelope``. Then:
+
+    python3 sdks/conformance/check_response_schemas.py <file> [--require-all]
+
+A response with a member the closed schema does not list (or a missing required member, a wrong type, ...) is
+drift between Rust and the published spec. Error envelopes (``ok`` false) are skipped; they have no data schema.
+``--require-all`` additionally fails when some operation produced no successful response in the trace.
+The validator is a small stdlib implementation of the JSON Schema subset the catalog uses.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+SCHEMAS = ROOT / "crates" / "ish-core" / "schemas" / "operation-schemas.json"
+
+
+def _type_ok(name: str, value) -> bool:
+    if name == "object":
+        return isinstance(value, dict)
+    if name == "array":
+        return isinstance(value, list)
+    if name == "string":
+        return isinstance(value, str)
+    if name == "boolean":
+        return isinstance(value, bool)
+    if name == "null":
+        return value is None
+    if name == "number":
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+    if name == "integer":
+        return (isinstance(value, int) and not isinstance(value, bool)) or (isinstance(value, float) and value.is_integer())
+    raise ValueError(f"unsupported schema type {name!r}")
+
+
+SUPPORTED = {
+    "$schema", "$id", "$comment", "title", "description", "default", "examples", "type", "properties", "required",
+    "additionalProperties", "items", "enum", "const", "oneOf", "anyOf", "allOf", "minimum", "maximum", "minLength",
+    "maxLength", "pattern", "maxItems", "minItems", "format", "$defs", "$ref",
+}
+
+
+def validate(schema, value, path="$", root=None) -> list[str]:
+    """Return the list of violations of ``schema`` by ``value`` (empty when valid)."""
+    root = schema if root is None else root
+    if schema is True or schema == {}:
+        return []
+    if schema is False:
+        return [f"{path}: nothing is allowed here"]
+    unknown = set(schema) - SUPPORTED
+    if unknown:
+        raise ValueError(f"{path}: unsupported schema keywords {sorted(unknown)}")
+    errors: list[str] = []
+    if "$ref" in schema:
+        name = schema["$ref"].removeprefix("#/$defs/")
+        if name not in root.get("$defs", {}):
+            raise ValueError(f"{path}: unresolved $ref {schema['$ref']!r}")
+        errors += validate(root["$defs"][name], value, path, root)
+    if "type" in schema:
+        names = schema["type"] if isinstance(schema["type"], list) else [schema["type"]]
+        if not any(_type_ok(name, value) for name in names):
+            return [f"{path}: expected {'|'.join(names)}, got {json.dumps(value)[:60]}"]
+    if "const" in schema and value != schema["const"]:
+        errors.append(f"{path}: expected const {schema['const']!r}")
+    if "enum" in schema and value not in schema["enum"]:
+        errors.append(f"{path}: {value!r} not in enum")
+    for key, branch in (("oneOf", "exactly one"), ("anyOf", "at least one")):
+        if key in schema:
+            passing = sum(1 for option in schema[key] if not validate(option, value, path, root))
+            if passing == 0 or (key == "oneOf" and passing != 1):
+                errors.append(f"{path}: matches {passing} {key} branches, needs {branch}")
+    for option in schema.get("allOf", []):
+        errors += validate(option, value, path, root)
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if "minimum" in schema and value < schema["minimum"]:
+            errors.append(f"{path}: {value} < minimum {schema['minimum']}")
+        if "maximum" in schema and value > schema["maximum"]:
+            errors.append(f"{path}: {value} > maximum {schema['maximum']}")
+    if isinstance(value, str):
+        if "minLength" in schema and len(value) < schema["minLength"]:
+            errors.append(f"{path}: shorter than minLength {schema['minLength']}")
+        if "maxLength" in schema and len(value) > schema["maxLength"]:
+            errors.append(f"{path}: longer than maxLength {schema['maxLength']}")
+        if "pattern" in schema and not re.search(schema["pattern"], value):
+            errors.append(f"{path}: does not match pattern {schema['pattern']!r}")
+    if isinstance(value, list):
+        if "maxItems" in schema and len(value) > schema["maxItems"]:
+            errors.append(f"{path}: more than maxItems")
+        if "minItems" in schema and len(value) < schema["minItems"]:
+            errors.append(f"{path}: fewer than minItems")
+        if "items" in schema:
+            for index, item in enumerate(value):
+                errors += validate(schema["items"], item, f"{path}[{index}]", root)
+    if isinstance(value, dict):
+        properties = schema.get("properties", {})
+        for name in schema.get("required", []):
+            if name not in value:
+                errors.append(f"{path}: missing required member {name!r}")
+        extra = schema.get("additionalProperties", True)
+        for name, member in value.items():
+            if name in properties:
+                errors += validate(properties[name], member, f"{path}.{name}", root)
+            elif extra is False:
+                errors.append(f"{path}: member {name!r} is not in the closed schema")
+            elif isinstance(extra, dict):
+                errors += validate(extra, member, f"{path}.{name}", root)
+    return errors
+
+
+def load_catalog(path: Path = SCHEMAS) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))["operations"]
+
+
+def parse_rows(text: str) -> list[tuple[str, dict]]:
+    rows = []
+    for line in text.splitlines():
+        op, _, body = line.partition("\t")
+        if not op or op.startswith("~") or not body:
+            continue
+        try:
+            rows.append((op, json.loads(body)))
+        except json.JSONDecodeError:
+            continue  # a truncated interleaved line
+    return rows
+
+
+def audit(rows, catalog) -> tuple[dict[str, list[str]], dict[str, int]]:
+    """Return ({operation: distinct violations}, {operation: successful responses checked})."""
+    violations: dict[str, list[str]] = {}
+    checked: dict[str, int] = {}
+    for op, envelope in rows:
+        if op not in catalog or envelope.get("ok") is not True:
+            continue
+        checked[op] = checked.get(op, 0) + 1
+        for message in validate(catalog[op]["response_schema"], envelope.get("data")):
+            bucket = violations.setdefault(op, [])
+            if message not in bucket:
+                bucket.append(message)
+    return violations, checked
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("trace", type=Path, nargs="+", help="file(s) written via ISH_ABI_RESPONSE_TRACE_FILE")
+    parser.add_argument("--require-all", action="store_true", help="fail when an operation has no successful response")
+    args = parser.parse_args()
+    catalog = load_catalog()
+    rows = [row for path in args.trace for row in parse_rows(path.read_text(encoding="utf-8", errors="replace"))]
+    violations, checked = audit(rows, catalog)
+    for op in sorted(violations):
+        for message in violations[op]:
+            print(f"DRIFT {op}: {message}", file=sys.stderr)
+    unchecked = sorted(set(catalog) - set(checked))
+    print(f"{len(rows)} responses, {len(checked)}/{len(catalog)} operations with a successful response, "
+          f"{len(violations)} operations drifting")
+    if unchecked:
+        print(f"no successful response recorded for {len(unchecked)} operations: {', '.join(unchecked)}")
+    if violations or (args.require_all and unchecked):
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

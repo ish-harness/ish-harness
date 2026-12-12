@@ -32,7 +32,7 @@ def respond(message):
                 "protocolVersion": message.get("params", {}).get(
                     "protocolVersion", "2025-11-25"
                 ),
-                "capabilities": {"tools": {}},
+                "capabilities": {"tools": {}, "resources": {}, "prompts": {}},
                 "serverInfo": {"name": "ish-conformance", "version": "1.0.0"},
             }
         }
@@ -60,6 +60,19 @@ def respond(message):
                 "isError": False,
             }
         }
+    elif method == "resources/list":
+        response = {"result": {"resources": [{"uri": "memo://greeting", "name": "greeting", "mimeType": "text/plain"}]}}
+    elif method == "resources/read":
+        uri = message.get("params", {}).get("uri")
+        response = {"result": {"contents": [{"uri": uri, "mimeType": "text/plain", "text": f"resource:{uri}"}]}}
+    elif method == "prompts/list":
+        response = {"result": {"prompts": [{"name": "greet", "description": "Greet someone",
+                                            "arguments": [{"name": "who", "required": True}]}]}}
+    elif method == "prompts/get":
+        params = message.get("params", {})
+        who = params.get("arguments", {}).get("who")
+        response = {"result": {"description": "Greet someone", "messages": [
+            {"role": "user", "content": {"type": "text", "text": f"{params.get('name')}:{who}"}}]}}
     elif method == "ping":
         response = {"result": {"pong": True}}
     else:

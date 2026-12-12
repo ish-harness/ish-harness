@@ -1,0 +1,137 @@
+{
+ "module": "ish.skills",
+ "path": "skills/__init__.py",
+ "items": [
+  {
+   "stmt": [
+    "from __future__ import annotations"
+   ]
+  },
+  {
+   "stmt": [
+    "from ish._ops_gen import Op"
+   ]
+  },
+  {
+   "stmt": [
+    "import json"
+   ]
+  },
+  {
+   "stmt": [
+    "from dataclasses import dataclass"
+   ]
+  },
+  {
+   "stmt": [
+    "from pathlib import Path"
+   ]
+  },
+  {
+   "stmt": [
+    "from typing import Any, Optional, Union"
+   ]
+  },
+  {
+   "stmt": [
+    "from ish import _ish_core"
+   ]
+  },
+  {
+   "stmt": [
+    "from ish.primitives.base import Tool, tool"
+   ]
+  },
+  {
+   "def": "parse_skill_markdown",
+   "sig": "(content)",
+   "body": [
+    "parsed = _invoke(Op.SkillsParseMarkdown, {\"content\": content})",
+    "return parsed[\"frontmatter\"], parsed[\"body\"]"
+   ]
+  },
+  {
+   "def": "_invoke",
+   "sig": "(operation: str, payload: dict[str, Any]) -> dict[str, Any]",
+   "body": [
+    "return _ish_core._unwrap(operation, _ish_core.ish_invoke_json_py(operation, _ish_core._dumps(payload)))"
+   ]
+  },
+  {
+   "class": "Skill",
+   "bases": "",
+   "items": [
+    {
+     "def": "__init__",
+     "sig": "(self, name: str, description: str='', content: str='', directory: Optional[Path]=None)",
+     "body": [
+      "self.name, self.description, self.content, self.directory = (",
+      "    name,",
+      "    description,",
+      "    content,",
+      "    directory,",
+      ")"
+     ]
+    }
+   ]
+  },
+  {
+   "class": "SkillLoadResult",
+   "decorators": [
+    "dataclass(frozen=True)"
+   ],
+   "bases": "",
+   "items": [
+    {
+     "stmt": [
+      "loaded: list[str]"
+     ]
+    },
+    {
+     "stmt": [
+      "diagnostics: list[tuple[str, str]]"
+     ]
+    }
+   ]
+  },
+  {
+   "class": "SkillActivation",
+   "decorators": [
+    "dataclass(frozen=True)"
+   ],
+   "bases": "",
+   "items": [
+    {
+     "stmt": [
+      "name: str"
+     ]
+    },
+    {
+     "stmt": [
+      "description: str"
+     ]
+    },
+    {
+     "stmt": [
+      "content: str"
+     ]
+    },
+    {
+     "stmt": [
+      "active_skills: list[str]"
+     ]
+    },
+    {
+     "stmt": [
+      "evicted: list[str]"
+     ]
+    }
+   ]
+  },
+  {
+   "stmt": [
+    "from ish.facades import SkillCatalog"
+   ]
+  }
+ ]
+}

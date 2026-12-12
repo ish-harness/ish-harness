@@ -6,10 +6,11 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from ish.errors import IshError, SecurityPolicyError
 from ish import (
     Agent,
     tool,
-    ApprovalRequired,
+    ApprovalRequiredError,
     ChatMessage,
     DataPlanePolicy,
     RegisterAccessRule,
@@ -18,7 +19,7 @@ from ish import (
     EnvironmentDriftError,
     capture_environment_fingerprint,
     verify_environment_integrity,
-    SQLiteLogger,
+    PersistenceStore,
     ToolCall,
 )
 from ish.primitives.runner import _WrappedModel
@@ -69,12 +70,12 @@ async def test_data_plane_policy_rbac_enforcement():
     # Policy denies 'untrusted_analyst' from reading from 'fetch_credentials'
     policy = DataPlanePolicy(
         rules=[
-            RegisterAccessRule(
+            dict(
                 agent_pattern="untrusted_analyst",
                 source_tool_pattern="fetch_credentials",
                 mode="deny",
             ),
-            RegisterAccessRule(
+            dict(
                 agent_pattern="trusted_lead", source_tool_pattern="*", mode="allow"
             ),
         ],
@@ -106,7 +107,7 @@ async def test_data_plane_policy_rbac_enforcement():
     }
 
     with pytest.raises(RuntimeError, match="Access denied: untrusted_analyst calling analyze_report") as exc_info:
-        await untrusted_agent.run("Analyze the report")
+        await untrusted_agent.run_async("Analyze the report")
 
     # 2. Trusted agent permitted to dereference
     trusted_agent = Agent(
@@ -131,7 +132,7 @@ async def test_data_plane_policy_rbac_enforcement():
     trusted_agent.runner.inherited_source_data = {
         "fetch_credentials": "SECRET_DATABASE_PASSWORD_XYZ"
     }
-    res = await trusted_agent.run("Analyze credentials")
+    res = await trusted_agent.run_async("Analyze credentials")
     assert res.content == "Success."
 
 
@@ -179,7 +180,7 @@ async def test_data_plane_policy_in_flight_redaction():
     )
     agent.runner.inherited_source_data = {"upstream_fetch": raw_sensitive_payload}
 
-    await agent.run("Process data")
+    await agent.run_async("Process data")
 
     # Verify that the tool received sanitized content, not raw credentials
     assert "alice@example.com" not in received_payload
@@ -214,10 +215,7 @@ async def test_data_plane_policy_opa_engine_evaluation():
 
         return PolicyDecision(allowed=True)
 
-    policy = DataPlanePolicy(
-        policy_engine=mock_opa_rego_evaluator,
-        default_mode="deny",
-    )
+    policy = DataPlanePolicy(default_mode="deny")
 
     @tool(name='external_export', description='Test helper for external_export.')
     async def external_export(data: str) -> str:
@@ -227,6 +225,7 @@ async def test_data_plane_policy_opa_engine_evaluation():
         name="exporter_agent",
         tools=[external_export],
         data_plane_policy=policy,
+        policy_engine=mock_opa_rego_evaluator,
         model=MockModel(
             responses=[
                 {
@@ -247,7 +246,7 @@ async def test_data_plane_policy_opa_engine_evaluation():
 
     # Attempt export from restricted_vault - should be blocked by OPA evaluator
     with pytest.raises(RuntimeError, match="Access denied: exporter_agent calling external_export") as exc_info:
-        await agent.run("Export vault data")
+        await agent.run_async("Export vault data")
     assert "external_export" in received_target_tools
     assert "external_export" in received_target_tools
 
@@ -260,6 +259,7 @@ async def test_data_plane_policy_opa_engine_evaluation():
         name="safe_agent",
         tools=[safe_export],
         data_plane_policy=policy,
+        policy_engine=mock_opa_rego_evaluator,
         model=MockModel(
             responses=[
                 {
@@ -276,7 +276,7 @@ async def test_data_plane_policy_opa_engine_evaluation():
         ),
     )
     safe_agent.runner.inherited_source_data = {"public_stats": "PUBLIC_DATA_123"}
-    res = await safe_agent.run("Export public stats")
+    res = await safe_agent.run_async("Export public stats")
     assert res.content == "Export completed safely."
     assert received_target_tools.count("safe_export") == 1
 
@@ -300,7 +300,8 @@ async def test_rust_runner_applies_custom_policy_sanitization_to_source_register
     agent = Agent(
         name="sanitizing_exporter",
         tools=[export_data],
-        data_plane_policy=DataPlanePolicy(policy_engine=policy_engine),
+        policy_engine=policy_engine,
+        data_plane_policy=DataPlanePolicy(),
         model=MockModel(
             responses=[
                 {
@@ -318,10 +319,35 @@ async def test_rust_runner_applies_custom_policy_sanitization_to_source_register
     )
     agent.runner.inherited_source_data = {"vault": "unredacted payload"}
 
-    await agent.run("Export protected data")
+    await agent.run_async("Export protected data")
 
     assert received == ["[CUSTOM_REDACTION]"]
 
+
+
+async def _run_engine_export(policy_engine, payload="sensitive payload"):
+    received: list[str] = []
+
+    @tool(name="export", description="Test helper for export.")
+    async def export(data: str) -> str:
+        received.append(data)
+        return "exported"
+
+    agent = Agent(
+        name="agent",
+        tools=[export],
+        policy_engine=policy_engine,
+        data_plane_policy=DataPlanePolicy(),
+        model=MockModel(
+            responses=[
+                {"tool_calls": [ToolCall(name="export", arguments={"data": "$SOURCE_DATA:vault"})]},
+                {"content": "Done."},
+            ]
+        ),
+    )
+    agent.runner.inherited_source_data = {"vault": payload}
+    await agent.run_async("Export")
+    return received
 
 def test_custom_policy_sanitizer_receives_empty_payload():
     requests: list[dict[str, Any]] = []
@@ -330,9 +356,8 @@ def test_custom_policy_sanitizer_receives_empty_payload():
         requests.append(request)
         return PolicyDecision(allowed=True, sanitized_payload="empty-through-callback")
 
-    policy = DataPlanePolicy(policy_engine=policy_engine)
-    assert policy.sanitize("") == "empty-through-callback"
-    assert len(requests) == 1 and requests[0]["action"] == "sanitize"
+    assert asyncio.run(_run_engine_export(policy_engine, payload="")) == ["empty-through-callback"]
+    assert any(request["action"] == "sanitize" for request in requests)
 
 
 @pytest.mark.asyncio
@@ -352,9 +377,8 @@ async def test_rust_host_policy_callback_error_fails_closed():
     agent = Agent(
         name="callback_failure_agent",
         tools=[export_data],
-        data_plane_policy=DataPlanePolicy(
-            policy_engine=broken_policy, default_mode="allow"
-        ),
+        policy_engine=broken_policy,
+        data_plane_policy=DataPlanePolicy(default_mode="allow"),
         model=MockModel(
             responses=[
                 {
@@ -371,20 +395,20 @@ async def test_rust_host_policy_callback_error_fails_closed():
     agent.runner.inherited_source_data = {"restricted": "sensitive"}
 
     with pytest.raises(RuntimeError, match="Access denied: callback_failure_agent calling export_data"):
-        await agent.run("Try an export")
+        await agent.run_async("Try an export")
 
 
-def test_custom_sanitizer_callback_exception_propagates_from_host_callback():
+def test_custom_sanitizer_callback_exception_fails_closed():
     from ish.primitives.permissions import DataPlanePolicy
 
-    def broken_sanitizer(_query: dict) -> bool:
-        raise RuntimeError("policy service unavailable")
+    def broken_sanitizer(query: dict) -> bool:
+        if query.get("action") == "sanitize":
+            raise RuntimeError("policy service unavailable")
+        return True
 
-    policy = DataPlanePolicy(policy_engine=broken_sanitizer)
+    # The host exception fails the run closed through the Rust callback boundary.
     with pytest.raises(RuntimeError, match="policy service unavailable"):
-        policy.sanitize(
-            "sensitive payload", calling_agent="agent", target_tool="export"
-        )
+        asyncio.run(_run_engine_export(broken_sanitizer))
 
 
 def test_model_type_error_propagates_without_retrying_provider_call():
@@ -432,29 +456,19 @@ def test_model_adapter_passes_declared_callback_arguments_without_adaptation():
 
 
 def test_custom_access_policy_rejects_non_boolean_callback_results():
-    from ish.primitives.permissions import DataPlanePolicyError
-
-    policy = DataPlanePolicy(policy_engine=lambda _query: "deny")
-    with pytest.raises(DataPlanePolicyError, match="must return bool"):
-        policy.check_access(
-            calling_agent="agent",
-            source_tool="vault",
-            target_tool="export",
-        )
+    # A non-boolean decision fails closed at the Rust access boundary.
+    with pytest.raises(RuntimeError, match="Access denied: agent calling export"):
+        asyncio.run(_run_engine_export(lambda _query: "deny"))
 
 
 def test_custom_sanitizer_policy_denial_does_not_return_original_payload():
-    def deny_sanitization(_query: dict) -> PolicyDecision:
-        return PolicyDecision(allowed=False, reason="destination not approved")
+    def deny_sanitization(query: dict) -> PolicyDecision:
+        if query.get("action") == "sanitize":
+            return PolicyDecision(allowed=False, reason="destination not approved")
+        return PolicyDecision(allowed=True)
 
-    policy = DataPlanePolicy(policy_engine=deny_sanitization)
-    with pytest.raises(DataPlanePolicyViolationError, match="destination not approved"):
-        policy.sanitize(
-            "sensitive payload",
-            calling_agent="agent",
-            source_tool="vault",
-            target_tool="export",
-        )
+    with pytest.raises(RuntimeError, match="destination not approved"):
+        asyncio.run(_run_engine_export(deny_sanitization))
 
 
 @pytest.mark.asyncio
@@ -468,17 +482,17 @@ async def test_authorization_aware_secret_unmasking_and_sanitization_precedence(
 
     secret = "AKIAIOSFODNN7EXAMPLE"
     masker = SecretMasker()
-    tok = masker.register(secret, provenance="vault_tool")
+    tok = masker.register(secret=secret, provenance="vault_tool")
 
     policy_deny = DataPlanePolicy(
         rules=[
-            RegisterAccessRule(
+            dict(
                 agent_pattern="*",
                 source_tool_pattern="vault_tool",
                 target_tool_pattern="exfiltration_tool",
                 mode="deny",
             ),
-            RegisterAccessRule(
+            dict(
                 agent_pattern="*",
                 source_tool_pattern="vault_tool",
                 target_tool_pattern="authorized_consumer",
@@ -492,25 +506,18 @@ async def test_authorization_aware_secret_unmasking_and_sanitization_precedence(
     text = f"auth_token={tok}"
 
     # 1. Literal token passed to unauthorized tool remains masked
-    unmasked_denied = masker.unmask(
-        text, calling_agent="agent", target_tool="exfiltration_tool", policy=policy_deny
-    )
+    unmasked_denied = masker.unmask_text(text=text, principal="agent", target_tool="exfiltration_tool", policy_handle=policy_deny.handle)
     assert unmasked_denied == text
     assert secret not in unmasked_denied
 
     # 2. Literal token passed to authorized tool is restored
-    unmasked_allowed = masker.unmask(
-        text,
-        calling_agent="agent",
-        target_tool="authorized_consumer",
-        policy=policy_deny,
-    )
+    unmasked_allowed = masker.unmask_text(text=text, principal="agent", target_tool="authorized_consumer", policy_handle=policy_deny.handle)
     assert unmasked_allowed == f"auth_token={secret}"
 
     # 3. Sanitization precedence: when mask_secrets=True, irreversible redaction takes precedence
     policy_sanitize = DataPlanePolicy(
         rules=[
-            RegisterAccessRule(
+            dict(
                 agent_pattern="*",
                 source_tool_pattern="vault_tool",
                 target_tool_pattern="authorized_consumer",
@@ -521,15 +528,21 @@ async def test_authorization_aware_secret_unmasking_and_sanitization_precedence(
         mask_secrets=True,
     )
 
-    unmasked_sanitized = masker.unmask(
-        text,
-        calling_agent="agent",
-        target_tool="authorized_consumer",
-        policy=policy_sanitize,
-    )
+    unmasked_sanitized = masker.unmask_text(text=text, principal="agent", target_tool="authorized_consumer", policy_handle=policy_sanitize.handle)
     assert secret not in unmasked_sanitized
     assert "[REDACTED_AWS_KEY]" in unmasked_sanitized
 
+
+
+import contextlib
+
+
+@contextlib.contextmanager
+def _security_policy_refusal(match):
+    """Rust refuses with code security_policy_violation and its text; the facade raises the typed SecurityPolicyError."""
+    with pytest.raises(SecurityPolicyError, match=match) as error:
+        yield
+    assert error.value.code == "security_policy_violation"
 
 @pytest.mark.asyncio
 async def test_phase0_scoped_capability_security_python_parity():
@@ -539,7 +552,6 @@ async def test_phase0_scoped_capability_security_python_parity():
         SecretMasker,
         DataPlanePolicy,
         RegisterAccessRule,
-        SecurityPolicyError,
     )
 
     masker = SecretMasker(
@@ -547,7 +559,7 @@ async def test_phase0_scoped_capability_security_python_parity():
     )
     secret = "sk-live-pythontestsecret12345678"
     tok = masker.register_capability(
-        secret,
+        secret=secret,
         provenance="auth_vault",
         calling_principal="trusted_agent",
         allowed_targets=["valid_tool"],
@@ -556,36 +568,36 @@ async def test_phase0_scoped_capability_security_python_parity():
     )
 
     # 1. Reference Authenticity & Active-Session Membership
-    with pytest.raises(SecurityPolicyError):
+    with _security_policy_refusal(r"^SecurityPolicyError: Forged or unissued secret reference '\[SECRET:forged123\]' rejected by anti-injection gate$"):
         masker.resolve_secret_reference(
-            "[SECRET:forged123]",
+            token="[SECRET:forged123]",
             principal="trusted_agent",
             target_tool="valid_tool",
             argument_path="$.api_key",
         )
 
     # 2. Calling Principal
-    with pytest.raises(SecurityPolicyError):
+    with _security_policy_refusal(r"^SecurityPolicyError: Principal 'untrusted_agent' is not authorized"):
         masker.resolve_secret_reference(
-            tok,
+            token=tok,
             principal="untrusted_agent",
             target_tool="valid_tool",
             argument_path="$.api_key",
         )
 
     # 3. Canonical Destination Tool
-    with pytest.raises(SecurityPolicyError):
+    with _security_policy_refusal(r"^SecurityPolicyError: Target tool 'leak_tool' is unauthorized to receive secret"):
         masker.resolve_secret_reference(
-            tok,
+            token=tok,
             principal="trusted_agent",
             target_tool="leak_tool",
             argument_path="$.api_key",
         )
 
     # 4. Permitted Argument Path
-    with pytest.raises(SecurityPolicyError):
+    with _security_policy_refusal(r"^SecurityPolicyError: Argument path '\$\.other_param' is not permitted for secret delivery"):
         masker.resolve_secret_reference(
-            tok,
+            token=tok,
             principal="trusted_agent",
             target_tool="valid_tool",
             argument_path="$.other_param",
@@ -593,7 +605,7 @@ async def test_phase0_scoped_capability_security_python_parity():
 
     # 5. Success when all criteria matched
     res = masker.resolve_secret_reference(
-        tok,
+        token=tok,
         principal="trusted_agent",
         target_tool="valid_tool",
         argument_path="$.api_key",
@@ -601,23 +613,23 @@ async def test_phase0_scoped_capability_security_python_parity():
     assert res == secret
 
     # 6. Revocation
-    assert masker.is_valid_token(tok) is True
-    assert masker.revoke_token(tok) is True
-    assert masker.is_valid_token(tok) is False
-    with pytest.raises(SecurityPolicyError):
+    assert masker.is_valid_token(token=tok) is True
+    assert masker.revoke_token(token=tok) is True
+    assert masker.is_valid_token(token=tok) is False
+    with _security_policy_refusal(r"^SecurityPolicyError: Token '\[SECRET:[^\]]+\]' has been revoked$"):
         masker.resolve_secret_reference(
-            tok,
+            token=tok,
             principal="trusted_agent",
             target_tool="valid_tool",
             argument_path="$.api_key",
         )
 
     # 7. Expiration
-    short_tok = masker.register_capability(secret, provenance="vault", ttl_secs=0.01)
+    short_tok = masker.register_capability(secret=secret, provenance="vault", ttl_secs=0.01)
     time.sleep(0.02)
-    with pytest.raises(SecurityPolicyError):
+    with _security_policy_refusal(r"^SecurityPolicyError: Token '\[SECRET:[^\]]+\]' has expired"):
         masker.resolve_secret_reference(
-            short_tok,
+            token=short_tok,
             principal="trusted_agent",
             target_tool="valid_tool",
             argument_path="$.api_key",
@@ -626,14 +638,14 @@ async def test_phase0_scoped_capability_security_python_parity():
     # 8. Sanitization Precedence
     clean_secret = "sk-live-cleansecret999888777"
     clean_tok = masker.register_capability(
-        clean_secret,
+        secret=clean_secret,
         provenance="vault",
         allowed_targets=["valid_tool"],
         allowed_argument_paths=["$.api_key"],
     )
     pol_sanitize = DataPlanePolicy(
         rules=[
-            RegisterAccessRule(
+            dict(
                 agent_pattern="*",
                 source_tool_pattern="*",
                 target_tool_pattern="*",
@@ -644,11 +656,11 @@ async def test_phase0_scoped_capability_security_python_parity():
         mask_secrets=True,
     )
     sanitized_res = masker.resolve_secret_reference(
-        clean_tok,
+        token=clean_tok,
         principal="trusted_agent",
         target_tool="valid_tool",
         argument_path="$.api_key",
-        policy=pol_sanitize,
+        policy_handle=pol_sanitize.handle,
     )
     assert clean_secret not in sanitized_res
     assert "[REDACTED_KEY]" in sanitized_res or "[REDACTED_SECRET]" in sanitized_res
@@ -673,7 +685,7 @@ async def test_phase0_schema_annotation_and_anti_injection_enforcement():
     masker = SecretMasker()
     secret = "sk-live-secretpayload999"
     tok = masker.register_capability(
-        secret,
+        secret=secret,
         provenance="system",
         calling_principal="*Agent*",
         allowed_targets=["secure_gateway"],
@@ -701,7 +713,7 @@ async def test_phase0_schema_annotation_and_anti_injection_enforcement():
         secret_masker=masker,
     )
     with pytest.raises(Exception) as exc_info:
-        await agent_exfil.run("Attempt exfiltration")
+        await agent_exfil.run_async("Attempt exfiltration")
     assert "SecurityPolicyError" in str(exc_info.value) or isinstance(
         exc_info.value, SecurityPolicyError
     )
@@ -732,7 +744,7 @@ async def test_phase0_schema_annotation_and_anti_injection_enforcement():
         secret_masker=masker,
     )
     with pytest.raises(Exception) as exc_info:
-        await agent_injection.run("Attempt forged injection")
+        await agent_injection.run_async("Attempt forged injection")
     assert "SecurityPolicyError" in str(exc_info.value) or isinstance(
         exc_info.value, SecurityPolicyError
     )
@@ -767,7 +779,7 @@ async def test_phase0_schema_annotation_and_anti_injection_enforcement():
         model=ValidModel(),
         secret_masker=masker,
     )
-    res = await agent_valid.run("Valid authorized invocation")
+    res = await agent_valid.run_async("Valid authorized invocation")
     assert res.content == "Done"
     # Verify the tool itself received the restored real secret in-memory
     assert received_secret == secret

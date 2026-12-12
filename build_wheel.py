@@ -1,37 +1,65 @@
 #!/usr/bin/env python3
-"""Build the current Python wheel into one stable, replace-in-place location."""
+"""Build the Python wheel into one stable, replace-in-place location.
+
+The Python SDK is pure Python over the libish_core C ABI (ctypes). The wheel bundles a prebuilt libish_core in
+``ish/_native/``: this script builds it with ``cargo build -p ish-core --release`` (or takes ``--library PATH``),
+copies it into ``sdks/python/src/ish/_native/`` and runs ``uv build --wheel``.
+"""
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import os
+import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parent
 WHEEL_DIR = ROOT / "dist"
+NATIVE = ROOT / "sdks/python/src/ish/_native"
 
 
-def main() -> int:
-    WHEEL_DIR.mkdir(parents=True, exist_ok=True)
-    environment = dict(os.environ)
-    environment["MATURIN_STRIP"] = "true"
-    with tempfile.TemporaryDirectory(prefix=".wheel-build-", dir=WHEEL_DIR) as staging:
-        subprocess.run(
-            ["uv", "build", "--wheel", "--out-dir", staging, "sdks/python"],
-            cwd=ROOT,
-            env=environment,
-            check=True,
-        )
+def library_name() -> str:
+    if sys.platform == "win32":
+        return "ish_core.dll"
+    return "libish_core.dylib" if sys.platform == "darwin" else "libish_core.so"
+
+
+def built_library() -> Path:
+    subprocess.run(["cargo", "build", "-p", "ish-core", "--release", "--locked"], cwd=ROOT, check=True)
+    target = Path(os.environ.get("CARGO_TARGET_DIR") or ROOT / "target")
+    return target / "release" / library_name()
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--library", type=Path, help="prebuilt libish_core to bundle (default: build it with cargo)")
+    parser.add_argument("--out-dir", type=Path, default=WHEEL_DIR)
+    args = parser.parse_args(argv)
+
+    library = (args.library or built_library()).resolve()
+    if not library.is_file():
+        raise SystemExit(f"libish_core not found: {library}")
+    if NATIVE.exists():
+        shutil.rmtree(NATIVE)
+    NATIVE.mkdir(parents=True)
+    shutil.copy2(library, NATIVE / library_name())
+
+    out_dir = args.out_dir.resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".wheel-build-", dir=out_dir) as staging:
+        subprocess.run(["uv", "build", "--wheel", "--out-dir", staging, "sdks/python"], cwd=ROOT, check=True)
         wheels = sorted(Path(staging).glob("*.whl"))
         if len(wheels) != 1:
             raise RuntimeError(f"expected exactly one wheel in staging, found {wheels}")
-        wheel = wheels[0].replace(WHEEL_DIR / wheels[0].name)
+        wheel = wheels[0].replace(out_dir / wheels[0].name)
 
     digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
-    print(f"Wheel: {wheel.relative_to(ROOT)}")
+    print(f"Wheel: {wheel}")
     print(f"SHA-256: {digest}")
     return 0
 

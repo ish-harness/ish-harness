@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "description": "Classifies Rust ABI operations that no SDK wrapper names. Checked by check_operation_coverage.py. Entries with reason 'baseline' were grandfathered on 2026-12-07 and are unverified debt: each must either gain a wrapper (then delete the entry) or get a real reason. Do not add new baseline entries; new operations need an SDK wrapper in every SDK or a reasoned entry reviewed by CODEOWNERS.",
+  "rust_internal": {
+    "approval.snapshot.prepare": "abi_only: standalone Rust ABI helper that no SDK and no Rust caller uses, so no SDK can add behaviour through it; verified by the Rust tests and conformance only. pure snapshot builder (ffi.rs:4215) with no Rust or SDK caller; runners build pending_approval snapshots themselves.",
+    "context.format_host_entries": "internal: Rust agent request builder invokes it to build the context block (ffi/agent_request.rs:257,303,317)",
+    "events.callback.failure": "abi_only: host-callback registry for the Rust event bus; no SDK exposes event callbacks (SDKs poll subscriptions), so no SDK behaviour can bypass Rust through it. Building it needs a new cross-SDK feature, not a parity fix.",
+    "events.callback.plan": "abi_only: host-callback registry for the Rust event bus; no SDK exposes event callbacks (SDKs poll subscriptions), so no SDK behaviour can bypass Rust through it. Building it needs a new cross-SDK feature, not a parity fix.",
+    "events.callback.register": "abi_only: host-callback registry for the Rust event bus; no SDK exposes event callbacks (SDKs poll subscriptions), so no SDK behaviour can bypass Rust through it. Building it needs a new cross-SDK feature, not a parity fix.",
+    "events.callback.unregister": "abi_only: host-callback registry for the Rust event bus; no SDK exposes event callbacks (SDKs poll subscriptions), so no SDK behaviour can bypass Rust through it. Building it needs a new cross-SDK feature, not a parity fix.",
+    "events.record_failure": "abi_only: standalone Rust ABI helper that no SDK and no Rust caller uses, so no SDK can add behaviour through it; verified by the Rust tests and conformance only. generic failure-buffer insert (ffi/events.rs:213); SDKs read via events.failures but none writes.",
+    "otel.export_payload": "internal: Rust OTel lifecycle exporter invokes it (ffi/lifecycle.rs:187)",
+    "otel.lifecycle_span": "internal: Rust lifecycle recorder invokes it (ffi/lifecycle.rs:164)",
+    "otel.resolve_exporter": "internal: Rust OTLP exporter setup calls it (ffi.rs:3627); SDKs only pass exporter config",
+    "persistence.side_effect.finish": "internal: sub-step of the Rust side-effect runner (ffi/persistence.rs:523); SDKs use the run entrypoint",
+    "persistence.side_effect.prepare": "internal: step of the Rust transactional side-effect runner; SDKs call the run entrypoint",
+    "persistence.side_effect.resolve_status": "internal: sub-step of the Rust side-effect runner (ish-storage wal.rs); SDKs use the run entrypoint",
+    "scratchpad.normalize_entries": "internal: scratchpad.merge already normalizes in Rust (ffi/context_memory.rs:1021); SDKs call scratchpad.merge",
+    "statistics.percentiles": "abi_only: standalone Rust ABI helper that no SDK and no Rust caller uses, so no SDK can add behaviour through it; verified by the Rust tests and conformance only. stateless helper (ffi.rs:3507) with no Rust or SDK caller; SDK percentiles come from persistence.",
+    "subagent.task.format_report": "abi_only: standalone Rust ABI helper that no SDK and no Rust caller uses, so no SDK can add behaviour through it; verified by the Rust tests and conformance only. report-by-reference formatter (ffi.rs:4200) with no Rust or SDK caller; possibly superseded.",
+    "subagent.task.virtualization_plan": "abi_only: standalone Rust ABI helper that no SDK and no Rust caller uses, so no SDK can add behaviour through it; verified by the Rust tests and conformance only. threshold check (ffi.rs:4192) with no Rust or SDK caller; possibly superseded.",
+    "subagent.task.virtualized_reference": "abi_only: standalone Rust ABI helper that no SDK and no Rust caller uses, so no SDK can add behaviour through it; verified by the Rust tests and conformance only. formatter (ffi.rs:4180) with no Rust or SDK caller; possibly superseded by subagent.task.prepare."
+  },
+  "exceptions": {
+    "python": {},
+    "typescript": {},
+    "go": {},
+    "csharp": {},
+    "java": {}
+  },
+  "untested": {
+    "csharp": {},
+    "go": {},
+    "java": {},
+    "python": {},
+    "typescript": {}
+  }
+}

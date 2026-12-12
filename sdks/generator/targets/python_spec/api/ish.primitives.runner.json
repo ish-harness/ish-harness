@@ -1,0 +1,601 @@
+{
+  "module": "ish.primitives.runner",
+  "path": "primitives/runner.py",
+  "items": [
+    {
+      "stmt": [
+        "from ish._ops_gen import Op"
+      ]
+    },
+    {
+      "stmt": [
+        "import asyncio, inspect, json, os, threading, time"
+      ]
+    },
+    {
+      "stmt": [
+        "from concurrent.futures import ThreadPoolExecutor"
+      ]
+    },
+    {
+      "stmt": [
+        "from contextvars import ContextVar, copy_context"
+      ]
+    },
+    {
+      "stmt": [
+        "from types import MappingProxyType, SimpleNamespace"
+      ]
+    },
+    {
+      "stmt": [
+        "from typing import Any, AsyncIterator, Callable, Iterator, Optional"
+      ]
+    },
+    {
+      "stmt": [
+        "from ish import _ish_core"
+      ]
+    },
+    {
+      "stmt": [
+        "from ish.facades import BlobTable, ObjectTable"
+      ]
+    },
+    {
+      "stmt": [
+        "from ish.facades import PersistenceStore"
+      ]
+    },
+    {
+      "stmt": [
+        "from .base import _normalize_tool_execution_metadata, _provider_json_schema"
+      ]
+    },
+    {
+      "stmt": [
+        "from .types import (",
+        "    AgentResult,",
+        "    ApprovalRequiredError,",
+        "    ChatMessage,",
+        "    EntityType,",
+        "    LifecycleContext,",
+        "    StreamEvent,",
+        "    ToolCall,",
+        ")"
+      ]
+    },
+    {
+      "stmt": [
+        "from ish._ish_core import (_current_approved_actions, _current_callback_loop, _current_native_cancellation, _current_register_state,",
+        "                           _current_runner_agent_names, _current_runner_histories, _current_worker_id, _inside_native_tool_callback)"
+      ]
+    },
+    {
+      "glue": "_run_python_awaitable"
+    },
+    {
+      "glue": "_bound_loop"
+    },
+    {
+      "def": "_chat_messages",
+      "sig": "(items)",
+      "body": [
+        "return [ChatMessage(role=m.get(\"role\", \"user\"), content=m.get(\"content\"), name=m.get(\"name\"), tool_calls=m.get(\"tool_calls\"), tool_call_id=m.get(\"tool_call_id\")) for m in items]"
+      ]
+    },
+    {
+      "class": "_WrappedTool",
+      "items": [
+        {
+          "def": "__init__",
+          "sig": "(\n    self,\n    name,\n    desc,\n    func,\n    rref,\n    req,\n    raw_handles=False,\n    secret_inputs=None,\n    unfoldable=False,\n    unfold_strategy=None,\n    exposed_to_model=True,\n    parameters_schema=None,\n    return_direct=False,\n    read_only=None,\n    defer_source_publication=False,\n    mutates=None,\n    parallel_safe_override=None,\n)",
+          "body": [
+            "metadata = _normalize_tool_execution_metadata(read_only, mutates, parallel_safe_override)",
+            "self.name, self.description, self.func, self.rref, self.req = name, desc, func, rref, req",
+            "self.exposed_to_model, self.return_direct, self.parameters_schema = exposed_to_model, return_direct, parameters_schema",
+            "self.read_only, self.mutates, self._parallel_safe_override = metadata[\"read_only\"], metadata[\"mutates\"], metadata[\"parallel_safe\"]",
+            "self.defer_source_publication, self._pending_source_values = bool(defer_source_publication), []",
+            "self.raw_handles, self.approval_granted, self._declared_approval = bool(raw_handles), False, req",
+            "self.secret_inputs = list(_ish_core._or(secret_inputs, []))",
+            "self.unfoldable, self.unfold_strategy = unfoldable, unfold_strategy"
+          ]
+        },
+        {
+          "def": "parallel_safe",
+          "decorators": [
+            "property"
+          ],
+          "sig": "(self)",
+          "body": [
+            "if self._parallel_safe_override is not None:",
+            "    return self._parallel_safe_override",
+            "return self.read_only"
+          ]
+        },
+        {
+          "def": "accepts_secret_at_path",
+          "sig": "(self, path)",
+          "body": [
+            "return _ish_core.accepts_secret_path_py(json.dumps(self.secret_inputs), json.dumps(self.to_openai_tool(), default=str), path)"
+          ]
+        },
+        {
+          "glue": "_WrappedTool.to_openai_tool"
+        },
+        {
+          "def": "is_approval_required",
+          "sig": "(self)",
+          "body": [
+            "return self._declared_approval"
+          ]
+        },
+        {
+          "glue": "_WrappedTool.finish_tool_output"
+        },
+        {
+          "def": "_publish_source_value",
+          "sig": "(self, source_value)",
+          "body": [
+            "self.rref._active_register_scopes().publish_source(_current_worker_id.get(), self.name, source_value)"
+          ]
+        },
+        {
+          "glue": "_WrappedTool.__call__"
+        },
+        {
+          "def": "_ish_uses_staged_invocation",
+          "sig": "(self)",
+          "body": [
+            "return True"
+          ]
+        },
+        {
+          "def": "_ish_prepare_invocation",
+          "sig": "(self, arguments)",
+          "body": [
+            "return self._prepare_invocation(dict(arguments))"
+          ]
+        },
+        {
+          "def": "_ish_normalize_invocation",
+          "sig": "(self, state)",
+          "body": [
+            "return self._normalize_invocation(state)"
+          ]
+        },
+        {
+          "def": "_ish_before_invocation",
+          "sig": "(self, state)",
+          "body": [
+            "return None"
+          ]
+        },
+        {
+          "def": "_ish_invoke_prepared",
+          "sig": "(self, state)",
+          "body": [
+            "return self._execute_prepared_invocation(state)"
+          ]
+        },
+        {
+          "def": "_ish_after_invocation",
+          "sig": "(self, state, output)",
+          "body": [
+            "return self._finish_invocation(state, output)"
+          ]
+        },
+        {
+          "def": "_prepare_invocation",
+          "sig": "(self, ak)",
+          "body": [
+            "return {\"arguments\": ak}"
+          ]
+        },
+        {
+          "def": "_normalize_invocation",
+          "sig": "(self, state)",
+          "body": [
+            "return None"
+          ]
+        },
+        {
+          "glue": "_WrappedTool._execute_prepared_invocation"
+        },
+        {
+          "def": "_finish_invocation",
+          "sig": "(self, state, sr)",
+          "body": [
+            "source_value = state.get(\"source_value\")",
+            "if source_value is not None:",
+            "    self._publish_source_value(source_value)",
+            "return sr"
+          ]
+        }
+      ]
+    },
+    {
+      "class": "_WrappedModel",
+      "items": [
+        {
+          "def": "__init__",
+          "sig": "(self, inner, rref)",
+          "body": [
+            "self.inner, self.rref = (inner, rref)",
+            "self._sync_generate, self._async_generate = (",
+            "    getattr(inner, \"_generate_sync\", None),",
+            "    getattr(inner, \"generate\", None),",
+            ")"
+          ]
+        },
+        {
+          "def": "_before_native_model",
+          "sig": "(self, _messages)",
+          "body": [
+            "return None"
+          ]
+        },
+        {
+          "def": "_after_native_model",
+          "sig": "(self, _response)",
+          "body": [
+            "return None"
+          ]
+        },
+        {
+          "def": "_on_native_model_error",
+          "sig": "(self, _event)",
+          "body": [
+            "return None"
+          ]
+        },
+        {
+          "def": "_generate_sync",
+          "sig": "(self, messages, tools=None, **kwargs)",
+          "body": [
+            "return self.generate(messages, tools=tools, **kwargs)"
+          ]
+        },
+        {
+          "glue": "_WrappedModel.generate"
+        },
+        {
+          "def": "_ish_rust_model_config",
+          "sig": "(self)",
+          "body": [
+            "return _ish_core._model_config(self.inner)"
+          ]
+        },
+        {
+          "def": "__getattr__",
+          "sig": "(self, name)",
+          "body": [
+            "return getattr(self.inner, name)"
+          ]
+        }
+      ]
+    },
+    {
+      "class": "Runner",
+      "items": [
+        {
+          "def": "__init__",
+          "sig": "(\n    self,\n    model: Any,\n    primitives: Optional[dict[str, Any]] = None,\n    persistence: Optional[Any] = None,\n    context_store: Optional[Any] = None,\n    max_turns: Optional[int] = None,\n    artifact_barrier: Optional[bool] = None,\n    expected_artifacts: Optional[list[str]] = None,\n    max_artifact_retries: Optional[int] = None,\n    auto_virtualize: Optional[bool] = None,\n    virtualize_threshold: Optional[int] = None,\n    tombstone_observations: Optional[bool] = None,\n    tombstone_threshold: Optional[int] = None,\n    data_plane_policy: Optional[Any] = None,\n    blob_table: Optional[Any] = None,\n    object_table: Optional[Any] = None,\n    max_unfolded_calls: Optional[int] = None,\n    **kwargs: Any,\n)",
+          "body": [
+            "_ish_core.validate_agent_config_options_py(json.dumps({\"max_unfolded_calls\": max_unfolded_calls, \"context_window_tokens\": kwargs.get(\"context_window_tokens\")}))",
+            "self._init_host_state(blob_table, object_table)",
+            "self.model, self.primitives, self.persistence, self.context_store = model, _ish_core._or(primitives, {}), persistence, context_store",
+            "self.max_turns, self.max_unfolded_calls, self.timeout = max_turns, max_unfolded_calls, kwargs.get(\"timeout\")",
+            "self.artifact_barrier, self.expected_artifacts, self.max_artifact_retries = artifact_barrier, _ish_core._or(expected_artifacts, []), max_artifact_retries",
+            "self.auto_virtualize, self.virtualize_threshold = auto_virtualize, virtualize_threshold",
+            "self.tombstone_observations, self.tombstone_threshold = tombstone_observations, tombstone_threshold",
+            "self.data_plane_policy, self.skill_catalog, self.policy_engine = data_plane_policy, None, kwargs.get(\"policy_engine\")",
+            "self.context_window_tokens = kwargs.get(\"context_window_tokens\")",
+            "self.resolve_source_data_in_rust_override = kwargs.get(\"resolve_source_data_in_rust\")",
+            "self.skip_rust_deref_override = kwargs.get(\"skip_rust_deref\")",
+            "self.structured_output_schema = kwargs.get(\"structured_output_schema\")",
+            "self.structured_output_retries = kwargs.get(\"structured_output_retries\")",
+            "self.context_offload = kwargs.get(\"context_offload\")",
+            "self.sanitize_literal_arguments = kwargs.get(\"sanitize_literal_arguments\")",
+            "self.native_lifecycle = kwargs.get(\"native_lifecycle\")",
+            "self.lifecycle_observers = kwargs.get(\"lifecycle_observers\")",
+            "self.max_cost_usd, self.max_total_tokens = kwargs.get(\"max_cost_usd\"), kwargs.get(\"max_total_tokens\")",
+            "self.on_budget_exceeded = kwargs.get(\"on_budget_exceeded\")",
+            "self.tool_errors = kwargs.get(\"tool_errors\")",
+            "self.enable_circuit_breaker = kwargs.get(\"enable_circuit_breaker\")",
+            "self.circuit_breaker_threshold = kwargs.get(\"circuit_breaker_threshold\")",
+            "self.prompt_cost_per_million_tokens = kwargs.get(\"prompt_cost_per_million_tokens\")",
+            "self.completion_cost_per_million_tokens = kwargs.get(\"completion_cost_per_million_tokens\")",
+            "self.cached_prompt_cost_per_million_tokens = kwargs.get(\"cached_prompt_cost_per_million_tokens\")",
+            "self.cache_write_cost_per_million_tokens = kwargs.get(\"cache_write_cost_per_million_tokens\")",
+            "self.cost_rate_provenance = kwargs.get(\"cost_rate_provenance\")",
+            "self.guardrails = kwargs.get(\"guardrails\")",
+            "self.native_subagents, self.workflows = _ish_core._or(kwargs.get(\"native_subagents\"), []), _ish_core._or(kwargs.get(\"workflows\"), {})",
+            "self.reasoning_effort = kwargs.get(\"reasoning_effort\")",
+            "self.max_depth, self.pass_by_reference = kwargs.get(\"max_depth\"), kwargs.get(\"pass_by_reference\")",
+            "self.preset, self.sovereign = kwargs.get(\"preset\"), kwargs.get(\"sovereign\")",
+            "self.secret_masker, self.known_secrets = kwargs.get(\"secret_masker\"), kwargs.get(\"known_secrets\")",
+            "self.speculative_draft_model, self.speculative_gate = kwargs.get(\"speculative_draft_model\"), kwargs.get(\"speculative_gate\")",
+            "self.context_compaction, self.compaction_turn_threshold = kwargs.get(\"context_compaction\"), kwargs.get(\"compaction_turn_threshold\")",
+            "self._agent_name, self._last_current_history = kwargs.get(\"agent_name\"), []",
+            "self.host_subagent_callback, self.host_subagents = kwargs.get(\"host_subagent_callback\"), _ish_core._or(kwargs.get(\"host_subagents\"), [])",
+            "self.last_history, self.planner_options = [], _ish_core._or(kwargs.get(\"planner_options\"), {})"
+          ]
+        },
+        {
+          "glue": "Runner._init_host_state"
+        },
+        {
+          "glue": "Runner._get_native_executor"
+        },
+        {
+          "glue": "Runner.close"
+        },
+        {
+          "def": "agent_name",
+          "sig": "(self) -> str",
+          "body": [
+            "names = _current_runner_agent_names.get()",
+            "return self._agent_name if names is None else names.get(id(self), self._agent_name)"
+          ],
+          "decorators": [
+            "property"
+          ]
+        },
+        {
+          "def": "agent_name",
+          "decorators": [
+            "agent_name.setter"
+          ],
+          "sig": "(self, value: str) -> None",
+          "body": [
+            "names = _current_runner_agent_names.get()",
+            "if names is None:",
+            "    self._agent_name = value",
+            "else:",
+            "    _current_runner_agent_names.set({**names, id(self): value})"
+          ]
+        },
+        {
+          "def": "current_history",
+          "sig": "(self) -> list[ChatMessage]",
+          "body": [
+            "histories = _current_runner_histories.get()",
+            "return self._last_current_history if histories is None else histories.get(id(self), self._last_current_history)"
+          ],
+          "decorators": [
+            "property"
+          ]
+        },
+        {
+          "def": "current_history",
+          "decorators": [
+            "current_history.setter"
+          ],
+          "sig": "(self, value: list[ChatMessage]) -> None",
+          "body": [
+            "histories = _current_runner_histories.get()",
+            "if histories is None:",
+            "    self._last_current_history = list(value)",
+            "else:",
+            "    _current_runner_histories.set({**histories, id(self): list(value)})"
+          ]
+        },
+        {
+          "def": "inherited_source_data",
+          "sig": "(self) -> MappingProxyType",
+          "body": [
+            "return MappingProxyType(self._active_register_scopes().inherited(_current_worker_id.get()))"
+          ],
+          "decorators": [
+            "property"
+          ]
+        },
+        {
+          "def": "inherited_source_data",
+          "sig": "(self, val: Any) -> None",
+          "body": [
+            "self._active_register_scopes().set_inherited(_current_worker_id.get(), dict(_ish_core._or(val, {})))"
+          ],
+          "decorators": [
+            "inherited_source_data.setter"
+          ]
+        },
+        {
+          "def": "source_data",
+          "sig": "(self) -> MappingProxyType",
+          "body": [
+            "return MappingProxyType(self._active_register_scopes().source(_current_worker_id.get()))"
+          ],
+          "decorators": [
+            "property"
+          ]
+        },
+        {
+          "def": "source_data",
+          "sig": "(self, val: Any) -> None",
+          "body": [
+            "self._active_register_scopes().set_source(_current_worker_id.get(), dict(_ish_core._or(val, {})))"
+          ],
+          "decorators": [
+            "source_data.setter"
+          ]
+        },
+        {
+          "def": "_active_register_scopes",
+          "sig": "(self)",
+          "body": [
+            "\"\"\"This run's register scopes (a per-run copy while a run is active), else the runner's own.\"\"\"",
+            "state = _current_register_state.get()",
+            "return self._register_scopes if state is None else state.get(id(self), self._register_scopes)"
+          ]
+        },
+        {
+          "def": "_copy_register_scopes",
+          "sig": "(self)",
+          "body": [
+            "return self._active_register_scopes().clone_scopes()"
+          ]
+        },
+        {
+          "def": "_native_config",
+          "sig": "(self, known_secrets, structured_output_schema, structured_output_retries, draft_model_config)",
+          "body": [
+            "\"\"\"The runner configuration Rust reads (agent.host_runner.prepare `config`); an unset option is not sent.\"\"\"",
+            "return _ish_core._drop({",
+            "    \"preset\": self.preset, \"sovereign\": self.sovereign, \"known_secrets\": self.known_secrets if known_secrets is None else known_secrets,",
+            "    \"speculative_draft_model\": draft_model_config, \"speculative_gate\": self.speculative_gate, \"context_compaction\": self.context_compaction,",
+            "    \"context_offload\": self.context_offload, \"compaction_turn_threshold\": self.compaction_turn_threshold,",
+            "    \"context_window_tokens\": self.context_window_tokens, \"tombstone_observations\": self.tombstone_observations,",
+            "    \"tombstone_threshold\": self.tombstone_threshold, \"auto_virtualize\": self.auto_virtualize, \"virtualize_threshold\": self.virtualize_threshold,",
+            "    \"enable_circuit_breaker\": self.enable_circuit_breaker, \"agent_name\": self.agent_name,",
+            "    \"circuit_breaker_threshold\": self.circuit_breaker_threshold,",
+            "    \"max_unfolded_calls\": self.max_unfolded_calls, \"max_total_tokens\": self.max_total_tokens, \"max_cost_usd\": self.max_cost_usd,",
+            "    \"prompt_cost_per_million_tokens\": self.prompt_cost_per_million_tokens,",
+            "    \"completion_cost_per_million_tokens\": self.completion_cost_per_million_tokens,",
+            "    \"cached_prompt_cost_per_million_tokens\": self.cached_prompt_cost_per_million_tokens,",
+            "    \"cache_write_cost_per_million_tokens\": self.cache_write_cost_per_million_tokens,",
+            "    \"cost_rate_provenance\": self.cost_rate_provenance, \"on_budget_exceeded\": self.on_budget_exceeded, \"tool_errors\": self.tool_errors, \"guardrails\": self.guardrails,",
+            "    \"skip_rust_deref\": self.skip_rust_deref_override, \"resolve_source_data_in_rust\": self.resolve_source_data_in_rust_override,",
+            "    \"inherited_source_data\": dict(self.inherited_source_data), \"initial_source_data\": dict(self.source_data),",
+            "    \"worker_id\": _current_worker_id.get(), \"structured_output_schema\": structured_output_schema,",
+            "    \"structured_output_retries\": structured_output_retries, \"subagents\": self.native_subagents,",
+            "    \"lifecycle_observers\": self.lifecycle_observers, \"max_depth\": self.max_depth, \"pass_by_reference\": self.pass_by_reference,",
+            "    \"sanitize_literal_arguments\": self.sanitize_literal_arguments, \"reasoning_effort\": self.reasoning_effort,",
+            "})"
+          ]
+        },
+        {
+          "glue": "Runner._build_native_runner"
+        },
+        {
+          "def": "_wrapped_tools",
+          "sig": "(self, primitives=None)",
+          "body": [
+            "\"\"\"Host primitives (the runner's tools, or the given workflows) as the tool objects the native runner serves.\"\"\"",
+            "return {name: _WrappedTool(getattr(p, 'name', str(p)), getattr(p, 'description', ''), (f := getattr(p, 'func', p)), self, getattr(p, 'requires_approval', False), raw_handles=getattr(p, 'raw_handles', False), secret_inputs=getattr(p, 'secret_inputs', None), unfoldable=getattr(p, 'unfoldable', False), unfold_strategy=getattr(p, 'unfold_strategy', None), exposed_to_model=getattr(p, 'entity_type', None) != EntityType.SUBAGENT, parameters_schema=getattr(p, 'parameters_schema', None), return_direct=getattr(p, 'return_direct', False), read_only=getattr(p, 'read_only', None), defer_source_publication=True, mutates=getattr(p, 'mutates', None), parallel_safe_override=getattr(p, 'parallel_safe', None)) for (name, p) in (self.primitives if primitives is None else primitives).items()}"
+          ]
+        },
+        {
+          "glue": "Runner._get_active_tool_schemas"
+        },
+        {
+          "glue": "Runner._native_trace_logger"
+        },
+        {
+          "glue": "Runner._persistence_host"
+        },
+        {
+          "def": "_barrier",
+          "sig": "(self, artifact_barrier)",
+          "body": [
+            "return self.artifact_barrier if artifact_barrier is None else artifact_barrier"
+          ]
+        },
+        {
+          "def": "_artifacts",
+          "sig": "(self, expected_artifacts)",
+          "body": [
+            "return self.expected_artifacts if expected_artifacts is None else expected_artifacts"
+          ]
+        },
+        {
+          "def": "_structured_output",
+          "sig": "(self, schema, retries)",
+          "body": [
+            "return (self.structured_output_schema if schema is None else schema, self.structured_output_retries if retries is None else retries)"
+          ]
+        },
+        {
+          "def": "_enter_run_context",
+          "sig": "(self, agent_name, history, worker_id, loop, approved_actions=None, cancellation=None)",
+          "body": [
+            "\"\"\"Set this run's context variables in the current context; returns what _exit_run_context restores.\"\"\"",
+            "values = [",
+            "    (_current_worker_id, _current_worker_id.get() if worker_id is None else worker_id),",
+            "    (_current_approved_actions, list(_ish_core._or(approved_actions, []))),",
+            "    (_current_register_state, {**_ish_core._or(_current_register_state.get(), {}), id(self): self._copy_register_scopes()}),",
+            "    (_current_runner_agent_names, {**_ish_core._or(_current_runner_agent_names.get(), {}), id(self): agent_name}),",
+            "    (_current_runner_histories, {**_ish_core._or(_current_runner_histories.get(), {}), id(self): list(_ish_core._or(history, []))}),",
+            "    (_current_native_cancellation, cancellation),",
+            "    (_current_callback_loop, loop),",
+            "]",
+            "return [(var, var.get(), var.set(value)) for var, value in values]"
+          ]
+        },
+        {
+          "def": "_prepare_run",
+          "sig": "(self, loop, cancellation, agent_name, system_prompt, user_prompt, trace_id, history, session_id, expected_artifacts, artifact_barrier, checkpoint_run_id, resume_checkpoint, execution_fingerprint, trace_context, worker_id, approved_actions, structured_output_schema, structured_output_retries, timeout, known_secrets, delegation, policy_engine=None)",
+          "body": [
+            "\"\"\"In the run's own context: its context variables, its native runner and the agent.run fields of this run (Rust",
+            "validates them, derives what is unset and calls the host persistence hooks `host_persistence` declares).\"\"\"",
+            "worker_id = _current_worker_id.get() if worker_id is None else worker_id",
+            "timeout = self.timeout if timeout is None else timeout",
+            "self._enter_run_context(agent_name, history, worker_id, loop, approved_actions, cancellation)",
+            "native = self._build_native_runner(self._barrier(artifact_barrier), self._artifacts(expected_artifacts),",
+            "                                   *self._structured_output(structured_output_schema, structured_output_retries), timeout, known_secrets, policy_engine)",
+            "return _ish_core._drop({",
+            "    \"agent_name\": agent_name, \"system_prompt\": system_prompt, \"user_prompt\": user_prompt, \"trace_id\": trace_id,",
+            "    \"history\": _ish_core._opt(lambda items: [_ish_core._message(m) for m in items], history), \"session_id\": session_id,",
+            "    \"checkpoint_run_id\": checkpoint_run_id, \"resume_checkpoint\": _ish_core._nonempty(bool(resume_checkpoint)),",
+            "    \"execution_fingerprint\": execution_fingerprint, \"trace_context\": trace_context, \"worker_id\": worker_id,",
+            "    \"approved_actions\": approved_actions, \"timeout\": timeout, \"delegation\": delegation,",
+            "    \"host_subagents\": _ish_core._nonempty(list(self.host_subagents)),",
+            "    \"host_persistence\": _ish_core._host_hooks(self._persistence_host()),",
+            "    **self.planner_options,",
+            "}), native"
+          ]
+        },
+        {
+          "def": "_agent_result",
+          "sig": "(trace_id, res, history)",
+          "body": [
+            "return AgentResult(",
+            "    trace_id=trace_id, content=res.get(\"content\", \"\"), history=history, tool_calls_count=res.get(\"tool_calls_count\", 0),",
+            "    duration_ms=res.get(\"duration_ms\", 0.0), total_tokens=res.get(\"total_tokens\", 0), prompt_tokens=res.get(\"prompt_tokens\", 0),",
+            "    completion_tokens=res.get(\"completion_tokens\", 0), reasoning_tokens=res.get(\"reasoning_tokens\", 0),",
+            "    total_cost_usd=res.get(\"total_cost_usd\", 0.0), cost_is_estimate=res.get(\"cost_is_estimate\", True),",
+            "    cost_estimate_complete=res.get(\"cost_estimate_complete\", True),",
+            "    model_usages=[dict(u) for u in res.get(\"_model_usages\", res.get(\"model_usages\", []))], verification=res.get(\"verification\", {}),",
+            ")"
+          ],
+          "decorators": [
+            "staticmethod"
+          ]
+        },
+        {
+          "def": "_result",
+          "sig": "(self, res)",
+          "body": [
+            "\"\"\"The AgentResult of Rust's run result (recorded for the push form of a stream driving it); its history is this runner's current and last history.\"\"\"",
+            "history = _chat_messages(res.get(\"history\", []))",
+            "self.current_history, self._last_current_history, self.last_history = list(history), list(history), list(history)",
+            "return _ish_core._record_result(self._agent_result(res.get(\"trace_id\"), res, history))"
+          ]
+        },
+        {
+          "def": "_stream_event",
+          "sig": "(event)",
+          "body": [
+            "return StreamEvent(event_type=event[\"event_type\"], data=event.get(\"data\"), event_id=event.get(\"event_id\"), trace_id=event.get(\"trace_id\"), session_id=event.get(\"session_id\"), sequence=event.get(\"sequence\"), tool_call_id=event.get(\"tool_call_id\"))"
+          ],
+          "decorators": [
+            "staticmethod"
+          ]
+        },
+        {
+          "glue": "Runner.run"
+        },
+        {
+          "glue": "Runner.run_async"
+        },
+        {
+          "glue": "Runner.stream"
+        },
+        {
+          "glue": "Runner.stream_async"
+        }
+      ]
+    }
+  ]
+}

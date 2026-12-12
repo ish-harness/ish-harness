@@ -1,0 +1,84 @@
+{
+  "module": "ish.integrations.protocols.mcp",
+  "path": "integrations/protocols/mcp.py",
+  "items": [
+    {
+      "stmt": [
+        "\"\"\"MCP JSON-RPC message construction backed by the Rust protocol core (the MCP client is the generated McpClient facade).\"\"\""
+      ]
+    },
+    {
+      "stmt": [
+        "from ish._ops_gen import Op"
+      ]
+    },
+    {
+      "stmt": [
+        "from ish.abi import abi_invoke"
+      ]
+    },
+    {
+      "stmt": [
+        "from typing import Any, Optional"
+      ]
+    },
+    {
+      "stmt": [
+        "__all__ = [",
+        "    \"MCPProtocol\",",
+        "]"
+      ]
+    },
+    {
+      "class": "MCPProtocol",
+      "bases": "",
+      "items": [
+        {
+          "stmt": [
+            "\"\"\"Rust-owned MCP JSON-RPC message construction and routing.\"\"\""
+          ]
+        },
+        {
+          "def": "client_notification",
+          "decorators": [
+            "staticmethod"
+          ],
+          "sig": "(method: str, params: Optional[dict[str, Any]]=None) -> dict[str, Any]",
+          "body": [
+            "return abi_invoke(Op.McpClientNotification, {\"method\": method, \"params\": params})"
+          ]
+        },
+        {
+          "def": "route_response",
+          "decorators": [
+            "staticmethod"
+          ],
+          "sig": "(response_json: str) -> dict[str, Any]",
+          "body": [
+            "return abi_invoke(Op.McpClientRouteResponse, {\"response_json\": response_json})"
+          ]
+        },
+        {
+          "def": "catalog",
+          "decorators": [
+            "staticmethod"
+          ],
+          "sig": "(result: Any, kind: str) -> list[Any]",
+          "body": [
+            "return abi_invoke(Op.McpClientCatalog, {\"result\": result, \"kind\": kind})[\"items\"]"
+          ]
+        },
+        {
+          "def": "server_error",
+          "decorators": [
+            "staticmethod"
+          ],
+          "sig": "(id: Any, code: int, message: str) -> dict[str, Any]",
+          "body": [
+            "return abi_invoke(Op.McpServerError, {\"id\": id, \"code\": code, \"message\": message})"
+          ]
+        }
+      ]
+    }
+  ]
+}

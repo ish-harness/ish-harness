@@ -1,4 +1,4 @@
-use crate::os_sandbox::{LocalSandbox, ProcessLimits};
+use crate::os_sandbox::LocalSandbox;
 use crate::safe_expression;
 use async_trait::async_trait;
 use ish_data_plane::tool_backend::ToolBackend;
@@ -125,10 +125,11 @@ impl SandboxTool {
             ),
             "execute" => {
                 let command = string("command", "");
+                let defaults = self.sandbox.command_defaults;
                 let timeout_seconds = arguments
                     .get("timeout")
                     .and_then(Value::as_f64)
-                    .unwrap_or(30.0);
+                    .unwrap_or_else(|| defaults.timeout_seconds());
                 if !timeout_seconds.is_finite() || timeout_seconds <= 0.0 {
                     return Err("timeout must be a positive finite number".into());
                 }
@@ -136,7 +137,7 @@ impl SandboxTool {
                     &command,
                     Duration::try_from_secs_f64(timeout_seconds)
                         .map_err(|error| format!("Invalid timeout: {error}"))?,
-                    ProcessLimits::default(),
+                    defaults.limits(),
                 )?;
                 Ok(format_process_output(result, timeout_seconds))
             }

@@ -336,6 +336,41 @@ pub async fn execute_with_isolated_worker<W: IsolatedWorker>(
 #[derive(Clone, Debug)]
 pub struct LocalSandbox {
     pub root_dir: PathBuf,
+    /// Settings for commands this sandbox runs without per-call values (`sandbox.create` fields).
+    pub command_defaults: SandboxCommandDefaults,
+}
+
+/// Timeout, in seconds, of a sandbox command run without an explicit or per-sandbox timeout.
+pub const DEFAULT_SANDBOX_COMMAND_TIMEOUT_SECONDS: f64 = 30.0;
+
+/// Per-sandbox command settings, set when the sandbox is created. `None` keeps the Rust default:
+/// a 30 second timeout and no CPU or memory limit. A limit of 0 means no limit; a positive limit
+/// is strict (a command whose limit cannot be applied fails).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SandboxCommandDefaults {
+    pub default_timeout: Option<f64>,
+    pub max_cpu_seconds: Option<u64>,
+    pub max_memory_bytes: Option<u64>,
+}
+
+impl SandboxCommandDefaults {
+    /// The timeout, in seconds, of a command run without its own timeout.
+    pub fn timeout_seconds(&self) -> f64 {
+        self.default_timeout
+            .unwrap_or(DEFAULT_SANDBOX_COMMAND_TIMEOUT_SECONDS)
+    }
+
+    /// The resource limits of a command run without its own limits.
+    pub fn limits(&self) -> ProcessLimits {
+        let cpu_time_seconds = self.max_cpu_seconds.filter(|seconds| *seconds > 0);
+        let memory_bytes = self.max_memory_bytes.filter(|bytes| *bytes > 0);
+        ProcessLimits {
+            cpu_time_seconds,
+            memory_bytes,
+            strict_cpu: cpu_time_seconds.is_some(),
+            strict_memory: memory_bytes.is_some(),
+        }
+    }
 }
 
 /// Resource limits applied to a shell process before it executes.
@@ -396,8 +431,17 @@ impl LocalSandbox {
     pub fn new(root_dir: &str) -> Self {
         let p = Path::new(root_dir);
         let _ = fs::create_dir_all(p);
-        let canon = fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-        Self { root_dir: canon }
+        let canon = ish_data_plane::paths::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        Self {
+            root_dir: canon,
+            command_defaults: SandboxCommandDefaults::default(),
+        }
+    }
+
+    /// A sandbox whose commands use `defaults` when a call gives no timeout or limits.
+    pub fn with_command_defaults(mut self, defaults: SandboxCommandDefaults) -> Self {
+        self.command_defaults = defaults;
+        self
     }
 
     /// Reports the host kernel sandbox available to this runtime, if any.
@@ -423,13 +467,26 @@ impl LocalSandbox {
         limits: ProcessLimits,
         network: bool,
     ) -> Result<ProcessExecution, String> {
+        let (wrapped, backend) = self.kernel_isolated_command(command, network)?;
+        let mut result = self.execute_process(&wrapped, timeout, limits)?;
+        result.isolation_backend = Some(backend.to_string());
+        Ok(result)
+    }
+
+    /// The shell command that runs `command` under this host's kernel isolation backend, and that
+    /// backend's name; an error when the host has none (commands never run unrestricted).
+    pub fn kernel_isolated_command(
+        &self,
+        command: &str,
+        network: bool,
+    ) -> Result<(String, &'static str), String> {
         let backend = self.kernel_isolation_backend().ok_or_else(|| {
             "Kernel isolation is unavailable; refusing to run unrestricted.".to_string()
         })?;
         let wrapped = match backend {
             "sandbox-exec" => {
                 let root = sandbox_profile_escape(&self.root_dir.to_string_lossy())?;
-                let temp_root = fs::canonicalize(std::env::temp_dir())
+                let temp_root = ish_data_plane::paths::canonicalize(std::env::temp_dir())
                     .ok()
                     .and_then(|path| approved_macos_temp_root(&path))
                     .map(|path| sandbox_profile_escape(&path.to_string_lossy()))
@@ -451,9 +508,7 @@ impl LocalSandbox {
             }
             _ => return Err("Kernel isolation backend is unsupported".into()),
         };
-        let mut result = self.execute_process(&wrapped, timeout, limits)?;
-        result.isolation_backend = Some(backend.to_string());
-        Ok(result)
+        Ok((wrapped, backend))
     }
 
     pub fn resolve(&self, rel: &str) -> Result<PathBuf, String> {
@@ -464,7 +519,7 @@ impl LocalSandbox {
             self.root_dir.join(rel_path)
         };
 
-        let resolved = if let Ok(c) = fs::canonicalize(&joined) {
+        let resolved = if let Ok(c) = ish_data_plane::paths::canonicalize(&joined) {
             c
         } else {
             let mut normalized = PathBuf::new();
@@ -488,14 +543,14 @@ impl LocalSandbox {
                     break;
                 }
             }
-            let mut base = fs::canonicalize(&existing).unwrap_or(existing);
+            let mut base = ish_data_plane::paths::canonicalize(&existing).unwrap_or(existing);
             for part in tail.into_iter().rev() {
                 base.push(part);
             }
             base
         };
 
-        if !resolved.starts_with(&self.root_dir) {
+        if ish_data_plane::paths::strip_canonical_prefix(&resolved, &self.root_dir).is_none() {
             return Err(format!(
                 "Access denied: '{}' outside '{}'.",
                 rel,
@@ -507,10 +562,9 @@ impl LocalSandbox {
 
     fn rooted_path(&self, rel: &str) -> Result<PathBuf, String> {
         let resolved = self.resolve(rel)?;
-        let relative = resolved
-            .strip_prefix(&self.root_dir)
+        let relative = ish_data_plane::paths::strip_canonical_prefix(&resolved, &self.root_dir)
             .map(Path::to_path_buf)
-            .map_err(|_| format!("Access denied: '{}' outside sandbox root.", rel))?;
+            .ok_or_else(|| format!("Access denied: '{}' outside sandbox root.", rel))?;
         Ok(if relative.as_os_str().is_empty() {
             PathBuf::from(".")
         } else {
@@ -582,6 +636,7 @@ impl LocalSandbox {
             .kill_on_drop(true);
         configure_child_environment(&mut process);
         configure_process_limits(process.as_std_mut(), limits)?;
+        prepare_child_signal();
         let child = process
             .spawn()
             .map_err(|error| format!("could not start shell process: {error}"))?;
@@ -958,6 +1013,42 @@ impl LocalSandbox {
     }
 }
 
+/// Installs tokio's SIGCHLD handler (it reaps child processes through signal-hook-registry, which sets
+/// no `SA_ONSTACK`) before the first child is spawned, then adds `SA_ONSTACK` to it. A host runtime
+/// that only runs signal handlers on an alternate signal stack (Go aborts the process with "non-Go
+/// code set up signal handler without SA_ONSTACK flag") then survives a child exiting while one of
+/// its threads takes the signal. Call it inside the tokio runtime, before every spawn.
+#[cfg(unix)]
+pub(crate) fn prepare_child_signal() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static PREPARED: AtomicBool = AtomicBool::new(false);
+    if PREPARED.load(Ordering::Acquire) {
+        return;
+    }
+    let Ok(_registered) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::child())
+    else {
+        return;
+    };
+    // SAFETY: reads and rewrites the process's SIGCHLD disposition with the same handler and mask,
+    // only adding SA_ONSTACK; the sigaction structs are fully initialized by the first call.
+    unsafe {
+        let mut action: libc::sigaction = std::mem::zeroed();
+        if libc::sigaction(libc::SIGCHLD, std::ptr::null(), &mut action) == 0
+            && action.sa_sigaction != libc::SIG_DFL
+            && action.sa_sigaction != libc::SIG_IGN
+        {
+            action.sa_flags |= libc::SA_ONSTACK;
+            if libc::sigaction(libc::SIGCHLD, &action, std::ptr::null_mut()) == 0 {
+                PREPARED.store(true, Ordering::Release);
+            }
+        }
+    }
+}
+
+/// No SIGCHLD handler to prepare off Unix.
+#[cfg(not(unix))]
+pub(crate) fn prepare_child_signal() {}
+
 /// Do not pass the parent application's credentials or other ambient
 /// environment to child processes. Preserve ordinary process-discovery,
 /// locale, and temporary-directory settings; a caller may then add explicit
@@ -1181,6 +1272,26 @@ fn process_exit_code(status: &std::process::ExitStatus) -> Option<i32> {
 #[cfg(test)]
 mod profile_tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn the_child_signal_handler_runs_on_the_alternate_stack() {
+        prepare_child_signal();
+        // SAFETY: reads the SIGCHLD disposition into a zeroed struct.
+        let flags = unsafe {
+            let mut action: libc::sigaction = std::mem::zeroed();
+            assert_eq!(
+                libc::sigaction(libc::SIGCHLD, std::ptr::null(), &mut action),
+                0
+            );
+            action.sa_flags
+        };
+        assert_ne!(
+            flags & libc::SA_ONSTACK,
+            0,
+            "tokio's SIGCHLD handler lacks SA_ONSTACK"
+        );
+    }
 
     fn temporary_root() -> PathBuf {
         let root = std::env::temp_dir().join(format!("ish-process-{}", uuid::Uuid::new_v4()));

@@ -1,0 +1,54 @@
+{
+ "items": [
+  {
+   "decl": "PermissionRule",
+   "exported": true,
+   "text": [
+    "",
+    "",
+    "export interface PermissionRule {",
+    "  paths: string[];",
+    "  operations?: string[];",
+    "  mode?: \"allow\" | \"deny\";",
+    "}"
+   ]
+  },
+  {
+   "decl": "RegisterAccessRule",
+   "exported": true,
+   "text": [
+    "",
+    "export interface RegisterAccessRule {",
+    "  agent_pattern?: string;",
+    "  source_tool_pattern?: string;",
+    "  target_tool_pattern?: string | null;",
+    "  mode?: \"allow\" | \"deny\";",
+    "}"
+   ]
+  },
+  {
+   "decl": "PolicyDecision",
+   "exported": true,
+   "text": [
+    "",
+    "export interface PolicyDecision {",
+    "  allowed: boolean;",
+    "  reason?: string;",
+    "  sanitized_payload?: string | null;",
+    "}"
+   ]
+  },
+  {
+   "decl": "DataPlanePolicyEngine",
+   "exported": true,
+   "text": [
+    "",
+    "/** The one host policy callback of every policy call: a decision for Rust's policy request, or a promise of one",
+    " * (asynchronous calls only; a blocking call ends with AsyncHandlerInSyncCallError). */",
+    "export type DataPlanePolicyEngine = (",
+    "  request: JsonObject,",
+    ") => boolean | PolicyDecision | Promise<boolean | PolicyDecision>;"
+   ]
+  }
+ ]
+}

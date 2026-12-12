@@ -1,0 +1,61 @@
+@@BANNER@@
+package io.github.ishharness;
+
+import com.fasterxml.jackson.databind.JsonNode;
+
+/** The host callbacks of {@link AgentHttpServer}. run is required (Rust refuses a server without it); a null callback makes Rust
+ * answer the 501 not_configured response for its route (a null events: an empty event stream). Every callback receives the request's
+ * cancellation token: Rust cancels it (and interrupts the calling thread) when the request ends, its client leaves, its deadline passes
+ * or the server stops. stream and events return the request's events; Rust pulls them one at a time from the iterator (an
+ * {@link AutoCloseable} iterator or iterable is closed when the stream ends), and an exception the iterator throws ends the stream with
+ * Rust's error frame. run and resume ask for a human approval by throwing {@link ApprovalRequiredException}; Rust then answers 202 and
+ * delivers the approval webhook. Every callback may answer synchronously or with a CompletionStage of its answer (awaited on
+ * the request's thread; cancelling the request cancels the stage).
+ *
+ * @param run runs the agent (required)
+ * @param stream the events of a streamed run, or null
+ * @param events the events of an event-feed subscription, or null
+ * @param lookupApproval the approval record of a snapshot, or null
+ * @param resume resumes a paused run, or null
+ * @param onApprovalRequired notified when run asks for approval, or null */
+public record HttpAgentAdapter(RunCallback run, StreamCallback stream, EventsCallback events, LookupApprovalCallback lookupApproval,
+    ResumeCallback resume, ApprovalRequiredCallback onApprovalRequired) {
+  /** Runs the agent on prompt and returns its result (any JSON value). */
+  @FunctionalInterface
+  public interface RunCallback {
+    Object run(String prompt, IshClient.CancellationToken cancellation) throws Exception;
+  }
+
+  /** The events of one streamed agent run. */
+  @FunctionalInterface
+  public interface StreamCallback {
+    /** An Iterable of events, or a CompletionStage of one. */
+    Object stream(String prompt, IshClient.CancellationToken cancellation) throws Exception;
+  }
+
+  /** The events of one event-feed subscription. */
+  @FunctionalInterface
+  public interface EventsCallback {
+    /** An Iterable of events, or a CompletionStage of one. */
+    Object events(String topic, IshClient.CancellationToken cancellation) throws Exception;
+  }
+
+  /** The approval record of a snapshot (the 200 body). */
+  @FunctionalInterface
+  public interface LookupApprovalCallback {
+    Object lookupApproval(String snapshotId, IshClient.CancellationToken cancellation) throws Exception;
+  }
+
+  /** Resumes a paused run with the human's decision and returns its result. */
+  @FunctionalInterface
+  public interface ResumeCallback {
+    Object resume(String snapshotId, boolean approved, JsonNode feedback, IshClient.CancellationToken cancellation) throws Exception;
+  }
+
+  /** Notified when run asks for approval. */
+  @FunctionalInterface
+  public interface ApprovalRequiredCallback {
+    /** null, or a CompletionStage completing once handled. */
+    Object onApprovalRequired(ApprovalRequiredException approval, IshClient.CancellationToken cancellation) throws Exception;
+  }
+}

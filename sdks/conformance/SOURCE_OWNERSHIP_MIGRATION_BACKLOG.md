@@ -1,5 +1,7 @@
 # SDK Ownership Removal Record
 
+> Note (generated-SDK swap): the Go, C# and Java entries below, and the `sdks/go`, `sdks/csharp` and `sdks/java` paths they cite, describe the hand-written SDKs that were replaced by the generated SDKs (`sdks/generator`). They are kept as history only. Likewise, entries that cite `crates/ish-py` (PyO3) or `crates/ish-node` (napi) predate the removal of those crates; Python and TypeScript now reach Rust only through the C ABI (ctypes and koffi).
+
 ## Rule
 
 Portable ISH decisions, state, validation, routing, orchestration, protocol outcomes, and error policy belong to the Rust workspace. The five non-Rust SDKs may marshal values, map errors to native types, manage Rust handles, bridge async runtimes and cancellation, invoke host callbacks requested by Rust, and perform native transport I/O. A matching test result alone does not establish Rust ownership.
@@ -14,7 +16,7 @@ The earlier phase focused on removal and inventory rather than migration. The cu
 
 ## Current status
 
-**Current inventory checkpoint (2026-12-05):** The public SDK API inventory contains **5,847 declarations with zero unmapped items**; the Rust API inventory contains **2,333 declarations with zero unmapped items**. The synchronized ABI is **1.100**, with **372 operations** and **219 schemas**. The shared conformance catalog has **150 cases / 900 SDK-case pairs**. Earlier wrapper-only checker measurements below are retained as dated historical results, not as counts for the current inventory.
+**Current inventory checkpoint (2026-12-05):** The public SDK API inventory contains **5,847 declarations with zero unmapped items**; the Rust API inventory contains **2,333 declarations with zero unmapped items**. The ABI at that checkpoint was 1.101 with 372 operations and 219 schemas; the synchronized ABI is now **1.116**, with **460 operations** and 460 published request schemas (`sdks/c/abi/operations.json`). The shared conformance catalog has **150 cases / 900 SDK-case pairs**. Earlier wrapper-only checker measurements below are retained as dated historical results, not as counts for the current inventory.
 
 At the 2026-12-05 wrapper-only checkpoint, `python3 sdks/conformance/check_source_ownership.py` passed: **5,667/5,667 SDK declarations**, **2,330/2,330 Rust declarations**, and **1,871** explicit portable SDK → binding → Rust call paths, with zero unresolved links. `check_wrapper_only.py` passes with **2,202/2,202** in-scope methods checked. That historical strict report `/tmp/ish-conformance-wrapper-only-011-final.json` recorded **150 cases, 900/900 SDK-case pairs, zero errors**, complete portable and adapter contract coverage, `sdk_behavioral_identity_complete: true`, and zero unmapped SDK/Rust API inventory items (5,667 and 2,330 items respectively). The Python suite passes **490 tests**.
 

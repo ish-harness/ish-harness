@@ -12,7 +12,8 @@
       "expected": {
         "request_temperature": 0.7,
         "content": "ok",
-        "model_calls": 1
+        "model_calls": 1,
+        "trace_id_pattern": "^tr_[0-9a-f]{32}$"
       }
     },
     {
@@ -680,9 +681,56 @@
           "mcp_tool_result": "incremented:5",
           "mcp_tool_error": "Error executing tool: fixture failed",
           "a2a_answer": "received: review",
+          "a2a_send_response": {
+            "status": "dispatched",
+            "result": "received: review"
+          },
           "a2a_history_count": 1,
           "a2a_unknown_recipient_rejected": true,
           "acp_answer": "handled: check build",
+          "acp_turn_result": {
+            "keys": [
+              "response",
+              "sessionId"
+            ],
+            "session_id_echoed": true
+          },
+          "mcp_duplicate_tools": {
+            "listed": [
+              "first"
+            ],
+            "called": "first"
+          },
+          "mcp_stdio": {
+            "handled": 4,
+            "responses": [
+              {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "result": {}
+              },
+              {
+                "jsonrpc": "2.0",
+                "error": {
+                  "code": -32700,
+                  "message": "Parse error"
+                }
+              },
+              {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "result": {
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "first"
+                    }
+                  ],
+                  "isError": false
+                }
+              }
+            ]
+          },
           "acp_status": "ready",
           "agui_events": [
             [
@@ -1211,7 +1259,14 @@
           "context_offload_rejects_negative_preview_chars": true,
           "context_offload_invalid_output_error": "output must be a string",
           "async_delegation": {
-            "tool_names": ["launch_subagent", "check_subagent", "update_subagent", "cancel_subagent", "list_subagents", "reconcile_subagent"],
+            "tool_names": [
+              "launch_subagent",
+              "check_subagent",
+              "update_subagent",
+              "cancel_subagent",
+              "list_subagents",
+              "reconcile_subagent"
+            ],
             "unknown_subagent_text": "Error: Unknown subagent 'missing'. Available: worker",
             "launch_action": "launch",
             "launch_status": "running",
@@ -1232,7 +1287,9 @@
           "agui_stream": {
             "status": "event",
             "event_type": "token",
-            "data": {"text": "hello"},
+            "data": {
+              "text": "hello"
+            },
             "sse": "event: token\ndata: {\"event_type\": \"token\", \"data\": {\"text\":\"hello\"}, \"timestamp\": 123.0}\n\n",
             "closed_status": "closed",
             "closed_emit_rejected": true
@@ -1701,7 +1758,66 @@
                 "model": "gpt-test",
                 "max_output_tokens": 123,
                 "base_url": "https://api.openai.com/v1",
-                "api_key": ""
+                "api_key": null
+              },
+              "agent.host_runner.prepare": {
+                "host_model": false,
+                "request": {
+                  "artifact_barrier": true,
+                  "expected_artifacts": [],
+                  "max_turns": 4,
+                  "model": {
+                    "model": "gpt-test",
+                    "provider": "openai_chat",
+                    "timeout": 7.5
+                  },
+                  "secret_masker_handle": "masker_1",
+                  "system_prompt": null,
+                  "tools": [
+                    {
+                      "name": "base"
+                    },
+                    {
+                      "description": "",
+                      "name": "lookup",
+                      "parameters": {
+                        "type": "object"
+                      },
+                      "requires_approval": true,
+                      "secret_inputs": [
+                        "token"
+                      ],
+                      "staged": true
+                    },
+                    {
+                      "description": "",
+                      "name": "unnamed_tool",
+                      "parameters": {
+                        "properties": {},
+                        "type": "object"
+                      },
+                      "requires_approval": false
+                    }
+                  ]
+                },
+                "tool_names": [
+                  "lookup",
+                  "unnamed_tool"
+                ]
+              },
+              "agent.host_runner.prepare.host_model": {
+                "host_model": true,
+                "request": {
+                  "artifact_barrier": false,
+                  "model": {
+                    "temperature": 0.2
+                  },
+                  "speculative_draft_model": {
+                    "host": true
+                  },
+                  "tools": []
+                },
+                "tool_names": []
               }
             }
           }
@@ -2042,7 +2158,71 @@
           "payload": {
             "provider": "openai_chat",
             "model": "gpt-test",
-            "max_tokens": 123
+            "max_output_tokens": 123
+          }
+        },
+        {
+          "operation": "agent.host_runner.prepare",
+          "payload": {
+            "config": {
+              "system_prompt": null,
+              "tools": [
+                {
+                  "name": "base"
+                }
+              ]
+            },
+            "model_config": {
+              "provider": "openai_chat",
+              "model": "gpt-test"
+            },
+            "model_timeout_override": 7.5,
+            "max_turns": 4,
+            "artifact_barrier": true,
+            "handles": {
+              "secret_masker_handle": "masker_1",
+              "context_handle": null
+            },
+            "tools": [
+              {
+                "name": "lookup",
+                "description": null,
+                "openai_tool": {
+                  "function": {
+                    "parameters": {
+                      "type": "object"
+                    }
+                  }
+                },
+                "requires_approval": true,
+                "secret_inputs": [
+                  "token"
+                ],
+                "read_only": null,
+                "staged": true
+              },
+              {
+                "name": null,
+                "parameters_schema": {
+                  "type": "object",
+                  "properties": {}
+                }
+              }
+            ]
+          }
+        },
+        {
+          "key": "agent.host_runner.prepare.host_model",
+          "operation": "agent.host_runner.prepare",
+          "payload": {
+            "model_config": {
+              "provider": "custom"
+            },
+            "host_model_provider": true,
+            "host_model_options": {
+              "temperature": 0.2
+            },
+            "speculative_draft_model": true
           }
         }
       ],
@@ -3444,6 +3624,48 @@
             }
           }
         ]
+      }
+    },
+    {
+      "id": "tool_errors_report_shows_the_host_failure_to_the_model",
+      "kind": "tool_errors",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 2,
+        "tool_calls": 1,
+        "tool_arguments": [
+          "bad"
+        ],
+        "tool_error_results": {
+          "raised": false,
+          "original": false,
+          "cause_is_original": false,
+          "error_type": null
+        },
+        "second_request_tool_message": "Error executing tool 'failing_lookup': conformance tool failure"
+      }
+    },
+    {
+      "id": "tool_errors_raise_ends_the_run_with_the_host_error",
+      "kind": "tool_errors",
+      "tool_errors": "raise",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "error": true,
+        "error_contains": "conformance tool failure",
+        "model_calls": 1,
+        "tool_arguments": [
+          "bad"
+        ],
+        "tool_error_results": {
+          "raised": true,
+          "original": false,
+          "cause_is_original": true,
+          "error_type": "HostCallbackFailed"
+        }
       }
     },
     {
@@ -5786,6 +6008,151 @@
       }
     },
     {
+      "id": "host_subagent_normalized_arguments_and_aliases",
+      "kind": "host_subagent_normalized_arguments",
+      "sdks": [
+        "rust",
+        "go",
+        "csharp",
+        "java"
+      ],
+      "agent_name": "agent",
+      "temperature": null,
+      "user_prompt": "Inspect the shared API.",
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "host-child-result",
+        "model_calls": 1,
+        "tool_calls": 1,
+        "tool_arguments": [
+          "Inspect the shared API."
+        ],
+        "host_subagent_results": {
+          "subagent_name": "reviewer",
+          "prompt": "Inspect the shared API.",
+          "context": "ticket T-42",
+          "delegation_depth": 1,
+          "delegation_chain": [
+            "agent"
+          ]
+        }
+      }
+    },
+    {
+      "id": "host_subagent_unknown_name_rust_owned_error",
+      "kind": "host_subagent_unknown_name",
+      "sdks": [
+        "rust",
+        "go",
+        "csharp",
+        "java"
+      ],
+      "agent_name": "agent",
+      "temperature": null,
+      "max_turns": 2,
+      "user_prompt": "Inspect the shared API.",
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "recovered",
+        "model_calls": 2,
+        "tool_calls": 1,
+        "tool_arguments": [],
+        "second_request_tool_message": "Error: Unknown subagent 'missing'. Available: reviewer",
+        "host_subagent_results": {
+          "host_invocations": 0
+        }
+      }
+    },
+    {
+      "id": "host_subagent_nested_depth_guard",
+      "kind": "host_subagent_nested_depth",
+      "sdks": [
+        "rust",
+        "go",
+        "csharp",
+        "java"
+      ],
+      "agent_name": "agent",
+      "temperature": null,
+      "max_turns": 2,
+      "max_depth": 1,
+      "user_prompt": "Inspect the shared API.",
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "done",
+        "model_calls": 2,
+        "tool_calls": 1,
+        "tool_arguments": [],
+        "host_subagent_results": {
+          "outer_invocations": 1,
+          "nested_error": "Subagent recursion depth 2 exceeded max_depth=1. Delegation chain: agent -> reviewer",
+          "nested_error_code": "subagent_depth_exceeded"
+        }
+      }
+    },
+    {
+      "id": "host_tool_unregistered_name_rust_owned_error",
+      "kind": "host_tool_unregistered",
+      "sdks": [
+        "rust",
+        "go",
+        "csharp",
+        "java"
+      ],
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "error": true,
+        "error_contains": "no callback registered for tool 'lookup'",
+        "model_calls": 0
+      }
+    },
+    {
+      "id": "http_server_rust_owned_host_decisions",
+      "kind": "http_server_host_decisions",
+      "sdks": [
+        "rust"
+      ],
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "model_calls": 0,
+        "tool_arguments": [],
+        "http_server_policy_results": {
+          "bind_defaults": {
+            "allowed": true,
+            "handler_deadline_ms": 15000,
+            "handler_timeout_ms": 0,
+            "host": "127.0.0.1",
+            "keepalive_seconds": 15.0,
+            "max_body_bytes": 1048576,
+            "port": 8000,
+            "public_base_url": null,
+            "request_timeout_seconds": 15.0,
+            "webhook_url": null
+          },
+          "bind_negative_handler_timeout_rejected": true,
+          "bind_resolved": {
+            "allowed": true,
+            "handler_deadline_ms": 0,
+            "handler_timeout_ms": 1500,
+            "host": "0.0.0.0",
+            "keepalive_seconds": 15.0,
+            "max_body_bytes": 0,
+            "port": 0,
+            "public_base_url": null,
+            "request_timeout_seconds": 15.0,
+            "webhook_url": null
+          },
+          "mcp_default_identity": "ish-mcp-server",
+          "missing_tool_code": {
+            "code": "host_callback_not_registered",
+            "error": "no callback registered for tool 'lookup'"
+          }
+        }
+      }
+    },
+    {
       "id": "http_server_policy",
       "kind": "http_server_policy",
       "temperature": null,
@@ -5931,7 +6298,7 @@
             "reason_phrase": "OK",
             "content_type": "text/event-stream",
             "cache_control": "no-cache",
-            "connection": "keep-alive"
+            "connection": "close"
           },
           "stream_plan_ndjson": {
             "status": 200,
@@ -6358,6 +6725,5562 @@
         }
       ],
       "abi_validation_probes": []
+    },
+    {
+      "id": "agent_runner_option_and_transcript_helpers",
+      "kind": "basic",
+      "temperature": null,
+      "operation_sequence": [
+        {
+          "key": "agent_options_valid",
+          "operation": "agent.options.validate",
+          "payload": {
+            "options": {
+              "max_turns": 3,
+              "on_budget_exceeded": "raise"
+            }
+          }
+        },
+        {
+          "key": "agent_options_invalid",
+          "operation": "agent.options.validate",
+          "payload": {
+            "options": {
+              "context_window_tokens": 0
+            }
+          },
+          "expect_error": true
+        },
+        {
+          "key": "agent_options_budget_warning",
+          "operation": "agent.options.validate",
+          "payload": {
+            "options": {
+              "on_budget_exceeded": "stop"
+            }
+          }
+        },
+        {
+          "key": "agent_options_named",
+          "operation": "agent.options.validate",
+          "payload": {
+            "options": {
+              "agent_name": "planner",
+              "max_depth": 5
+            }
+          }
+        },
+        {
+          "key": "server_bind_defaults",
+          "operation": "server.validate_bind",
+          "payload": {}
+        },
+        {
+          "key": "runner_options_valid",
+          "operation": "runner.options.validate",
+          "payload": {
+            "worker_id": 3,
+            "timeout_seconds": 2.5
+          }
+        },
+        {
+          "key": "runner_options_invalid",
+          "operation": "runner.options.validate",
+          "payload": {
+            "timeout_seconds": -1
+          },
+          "expect_error": true
+        },
+        {
+          "key": "checkpoint_fingerprint",
+          "operation": "runner.checkpoint.fingerprint",
+          "payload": {
+            "model_config": {
+              "model": "gpt-4.1",
+              "temperature": 0.2
+            },
+            "execution_fingerprint": "exec-1"
+          }
+        },
+        {
+          "key": "checkpoint_fingerprint_missing",
+          "operation": "runner.checkpoint.fingerprint",
+          "payload": {},
+          "expect_error": true
+        },
+        {
+          "key": "checkpoint_controls_valid",
+          "operation": "runner.checkpoint.validate_controls",
+          "payload": {
+            "checkpoint_run_id": "run-1",
+            "resume_checkpoint": true
+          }
+        },
+        {
+          "key": "checkpoint_controls_invalid",
+          "operation": "runner.checkpoint.validate_controls",
+          "payload": {
+            "resume_checkpoint": true
+          },
+          "expect_error": true
+        },
+        {
+          "key": "transcript_new_run",
+          "operation": "runner.transcript.new_run_messages",
+          "payload": {
+            "history": [
+              {
+                "role": "system",
+                "content": "s"
+              },
+              {
+                "role": "user",
+                "content": "old"
+              },
+              {
+                "role": "assistant",
+                "content": "a1"
+              },
+              {
+                "role": "user",
+                "content": "new"
+              },
+              {
+                "role": "assistant",
+                "content": "a2"
+              }
+            ],
+            "previous_history": [
+              {
+                "role": "system",
+                "content": "s"
+              },
+              {
+                "role": "user",
+                "content": "old"
+              },
+              {
+                "role": "assistant",
+                "content": "a1"
+              }
+            ],
+            "user_prompt": "new"
+          }
+        },
+        {
+          "key": "transcript_after_prefix",
+          "operation": "runner.transcript.after_persisted_prefix",
+          "payload": {
+            "history": [
+              {
+                "role": "system",
+                "content": "s"
+              },
+              {
+                "role": "user",
+                "content": "old"
+              },
+              {
+                "role": "assistant",
+                "content": "a1"
+              },
+              {
+                "role": "user",
+                "content": "new"
+              },
+              {
+                "role": "assistant",
+                "content": "a2"
+              }
+            ],
+            "persisted_session_history": [
+              {
+                "role": "user",
+                "content": "old"
+              },
+              {
+                "role": "assistant",
+                "content": "a1"
+              }
+            ],
+            "user_prompt": "new"
+          }
+        },
+        {
+          "key": "approved_actions_valid",
+          "operation": "approval.actions.validate",
+          "payload": {
+            "approved_actions": [
+              {
+                "name": "deploy",
+                "arguments": {
+                  "env": "prod"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "key": "approved_actions_invalid",
+          "operation": "approval.actions.validate",
+          "payload": {
+            "approved_actions": [
+              {
+                "arguments": {}
+              }
+            ]
+          },
+          "expect_error": true
+        },
+        {
+          "key": "approved_action_index_hit",
+          "operation": "approval.actions.index",
+          "payload": {
+            "tool_name": "deploy",
+            "arguments": {
+              "env": "prod"
+            },
+            "approved_actions": [
+              {
+                "name": "rollback",
+                "arguments": {}
+              },
+              {
+                "name": "deploy",
+                "arguments": {
+                  "env": "prod"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "key": "approved_action_index_miss",
+          "operation": "approval.actions.index",
+          "payload": {
+            "tool_name": "deploy",
+            "arguments": {
+              "env": "dev"
+            },
+            "approved_actions": [
+              {
+                "name": "deploy",
+                "arguments": {
+                  "env": "prod"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "key": "resume_plan_approved",
+          "operation": "agent.resume.plan",
+          "payload": {
+            "snapshot": {
+              "snapshot_id": "snap-plan",
+              "trace_id": "trace-plan",
+              "status": "pending_approval",
+              "step_index": 2,
+              "history_json": "[{\"role\":\"user\",\"content\":\"perform action\"}]",
+              "pending_actions_json": "[{\"id\":\"call_1\",\"name\":\"write\",\"arguments\":{\"path\":\"file.txt\"}}]"
+            },
+            "approved": true
+          }
+        },
+        {
+          "key": "resume_plan_rejected",
+          "operation": "agent.resume.plan",
+          "payload": {
+            "snapshot": {
+              "snapshot_id": "snap-plan",
+              "status": "pending_approval",
+              "history_json": "[]",
+              "pending_actions_json": "[{\"id\":\"call_1\",\"name\":\"write\",\"arguments\":{}}]"
+            },
+            "approved": false,
+            "feedback": "denied"
+          }
+        },
+        {
+          "key": "resume_plan_consumed",
+          "operation": "agent.resume.plan",
+          "payload": {
+            "snapshot": {
+              "snapshot_id": "snap-plan",
+              "status": "completed"
+            }
+          },
+          "expect_error": "not resumable"
+        },
+        {
+          "key": "tool_names_valid",
+          "operation": "tool.names.validate",
+          "payload": {
+            "names": [
+              "search",
+              "fetch"
+            ]
+          }
+        },
+        {
+          "key": "tool_names_duplicate",
+          "operation": "tool.names.validate",
+          "payload": {
+            "names": [
+              "search",
+              "search"
+            ]
+          },
+          "expect_error": true
+        },
+        {
+          "key": "execution_metadata_explicit",
+          "operation": "tool.execution_metadata.normalize",
+          "payload": {
+            "descriptor": {
+              "name": "write",
+              "read_only": false,
+              "mutates": true,
+              "parallel_safe": false
+            }
+          }
+        },
+        {
+          "key": "execution_metadata_read_only",
+          "operation": "tool.execution_metadata.normalize",
+          "payload": {
+            "descriptor": {
+              "name": "read",
+              "read_only": true
+            }
+          }
+        },
+        {
+          "key": "execution_metadata_invalid",
+          "operation": "tool.execution_metadata.normalize",
+          "payload": {
+            "descriptor": {
+              "name": "read",
+              "read_only": "yes"
+            }
+          },
+          "expect_error": true
+        },
+        {
+          "key": "operation_tool_request",
+          "operation": "tool.operation.request",
+          "payload": {
+            "tool": {
+              "name": "read",
+              "operation": "sandbox.read_file",
+              "base_payload": {
+                "handle": "sbx_1",
+                "path": "fixed"
+              },
+              "result_text_field": "output"
+            },
+            "arguments": {
+              "path": "model",
+              "offset": 2
+            }
+          }
+        },
+        {
+          "key": "operation_tool_request_recursive",
+          "operation": "tool.operation.request",
+          "payload": {
+            "tool": {
+              "name": "loop",
+              "operation": "agent.run"
+            },
+            "arguments": {}
+          },
+          "expect_error": true
+        },
+        {
+          "key": "operation_tool_result_text",
+          "operation": "tool.operation.result",
+          "payload": {
+            "tool": {
+              "name": "read",
+              "operation": "sandbox.read_file",
+              "base_payload": {
+                "handle": "sbx_1",
+                "path": "fixed"
+              },
+              "result_text_field": "output"
+            },
+            "data": {
+              "output": "hello",
+              "bytes": 5
+            }
+          }
+        },
+        {
+          "key": "operation_tool_result_missing_field",
+          "operation": "tool.operation.result",
+          "payload": {
+            "tool": {
+              "name": "read",
+              "operation": "sandbox.read_file",
+              "base_payload": {
+                "handle": "sbx_1",
+                "path": "fixed"
+              },
+              "result_text_field": "output"
+            },
+            "data": {
+              "bytes": 5
+            }
+          },
+          "expect_error": true
+        },
+        {
+          "key": "operation_tool_result_json",
+          "operation": "tool.operation.result",
+          "payload": {
+            "tool": {
+              "name": "stats",
+              "operation": "persistence.info"
+            },
+            "data": {
+              "b": 1,
+              "a": 2
+            }
+          }
+        },
+        {
+          "key": "provider_from_model_name",
+          "operation": "model.provider.resolve",
+          "payload": {
+            "model": "claude-sonnet-4"
+          }
+        },
+        {
+          "key": "provider_from_base_url",
+          "operation": "model.provider.resolve",
+          "payload": {
+            "model": "llama3",
+            "base_url": "http://localhost:11434/v1"
+          }
+        },
+        {
+          "key": "provider_explicit",
+          "operation": "model.provider.resolve",
+          "payload": {
+            "model": "gpt-4.1",
+            "provider": "openai_responses"
+          }
+        },
+        {
+          "key": "structured_json_fenced",
+          "operation": "output.extract_structured_json",
+          "payload": {
+            "content": "Here you go:\n```json\n{\"status\": \"ok\"}\n```"
+          }
+        },
+        {
+          "key": "structured_json_plain",
+          "operation": "output.extract_structured_json",
+          "payload": {
+            "content": "{\"a\": 1}"
+          }
+        },
+        {
+          "key": "host_runner_host_model",
+          "operation": "agent.host_runner.prepare",
+          "payload": {
+            "model_config": {
+              "provider": "custom"
+            },
+            "host_model_provider": true,
+            "host_model_options": {
+              "temperature": 0.2
+            }
+          }
+        },
+        {
+          "key": "host_runner_rust_model",
+          "operation": "agent.host_runner.prepare",
+          "payload": {
+            "config": {
+              "max_turns": 2
+            },
+            "model_config": {
+              "provider": "openai_chat",
+              "model": "gpt-test"
+            },
+            "model_timeout_override": 7.5
+          }
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "agent_options_budget_warning": {
+            "agent_name": "agent",
+            "max_depth": 3,
+            "valid": true,
+            "warnings": [
+              "on_budget_exceeded should be 'raise' or 'summarize_and_exit', got \"stop\": an exceeded budget neither raises nor ends the run"
+            ]
+          },
+          "agent_options_invalid": {
+            "code": null,
+            "error": "context_window_tokens must be a positive integer or None",
+            "error_type": "IshError"
+          },
+          "agent_options_named": {
+            "agent_name": "planner",
+            "max_depth": 5,
+            "valid": true
+          },
+          "agent_options_valid": {
+            "agent_name": "agent",
+            "max_depth": 3,
+            "valid": true
+          },
+          "approved_action_index_hit": {
+            "index": 1
+          },
+          "approved_action_index_miss": {
+            "index": null
+          },
+          "approved_actions_invalid": {
+            "code": null,
+            "error": "approved_actions entries require a string name and object arguments",
+            "error_type": "IshError"
+          },
+          "approved_actions_valid": {
+            "valid": true
+          },
+          "checkpoint_controls_invalid": {
+            "code": null,
+            "error": "checkpoint_run_id is required when resume_checkpoint or execution_fingerprint is set",
+            "error_type": "IshError"
+          },
+          "checkpoint_controls_valid": {
+            "valid": true
+          },
+          "checkpoint_fingerprint": {
+            "fingerprint": "e474a8c97fcaebe9abd81b3d29f1428e9a6e6f46ca44b022eaf339e0497b4b28"
+          },
+          "checkpoint_fingerprint_missing": {
+            "code": null,
+            "error": "Checkpointing an arbitrary Python model requires an explicit execution_fingerprint",
+            "error_type": "IshError"
+          },
+          "execution_metadata_explicit": {
+            "mutates": true,
+            "parallel_safe": false,
+            "read_only": false
+          },
+          "execution_metadata_invalid": {
+            "code": null,
+            "error": "read_only must be a boolean or None",
+            "error_type": "IshError"
+          },
+          "execution_metadata_read_only": {
+            "mutates": false,
+            "parallel_safe": null,
+            "read_only": true
+          },
+          "host_runner_host_model": {
+            "host_model": true,
+            "request": {
+              "artifact_barrier": false,
+              "model": {
+                "temperature": 0.2
+              },
+              "tools": []
+            },
+            "tool_names": []
+          },
+          "host_runner_rust_model": {
+            "host_model": false,
+            "request": {
+              "artifact_barrier": false,
+              "max_turns": 2,
+              "model": {
+                "model": "gpt-test",
+                "provider": "openai_chat",
+                "timeout": 7.5
+              },
+              "tools": []
+            },
+            "tool_names": []
+          },
+          "operation_tool_request": {
+            "operation": "sandbox.read_file",
+            "payload": {
+              "handle": "sbx_1",
+              "offset": 2,
+              "path": "fixed"
+            }
+          },
+          "operation_tool_request_recursive": {
+            "code": null,
+            "error": "agent.run cannot recursively invoke itself as a tool",
+            "error_type": "IshError"
+          },
+          "operation_tool_result_json": {
+            "text": null
+          },
+          "operation_tool_result_missing_field": {
+            "code": null,
+            "error": "Core tool operation omitted text result field 'output'",
+            "error_type": "IshError"
+          },
+          "operation_tool_result_text": {
+            "text": "hello"
+          },
+          "provider_explicit": {
+            "provider": "openai_responses"
+          },
+          "provider_from_base_url": {
+            "provider": "openai_chat"
+          },
+          "provider_from_model_name": {
+            "provider": "anthropic"
+          },
+          "resume_plan_approved": {
+            "actions": [
+              {
+                "arguments": {
+                  "path": "file.txt"
+                },
+                "id": "call_1",
+                "idempotency_key": "approval:snap-plan:call_1",
+                "intent_id": "approval:snap-plan:call_1",
+                "name": "write"
+              }
+            ],
+            "approved": true,
+            "history": [
+              {
+                "content": "perform action",
+                "role": "user"
+              }
+            ],
+            "snapshot_id": "snap-plan",
+            "status": "resumed",
+            "step_index": 3,
+            "trace_id": "trace-plan"
+          },
+          "resume_plan_consumed": {
+            "code": null,
+            "error_contains": "not resumable",
+            "error_type": "IshError"
+          },
+          "resume_plan_rejected": {
+            "actions": [],
+            "approved": false,
+            "history": [
+              {
+                "content": "Action rejected: denied",
+                "name": "write",
+                "role": "tool",
+                "tool_call_id": "call_1"
+              }
+            ],
+            "snapshot_id": "snap-plan",
+            "status": "resumed",
+            "step_index": 1,
+            "trace_id": "tr_default"
+          },
+          "runner_options_invalid": {
+            "code": null,
+            "error": "timeout must be a positive finite number",
+            "error_type": "IshError"
+          },
+          "runner_options_valid": {
+            "valid": true,
+            "worker_id": 3
+          },
+          "server_bind_defaults": {
+            "allowed": true,
+            "handler_deadline_ms": 15000,
+            "handler_timeout_ms": 0,
+            "host": "127.0.0.1",
+            "keepalive_seconds": 15.0,
+            "max_body_bytes": 1048576,
+            "port": 8000,
+            "public_base_url": null,
+            "request_timeout_seconds": 15.0,
+            "webhook_url": null
+          },
+          "structured_json_fenced": {
+            "json": "{\"status\": \"ok\"}"
+          },
+          "structured_json_plain": {
+            "json": "{\"a\": 1}"
+          },
+          "tool_names_duplicate": {
+            "code": null,
+            "error": "Duplicate tool name: search",
+            "error_type": "IshError"
+          },
+          "tool_names_valid": {
+            "valid": true
+          },
+          "transcript_after_prefix": {
+            "messages": [
+              {
+                "content": "new",
+                "role": "user"
+              },
+              {
+                "content": "a2",
+                "role": "assistant"
+              }
+            ]
+          },
+          "transcript_new_run": {
+            "messages": [
+              {
+                "content": "new",
+                "role": "user"
+              },
+              {
+                "content": "a2",
+                "role": "assistant"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "protocol_and_telemetry_formatting_helpers",
+      "kind": "basic",
+      "temperature": null,
+      "operation_sequence": [
+        {
+          "key": "otel_trace_hex",
+          "operation": "otel.hex",
+          "payload": {
+            "value": "trace-otel-model",
+            "length": 32
+          }
+        },
+        {
+          "key": "otel_span_hex",
+          "operation": "otel.hex",
+          "payload": {
+            "value": "span",
+            "length": 16
+          }
+        },
+        {
+          "key": "trace_headers",
+          "operation": "trace.context.parse_headers",
+          "payload": {
+            "trace_context": {
+              "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+            }
+          }
+        },
+        {
+          "key": "sse_event_frame",
+          "operation": "server.sse_frame",
+          "payload": {
+            "event_type": "message",
+            "data": {
+              "text": "hi"
+            }
+          }
+        },
+        {
+          "key": "sse_comment_frame",
+          "operation": "server.sse_frame",
+          "payload": {
+            "comment": "keepalive"
+          }
+        },
+        {
+          "key": "mcp_text_result",
+          "operation": "mcp.server.complete_tool",
+          "payload": {
+            "id": 7,
+            "text": "done"
+          }
+        },
+        {
+          "key": "mcp_unknown_tool",
+          "operation": "mcp.server.complete_tool",
+          "payload": {
+            "id": 8,
+            "tool_error": {
+              "kind": "unknown_tool",
+              "message": "no such tool"
+            }
+          }
+        },
+        {
+          "key": "acp_turn_from_request",
+          "operation": "acp.complete_turn",
+          "payload": {
+            "request": "{\"jsonrpc\":\"2.0\",\"id\":41,\"method\":\"session/prompt\"}",
+            "response": {
+              "text": "done"
+            },
+            "session_id": "sess-1"
+          }
+        },
+        {
+          "key": "acp_turn_from_id",
+          "operation": "acp.complete_turn",
+          "payload": {
+            "id": "req-9",
+            "response": null,
+            "session_id": null
+          }
+        },
+        {
+          "key": "async_job_name_valid",
+          "operation": "async_job.format",
+          "payload": {
+            "action": "validate_name",
+            "subagent_name": "worker"
+          }
+        },
+        {
+          "key": "async_job_name_blank",
+          "operation": "async_job.format",
+          "payload": {
+            "action": "validate_name",
+            "subagent_name": "  "
+          },
+          "expect_error": true
+        },
+        {
+          "key": "async_job_describe",
+          "operation": "async_job.format",
+          "payload": {
+            "action": "describe",
+            "job_id": "job-1",
+            "now": 123.0,
+            "job": {
+              "status": "running",
+              "subagent_name": "worker",
+              "started_at": 100.0
+            }
+          }
+        },
+        {
+          "key": "schema_minified",
+          "operation": "schema.minify",
+          "payload": {
+            "schema": {
+              "type": "object",
+              "title": "Thing",
+              "description": "long text",
+              "properties": {
+                "a": {
+                  "type": "string",
+                  "description": "x"
+                }
+              },
+              "required": [
+                "a"
+              ]
+            }
+          }
+        },
+        {
+          "key": "sqlite_memory_path",
+          "operation": "sqlite.path_is_memory",
+          "payload": {
+            "path": ":memory:"
+          }
+        },
+        {
+          "key": "sqlite_file_path",
+          "operation": "sqlite.path_is_memory",
+          "payload": {
+            "path": "/data/ish.db"
+          }
+        },
+        {
+          "key": "sqlite_null_path",
+          "operation": "sqlite.path_is_memory",
+          "payload": {
+            "path": null
+          }
+        },
+        {
+          "key": "forged_secret_found",
+          "operation": "security.find_forged_secret",
+          "payload": {
+            "value": {
+              "args": [
+                "ok",
+                {
+                  "token": "[SECRET:api_key]"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "forged_secret_opaque",
+          "operation": "security.find_forged_secret",
+          "payload": {
+            "value": {
+              "args": [
+                "ok",
+                {
+                  "token": "[SECRET:api_key]"
+                }
+              ]
+            },
+            "opaque_paths": [
+              [
+                "args",
+                1,
+                "token"
+              ]
+            ]
+          }
+        },
+        {
+          "key": "forged_secret_absent",
+          "operation": "security.find_forged_secret",
+          "payload": {
+            "value": {
+              "args": [
+                "ok",
+                "[MASKED:abc]"
+              ]
+            }
+          }
+        },
+        {
+          "key": "http_ndjson_chunk",
+          "operation": "server.stream_record",
+          "payload": {
+            "format": "ndjson",
+            "data": {
+              "t": "\u00e9"
+            },
+            "chunked": true
+          }
+        },
+        {
+          "key": "tool_schema_from_signature",
+          "operation": "tool.schema_from_signature",
+          "payload": {
+            "function": {
+              "name": "get_weather",
+              "doc": "Get weather for a city.",
+              "parameters": [
+                {
+                  "name": "city",
+                  "kind": "POSITIONAL_OR_KEYWORD",
+                  "annotation": {
+                    "type": "str"
+                  },
+                  "has_default": false
+                },
+                {
+                  "name": "days",
+                  "kind": "POSITIONAL_OR_KEYWORD",
+                  "annotation": {
+                    "type": "int"
+                  },
+                  "has_default": true,
+                  "default": 3
+                },
+                {
+                  "name": "api_key",
+                  "kind": "KEYWORD_ONLY",
+                  "annotation": {
+                    "origin": "Union",
+                    "args": [
+                      {
+                        "type": "str"
+                      },
+                      {
+                        "type": "NoneType"
+                      }
+                    ]
+                  },
+                  "has_default": true,
+                  "default": null
+                },
+                {
+                  "name": "kwargs",
+                  "kind": "VAR_KEYWORD",
+                  "annotation": null,
+                  "has_default": false
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "tool_schema_explicit_wins",
+          "operation": "tool.schema_from_signature",
+          "payload": {
+            "function": {
+              "name": "get_weather",
+              "doc": "Get weather for a city.",
+              "parameters": [
+                {
+                  "name": "city",
+                  "kind": "POSITIONAL_OR_KEYWORD",
+                  "annotation": {
+                    "type": "str"
+                  },
+                  "has_default": false
+                },
+                {
+                  "name": "days",
+                  "kind": "POSITIONAL_OR_KEYWORD",
+                  "annotation": {
+                    "type": "int"
+                  },
+                  "has_default": true,
+                  "default": 3
+                },
+                {
+                  "name": "api_key",
+                  "kind": "KEYWORD_ONLY",
+                  "annotation": {
+                    "origin": "Union",
+                    "args": [
+                      {
+                        "type": "str"
+                      },
+                      {
+                        "type": "NoneType"
+                      }
+                    ]
+                  },
+                  "has_default": true,
+                  "default": null
+                },
+                {
+                  "name": "kwargs",
+                  "kind": "VAR_KEYWORD",
+                  "annotation": null,
+                  "has_default": false
+                }
+              ]
+            },
+            "name": "weather",
+            "description": "Explicit."
+          }
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "acp_turn_from_id": {
+            "id": "req-9",
+            "jsonrpc": "2.0",
+            "result": {
+              "response": null,
+              "sessionId": null
+            }
+          },
+          "acp_turn_from_request": {
+            "id": 41,
+            "jsonrpc": "2.0",
+            "result": {
+              "response": {
+                "text": "done"
+              },
+              "sessionId": "sess-1"
+            }
+          },
+          "async_job_describe": {
+            "text": "Job 'job-1' (worker) is still RUNNING. (Elapsed: 23.0s)"
+          },
+          "async_job_name_blank": {
+            "code": null,
+            "error": "subagent name must not be blank",
+            "error_type": "IshError"
+          },
+          "async_job_name_valid": {
+            "valid": true
+          },
+          "forged_secret_absent": {
+            "path": null
+          },
+          "forged_secret_found": {
+            "path": "args[1].token"
+          },
+          "forged_secret_opaque": {
+            "path": null
+          },
+          "http_ndjson_chunk": {
+            "record": "b\r\n{\"t\":\"\u00e9\"}\n\r\n"
+          },
+          "mcp_text_result": {
+            "id": 7,
+            "jsonrpc": "2.0",
+            "result": {
+              "content": [
+                {
+                  "text": "done",
+                  "type": "text"
+                }
+              ],
+              "isError": false
+            }
+          },
+          "mcp_unknown_tool": {
+            "id": 8,
+            "jsonrpc": "2.0",
+            "result": {
+              "content": [
+                {
+                  "text": "Error executing tool: Unknown MCP tool 'no such tool'.",
+                  "type": "text"
+                }
+              ],
+              "isError": true
+            }
+          },
+          "otel_span_hex": {
+            "hex": "37a0025aa1f2e29f"
+          },
+          "otel_trace_hex": {
+            "hex": "9f1927cdd2b99c68a1a3ef219485575d"
+          },
+          "schema_minified": {
+            "schema": {
+              "description": "long text",
+              "properties": {
+                "a": {
+                  "description": "x",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "a"
+              ],
+              "type": "object"
+            }
+          },
+          "sqlite_file_path": {
+            "memory": false
+          },
+          "sqlite_memory_path": {
+            "memory": true
+          },
+          "sqlite_null_path": {
+            "memory": true
+          },
+          "sse_comment_frame": {
+            "frame": ": keepalive\n\n"
+          },
+          "sse_event_frame": {
+            "frame": "event: message\ndata: {\"text\":\"hi\"}\n\n"
+          },
+          "tool_schema_explicit_wins": {
+            "description": "Explicit.",
+            "name": "weather",
+            "parameters_schema": {
+              "properties": {
+                "api_key": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-ish-secret-input": true
+                },
+                "city": {
+                  "type": "string"
+                },
+                "days": {
+                  "default": 3,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "city"
+              ],
+              "type": "object"
+            }
+          },
+          "tool_schema_from_signature": {
+            "description": "Get weather for a city.",
+            "name": "get_weather",
+            "parameters_schema": {
+              "properties": {
+                "api_key": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-ish-secret-input": true
+                },
+                "city": {
+                  "type": "string"
+                },
+                "days": {
+                  "default": 3,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "city"
+              ],
+              "type": "object"
+            }
+          },
+          "trace_headers": {
+            "trace_context": {
+              "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+            },
+            "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736"
+          }
+        }
+      }
+    },
+    {
+      "id": "workflow_positions_callback_steps_and_run_step",
+      "kind": "basic",
+      "temperature": null,
+      "operation_sequence": [
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "mode": "Memory"
+          },
+          "record": false
+        },
+        {
+          "key": "positions",
+          "operation": "workflow.positions.create",
+          "payload": {},
+          "record": false
+        },
+        {
+          "key": "position_first",
+          "operation": "workflow.positions.next",
+          "payload": {
+            "handle": "$ref:positions.handle",
+            "step_name": "fetch"
+          }
+        },
+        {
+          "key": "position_second",
+          "operation": "workflow.positions.next",
+          "payload": {
+            "handle": "$ref:positions.handle",
+            "step_name": "fetch"
+          }
+        },
+        {
+          "key": "position_other_step",
+          "operation": "workflow.positions.next",
+          "payload": {
+            "handle": "$ref:positions.handle",
+            "step_name": "store"
+          }
+        },
+        {
+          "key": "callback_prepare_new",
+          "operation": "workflow.callback_step.prepare",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "workflow_id": "wf-1",
+            "step_name": "fetch",
+            "step_key": "fetch-0",
+            "input": {
+              "q": "a"
+            }
+          },
+          "fields": [
+            "status",
+            "input"
+          ]
+        },
+        {
+          "key": "callback_finish",
+          "operation": "workflow.callback_step.finish",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "workflow_id": "wf-1",
+            "step_name": "fetch",
+            "step_key": "fetch-0",
+            "input": {
+              "q": "a"
+            },
+            "status": "completed",
+            "output": {
+              "rows": 2
+            },
+            "duration_ms": 3
+          },
+          "fields": [
+            "status",
+            "output"
+          ]
+        },
+        {
+          "key": "callback_prepare_replay",
+          "operation": "workflow.callback_step.prepare",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "workflow_id": "wf-1",
+            "step_name": "fetch",
+            "step_key": "fetch-0",
+            "input": {
+              "q": "a"
+            }
+          },
+          "fields": [
+            "status",
+            "output"
+          ]
+        },
+        {
+          "key": "callback_prepare_approval",
+          "operation": "workflow.callback_step.prepare",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "workflow_id": "wf-1",
+            "step_name": "publish",
+            "step_key": "publish-0",
+            "input": {
+              "q": "a"
+            },
+            "requires_approval": true
+          },
+          "fields": [
+            "status"
+          ]
+        },
+        {
+          "key": "step_result_completed",
+          "operation": "persistence.step.result",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "workflow_id": "wf-1",
+            "step_name": "fetch",
+            "step_key": "fetch-0"
+          },
+          "fields": [
+            "step.status",
+            "step.step_key",
+            "step.input_json",
+            "step.output_json",
+            "step.error"
+          ]
+        },
+        {
+          "key": "step_result_missing",
+          "operation": "persistence.step.result",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "workflow_id": "wf-1",
+            "step_name": "absent"
+          }
+        },
+        {
+          "key": "run_step_first",
+          "operation": "workflow.run_step",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "operation": "otel.hex",
+            "input": {
+              "value": "abc"
+            },
+            "base_payload": {
+              "length": 8
+            },
+            "step_name": "hex",
+            "workflow_id": "wf-2"
+          },
+          "fields": [
+            "status",
+            "output"
+          ]
+        },
+        {
+          "key": "run_step_replay",
+          "operation": "workflow.run_step",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "operation": "otel.hex",
+            "input": {
+              "value": "abc"
+            },
+            "base_payload": {
+              "length": 8
+            },
+            "step_name": "hex",
+            "workflow_id": "wf-2"
+          },
+          "fields": [
+            "status",
+            "output"
+          ]
+        },
+        {
+          "key": "run_step_rejects_agent_run",
+          "operation": "workflow.run_step",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "operation": "agent.run",
+            "input": {},
+            "workflow_id": "wf-3"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "step_cache_key",
+          "operation": "workflow.step_cache_key",
+          "payload": {
+            "name": "fetch",
+            "step_key": "k1",
+            "input_json": "{\"a\":1}"
+          }
+        },
+        {
+          "key": "step_input_reordered_matches",
+          "operation": "workflow.step_input_matches",
+          "payload": {
+            "stored_json": "{\"a\":1,\"b\":2}",
+            "current_json": "{\"b\":2,\"a\":1}"
+          }
+        },
+        {
+          "key": "step_input_changed",
+          "operation": "workflow.step_input_matches",
+          "payload": {
+            "stored_json": "{\"a\":1}",
+            "current_json": "{\"a\":2}"
+          }
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "callback_finish": {
+            "output": {
+              "rows": 2
+            },
+            "status": "completed"
+          },
+          "callback_prepare_approval": {
+            "status": "pending_approval"
+          },
+          "callback_prepare_new": {
+            "input": {
+              "q": "a"
+            },
+            "status": "execute"
+          },
+          "callback_prepare_replay": {
+            "output": {
+              "rows": 2
+            },
+            "status": "replay"
+          },
+          "position_first": {
+            "position": 0
+          },
+          "position_other_step": {
+            "position": 0
+          },
+          "position_second": {
+            "position": 1
+          },
+          "run_step_first": {
+            "output": {
+              "hex": "ba7816bf"
+            },
+            "status": "completed"
+          },
+          "run_step_rejects_agent_run": {
+            "code": null,
+            "error": "Workflow step cannot recursively invoke agent.run or workflow.run_step",
+            "error_type": "IshError"
+          },
+          "run_step_replay": {
+            "output": {
+              "hex": "ba7816bf"
+            },
+            "status": "completed"
+          },
+          "step_cache_key": {
+            "key": "workflow_step_cache_v1:21e77343aa5993a7da817cb85e202efc"
+          },
+          "step_input_changed": {
+            "matches": false
+          },
+          "step_input_reordered_matches": {
+            "matches": true
+          },
+          "step_result_completed": {
+            "step.error": null,
+            "step.input_json": "{\"q\":\"a\"}",
+            "step.output_json": "{\"rows\":2}",
+            "step.status": "completed",
+            "step.step_key": "fetch-0"
+          },
+          "step_result_missing": {
+            "step": null
+          }
+        }
+      }
+    },
+    {
+      "id": "persistence_reapproval_spans_and_info",
+      "kind": "basic",
+      "temperature": null,
+      "temporary_directory": true,
+      "operation_sequence": [
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "mode": "Memory"
+          },
+          "record": false
+        },
+        {
+          "key": "memory_info",
+          "operation": "persistence.info",
+          "payload": {
+            "handle": "$ref:store.handle"
+          }
+        },
+        {
+          "key": "fresh_latency_samples",
+          "operation": "persistence.latency_samples",
+          "payload": {
+            "handle": "$ref:store.handle"
+          }
+        },
+        {
+          "key": "previous_snapshot",
+          "operation": "persistence.snapshot.save",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "snapshot_id": "snap-prev",
+            "payload": {
+              "snapshot_id": "snap-prev",
+              "status": "pending_approval"
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "resume_claim",
+          "operation": "persistence.snapshot.claim_resume",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "snapshot_id": "snap-prev",
+            "expected_revision": 1,
+            "claim_token": "resume-token"
+          },
+          "record": false
+        },
+        {
+          "key": "reapproval",
+          "operation": "approval.resume.persist_reapproval",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "previous_snapshot_id": "snap-prev",
+            "claim_token": "resume-token",
+            "snapshot_id": "snap-next",
+            "trace_id": "trace-next",
+            "history": [
+              {
+                "role": "user",
+                "content": "deploy"
+              }
+            ],
+            "action": {
+              "id": "call-next",
+              "name": "deploy",
+              "arguments": {
+                "env": "prod"
+              }
+            }
+          }
+        },
+        {
+          "key": "reapproval_snapshot",
+          "operation": "persistence.snapshot.get",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "snapshot_id": "$ref:reapproval.snapshot_id"
+          },
+          "record": false
+        },
+        {
+          "key": "reapproval_resume_plan",
+          "operation": "agent.resume.plan",
+          "payload": {
+            "snapshot": "$ref:reapproval_snapshot.payload",
+            "approved": true
+          }
+        },
+        {
+          "key": "reapproval_claim_released",
+          "operation": "approval.resume.persist_reapproval",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "previous_snapshot_id": "snap-prev",
+            "claim_token": "resume-token",
+            "snapshot_id": "snap-third",
+            "history": [],
+            "action": {
+              "id": "call-x",
+              "name": "deploy",
+              "arguments": {}
+            }
+          },
+          "expect_error": "no longer owned"
+        },
+        {
+          "key": "disk",
+          "operation": "persistence.create",
+          "payload": {
+            "mode": "DiskSync",
+            "path": "$case:storage_path/spans.db"
+          },
+          "record": false
+        },
+        {
+          "key": "disk_info",
+          "operation": "persistence.info",
+          "payload": {
+            "handle": "$ref:disk.handle"
+          }
+        },
+        {
+          "key": "trace_start",
+          "operation": "persistence.trace.start",
+          "payload": {
+            "handle": "$ref:disk.handle",
+            "trace_id": "trace-a",
+            "agent_name": "agent",
+            "input_prompt": "hi",
+            "start_time": 1.0
+          },
+          "record": false
+        },
+        {
+          "key": "span_root",
+          "operation": "persistence.span.log",
+          "payload": {
+            "handle": "$ref:disk.handle",
+            "span_id": "span-a",
+            "trace_id": "trace-a",
+            "name": "model:gpt-4.1",
+            "entity_type": "model",
+            "output": {
+              "content": "ok"
+            },
+            "duration_ms": 12.5
+          },
+          "record": false
+        },
+        {
+          "key": "span_child",
+          "operation": "persistence.span.log",
+          "payload": {
+            "handle": "$ref:disk.handle",
+            "span_id": "span-b",
+            "trace_id": "trace-a",
+            "name": "tool:lookup",
+            "entity_type": "tool",
+            "parent_span_id": "span-a",
+            "duration_ms": 2.0
+          },
+          "record": false
+        },
+        {
+          "key": "flush",
+          "operation": "persistence.flush",
+          "payload": {
+            "handle": "$ref:disk.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "spans_by_trace",
+          "operation": "persistence.span.list_all",
+          "payload": {
+            "handle": "$ref:disk.handle"
+          }
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "disk_info": {
+            "wal_mode": "DiskSync"
+          },
+          "fresh_latency_samples": {
+            "samples": []
+          },
+          "memory_info": {
+            "wal_mode": "Memory"
+          },
+          "reapproval": {
+            "saved": true,
+            "snapshot_id": "snap-next"
+          },
+          "reapproval_claim_released": {
+            "code": null,
+            "error_contains": "no longer owned",
+            "error_type": "IshError"
+          },
+          "reapproval_resume_plan": {
+            "actions": [
+              {
+                "arguments": {
+                  "env": "prod"
+                },
+                "id": "call-next",
+                "idempotency_key": "approval:snap-next:call-next",
+                "intent_id": "approval:snap-next:call-next",
+                "name": "deploy"
+              }
+            ],
+            "approved": true,
+            "history": [
+              {
+                "content": "deploy",
+                "role": "user"
+              },
+              {
+                "content": "",
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "arguments": {
+                      "env": "prod"
+                    },
+                    "id": "call-next",
+                    "name": "deploy"
+                  }
+                ]
+              }
+            ],
+            "snapshot_id": "snap-next",
+            "status": "resumed",
+            "step_index": 1,
+            "trace_id": "trace-next"
+          },
+          "spans_by_trace": {
+            "traces": [
+              {
+                "spans": [
+                  {
+                    "duration_ms": 12.5,
+                    "entity_type": "model",
+                    "name": "model:gpt-4.1",
+                    "output_json": "{\"content\":\"ok\"}",
+                    "parent_span_id": null,
+                    "span_id": "span-a",
+                    "status": "completed",
+                    "trace_id": "trace-a"
+                  },
+                  {
+                    "duration_ms": 2.0,
+                    "entity_type": "tool",
+                    "name": "tool:lookup",
+                    "output_json": null,
+                    "parent_span_id": "span-a",
+                    "span_id": "span-b",
+                    "status": "completed",
+                    "trace_id": "trace-a"
+                  }
+                ],
+                "trace_id": "trace-a"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "handle_backed_store_operations",
+      "kind": "basic",
+      "temperature": null,
+      "temporary_directory": true,
+      "operation_sequence": [
+        {
+          "key": "a2a_default_limits",
+          "operation": "a2a.limits",
+          "payload": {}
+        },
+        {
+          "key": "a2a",
+          "operation": "a2a.create",
+          "payload": {
+            "max_messages": 3,
+            "max_bytes": 4096
+          },
+          "record": false
+        },
+        {
+          "key": "a2a_stats",
+          "operation": "a2a.stats",
+          "payload": {
+            "handle": "$ref:a2a.handle"
+          }
+        },
+        {
+          "key": "blob",
+          "operation": "data.blob.create",
+          "payload": {},
+          "record": false
+        },
+        {
+          "key": "blob_len_empty",
+          "operation": "data.blob.len",
+          "payload": {
+            "handle": "$ref:blob.handle"
+          }
+        },
+        {
+          "key": "blob_store",
+          "operation": "data.blob.store",
+          "payload": {
+            "handle": "$ref:blob.handle",
+            "text": "hello",
+            "mime_type": "text/plain"
+          },
+          "record": false
+        },
+        {
+          "key": "blob_len_one",
+          "operation": "data.blob.len",
+          "payload": {
+            "handle": "$ref:blob.handle"
+          }
+        },
+        {
+          "key": "blob_clear_cache",
+          "operation": "data.blob.clear_cache",
+          "payload": {
+            "handle": "$ref:blob.handle"
+          }
+        },
+        {
+          "key": "blob_len_after_clear_cache",
+          "operation": "data.blob.len",
+          "payload": {
+            "handle": "$ref:blob.handle"
+          }
+        },
+        {
+          "key": "disk_blob",
+          "operation": "data.blob.create",
+          "payload": {
+            "directory": "$case:storage_path/blobs"
+          },
+          "record": false
+        },
+        {
+          "key": "disk_blob_store",
+          "operation": "data.blob.store",
+          "payload": {
+            "handle": "$ref:disk_blob.handle",
+            "text": "hello",
+            "mime_type": "text/plain"
+          },
+          "record": false
+        },
+        {
+          "key": "disk_blob_clear_cache",
+          "operation": "data.blob.clear_cache",
+          "payload": {
+            "handle": "$ref:disk_blob.handle"
+          }
+        },
+        {
+          "key": "disk_blob_len_after_clear_cache",
+          "operation": "data.blob.len",
+          "payload": {
+            "handle": "$ref:disk_blob.handle"
+          }
+        },
+        {
+          "key": "disk_blob_contains_after_clear_cache",
+          "operation": "data.blob.contains",
+          "payload": {
+            "handle": "$ref:disk_blob.handle",
+            "reference": "$ref:disk_blob_store.reference"
+          }
+        },
+        {
+          "key": "disk_blob_purge",
+          "operation": "data.blob.purge",
+          "payload": {
+            "handle": "$ref:disk_blob.handle"
+          }
+        },
+        {
+          "key": "disk_blob_len_after_purge",
+          "operation": "data.blob.len",
+          "payload": {
+            "handle": "$ref:disk_blob.handle"
+          }
+        },
+        {
+          "key": "disk_blob_contains_after_purge",
+          "operation": "data.blob.contains",
+          "payload": {
+            "handle": "$ref:disk_blob.handle",
+            "reference": "$ref:disk_blob_store.reference"
+          }
+        },
+        {
+          "key": "policy",
+          "operation": "data_policy.create",
+          "payload": {
+            "mask_secrets": true,
+            "mask_pii": true
+          },
+          "record": false
+        },
+        {
+          "key": "policy_sanitized",
+          "operation": "data_policy.sanitize_nested",
+          "payload": {
+            "handle": "$ref:policy.handle",
+            "value": {
+              "note": "mail bob@example.com",
+              "items": [
+                "sk-abcdefghijklmnopqrstuvwxyz123456",
+                3
+              ],
+              "raw": "bob@example.com"
+            },
+            "opaque_paths": [
+              [
+                "raw"
+              ]
+            ]
+          }
+        },
+        {
+          "key": "events",
+          "operation": "events.create",
+          "payload": {},
+          "record": false
+        },
+        {
+          "key": "topic_glob_match",
+          "operation": "events.matches_topic",
+          "payload": {
+            "handle": "$ref:events.handle",
+            "topic": "orders.created",
+            "pattern": "orders.*"
+          }
+        },
+        {
+          "key": "topic_glob_miss",
+          "operation": "events.matches_topic",
+          "payload": {
+            "handle": "$ref:events.handle",
+            "topic": "billing.created",
+            "pattern": "orders.*"
+          }
+        },
+        {
+          "key": "mailbox",
+          "operation": "events.durable_mailbox.open",
+          "payload": {
+            "path": "$case:storage_path/mailbox.db"
+          },
+          "record": false
+        },
+        {
+          "key": "mailbox_close",
+          "operation": "events.durable_mailbox.close",
+          "payload": {
+            "handle": "$ref:mailbox.handle"
+          }
+        },
+        {
+          "key": "mailbox_send_after_close",
+          "operation": "events.durable_mailbox.send",
+          "payload": {
+            "handle": "$ref:mailbox.handle",
+            "topic": "t",
+            "payload": {}
+          },
+          "expect_error": true
+        },
+        {
+          "key": "command_guardrail",
+          "operation": "guardrail.create",
+          "payload": {
+            "denied_commands": [
+              "rm -rf"
+            ]
+          },
+          "record": false
+        },
+        {
+          "key": "keyword_guardrail",
+          "operation": "guardrail.create",
+          "payload": {
+            "blocked_keywords": [
+              "password"
+            ]
+          },
+          "record": false
+        },
+        {
+          "key": "guardrails_clean",
+          "operation": "guardrail.check_all",
+          "payload": {
+            "handles": [
+              "$ref:command_guardrail.handle",
+              "$ref:keyword_guardrail.handle"
+            ],
+            "stage": "tool_input",
+            "payload": "{\"command\": \"ls\"}"
+          }
+        },
+        {
+          "key": "guardrails_violation",
+          "operation": "guardrail.check_all",
+          "payload": {
+            "handles": [
+              "$ref:command_guardrail.handle",
+              "$ref:keyword_guardrail.handle"
+            ],
+            "stage": "tool_output",
+            "payload": "the password is hunter2"
+          }
+        },
+        {
+          "key": "context_store",
+          "operation": "persistence.create",
+          "payload": {
+            "mode": "Memory"
+          },
+          "record": false
+        },
+        {
+          "key": "context",
+          "operation": "context.create",
+          "payload": {
+            "persistence_handle": "$ref:context_store.handle",
+            "namespace": "conformance"
+          },
+          "record": false
+        },
+        {
+          "key": "context_write",
+          "operation": "context.tool_action",
+          "payload": {
+            "handle": "$ref:context.handle",
+            "tool": "write_context",
+            "key": "ticket",
+            "value": "T-42 needs review"
+          }
+        },
+        {
+          "key": "context_read",
+          "operation": "context.tool_action",
+          "payload": {
+            "handle": "$ref:context.handle",
+            "tool": "read_context",
+            "key": "ticket"
+          }
+        },
+        {
+          "key": "context_list",
+          "operation": "context.tool_action",
+          "payload": {
+            "handle": "$ref:context.handle",
+            "tool": "list_context"
+          }
+        },
+        {
+          "key": "sandbox",
+          "operation": "sandbox.create",
+          "payload": {
+            "root_dir": "$case:storage_path/sandbox"
+          },
+          "record": false
+        },
+        {
+          "key": "sandbox_write",
+          "operation": "sandbox.write_file",
+          "payload": {
+            "handle": "$ref:sandbox.handle",
+            "path": "notes/a.txt",
+            "content": "sandbox note"
+          }
+        },
+        {
+          "key": "sandbox_resolved",
+          "operation": "sandbox.resolve",
+          "payload": {
+            "handle": "$ref:sandbox.handle",
+            "path": "notes/../notes/a.txt"
+          },
+          "record": false
+        },
+        {
+          "key": "sandbox_read_resolved_path",
+          "operation": "sandbox.read_file",
+          "payload": {
+            "handle": "$ref:sandbox.handle",
+            "path": "$ref:sandbox_resolved.path"
+          }
+        },
+        {
+          "key": "sandbox_resolve_escape",
+          "operation": "sandbox.resolve",
+          "payload": {
+            "handle": "$ref:sandbox.handle",
+            "path": "../outside.txt"
+          },
+          "expect_error": "Access denied"
+        },
+        {
+          "key": "masker",
+          "operation": "security.masker.create",
+          "payload": {
+            "known_secrets": [
+              "sk-live-0123456789abcdef"
+            ],
+            "session_id": "conformance-session"
+          },
+          "record": false
+        },
+        {
+          "key": "masked",
+          "operation": "security.masker.mask",
+          "payload": {
+            "handle": "$ref:masker.handle",
+            "text": "key=sk-live-0123456789abcdef"
+          },
+          "record": false
+        },
+        {
+          "key": "unmasked_host",
+          "operation": "security.masker.unmask_nested_host",
+          "payload": {
+            "handle": "$ref:masker.handle",
+            "value": {
+              "args": [
+                "$ref:masked.text",
+                3
+              ]
+            },
+            "target_tool": "deploy"
+          }
+        },
+        {
+          "key": "unmasked_host_plain",
+          "operation": "security.masker.unmask_nested_host",
+          "payload": {
+            "handle": "$ref:masker.handle",
+            "value": {
+              "note": "no secrets here"
+            }
+          }
+        },
+        {
+          "key": "unmasked_host_forged",
+          "operation": "security.masker.unmask_nested_host",
+          "payload": {
+            "handle": "$ref:masker.handle",
+            "value": {
+              "token": "[SECRET:forged]"
+            },
+            "fail_closed": true
+          },
+          "expect_error": true
+        },
+        {
+          "key": "unmasked_nested",
+          "operation": "security.masker.unmask_nested",
+          "payload": {
+            "handle": "$ref:masker.handle",
+            "value": {
+              "args": [
+                "$ref:masked.text",
+                3
+              ],
+              "note": "plain"
+            },
+            "target_tool": "deploy"
+          }
+        },
+        {
+          "key": "unmasked_nested_forged",
+          "operation": "security.masker.unmask_nested",
+          "payload": {
+            "handle": "$ref:masker.handle",
+            "value": {
+              "token": "[SECRET:forged]"
+            },
+            "fail_closed": true
+          },
+          "expect_error": true
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "a2a_default_limits": {
+            "default_capacity": 4096,
+            "default_max_bytes": 67108864
+          },
+          "a2a_stats": {
+            "max_bytes": 4096,
+            "max_messages": 3,
+            "retained_bytes": 0
+          },
+          "blob_clear_cache": {
+            "cleared": true
+          },
+          "blob_len_after_clear_cache": {
+            "is_empty": true,
+            "len": 0
+          },
+          "blob_len_empty": {
+            "is_empty": true,
+            "len": 0
+          },
+          "blob_len_one": {
+            "is_empty": false,
+            "len": 1
+          },
+          "context_list": {
+            "output": "- `ticket`: T-42 needs review"
+          },
+          "context_read": {
+            "output": "T-42 needs review"
+          },
+          "context_write": {
+            "output": "Successfully saved 'ticket' to shared context."
+          },
+          "disk_blob_clear_cache": {
+            "cleared": true
+          },
+          "disk_blob_contains_after_clear_cache": {
+            "contains": true
+          },
+          "disk_blob_contains_after_purge": {
+            "contains": false
+          },
+          "disk_blob_len_after_clear_cache": {
+            "is_empty": true,
+            "len": 0
+          },
+          "disk_blob_len_after_purge": {
+            "is_empty": true,
+            "len": 0
+          },
+          "disk_blob_purge": {
+            "purged": true
+          },
+          "guardrails_clean": {
+            "violation": null
+          },
+          "guardrails_violation": {
+            "violation": {
+              "message": "Content Policy Violation: Keyword 'password' is not permitted.",
+              "stage": "tool_output",
+              "violation_type": "ValueError"
+            }
+          },
+          "mailbox_close": {
+            "closed": true
+          },
+          "mailbox_send_after_close": {
+            "code": null,
+            "error": "Invalid durable mailbox handle",
+            "error_type": "IshError"
+          },
+          "policy_sanitized": {
+            "sanitized": {
+              "items": [
+                "[REDACTED_KEY]",
+                3
+              ],
+              "note": "mail [REDACTED_EMAIL]",
+              "raw": "bob@example.com"
+            }
+          },
+          "sandbox_read_resolved_path": {
+            "output": "1: sandbox note"
+          },
+          "sandbox_resolve_escape": {
+            "code": null,
+            "error_contains": "Access denied",
+            "error_type": "IshError"
+          },
+          "sandbox_write": {
+            "output": "Successfully wrote 12 characters to 'notes/a.txt'."
+          },
+          "topic_glob_match": {
+            "matches": true
+          },
+          "topic_glob_miss": {
+            "matches": false
+          },
+          "unmasked_host": {
+            "host_sanitize_paths": [],
+            "value": {
+              "args": [
+                "key=sk-live-0123456789abcdef",
+                3
+              ]
+            }
+          },
+          "unmasked_host_forged": {
+            "code": "security_policy_violation",
+            "error": "SecurityPolicyError: Forged or unissued secret reference '[SECRET:forged]' rejected by anti-injection gate",
+            "error_type": "SecurityPolicy"
+          },
+          "unmasked_host_plain": {
+            "host_sanitize_paths": [],
+            "value": {
+              "note": "no secrets here"
+            }
+          },
+          "unmasked_nested": {
+            "args": [
+              "key=sk-live-0123456789abcdef",
+              3
+            ],
+            "note": "plain"
+          },
+          "unmasked_nested_forged": {
+            "code": "security_policy_violation",
+            "error": "SecurityPolicyError: Forged or unissued secret reference '[SECRET:forged]' rejected by anti-injection gate",
+            "error_type": "SecurityPolicy"
+          }
+        }
+      }
+    },
+    {
+      "id": "model_generate_single_completion",
+      "kind": "basic",
+      "temperature": null,
+      "operation_sequence": [
+        {
+          "key": "generate",
+          "operation": "model.generate",
+          "payload": {
+            "model": {
+              "provider": "openai_chat",
+              "model": "gpt-4.1",
+              "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+              "api_key": "conformance-test-key",
+              "temperature": 0.7
+            },
+            "messages": [
+              {
+                "role": "user",
+                "content": "Return the expected response."
+              }
+            ]
+          },
+          "fields": [
+            "content",
+            "model",
+            "provider",
+            "prompt_tokens",
+            "completion_tokens",
+            "total_tokens",
+            "tool_calls"
+          ]
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 2,
+        "operation_sequence_results": {
+          "generate": {
+            "content": "ok",
+            "model": "gpt-4.1",
+            "provider": "openai_chat",
+            "prompt_tokens": 3,
+            "completion_tokens": 2,
+            "total_tokens": 5,
+            "tool_calls": []
+          }
+        }
+      }
+    },
+    {
+      "id": "control_plane_lifecycle",
+      "kind": "basic",
+      "temperature": null,
+      "temporary_directory": true,
+      "operation_sequence": [
+        {
+          "key": "workspace",
+          "operation": "context.storage.create",
+          "payload": {
+            "storage_dir": "$case:storage_path"
+          },
+          "record": false
+        },
+        {
+          "key": "start",
+          "operation": "control_plane.start",
+          "payload": {
+            "host": "127.0.0.1",
+            "port": 0,
+            "workspace": "$case:storage_path",
+            "database_path": "control.sqlite3",
+            "admin_api_key": "conformance-control-plane-admin-key-000001"
+          },
+          "fields": [
+            "host"
+          ]
+        },
+        {
+          "key": "status",
+          "operation": "control_plane.status",
+          "payload": {
+            "handle": "$ref:start.handle"
+          },
+          "fields": [
+            "running",
+            "host"
+          ]
+        },
+        {
+          "key": "stop",
+          "operation": "control_plane.stop",
+          "payload": {
+            "handle": "$ref:start.handle",
+            "timeout_ms": 2000
+          }
+        },
+        {
+          "key": "stop_again",
+          "operation": "control_plane.stop",
+          "payload": {
+            "handle": "$ref:start.handle"
+          }
+        },
+        {
+          "key": "status_after_stop",
+          "operation": "control_plane.status",
+          "payload": {
+            "handle": "$ref:start.handle"
+          },
+          "expect_error": "Unknown control plane handle"
+        },
+        {
+          "key": "stop_unknown",
+          "operation": "control_plane.stop",
+          "payload": {
+            "handle": "cp_unknown"
+          }
+        },
+        {
+          "key": "start_bad_port",
+          "operation": "control_plane.start",
+          "payload": {
+            "host": "127.0.0.1",
+            "port": 70000,
+            "workspace": "$case:storage_path",
+            "database_path": "control.sqlite3",
+            "admin_api_key": "conformance-control-plane-admin-key-000001"
+          },
+          "expect_error": "port must be an integer"
+        },
+        {
+          "key": "start_bad_body_limit",
+          "operation": "control_plane.start",
+          "payload": {
+            "host": "127.0.0.1",
+            "port": 0,
+            "workspace": "$case:storage_path",
+            "database_path": "control.sqlite3",
+            "admin_api_key": "conformance-control-plane-admin-key-000001",
+            "max_body_bytes": 0
+          },
+          "expect_error": "max_body_bytes must be a positive integer"
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "start": {
+            "host": "127.0.0.1"
+          },
+          "start_bad_port": {
+            "code": "invalid_argument",
+            "error_contains": "port must be an integer",
+            "error_type": "InvalidArgument"
+          },
+          "status": {
+            "host": "127.0.0.1",
+            "running": true
+          },
+          "status_after_stop": {
+            "code": "invalid_argument",
+            "error_contains": "Unknown control plane handle",
+            "error_type": "InvalidArgument"
+          },
+          "stop": {
+            "drained": true,
+            "stopped": true
+          },
+          "stop_again": {
+            "drained": false,
+            "stopped": false
+          },
+          "stop_unknown": {
+            "drained": false,
+            "stopped": false
+          },
+          "start_bad_body_limit": {
+            "code": "invalid_argument",
+            "error_contains": "max_body_bytes must be a positive integer",
+            "error_type": "InvalidArgument"
+          }
+        }
+      }
+    },
+    {
+      "id": "mcp_transport_agent_tools_descriptors_run_through_the_transport",
+      "kind": "basic",
+      "temperature": null,
+      "operation_sequence": [
+        {
+          "key": "client",
+          "operation": "mcp.transport.start_stdio",
+          "payload": {
+            "command": [
+              "$env:ISH_CONFORMANCE_PYTHON",
+              "$env:ISH_CONFORMANCE_MCP_SERVER_SCRIPT"
+            ]
+          },
+          "record": false
+        },
+        {
+          "key": "descriptors",
+          "operation": "mcp.transport.agent_tools",
+          "payload": {
+            "handle": "$ref:client.handle"
+          },
+          "fields": [
+            "tools.0.name",
+            "tools.0.description",
+            "tools.0.parameters",
+            "tools.0.operation",
+            "tools.0.base_payload.action",
+            "tools.0.base_payload.params",
+            "tools.0.arguments_field",
+            "tools.0.result_text_field"
+          ]
+        },
+        {
+          "key": "request",
+          "operation": "tool.operation.request",
+          "payload": {
+            "tool": "$ref:descriptors.tools.0",
+            "arguments": {
+              "value": 7
+            }
+          },
+          "fields": [
+            "operation",
+            "payload.action",
+            "payload.params"
+          ]
+        },
+        {
+          "key": "call",
+          "operation": "mcp.transport.call",
+          "payload": {
+            "handle": "$ref:client.handle",
+            "action": "call_tool",
+            "params": "$ref:request.payload.params"
+          },
+          "record": false
+        },
+        {
+          "key": "result",
+          "operation": "tool.operation.result",
+          "payload": {
+            "tool": "$ref:descriptors.tools.0",
+            "data": "$ref:call"
+          },
+          "fields": [
+            "text"
+          ]
+        },
+        {
+          "key": "unknown_handle",
+          "operation": "mcp.transport.agent_tools",
+          "payload": {
+            "handle": "mcp_missing"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "close",
+          "operation": "mcp.transport.close",
+          "payload": {
+            "handle": "$ref:client.handle"
+          },
+          "record": false
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "descriptors": {
+            "tools.0.arguments_field": "params.arguments",
+            "tools.0.base_payload.action": "call_tool",
+            "tools.0.base_payload.params": {
+              "name": "echo"
+            },
+            "tools.0.description": "Echo a value over the MCP transport",
+            "tools.0.name": "echo",
+            "tools.0.operation": "mcp.transport.call",
+            "tools.0.parameters": {
+              "properties": {
+                "value": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "value"
+              ],
+              "type": "object"
+            },
+            "tools.0.result_text_field": "text"
+          },
+          "request": {
+            "operation": "mcp.transport.call",
+            "payload.action": "call_tool",
+            "payload.params": {
+              "arguments": {
+                "value": 7
+              },
+              "name": "echo"
+            }
+          },
+          "result": {
+            "text": "transport:7"
+          },
+          "unknown_handle": {
+            "code": "missing_handle",
+            "error": "Invalid MCP client handle",
+            "error_type": "MissingHandle"
+          }
+        }
+      }
+    },
+    {
+      "id": "persistence_resolve_opens_reuses_and_refuses",
+      "kind": "basic",
+      "temperature": null,
+      "operation_sequence": [
+        {
+          "key": "opened",
+          "operation": "persistence.resolve",
+          "payload": {
+            "mode": "Memory"
+          },
+          "fields": [
+            "created",
+            "memory",
+            "wal_mode",
+            "db_path"
+          ]
+        },
+        {
+          "key": "reused",
+          "operation": "persistence.resolve",
+          "payload": {
+            "handle": "$ref:opened.handle"
+          },
+          "fields": [
+            "created",
+            "memory",
+            "wal_mode",
+            "db_path"
+          ]
+        },
+        {
+          "key": "both",
+          "operation": "persistence.resolve",
+          "payload": {
+            "handle": "$ref:opened.handle",
+            "path": ":memory:"
+          },
+          "expect_error": "not both"
+        },
+        {
+          "key": "other_backend",
+          "operation": "persistence.resolve",
+          "payload": {
+            "path": "postgres://db/x"
+          },
+          "expect_error": "not implemented"
+        },
+        {
+          "key": "close",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:opened.handle"
+          },
+          "record": false
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "both": {
+            "code": "invalid_argument",
+            "error_contains": "not both",
+            "error_type": "InvalidArgument"
+          },
+          "opened": {
+            "created": true,
+            "db_path": null,
+            "memory": true,
+            "wal_mode": "Memory"
+          },
+          "other_backend": {
+            "code": "not_implemented",
+            "error_contains": "not implemented",
+            "error_type": "Unimplemented"
+          },
+          "reused": {
+            "created": false,
+            "db_path": null,
+            "memory": true,
+            "wal_mode": "Memory"
+          }
+        }
+      }
+    },
+    {
+      "id": "host_tool_approval_pauses_the_run_in_every_sdk",
+      "kind": "host_tool_approval",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "host_tool_approval_results": {
+          "error_type": "ApprovalRequired",
+          "code": "approval_required",
+          "message": "Approval required: needs sign-off",
+          "cause_is_original": true
+        }
+      }
+    },
+    {
+      "id": "stream_pull_is_one_rust_pull_stream",
+      "kind": "stream_pull",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "stream_pull_results": {
+          "model_calls_before_first_pull": 0,
+          "event_types": [
+            "tool_start",
+            "tool_end",
+            "token",
+            "done"
+          ],
+          "early_stop": {
+            "events_seen": 1,
+            "error": null,
+            "run_stopped": true
+          }
+        }
+      }
+    },
+    {
+      "id": "cancel_reaches_rust_and_the_host_callback_with_one_code",
+      "kind": "cancel_code",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "cancel_code_results": {
+          "code": "stream_cancelled",
+          "error_type": "Cancelled",
+          "tool_saw_cancel": true,
+          "precancelled_code": "stream_cancelled"
+        }
+      }
+    },
+    {
+      "id": "workflow_pending_approval_raise_is_rust_owned",
+      "kind": "workflow_pending_raise",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "workflow_pending_raise_results": {
+          "default_status": "pending_approval",
+          "raise": {
+            "code": "approval_required",
+            "error_type": "ApprovalRequired",
+            "message": "Approval required: Workflow step 'gate' requires manual approval."
+          }
+        }
+      }
+    },
+    {
+      "id": "event_bus_wait_is_cancellable",
+      "kind": "event_bus_wait",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "event_bus_wait_results": {
+          "code": "stream_cancelled"
+        }
+      }
+    },
+    {
+      "id": "json_numbers_are_exact_and_nan_is_rejected_by_rust",
+      "kind": "json_numbers",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "json_numbers_results": {
+          "big_integer_exact": true,
+          "nan": {
+            "code": "invalid_argument",
+            "message": "payload contains a non-finite number (NaN or Infinity)"
+          }
+        }
+      }
+    },
+    {
+      "id": "rust_default_overrides_pass_through",
+      "kind": "basic",
+      "temperature": null,
+      "temporary_directory": true,
+      "operation_sequence": [
+        {
+          "key": "sandbox_default",
+          "operation": "sandbox.create",
+          "payload": {
+            "root_dir": "$case:storage_path"
+          },
+          "fields": [
+            "default_timeout",
+            "max_cpu_seconds",
+            "max_memory_bytes"
+          ]
+        },
+        {
+          "key": "close_sandbox_default",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:sandbox_default.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "sandbox_set",
+          "operation": "sandbox.create",
+          "payload": {
+            "root_dir": "$case:storage_path",
+            "default_timeout": 0.5,
+            "max_cpu_seconds": 7,
+            "max_memory_bytes": 268435456
+          },
+          "fields": [
+            "default_timeout",
+            "max_cpu_seconds",
+            "max_memory_bytes"
+          ]
+        },
+        {
+          "key": "close_sandbox_set",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:sandbox_set.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "sandbox_bad_timeout",
+          "operation": "sandbox.create",
+          "payload": {
+            "root_dir": "$case:storage_path",
+            "default_timeout": 0
+          },
+          "expect_error": "default_timeout must be a positive finite number"
+        },
+        {
+          "key": "persistence_default",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "$case:storage_path/default.db"
+          },
+          "fields": [
+            "sqlite_synchronous",
+            "sqlite_busy_timeout_ms"
+          ]
+        },
+        {
+          "key": "close_persistence_default",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:persistence_default.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "persistence_set",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "$case:storage_path/set.db",
+            "sqlite_synchronous": "full",
+            "sqlite_busy_timeout_ms": 250
+          },
+          "fields": [
+            "sqlite_synchronous",
+            "sqlite_busy_timeout_ms"
+          ]
+        },
+        {
+          "key": "close_persistence_set",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:persistence_set.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "persistence_bad_synchronous",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "$case:storage_path/bad.db",
+            "sqlite_synchronous": "SOMETIMES"
+          },
+          "expect_error": "sqlite_synchronous"
+        },
+        {
+          "key": "async_jobs_set",
+          "operation": "async_jobs.create",
+          "payload": {
+            "db_path": "$case:storage_path/jobs.db",
+            "sqlite_synchronous": "NORMAL"
+          },
+          "fields": [
+            "sqlite_synchronous"
+          ]
+        },
+        {
+          "key": "close_async_jobs_set",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:async_jobs_set.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "mailbox_set",
+          "operation": "events.durable_mailbox.open",
+          "payload": {
+            "path": "$case:storage_path/mailbox.db",
+            "sqlite_synchronous": "off"
+          },
+          "fields": [
+            "sqlite_synchronous"
+          ]
+        },
+        {
+          "key": "close_mailbox_set",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:mailbox_set.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "object_table_set",
+          "operation": "data.object.create",
+          "payload": {
+            "capacity_bytes": 4096
+          },
+          "fields": [
+            "capacity_bytes"
+          ]
+        },
+        {
+          "key": "close_object_table_set",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:object_table_set.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "object_table_bad",
+          "operation": "data.object.create",
+          "payload": {
+            "capacity_bytes": -1
+          },
+          "expect_error": "capacity_bytes must be a non-negative integer"
+        },
+        {
+          "key": "event_bus_set",
+          "operation": "events.create",
+          "payload": {
+            "subscription_buffer": 8,
+            "diagnostic_capacity": 16
+          },
+          "fields": [
+            "subscription_buffer",
+            "diagnostic_capacity"
+          ]
+        },
+        {
+          "key": "close_event_bus_set",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:event_bus_set.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "event_bus_bad",
+          "operation": "events.create",
+          "payload": {
+            "subscription_buffer": 0
+          },
+          "expect_error": "subscription_buffer must be a positive integer"
+        },
+        {
+          "key": "document_index_set",
+          "operation": "document_index.create",
+          "payload": {
+            "source": "a\nb\nc",
+            "max_read_lines": 3,
+            "max_output_chars": 500
+          },
+          "fields": [
+            "max_read_lines",
+            "max_output_chars",
+            "full_read_chars"
+          ]
+        },
+        {
+          "key": "close_document_index_set",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:document_index_set.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "catalog_page_limit",
+          "operation": "mcp.client.catalog_continue",
+          "payload": {
+            "next_cursor": "c",
+            "seen_cursors": [],
+            "pages_returned": 2,
+            "max_catalog_pages": 2
+          },
+          "expect_error": "2-page limit"
+        },
+        {
+          "key": "model_transport",
+          "operation": "model.provider.normalize",
+          "payload": {
+            "provider": "openai_chat",
+            "model": "gpt-4o-mini",
+            "connect_timeout": 2.5,
+            "retry_backoff_base": 0.1,
+            "retry_backoff_max": 1.0,
+            "sse_max_line_bytes": 4096
+          },
+          "fields": [
+            "connect_timeout",
+            "retry_backoff_base",
+            "retry_backoff_max",
+            "sse_max_line_bytes"
+          ]
+        },
+        {
+          "key": "model_transport_bad",
+          "operation": "model.provider.normalize",
+          "payload": {
+            "provider": "openai_chat",
+            "model": "gpt-4o-mini",
+            "connect_timeout": 0
+          },
+          "expect_error": "connect_timeout must be a positive finite number"
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "sandbox_default": {
+            "default_timeout": 30.0,
+            "max_cpu_seconds": null,
+            "max_memory_bytes": null
+          },
+          "sandbox_set": {
+            "default_timeout": 0.5,
+            "max_cpu_seconds": 7,
+            "max_memory_bytes": 268435456
+          },
+          "sandbox_bad_timeout": {
+            "error_contains": "default_timeout must be a positive finite number",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "persistence_default": {
+            "sqlite_synchronous": "NORMAL",
+            "sqlite_busy_timeout_ms": 5000
+          },
+          "persistence_set": {
+            "sqlite_synchronous": "FULL",
+            "sqlite_busy_timeout_ms": 250
+          },
+          "persistence_bad_synchronous": {
+            "error_contains": "sqlite_synchronous",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "async_jobs_set": {
+            "sqlite_synchronous": "NORMAL"
+          },
+          "mailbox_set": {
+            "sqlite_synchronous": "OFF"
+          },
+          "object_table_set": {
+            "capacity_bytes": 4096
+          },
+          "object_table_bad": {
+            "error_contains": "capacity_bytes must be a non-negative integer",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "event_bus_set": {
+            "subscription_buffer": 8,
+            "diagnostic_capacity": 16
+          },
+          "event_bus_bad": {
+            "error_contains": "subscription_buffer must be a positive integer",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "document_index_set": {
+            "max_read_lines": 3,
+            "max_output_chars": 500,
+            "full_read_chars": 12000
+          },
+          "catalog_page_limit": {
+            "error_contains": "2-page limit",
+            "code": "catalog_page_limit",
+            "error_type": "McpCatalog"
+          },
+          "model_transport": {
+            "connect_timeout": 2.5,
+            "retry_backoff_base": 0.1,
+            "retry_backoff_max": 1.0,
+            "sse_max_line_bytes": 4096
+          },
+          "model_transport_bad": {
+            "error_contains": "connect_timeout must be a positive finite number",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          }
+        }
+      }
+    },
+    {
+      "id": "http_server_socket_rust_owned",
+      "kind": "http_server_socket",
+      "description": "Each SDK's AgentHttpServer is a handle over the Rust HTTP server (ish_ffi_http_server_open): the runner registers the same adapter (run echoes {\"echo\": prompt}; prompt approve returns {\"approval_required\": {\"reason\": \"needs review\", \"action\": {\"tool\": \"t\"}}} with no snapshot_id; fail raises 'run failed'; slow waits for its cancellation; stream yields {\"n\": 1} then raises 'producer failed'; no events, lookup or resume handler), opens a second server with only run to read Rust's defaults, starts on port 0 and sends each raw request (code points below 256, one byte each) over a real socket, reading until the server closes. disconnect is sent and the socket closed after 200 ms; client_disconnect_cancelled reports whether the slow run handler's cancellation fired within 5 s.",
+      "sdks": [
+        "python",
+        "typescript",
+        "go",
+        "csharp",
+        "java",
+        "rust"
+      ],
+      "temperature": null,
+      "socket": {
+        "options": {
+          "port": 0,
+          "auth_token": "secret",
+          "max_body_bytes": 64,
+          "request_timeout_seconds": 0.5,
+          "handler_timeout_ms": 1000
+        },
+        "requests": {
+          "success": "POST /run HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer secret\r\nContent-Length: 15\r\nConnection: close\r\n\r\n{\"prompt\":\"hi\"}",
+          "malformed_request": "GARBAGE\r\n\r\n",
+          "header_timeout": "POST /run HTTP/1.1\r\nHost: x\r\n",
+          "body_limit": "POST /run HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer secret\r\nContent-Length: 100\r\nConnection: close\r\n\r\n",
+          "body_limit_unauthenticated": "POST /run HTTP/1.1\r\nHost: x\r\nContent-Length: 100\r\nConnection: close\r\n\r\n",
+          "body_not_utf8": "POST /run HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer secret\r\nContent-Length: 1\r\nConnection: close\r\n\r\n\u00ff",
+          "conflicting_content_length": "POST /run HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer secret\r\nContent-Length: 0\r\nContent-Length: 5\r\nConnection: close\r\n\r\n",
+          "repeated_authorization_first_wins": "GET /health HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer secret\r\nAuthorization: Bearer other\r\nConnection: close\r\n\r\n",
+          "handler_failed": "POST /run HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer secret\r\nContent-Length: 17\r\nConnection: close\r\n\r\n{\"prompt\":\"fail\"}",
+          "handler_timeout": "POST /run HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer secret\r\nContent-Length: 17\r\nConnection: close\r\n\r\n{\"prompt\":\"slow\"}",
+          "sse_producer_error": "GET /stream?prompt=p HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer secret\r\nConnection: close\r\n\r\n",
+          "approval_without_snapshot_id": "POST /run HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer secret\r\nContent-Length: 20\r\nConnection: close\r\n\r\n{\"prompt\":\"approve\"}",
+          "events_without_bus": "GET /events?topic=t HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer secret\r\nConnection: close\r\n\r\n",
+          "lookup_without_source": "GET /v1/approvals/s1 HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer secret\r\nConnection: close\r\n\r\n",
+          "not_found": "GET /missing HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer secret\r\nConnection: close\r\n\r\n"
+        },
+        "disconnect": "POST /run HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer secret\r\nContent-Length: 17\r\nConnection: close\r\n\r\n{\"prompt\":\"slow\"}"
+      },
+      "expected": {
+        "request_temperature": 0.7,
+        "model_calls": 0,
+        "tool_arguments": [],
+        "http_socket_results": {
+          "client_disconnect_cancelled": true,
+          "default_host": "127.0.0.1",
+          "default_max_body_bytes": 1048576,
+          "default_port": 8000,
+          "exchanges": {
+            "approval_without_snapshot_id": "HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json; charset=utf-8\r\nConnection: close\r\nContent-Length: 51\r\n\r\n{\"error\":\"approval request is missing snapshot_id\"}",
+            "body_limit": "HTTP/1.1 413 Payload Too Large\r\nContent-Type: application/json; charset=utf-8\r\nConnection: close\r\nContent-Length: 34\r\n\r\n{\"error\":\"Request body too large\"}",
+            "body_limit_unauthenticated": "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json; charset=utf-8\r\nConnection: close\r\nContent-Length: 24\r\n\r\n{\"error\":\"Unauthorized\"}",
+            "body_not_utf8": "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json; charset=utf-8\r\nConnection: close\r\nContent-Length: 43\r\n\r\n{\"error\":\"Request body is not valid UTF-8\"}",
+            "conflicting_content_length": "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json; charset=utf-8\r\nConnection: close\r\nContent-Length: 34\r\n\r\n{\"error\":\"Invalid Content-Length\"}",
+            "events_without_bus": "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n",
+            "handler_failed": "HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json; charset=utf-8\r\nConnection: close\r\nContent-Length: 22\r\n\r\n{\"error\":\"run failed\"}",
+            "handler_timeout": "HTTP/1.1 504 Gateway Timeout\r\nContent-Type: application/json; charset=utf-8\r\nConnection: close\r\nContent-Length: 37\r\n\r\n{\"error\":\"Request handler timed out\"}",
+            "header_timeout": "HTTP/1.1 408 Request Timeout\r\nContent-Type: application/json; charset=utf-8\r\nConnection: close\r\nContent-Length: 29\r\n\r\n{\"error\":\"Request timed out\"}",
+            "lookup_without_source": "HTTP/1.1 501 Not Implemented\r\nContent-Type: application/json; charset=utf-8\r\nConnection: close\r\nContent-Length: 45\r\n\r\n{\"error\":\"Approval lookup is not configured\"}",
+            "malformed_request": "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json; charset=utf-8\r\nConnection: close\r\nContent-Length: 34\r\n\r\n{\"error\":\"Malformed HTTP request\"}",
+            "not_found": "HTTP/1.1 404 Not Found\r\nContent-Type: application/json; charset=utf-8\r\nConnection: close\r\nContent-Length: 37\r\n\r\n{\"error\":\"Path '/missing' not found\"}",
+            "repeated_authorization_first_wins": "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nConnection: close\r\nContent-Length: 15\r\n\r\n{\"status\":\"ok\"}",
+            "sse_producer_error": "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\ndata: {\"n\":1}\n\nevent: error\ndata: {\"error\":\"producer failed\"}\n\n",
+            "success": "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nConnection: close\r\nContent-Length: 13\r\n\r\n{\"echo\":\"hi\"}"
+          },
+          "listening_before_start": false,
+          "started_host": "127.0.0.1",
+          "started_listening": true,
+          "stopped": true,
+          "stopped_again": true
+        }
+      }
+    },
+    {
+      "id": "server_webhook_settings_are_rust_owned",
+      "kind": "basic",
+      "description": "The approval webhook in-flight limit is one process-level Rust setting (server.configure_webhooks, default 16); webhook redirects are a Rust request field (max_redirects) that every SDK can override.",
+      "temperature": null,
+      "operation_sequence": [
+        {
+          "key": "read",
+          "operation": "server.configure_webhooks",
+          "payload": {}
+        },
+        {
+          "key": "set",
+          "operation": "server.configure_webhooks",
+          "payload": {
+            "max_in_flight": 8
+          }
+        },
+        {
+          "key": "restore",
+          "operation": "server.configure_webhooks",
+          "payload": {
+            "max_in_flight": 16
+          }
+        },
+        {
+          "key": "zero",
+          "operation": "server.configure_webhooks",
+          "payload": {
+            "max_in_flight": 0
+          },
+          "expect_error": "max_in_flight must be an integer between 1 and 4096"
+        },
+        {
+          "key": "bad_redirects",
+          "operation": "server.notify_webhook",
+          "payload": {
+            "url": "http://127.0.0.1:9/hook",
+            "payload": {},
+            "max_redirects": 99,
+            "allow_private_hosts": true
+          },
+          "expect_error": "max_redirects must be between 0 and"
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "read": {
+            "max_in_flight": 16,
+            "in_flight": 0
+          },
+          "set": {
+            "max_in_flight": 8,
+            "in_flight": 0
+          },
+          "restore": {
+            "max_in_flight": 16,
+            "in_flight": 0
+          },
+          "zero": {
+            "code": "invalid_argument",
+            "error_contains": "max_in_flight must be an integer between 1 and 4096",
+            "error_type": "InvalidArgument"
+          },
+          "bad_redirects": {
+            "code": "invalid_argument",
+            "error_contains": "max_redirects must be between 0 and",
+            "error_type": "InvalidArgument"
+          }
+        }
+      }
+    },
+    {
+      "id": "rust_owned_error_codes",
+      "kind": "basic",
+      "temperature": null,
+      "description": "Rust gives every failure below its catalogue code, the same in every SDK: a missing context key (context_key_not_found), an unknown MCP client handle (missing_handle), a sandbox path outside its root (permission_denied), a snapshot payload_text with a non-finite number (invalid_argument), and a failed ACP turn reported with the host's failure report (JSON-RPC error data carries its type and code).",
+      "temporary_directory": true,
+      "operation_sequence": [
+        {
+          "key": "context",
+          "operation": "context.create",
+          "payload": {},
+          "record": false
+        },
+        {
+          "key": "context_append_missing",
+          "operation": "context.append",
+          "payload": {
+            "handle": "$ref:context.handle",
+            "key": "gone",
+            "text": "x"
+          },
+          "expect_error": "Key 'gone' not found in context store"
+        },
+        {
+          "key": "mcp_missing",
+          "operation": "mcp.transport.call",
+          "payload": {
+            "handle": "mcp_missing",
+            "action": "list_tools"
+          },
+          "expect_error": "Invalid MCP client handle"
+        },
+        {
+          "key": "sandbox",
+          "operation": "sandbox.create",
+          "payload": {
+            "root_dir": "$case:storage_path"
+          },
+          "record": false
+        },
+        {
+          "key": "sandbox_escape",
+          "operation": "sandbox.read_file",
+          "payload": {
+            "handle": "$ref:sandbox.handle",
+            "path": "../outside.txt"
+          },
+          "expect_error": "Access denied"
+        },
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "mode": "Memory"
+          },
+          "record": false
+        },
+        {
+          "key": "snapshot_nan",
+          "operation": "persistence.snapshot.save",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "snapshot_id": "s",
+            "payload_text": "{\"x\": NaN}"
+          },
+          "expect_error": "non-finite number"
+        },
+        {
+          "key": "acp_turn_failed",
+          "operation": "acp.complete_turn",
+          "payload": {
+            "id_json": "7",
+            "session_id": "sess_1",
+            "response": null,
+            "error": "{\"type\":\"ValueError\",\"message\":\"boom\",\"code\":\"invalid_argument\"}"
+          }
+        },
+        {
+          "key": "acp_turn_failed_text",
+          "operation": "acp.complete_turn",
+          "payload": {
+            "id_json": "8",
+            "session_id": "sess_1",
+            "response": null,
+            "error": "plain failure"
+          }
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "context_append_missing": {
+            "code": "context_key_not_found",
+            "error_contains": "Key 'gone' not found in context store",
+            "error_type": "ContextKeyNotFound"
+          },
+          "mcp_missing": {
+            "code": "missing_handle",
+            "error_contains": "Invalid MCP client handle",
+            "error_type": "MissingHandle"
+          },
+          "sandbox_escape": {
+            "code": "permission_denied",
+            "error_contains": "Access denied",
+            "error_type": "PermissionDenied"
+          },
+          "snapshot_nan": {
+            "code": "invalid_argument",
+            "error_contains": "non-finite number",
+            "error_type": "InvalidArgument"
+          },
+          "acp_turn_failed": {
+            "jsonrpc": "2.0",
+            "id": 7,
+            "error": {
+              "code": -32603,
+              "message": "Agent turn failed: boom",
+              "data": {
+                "sessionId": "sess_1",
+                "type": "ValueError",
+                "code": "invalid_argument"
+              }
+            }
+          },
+          "acp_turn_failed_text": {
+            "jsonrpc": "2.0",
+            "id": 8,
+            "error": {
+              "code": -32603,
+              "message": "Agent turn failed: plain failure",
+              "data": {
+                "sessionId": "sess_1",
+                "type": "Error",
+                "code": "host_callback_failed"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "server_response_framing_is_rust_owned",
+      "kind": "basic",
+      "temperature": null,
+      "description": "Rust frames HTTP server JSON bodies and SSE frames (server.json_body, server.sse_frame), the same bytes in every SDK; an SDK only writes what Rust returns.",
+      "operation_sequence": [
+        {
+          "key": "json_body",
+          "operation": "server.json_body",
+          "payload": {
+            "data": {
+              "text": "\u03bb",
+              "n": 1
+            }
+          }
+        },
+        {
+          "key": "sse_event",
+          "operation": "server.sse_frame",
+          "payload": {
+            "event_type": "delta",
+            "data": {
+              "text": "\u03bb"
+            }
+          }
+        },
+        {
+          "key": "sse_data",
+          "operation": "server.sse_frame",
+          "payload": {
+            "data": {
+              "n": 1
+            }
+          }
+        },
+        {
+          "key": "sse_keepalive",
+          "operation": "server.sse_frame",
+          "payload": {
+            "comment": "keepalive"
+          }
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "json_body": {
+            "body": "{\"n\":1,\"text\":\"\u03bb\"}",
+            "content_type": "application/json; charset=utf-8"
+          },
+          "sse_event": {
+            "frame": "event: delta\ndata: {\"text\":\"\u03bb\"}\n\n"
+          },
+          "sse_data": {
+            "frame": "data: {\"n\":1}\n\n"
+          },
+          "sse_keepalive": {
+            "frame": ": keepalive\n\n"
+          }
+        }
+      }
+    },
+    {
+      "id": "rust_owned_sandbox_model_key_persistence_and_delegation",
+      "kind": "basic",
+      "temperature": null,
+      "operation_sequence": [
+        {
+          "key": "sandbox_defaults",
+          "operation": "sandbox.create",
+          "payload": {
+            "root_dir": "."
+          },
+          "fields": [
+            "default_timeout",
+            "max_cpu_seconds",
+            "max_memory_bytes"
+          ]
+        },
+        {
+          "key": "process_sandbox",
+          "operation": "sandbox.create",
+          "payload": {
+            "root_dir": ".",
+            "process_sandbox": true,
+            "max_memory_bytes": 0,
+            "default_timeout": 0.5
+          },
+          "fields": [
+            "default_timeout",
+            "max_cpu_seconds",
+            "max_memory_bytes"
+          ]
+        },
+        {
+          "key": "process_sandbox_echo",
+          "operation": "sandbox.execute",
+          "payload": {
+            "handle": "$ref:process_sandbox.handle",
+            "command": "echo hi"
+          }
+        },
+        {
+          "key": "process_sandbox_timeout",
+          "operation": "sandbox.execute",
+          "payload": {
+            "handle": "$ref:process_sandbox.handle",
+            "command": "sleep 3"
+          }
+        },
+        {
+          "key": "sandbox_invalid_timeout",
+          "operation": "sandbox.create",
+          "payload": {
+            "root_dir": ".",
+            "default_timeout": 0
+          },
+          "expect_error": true
+        },
+        {
+          "key": "model_missing_api_key",
+          "operation": "model.generate",
+          "payload": {
+            "model": {
+              "provider": "gemini",
+              "model": "gemini-2.5-flash"
+            },
+            "messages": [
+              {
+                "role": "user",
+                "content": "hi"
+              }
+            ]
+          },
+          "expect_error": true
+        },
+        {
+          "key": "provider_normalize_reads_no_env",
+          "operation": "model.provider.normalize",
+          "payload": {
+            "provider": "gemini"
+          },
+          "fields": [
+            "api_key",
+            "model"
+          ]
+        },
+        {
+          "key": "host_persistence_no_hooks",
+          "operation": "agent.run",
+          "payload": {
+            "user_prompt": "hi",
+            "model_config": {
+              "provider": "gemini",
+              "model": "gemini-2.5-flash"
+            },
+            "host_persistence": {
+              "hooks": []
+            }
+          },
+          "expect_error": true
+        },
+        {
+          "key": "delegation_depth_exceeded",
+          "operation": "agent.run",
+          "payload": {
+            "user_prompt": "hi",
+            "agent_name": "child",
+            "model_config": {
+              "provider": "gemini",
+              "model": "gemini-2.5-flash"
+            },
+            "delegation": {
+              "depth": 1,
+              "max_depth": 1,
+              "chain": [
+                "parent"
+              ]
+            }
+          },
+          "expect_error": true
+        },
+        {
+          "key": "delegation_cycle",
+          "operation": "agent.run",
+          "payload": {
+            "user_prompt": "hi",
+            "agent_name": "parent",
+            "model_config": {
+              "provider": "gemini",
+              "model": "gemini-2.5-flash"
+            },
+            "delegation": {
+              "depth": 1,
+              "max_depth": 3,
+              "chain": [
+                "parent"
+              ]
+            }
+          },
+          "expect_error": true
+        },
+        {
+          "key": "persistence_create_backend",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "postgres://db/ish"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "persistence_resolve_backend",
+          "operation": "persistence.resolve",
+          "payload": {
+            "path": "postgres://db/ish"
+          },
+          "expect_error": true
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "sandbox_defaults": {
+            "default_timeout": 30.0,
+            "max_cpu_seconds": null,
+            "max_memory_bytes": null
+          },
+          "process_sandbox": {
+            "default_timeout": 0.5,
+            "max_cpu_seconds": 15,
+            "max_memory_bytes": null
+          },
+          "process_sandbox_echo": {
+            "output": "hi\n[exit_code: 0]"
+          },
+          "process_sandbox_timeout": {
+            "output": "Error: Command timed out after 0.5 seconds."
+          },
+          "sandbox_invalid_timeout": {
+            "error": "default_timeout must be a positive finite number",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "model_missing_api_key": {
+            "error": "ModelConfigurationError: no API key for provider 'gemini': pass api_key or set GEMINI_API_KEY",
+            "code": null,
+            "error_type": "IshError"
+          },
+          "provider_normalize_reads_no_env": {
+            "api_key": null,
+            "model": "gemini-2.5-flash"
+          },
+          "host_persistence_no_hooks": {
+            "error": "host_persistence declares no hooks: the persistence object must implement at least one of start_trace, get_session_history, log_span, end_trace, save_session_message",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "delegation_depth_exceeded": {
+            "error": "Subagent recursion depth 2 exceeded max_depth=1. Delegation chain: parent -> child",
+            "code": "subagent_depth_exceeded",
+            "error_type": "RecursionDepthExceeded"
+          },
+          "delegation_cycle": {
+            "error": "Circular subagent delegation detected: parent",
+            "code": "subagent_cycle",
+            "error_type": "CircularDelegation"
+          },
+          "persistence_create_backend": {
+            "error": "Persistence backend 'postgres' is not implemented; use SQLite or a custom persistence object",
+            "code": "not_implemented",
+            "error_type": "Unimplemented"
+          },
+          "persistence_resolve_backend": {
+            "error": "Persistence backend 'postgres' is not implemented; use SQLite or a custom persistence object",
+            "code": "not_implemented",
+            "error_type": "Unimplemented"
+          }
+        }
+      }
+    },
+    {
+      "id": "rust_owned_run_controls_workflow_handlers_and_fleet_cancel",
+      "kind": "basic",
+      "temperature": null,
+      "operation_sequence": [
+        {
+          "key": "run_timeout_not_positive",
+          "operation": "agent.run",
+          "payload": {
+            "user_prompt": "hi",
+            "model_config": {
+              "provider": "gemini",
+              "model": "gemini-2.5-flash"
+            },
+            "timeout": 0
+          },
+          "expect_error": true
+        },
+        {
+          "key": "run_worker_id_not_integer",
+          "operation": "agent.run",
+          "payload": {
+            "user_prompt": "hi",
+            "model_config": {
+              "provider": "gemini",
+              "model": "gemini-2.5-flash"
+            },
+            "worker_id": 1.5
+          },
+          "expect_error": true
+        },
+        {
+          "key": "plan_skill_and_context_prompt",
+          "operation": "agent.request.plan",
+          "payload": {
+            "agent_name": "planner",
+            "instructions": "Base.",
+            "skill_prompt": "Use the skills.",
+            "context_prompt": "Known context."
+          },
+          "fields": [
+            "system_prompt"
+          ]
+        },
+        {
+          "key": "workflow_all_handlers_registered",
+          "operation": "workflow.graph.validate",
+          "payload": {
+            "graph": {
+              "entry": "first",
+              "max_steps": 5,
+              "nodes": [
+                {
+                  "id": "first",
+                  "handler": "echo"
+                },
+                {
+                  "id": "second",
+                  "handler": "summarize"
+                }
+              ],
+              "edges": {
+                "first": [
+                  "second"
+                ],
+                "second": [
+                  "END"
+                ]
+              }
+            },
+            "registered_handlers": [
+              "echo",
+              "summarize"
+            ]
+          },
+          "fields": [
+            "valid",
+            "node_count"
+          ]
+        },
+        {
+          "key": "workflow_missing_handler",
+          "operation": "workflow.graph.validate",
+          "payload": {
+            "graph": {
+              "entry": "first",
+              "max_steps": 5,
+              "nodes": [
+                {
+                  "id": "first",
+                  "handler": "echo"
+                },
+                {
+                  "id": "second",
+                  "handler": "summarize"
+                }
+              ],
+              "edges": {
+                "first": [
+                  "second"
+                ],
+                "second": [
+                  "END"
+                ]
+              }
+            },
+            "registered_handlers": [
+              "echo"
+            ]
+          },
+          "expect_error": true
+        },
+        {
+          "key": "jobs",
+          "operation": "async_jobs.create",
+          "payload": {},
+          "record": false
+        },
+        {
+          "key": "launched",
+          "operation": "async_jobs.tool_action",
+          "payload": {
+            "handle": "$ref:jobs.handle",
+            "tool_name": "launch_subagent",
+            "arguments": {
+              "subagent_name": "worker",
+              "prompt": "work"
+            },
+            "subagents": [
+              "worker"
+            ]
+          },
+          "fields": [
+            "action",
+            "job.status"
+          ]
+        },
+        {
+          "key": "cancelled",
+          "operation": "async_jobs.tool_action",
+          "payload": {
+            "handle": "$ref:jobs.handle",
+            "tool_name": "cancel_subagent",
+            "arguments": {
+              "job_id": "$ref:launched.job.job_id"
+            },
+            "subagents": [
+              "worker"
+            ]
+          },
+          "fields": [
+            "action",
+            "job.status"
+          ]
+        },
+        {
+          "key": "cancelled_again",
+          "operation": "async_jobs.tool_action",
+          "payload": {
+            "handle": "$ref:jobs.handle",
+            "tool_name": "cancel_subagent",
+            "arguments": {
+              "job_id": "$ref:launched.job.job_id"
+            },
+            "subagents": [
+              "worker"
+            ]
+          },
+          "expect_error": "is not running; current status is cancelled"
+        },
+        {
+          "key": "late_result",
+          "operation": "async_jobs.callback_result",
+          "payload": {
+            "handle": "$ref:jobs.handle",
+            "job_id": "$ref:launched.job.job_id",
+            "result": "too late"
+          },
+          "fields": [
+            "job.status",
+            "job.result"
+          ]
+        },
+        {
+          "key": "after_late_result",
+          "operation": "async_jobs.get",
+          "payload": {
+            "handle": "$ref:jobs.handle",
+            "job_id": "$ref:launched.job.job_id"
+          },
+          "fields": [
+            "job.status",
+            "job.result"
+          ]
+        },
+        {
+          "key": "fleet_cancel_unknown_handle",
+          "operation": "async_fleet.cancel",
+          "payload": {
+            "handle": "async_fleet_missing",
+            "job_id": "job_x"
+          },
+          "expect_error": true
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "run_timeout_not_positive": {
+            "error": "timeout must be a positive finite number",
+            "code": null,
+            "error_type": "IshError"
+          },
+          "run_worker_id_not_integer": {
+            "error": "worker_id must be an integer or None",
+            "code": null,
+            "error_type": "IshError"
+          },
+          "plan_skill_and_context_prompt": {
+            "system_prompt": "Base.\n\nKnown context.\n\nUse the skills."
+          },
+          "workflow_all_handlers_registered": {
+            "valid": true,
+            "node_count": 2
+          },
+          "workflow_missing_handler": {
+            "error": "no callback registered for workflow step 'summarize'",
+            "code": "host_callback_not_registered",
+            "error_type": "HostCallbackNotRegistered"
+          },
+          "launched": {
+            "action": "launch",
+            "job.status": "running"
+          },
+          "cancelled": {
+            "action": "cancel",
+            "job.status": "cancelled"
+          },
+          "cancelled_again": {
+            "error_contains": "is not running; current status is cancelled",
+            "code": null,
+            "error_type": "IshError"
+          },
+          "late_result": {
+            "job.status": "cancelled",
+            "job.result": "Job was cancelled by supervisor."
+          },
+          "after_late_result": {
+            "job.status": "cancelled",
+            "job.result": "Job was cancelled by supervisor."
+          },
+          "fleet_cancel_unknown_handle": {
+            "error": "Invalid async fleet handle",
+            "code": null,
+            "error_type": "IshError"
+          }
+        }
+      }
+    },
+    {
+      "id": "persistence_store_diagnostics",
+      "kind": "persistence_diagnostics",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "model_calls": 1,
+        "workflow_results": {
+          "diagnostic_operations": [
+            "flush",
+            "close"
+          ],
+          "diagnostic_messages": [
+            "flush failed",
+            "close failed"
+          ],
+          "diagnostic_timestamps": [
+            2.0,
+            3.0
+          ],
+          "diagnostics_after_clear": 0,
+          "latency_percentiles": {
+            "count": 4,
+            "p50": 20.0,
+            "p95": 30.0,
+            "p99": 30.0
+          },
+          "latency_samples": [
+            10.0,
+            20.0,
+            30.0,
+            40.0
+          ],
+          "wal_mode": "Memory"
+        }
+      }
+    },
+    {
+      "id": "approval_resume_session_held_in_rust",
+      "kind": "approval_resume_session",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "model_calls": 1,
+        "workflow_results": {
+          "first_revision": 1,
+          "claim_token_present": true,
+          "finished_initially": false,
+          "plan_status": "resumed",
+          "plan_action_ids": [
+            "call_1"
+          ],
+          "second_claim_refused": true,
+          "saved_revisions": [
+            2,
+            3
+          ],
+          "state_revision": 3,
+          "claim_token_stable": true,
+          "finished": true,
+          "second_finish_refused": true,
+          "claim_status": "completed",
+          "closed_session_refused": true
+        }
+      }
+    },
+    {
+      "id": "durable_workflow_facade_methods",
+      "kind": "durable_workflow_methods",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "model_calls": 1,
+        "workflow_results": {
+          "workflow_id": "wf-methods",
+          "step_key": "charge#0:fb6632bd6651ff35",
+          "retry_policy": {
+            "max_attempts": 3,
+            "delay_after_failure": 0.5
+          },
+          "decision": "replay",
+          "decision_output": {
+            "ok": true
+          },
+          "run_step_status": "completed",
+          "run_step_output": {
+            "sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+          },
+          "host_step_failed": true,
+          "reconcile_resolved": true,
+          "reconcile_resolution": "completed",
+          "claim_status": "completed",
+          "replay_output": {
+            "receipt": "r-1"
+          },
+          "replay_callback_calls": 0,
+          "step_statuses": [
+            "charge:completed",
+            "charge:completed",
+            "charge:failed",
+            "hash:completed"
+          ],
+          "pending_status": "pending_approval",
+          "pending_node": "deploy",
+          "approved_status": "completed",
+          "approved_state": {
+            "deployed": true
+          },
+          "approved_callback_calls": 1,
+          "rejected_rerun_status": "pending_approval",
+          "raised_approval_required": true
+        }
+      }
+    },
+    {
+      "id": "persistence_failed_write_diagnostics",
+      "kind": "persistence_write_diagnostics",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "model_calls": 1,
+        "workflow_results": {
+          "failed_write_code": "invalid_argument",
+          "diagnostic_operations": [
+            "persistence.span.log"
+          ],
+          "diagnostic_error_types": [
+            "invalid_argument"
+          ],
+          "diagnostic_messages": [
+            "output and output_text are mutually exclusive"
+          ],
+          "diagnostics_after_successful_write": 1
+        }
+      }
+    },
+    {
+      "id": "persistence_snapshot_payload_validation",
+      "kind": "snapshot_payload_validation",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "model_calls": 1,
+        "workflow_results": {
+          "string_payload_code": "invalid_type",
+          "array_payload_code": "invalid_type",
+          "object_payload": {
+            "status": "running"
+          }
+        }
+      }
+    },
+    {
+      "id": "persistence_store_db_path",
+      "kind": "persistence_db_path",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "model_calls": 1,
+        "workflow_results": {
+          "file_db_path_matches": true,
+          "memory_db_path": null
+        }
+      }
+    },
+    {
+      "id": "tool_definitions_openai_tool",
+      "kind": "tool_openai_tool",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "model_calls": 1,
+        "workflow_results": {
+          "tool": {
+            "type": "function",
+            "function": {
+              "name": "lookup",
+              "description": "Find a record",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "description": "What to find"
+                  }
+                },
+                "required": [
+                  "query"
+                ]
+              }
+            }
+          },
+          "name_only_tool": {
+            "type": "function",
+            "function": {
+              "name": "ping"
+            }
+          },
+          "empty_name_code": "invalid_argument"
+        }
+      }
+    },
+    {
+      "id": "bounded_mailbox_stats_fields",
+      "kind": "mailbox_stats_fields",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "model_calls": 1,
+        "workflow_results": {
+          "empty_len": 0,
+          "empty_is_empty": true,
+          "empty_current_bytes": 0,
+          "len": 2,
+          "is_empty": false,
+          "current_bytes": 14,
+          "quota": {
+            "max_message_bytes": 1048576,
+            "max_queue_bytes": 10485760,
+            "max_queue_messages": 2,
+            "max_tenant_backlog_bytes": 52428800
+          },
+          "overflow_policy": "DropOldest"
+        }
+      }
+    },
+    {
+      "id": "approval_resume_session_inspect_settle",
+      "kind": "approval_resume_session_settle",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "model_calls": 1,
+        "workflow_results": {
+          "inspect_blocked": false,
+          "inspect_revision": 1,
+          "inspect_snapshot_status": "pending_approval",
+          "history": [
+            {
+              "role": "user",
+              "content": "go"
+            },
+            {
+              "role": "tool",
+              "name": "write",
+              "tool_call_id": "call_1",
+              "content": "done"
+            }
+          ],
+          "settled": true,
+          "settle_status": "completed",
+          "second_settle_refused": true,
+          "claim_status": "completed",
+          "finished": true
+        }
+      }
+    },
+    {
+      "id": "skill_catalog_bind_tool",
+      "kind": "skills_bind_tool",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "model_calls": 1,
+        "workflow_results": {
+          "tool_name": "lookup",
+          "tool_description": "Find",
+          "requires_skill": "demo",
+          "catalog_handle_matches": true,
+          "empty_skill_name_code": "invalid_argument"
+        }
+      }
+    },
+    {
+      "id": "data_policy_engine_methods",
+      "kind": "data_policy_engine",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "model_calls": 1,
+        "workflow_results": {
+          "check_without_engine": false,
+          "check_with_engine": true,
+          "engine_check_request": {
+            "action": "authorize",
+            "calling_agent": "worker",
+            "source_tool": "fetch",
+            "target_tool": "summarize",
+            "payload_length": 5
+          },
+          "sanitized_without_engine": "api_key=[REDACTED_API_KEY]",
+          "sanitized_with_engine": "engine:hello",
+          "engine_sanitize_request": {
+            "action": "sanitize",
+            "calling_agent": "worker",
+            "source_tool": "db",
+            "target_tool": "*",
+            "payload": "hello"
+          },
+          "engine_denial_code": "permission_denied",
+          "engine_denial_message": "blocked by engine",
+          "unmasked_without_engine": {
+            "a": "[REDACTED_SECRET]",
+            "b": [
+              "[REDACTED_SECRET]"
+            ]
+          },
+          "unmasked_with_engine": {
+            "a": "[engine]"
+          },
+          "unmask_engine_payloads": [
+            "hunter2-secret"
+          ]
+        }
+      }
+    },
+    {
+      "id": "policy_rules_json_round_trip",
+      "kind": "policy_rule_json",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "model_calls": 1,
+        "workflow_results": {
+          "permissions": {
+            "default_mode": "deny",
+            "rules": [
+              {
+                "paths": [
+                  "/vault/**"
+                ],
+                "operations": [
+                  "read"
+                ],
+                "mode": "allow"
+              }
+            ]
+          },
+          "permissions_round_trip": true,
+          "data_policy": {
+            "rules": [
+              {
+                "agent_pattern": "worker",
+                "source_tool_pattern": "fetch",
+                "target_tool_pattern": "summarize",
+                "mode": "deny"
+              },
+              {
+                "agent_pattern": "*",
+                "source_tool_pattern": "db",
+                "target_tool_pattern": "*",
+                "mode": "allow"
+              }
+            ],
+            "default_mode": "allow",
+            "mask_secrets": true,
+            "mask_pii": false,
+            "custom_patterns": [
+              [
+                "SECRET-[0-9]+",
+                "[secret]"
+              ]
+            ]
+          },
+          "data_policy_round_trip": true
+        }
+      }
+    },
+    {
+      "id": "facade_guardrail_checker_and_cycle_detector",
+      "kind": "facade_surface_guardrail_cycle",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "model_calls": 1,
+        "workflow_results": {
+          "clean_violation": null,
+          "record_cycles": [
+            false,
+            true,
+            true
+          ],
+          "denied_violation_type": "PermissionError",
+          "check_all_stage": "tool_input",
+          "check_all_violation_type": "ValueError",
+          "cycle_tools": [
+            "search",
+            "search"
+          ],
+          "cycle_counts": [
+            2,
+            3
+          ]
+        }
+      }
+    },
+    {
+      "id": "facade_object_and_blob_tables",
+      "kind": "facade_surface_tables",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "model_calls": 1,
+        "workflow_results": {
+          "object_text": "object payload",
+          "object_len": 1,
+          "object_contains": true,
+          "object_deleted": true,
+          "object_len_after_delete": 0,
+          "blob_mime_type": "text/plain",
+          "blob_len": 1,
+          "blob_is_empty": false,
+          "blob_contains": true,
+          "blob_path_exists": true,
+          "blob_is_empty_after_clear": true
+        }
+      }
+    },
+    {
+      "id": "facade_scratchpad_merge_default_node",
+      "kind": "facade_surface_scratchpad",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "model_calls": 1,
+        "workflow_results": {
+          "merged": 2,
+          "k": "remote",
+          "j": "new",
+          "j_node_id": "node-a"
+        }
+      }
+    },
+    {
+      "id": "facade_secret_masker_and_security_client",
+      "kind": "facade_surface_security",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "model_calls": 1,
+        "workflow_results": {
+          "masked_hides_secret": true,
+          "session_id": "s1",
+          "tenant_id": "t1",
+          "resolve_refusal_code": "security_policy_violation",
+          "sanitized": "email [REDACTED_EMAIL] key [REDACTED_AWS_KEY]",
+          "domain_allowed": true,
+          "domain_refused": false
+        }
+      }
+    },
+    {
+      "id": "facade_event_bus_grammar_and_wait_poll",
+      "kind": "facade_surface_event_bus",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "model_calls": 1,
+        "workflow_results": {
+          "topic_grammar": "mqtt",
+          "empty_poll_count": 0,
+          "polled_messages": [
+            "{\"n\":1}"
+          ],
+          "polled_lagged": 0,
+          "matches_mqtt_wildcard": true,
+          "history_topics": [
+            "tasks.ready",
+            "other.ready"
+          ],
+          "agent_tool_names": [
+            "check_inbox",
+            "publish_event",
+            "send_message"
+          ]
+        }
+      }
+    },
+    {
+      "id": "facade_durable_mailbox_stats_and_quota",
+      "kind": "facade_surface_durable_mailbox",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "model_calls": 1,
+        "workflow_results": {
+          "empty_before_send": true,
+          "len": 1,
+          "stats_is_empty": false,
+          "stats_len": 1,
+          "quota_max_queue_messages": 5
+        }
+      }
+    },
+    {
+      "id": "facade_agui_event_and_stream",
+      "kind": "facade_surface_agui",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "model_calls": 1,
+        "workflow_results": {
+          "validated": {
+            "timestamp": 1.5,
+            "valid": true
+          },
+          "sse": "event: token\ndata: {\"event_type\": \"token\", \"data\": {\"delta\":\"hi\"}, \"timestamp\": 1.5}\n\n",
+          "received_status": "event",
+          "received_event": {
+            "data": {
+              "run_id": "r1"
+            },
+            "event_type": "status",
+            "timestamp": 2.0
+          },
+          "after_close_status": "closed"
+        }
+      }
+    },
+    {
+      "id": "facade_bm25_index_and_plan",
+      "kind": "facade_surface_search_plan",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "model_calls": 1,
+        "workflow_results": {
+          "num_docs": 2,
+          "top_hit_doc_id": 0,
+          "tokens": [
+            "rust",
+            "ownership"
+          ],
+          "plan_markdown": "- [x] **#1**: Inspect [COMPLETED]",
+          "plan_tool_names": [
+            "update_plan"
+          ]
+        }
+      }
+    },
+    {
+      "id": "facade_compactor_prompt_and_subagent_support",
+      "kind": "facade_surface_prompt_context_subagent",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "model_calls": 1,
+        "workflow_results": {
+          "compacted_contents": [
+            "m0",
+            "[Context Compaction: 3 messages archived as 74a9de11fddc13688973b15aca4f9b5ba3806e6fb56654ed0e1c7eabb6663c9d. The caller retains the full archive and can restore it when needed.]",
+            "m4",
+            "m5"
+          ],
+          "prompt": "Be brief.",
+          "depth_check": {
+            "allowed": false,
+            "chain": [
+              "root",
+              "a",
+              "b",
+              "child"
+            ],
+            "depth": 4,
+            "max_depth": 2,
+            "reason": "depth"
+          },
+          "cycle_check": {
+            "allowed": false,
+            "chain": [
+              "root",
+              "a"
+            ],
+            "depth": 2,
+            "max_depth": 5,
+            "reason": "cycle"
+          },
+          "normalized_task": {
+            "context": null,
+            "prompt": "do x",
+            "subagent_name": ""
+          }
+        }
+      }
+    },
+    {
+      "id": "facade_async_job_store_claim_and_reconcile",
+      "kind": "facade_surface_async_jobs",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "model_calls": 1,
+        "workflow_results": {
+          "launched_status": "running",
+          "claimed_job_matches": true,
+          "released": true,
+          "reopened_status": "interrupted",
+          "reconciled_status": "completed",
+          "reconciled_is_job": true
+        }
+      }
+    },
+    {
+      "id": "facade_web_tools_and_code_evaluator",
+      "kind": "facade_surface_web_code_tools",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "model_calls": 1,
+        "workflow_results": {
+          "web_tool_names": [
+            "fetch_page"
+          ],
+          "code_tool_names": [
+            "eval_code"
+          ],
+          "eval_output": "7"
+        }
+      }
+    },
+    {
+      "id": "facade_transactional_side_effect_status_lookup",
+      "kind": "facade_surface_side_effect",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "model_calls": 1,
+        "workflow_results": {
+          "first": {
+            "charged": "fresh"
+          },
+          "replay": {
+            "charged": "fresh"
+          },
+          "lookup_found": {
+            "charged": "found"
+          },
+          "lookup_missed": {
+            "charged": "fresh"
+          },
+          "lookup_unregistered": {
+            "error_code": "manual_reconciliation_required"
+          },
+          "execute_inputs": [
+            {
+              "amount": 5
+            },
+            {
+              "amount": 5
+            }
+          ],
+          "lookup_inputs": [
+            {
+              "idempotency_key": "k2"
+            },
+            {
+              "idempotency_key": "k3"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "facade_workflow_graph_builder",
+      "kind": "facade_surface_graph_builder",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "model_calls": 1,
+        "workflow_results": {
+          "graph": {
+            "entry": "fetch",
+            "max_steps": 5,
+            "nodes": [
+              {
+                "id": "fetch",
+                "handler": "fetch",
+                "kind": "step",
+                "output_key": "page"
+              },
+              {
+                "id": "summarize",
+                "handler": "summarize",
+                "kind": "step",
+                "requires_approval": true
+              }
+            ],
+            "edges": {
+              "fetch": [
+                "summarize"
+              ],
+              "summarize": [
+                "END"
+              ]
+            }
+          },
+          "valid": true,
+          "node_count": 2
+        }
+      }
+    },
+    {
+      "id": "facade_delegation_scope",
+      "kind": "facade_surface_delegation",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "model_calls": 1,
+        "workflow_results": {
+          "outside": null,
+          "inside": {
+            "agent": "child",
+            "depth": 1
+          },
+          "after": null
+        }
+      },
+      "sdks": [
+        "python",
+        "typescript",
+        "csharp",
+        "java",
+        "go"
+      ]
+    },
+    {
+      "id": "metrics_interceptor_facade",
+      "kind": "metrics_interceptor_facade",
+      "temperature": null,
+      "lifecycle_requests": [
+        {
+          "event": "after_tool",
+          "context": {
+            "entity_type": "tool",
+            "duration_ms": 4.0
+          }
+        },
+        {
+          "event": "tool_error",
+          "context": {}
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "model_calls": 1,
+        "workflow_results": {
+          "snapshot": {
+            "calls": {
+              "model": 1,
+              "tool": 1
+            },
+            "errors": 2,
+            "total_duration_ms": 6.5
+          },
+          "metrics": {
+            "calls": {
+              "model": 1,
+              "tool": 1
+            },
+            "errors": 2,
+            "total_duration_ms": 6.5
+          },
+          "call_counts": {
+            "model": 1,
+            "tool": 1
+          },
+          "errors_count": 2,
+          "total_duration_ms": 6.5,
+          "observer_kind": "metrics",
+          "observer_events": [
+            "after_model"
+          ],
+          "observer_entity_types": [
+            "model"
+          ],
+          "observer_handle_matches": true,
+          "unfiltered_observer_keys": [
+            "handle",
+            "kind"
+          ],
+          "closed_rejected": true
+        }
+      }
+    },
+    {
+      "id": "otel_interceptor_facade",
+      "kind": "otel_interceptor_facade",
+      "temperature": null,
+      "lifecycle_requests": [
+        {
+          "event": "before_model",
+          "context": {
+            "trace_id": "0123456789abcdef0123456789abcdef",
+            "span_id": "0123456789abcdef",
+            "entity_type": "model",
+            "entity_name": "model-x",
+            "duration_ms": 7.0
+          }
+        },
+        {
+          "event": "after_model",
+          "context": {
+            "trace_id": "0123456789abcdef0123456789abcdef",
+            "span_id": "0123456789abcdef",
+            "entity_type": "model",
+            "entity_name": "model-x",
+            "duration_ms": 7.0
+          }
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "model_calls": 1,
+        "workflow_results": {
+          "endpoint": "http://localhost:4318/v1/traces",
+          "service_name": "conformance-otel-facade",
+          "trace_export_data": "full",
+          "export_to_memory": true,
+          "disabled": false,
+          "genai": true,
+          "preset": null,
+          "headers": {
+            "x-facade": "kept"
+          },
+          "describe_service_name": "conformance-otel-facade",
+          "describe_genai": true,
+          "describe_headers": {
+            "x-facade": "kept"
+          },
+          "exported_span_count": 1,
+          "observer_kind": "otel_exporter",
+          "observer_entity_types": [
+            "model"
+          ],
+          "observer_handle_matches": true,
+          "preset_name": "langtrace",
+          "preset_endpoint": "https://api.langtrace.ai/api/trace",
+          "preset_headers": {
+            "x-api-key": "trace-token"
+          }
+        }
+      }
+    },
+    {
+      "id": "mcp_client_facade",
+      "kind": "mcp_client_facade",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "model_calls": 1,
+        "workflow_results": {
+          "transport": "stdio",
+          "tool_names": [
+            "echo"
+          ],
+          "tool_result": "transport:3",
+          "resource_uris": [
+            "memo://greeting"
+          ],
+          "resource_text": "resource:memo://greeting",
+          "prompt_names": [
+            "greet"
+          ],
+          "prompt_text": "greet:ada",
+          "request_pong": true,
+          "agent_tool_names": [
+            "echo"
+          ],
+          "missing_transport_code": "invalid_argument",
+          "both_transports_code": "invalid_argument",
+          "closed_rejected": true
+        }
+      }
+    },
+    {
+      "id": "mcp_tool_set_facade",
+      "kind": "mcp_tool_set_facade",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "model_calls": 1,
+        "workflow_results": {
+          "owned_tool_names": [
+            "echo"
+          ],
+          "owned_required": [
+            "value"
+          ],
+          "borrowed_tool_names": [
+            "echo"
+          ],
+          "client_open_after_borrowed_close": true
+        }
+      }
+    },
+    {
+      "id": "model_providers_facade",
+      "kind": "model_providers_facade",
+      "temperature": 0.25,
+      "expected": {
+        "request_temperature": 0.25,
+        "model_calls": 1,
+        "workflow_results": {
+          "anthropic": {
+            "max_output_tokens": 256,
+            "name": "claude-sonnet-4-5",
+            "provider": "anthropic"
+          },
+          "gemini": {
+            "name": "gemini-2.5-flash",
+            "provider": "gemini",
+            "temperature": 0.5
+          },
+          "openai_chat": {
+            "name": "gpt-4.1-mini",
+            "provider": "openai_chat",
+            "retry_attempts": 2
+          },
+          "openai_responses": {
+            "name": "gpt-4.1",
+            "provider": "openai_responses",
+            "store": false
+          },
+          "openai_compatible": {
+            "base_url": "http://localhost:11434/v1",
+            "name": "llama3",
+            "provider": "openai_chat"
+          },
+          "resolved_anthropic": {
+            "name": "claude-3-5-haiku",
+            "provider": "anthropic"
+          },
+          "resolved_gemini": {
+            "name": "gemini-2.0-flash",
+            "provider": "gemini"
+          },
+          "missing_base_url_code": "invalid_argument",
+          "missing_model_code": "invalid_argument"
+        }
+      }
+    },
+    {
+      "id": "agent_reasoning_effort_overrides_the_model",
+      "kind": "basic",
+      "temperature": null,
+      "model_options": {
+        "reasoning_effort": "low"
+      },
+      "agent_options": {
+        "reasoning_effort": "high"
+      },
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "provider_request": [
+          {
+            "path_suffix": "/chat/completions",
+            "body": {
+              "reasoning_effort": "high"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "agent_reasoning_effort_overrides_every_cascade_member",
+      "kind": "basic",
+      "temperature": null,
+      "providers": [
+        {
+          "provider": "openai_chat",
+          "model": "gpt-cascade-primary",
+          "reasoning_effort": "low"
+        },
+        {
+          "provider": "openai_chat",
+          "model": "gpt-cascade-fallback"
+        }
+      ],
+      "agent_options": {
+        "reasoning_effort": "medium"
+      },
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "provider_request": [
+          {
+            "path_suffix": "/chat/completions",
+            "body": {
+              "model": "gpt-cascade-primary",
+              "reasoning_effort": "medium"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "agent_workflows_are_workflow_tools",
+      "kind": "agent_workflows",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "agent_workflows_results": {
+          "content": "published",
+          "model_tool_names": [
+            "lookup",
+            "publish"
+          ],
+          "workflow_calls": [
+            {
+              "name": "publish",
+              "arguments": {
+                "value": "q3"
+              }
+            }
+          ],
+          "lifecycle_calls": {
+            "workflow": 1
+          },
+          "duplicate_name_error": "Duplicate tool name: publish"
+        }
+      }
+    },
+    {
+      "id": "agent_resume_claim_and_reconcile",
+      "kind": "agent_resume_claim",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "agent_resume_claim_results": {
+          "claim_before": null,
+          "claim_during_status": "running",
+          "reconciled": true,
+          "claim_after_status": "retry_authorized",
+          "missing_reconciled": false,
+          "unknown_resolution_code": "invalid_argument"
+        }
+      }
+    },
+    {
+      "id": "agent_stream_with_policy_sanitizes",
+      "kind": "agent_stream_policy",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "agent_stream_policy_results": {
+          "content": "done",
+          "tool_arguments": [
+            "password=[REDACTED_PASSWORD]"
+          ],
+          "policy_actions": [
+            "sanitize"
+          ],
+          "event_types": [
+            "tool_start",
+            "tool_end",
+            "token",
+            "done"
+          ]
+        }
+      }
+    },
+    {
+      "id": "agent_sse_frames_sync_and_async",
+      "kind": "agent_sse",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "agent_sse_results": {
+          "frame_events": [
+            "tool_start",
+            "tool_end",
+            "token",
+            "done"
+          ],
+          "frames_well_formed": true,
+          "sync_equals_async": true
+        }
+      }
+    },
+    {
+      "id": "agent_sse_every_stream_form",
+      "kind": "agent_sse_forms",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "agent_sse_forms_results": {
+          "frame_events": [
+            "tool_start",
+            "tool_end",
+            "token",
+            "done"
+          ],
+          "every_stream_form_has_an_sse_form": true,
+          "sse_forms_agree": true,
+          "sse_frames_match_stream_events": true
+        }
+      }
+    },
+    {
+      "id": "rust_codes_helper_mcp_catalog_and_resume_errors",
+      "kind": "basic",
+      "temperature": null,
+      "operation_sequence": [
+        {
+          "key": "helper_requires_argument",
+          "operation": "agent.options.validate",
+          "payload": {},
+          "expect_error": "agent.options.validate requires options"
+        },
+        {
+          "key": "helper_requires_tool",
+          "operation": "tool.operation.request",
+          "payload": {},
+          "expect_error": "tool.operation.request requires tool"
+        },
+        {
+          "key": "catalog_page_limit",
+          "operation": "mcp.client.catalog_continue",
+          "payload": {
+            "next_cursor": "c",
+            "seen_cursors": [],
+            "pages_returned": 3,
+            "max_catalog_pages": 3
+          },
+          "expect_error": "MCP catalog exceeded the 3-page limit"
+        },
+        {
+          "key": "catalog_cursor_repeated",
+          "operation": "mcp.client.catalog_continue",
+          "payload": {
+            "next_cursor": "c",
+            "seen_cursors": [
+              "c"
+            ],
+            "pages_returned": 1
+          },
+          "expect_error": "MCP catalog returned a repeated pagination cursor"
+        },
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "mode": "Memory"
+          },
+          "record": false
+        },
+        {
+          "key": "reconcile_without_process_stopped",
+          "operation": "persistence.snapshot.reconcile_resume",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "snapshot_id": "snap",
+            "resolution": "retry"
+          },
+          "expect_error": "persistence.snapshot.reconcile_resume requires process_stopped"
+        },
+        {
+          "key": "reconcile_without_resolution",
+          "operation": "persistence.snapshot.reconcile_resume",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "snapshot_id": "snap",
+            "process_stopped": true
+          },
+          "expect_error": "persistence.snapshot.reconcile_resume requires resolution"
+        },
+        {
+          "key": "reconcile_unknown_resolution",
+          "operation": "persistence.snapshot.reconcile_resume",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "snapshot_id": "snap",
+            "resolution": "bogus",
+            "process_stopped": true
+          },
+          "expect_error": "resolution must be 'retry' or 'completed'"
+        },
+        {
+          "key": "reconcile_process_stopped_not_bool",
+          "operation": "persistence.snapshot.reconcile_resume",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "snapshot_id": "snap",
+            "resolution": "completed",
+            "process_stopped": "yes"
+          },
+          "expect_error": "process_stopped must be a boolean"
+        },
+        {
+          "key": "reconcile_valid",
+          "operation": "persistence.snapshot.reconcile_resume",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "snapshot_id": "snap",
+            "resolution": "completed",
+            "process_stopped": true
+          },
+          "fields": [
+            "reconciled"
+          ]
+        },
+        {
+          "key": "close_store",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:store.handle"
+          },
+          "record": false
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "helper_requires_argument": {
+            "error_contains": "agent.options.validate requires options",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "helper_requires_tool": {
+            "error_contains": "tool.operation.request requires tool",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "catalog_page_limit": {
+            "error_contains": "MCP catalog exceeded the 3-page limit",
+            "code": "catalog_page_limit",
+            "error_type": "McpCatalog"
+          },
+          "catalog_cursor_repeated": {
+            "error_contains": "MCP catalog returned a repeated pagination cursor",
+            "code": "catalog_cursor_repeated",
+            "error_type": "McpCatalog"
+          },
+          "reconcile_without_process_stopped": {
+            "error_contains": "persistence.snapshot.reconcile_resume requires process_stopped",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "reconcile_without_resolution": {
+            "error_contains": "persistence.snapshot.reconcile_resume requires resolution",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "reconcile_unknown_resolution": {
+            "error_contains": "resolution must be 'retry' or 'completed'",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "reconcile_process_stopped_not_bool": {
+            "error_contains": "process_stopped must be a boolean",
+            "code": "invalid_type",
+            "error_type": "InvalidType"
+          },
+          "reconcile_valid": {
+            "reconciled": false
+          }
+        }
+      }
+    },
+    {
+      "id": "agent_run_history_reaches_the_model",
+      "kind": "agent_history",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "agent_history_results": {
+          "content": "continued",
+          "model_saw": [
+            {
+              "role": "user",
+              "content": "earlier question"
+            },
+            {
+              "role": "assistant",
+              "content": "earlier answer"
+            },
+            {
+              "role": "user",
+              "content": "and now?"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "agent_calls_have_blocking_and_async_forms",
+      "kind": "agent_call_forms",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "agent_call_forms_results": {
+          "forms": [
+            "run",
+            "run_async",
+            "stream",
+            "stream_async",
+            "stream_sse",
+            "stream_sse_async",
+            "run_with_policy",
+            "run_with_policy_async",
+            "stream_with_policy",
+            "stream_with_policy_async"
+          ],
+          "content": "done",
+          "event_types": [
+            "tool_start",
+            "tool_end",
+            "token",
+            "done"
+          ],
+          "sync_equals_async": true,
+          "async_handler_in_sync_call": {
+            "code": "async_handler_in_sync_call",
+            "async_form_content": "done"
+          }
+        }
+      }
+    },
+    {
+      "id": "agent_tools_workflows_subagents_register_as_lists_or_one_at_a_time",
+      "kind": "agent_registration_forms",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "agent_registration_forms_results": {
+          "objects": [
+            "agent",
+            "request"
+          ],
+          "forms": [
+            "single",
+            "list"
+          ],
+          "model_tool_names": [
+            "echo",
+            "lookup",
+            "publish",
+            "task"
+          ],
+          "all_equal": true
+        }
+      }
+    },
+    {
+      "id": "agent_streams_have_every_form_on_agent_and_client",
+      "kind": "agent_stream_forms",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "agent_stream_forms_results": {
+          "objects": [
+            "agent",
+            "client"
+          ],
+          "forms": [
+            "stream",
+            "stream_async",
+            "stream_to",
+            "stream_to_async",
+            "stream_sse",
+            "stream_sse_async",
+            "stream_sse_to",
+            "stream_sse_to_async"
+          ],
+          "content": "done",
+          "event_types": [
+            "tool_start",
+            "tool_end",
+            "token",
+            "done"
+          ],
+          "sse_event_types": [
+            "tool_start",
+            "tool_end",
+            "token",
+            "done"
+          ],
+          "all_forms_equal": true
+        }
+      }
+    },
+    {
+      "id": "agent_policy_calls_are_on_agent_and_client_in_every_form",
+      "kind": "agent_policy_forms",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "agent_policy_forms_results": {
+          "objects": [
+            "agent",
+            "client"
+          ],
+          "forms": [
+            "run_with_policy",
+            "run_with_policy_async",
+            "stream_with_policy",
+            "stream_with_policy_async"
+          ],
+          "content": "done",
+          "policy_requests": 1,
+          "all_forms_equal": true,
+          "lambda_kinds": [
+            "sync",
+            "async"
+          ]
+        }
+      }
+    },
+    {
+      "id": "host_handlers_have_sync_and_async_forms_of_every_kind",
+      "kind": "host_handler_forms",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "host_handler_forms_results": {
+          "kinds": [
+            "tool",
+            "workflow",
+            "subagent",
+            "model",
+            "lifecycle",
+            "policy"
+          ],
+          "tool": {
+            "sync_in_blocking": "done",
+            "sync_in_async": "done",
+            "async_in_async": "done",
+            "async_in_blocking": "async_handler_in_sync_call"
+          },
+          "workflow": {
+            "sync_in_blocking": "done",
+            "sync_in_async": "done",
+            "async_in_async": "done",
+            "async_in_blocking": "async_handler_in_sync_call"
+          },
+          "subagent": {
+            "sync_in_blocking": "done",
+            "sync_in_async": "done",
+            "async_in_async": "done",
+            "async_in_blocking": "async_handler_in_sync_call"
+          },
+          "model": {
+            "sync_in_blocking": "done",
+            "sync_in_async": "done",
+            "async_in_async": "done",
+            "async_in_blocking": "async_handler_in_sync_call"
+          },
+          "lifecycle": {
+            "sync_in_blocking": "done",
+            "sync_in_async": "done",
+            "async_in_async": "done",
+            "async_in_blocking": "async_handler_in_sync_call"
+          },
+          "policy": {
+            "sync_in_blocking": "done",
+            "sync_in_async": "done",
+            "async_in_async": "done",
+            "async_in_blocking": "async_handler_in_sync_call"
+          }
+        }
+      }
+    },
+    {
+      "id": "a_blocking_call_in_an_async_context_is_refused_with_rusts_code",
+      "kind": "blocking_call_in_async_context",
+      "temperature": null,
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "blocking_call_in_async_context_results": {
+          "code": "blocking_call_in_async_context",
+          "type": "BlockingCallInAsyncContext",
+          "message": "Agent.run is a blocking call and was made on a thread running an asynchronous event loop; use the asynchronous form of the call",
+          "details": {
+            "call": "Agent.run"
+          }
+        }
+      }
     }
   ]
 }

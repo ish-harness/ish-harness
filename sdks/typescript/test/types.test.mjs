@@ -25,6 +25,7 @@ test("public declarations match the Rust wire payload and supported options", ()
       "--exactOptionalPropertyTypes",
       "test/types/stream-event.ts",
       "test/types/host-subagent.ts",
+      "test/types/model-config.ts",
     ],
     { cwd: packageDirectory, encoding: "utf8" },
   );

@@ -1,15 +1,15 @@
 from mock_model import MockModel
 import json
 import pytest
+from ish.errors import IshError, PermissionDeniedError
 from pathlib import Path
 import ish
 from ish import (
     Agent,
     workflow,
-    step,
     ModelResponse,
     Skill,
-    SkillRegistry,
+    SkillCatalog,
     ToolCall,
 )
 
@@ -67,25 +67,27 @@ Use validate_table before loading into production.
         'print("cleaning")', encoding="utf-8"
     )
 
-    registry = SkillRegistry()
+    registry = SkillCatalog()
     try:
-        loaded = registry.add_search_path(skill_dir)
-        assert loaded.loaded == ["table-cleanup"]
-        skill = registry.get("table-cleanup")
-        assert skill.description == "Clean and normalize database tables"
-        assert "Table Cleanup Guide" in skill.content
+        loaded = registry.add_search_path(path=str(skill_dir))
+        assert loaded["loaded"] == ["table-cleanup"]
+        assert registry.list() == [["table-cleanup", "Clean and normalize database tables"]]
+        assert "Table Cleanup Guide" in registry.get("table-cleanup")
 
         # Level 3 reference reads go through the shared Rust catalog operation.
         assert registry.read_reference(
-            skill.directory, skill.name, "references/schema.json"
+            skill_dir=str(skill_dir), skill_name="table-cleanup", relative_path="references/schema.json"
         ) == '{"type": "table"}'
         assert registry.read_reference(
-            skill.directory, skill.name, "scripts/clean.py"
+            skill_dir=str(skill_dir), skill_name="table-cleanup", relative_path="scripts/clean.py"
         ) == 'print("cleaning")'
 
         # Rust owns traversal rejection and its error mapping.
-        with pytest.raises(ValueError):
-            registry.read_reference(skill.directory, skill.name, "../outside.txt")
+        with pytest.raises(
+            PermissionDeniedError,
+            match=r"PermissionError: Access denied: '\.\./outside\.txt' outside skill directory\.",
+        ):
+            registry.read_reference(skill_dir=str(skill_dir), skill_name="table-cleanup", relative_path="../outside.txt")
     finally:
         registry.close()
 
@@ -105,26 +107,24 @@ def test_skill_registry_and_catalog(tmp_path):
             encoding="utf-8",
         )
 
-    registry = SkillRegistry(search_paths=[skills_root])
-    assert len(registry.list_skills()) == 2
+    registry = SkillCatalog()
+    registry.add_search_path(path=str(skills_root))
+    assert len(registry.list()) == 2
     assert registry.get("linting") is not None
     assert registry.get("testing") is not None
 
-    activated = registry.activate("linting", ["testing"], max_active=1)
-    assert activated.name == "linting"
-    assert activated.description == "Run code linters"
-    assert activated.content == "# linting instructions"
-    assert activated.active_skills == ["linting"]
-    assert activated.evicted == ["testing"]
+    activated = registry.activate_stateless("linting", ["testing"], max_active=1)
+    assert activated == {"name": "linting", "description": "Run code linters", "content": "# linting instructions",
+                         "active_skills": ["linting"], "evicted": ["testing"]}
 
-    current = registry.activate_current("linting", max_active=1)
-    assert current.active_skills == ["linting"]
-    current = registry.activate_current("testing", max_active=1)
-    assert current.active_skills == ["testing"]
-    assert current.evicted == ["linting"]
-    assert registry.active_skills == ["testing"]
-    assert registry.deactivate_current("testing") == []
-    assert registry.active_skills == []
+    current = registry.activate("linting", max_active=1)
+    assert current["active_skills"] == ["linting"]
+    current = registry.activate("testing", max_active=1)
+    assert current["active_skills"] == ["testing"]
+    assert current["evicted"] == ["linting"]
+    assert registry.active_skills() == ["testing"]
+    assert registry.deactivate("testing") == []
+    assert registry.active_skills() == []
 
     catalog = registry.get_catalog_prompt()
     assert "## Available Skills" in catalog
@@ -137,20 +137,20 @@ def test_skill_registry_and_catalog(tmp_path):
         "- `linting`: Run code linters\n"
         "- `testing`: Run pytest test suite"
     )
-    with pytest.raises(ValueError, match="Unsupported skill catalog format"):
+    with pytest.raises(IshError, match="Unsupported skill catalog format 'unknown'; expected 'standard' or 'compact'"):
         registry.get_catalog_prompt(catalog_format="unknown")
 
 
 def test_skill_catalog_numeric_validation_is_owned_by_rust():
-    registry = SkillRegistry()
+    registry = SkillCatalog()
     try:
-        with pytest.raises(ValueError):
-            registry.search("anything", limit=-1)
-        with pytest.raises(ValueError):
-            registry.search("anything", limit=True)
-        with pytest.raises(ValueError):
+        with pytest.raises(IshError, match="limit must be a non-negative integer"):
+            registry.search(query="anything", limit=-1)
+        with pytest.raises(IshError, match="limit must be a non-negative integer"):
+            registry.search(query="anything", limit=True)
+        with pytest.raises(IshError, match="max_items must be a non-negative integer"):
             registry.get_catalog_prompt(max_items=-1)
-        with pytest.raises(ValueError):
+        with pytest.raises(IshError, match="max_active must be a non-negative integer or null"):
             registry.agent_tools(max_active=-1)
     finally:
         registry.close()
@@ -170,7 +170,8 @@ def test_python_tools_files_are_not_loaded_as_skill_features(tmp_path):
         "raise RuntimeError('tool setup failed')\n", encoding="utf-8"
     )
 
-    registry = SkillRegistry(search_paths=[skills_root])
+    registry = SkillCatalog()
+    registry.add_search_path(path=str(skills_root))
 
     assert registry.get("valid") is not None
     assert registry.get("broken") is not None
@@ -196,13 +197,13 @@ def test_skill_scripts_and_python_tools_remain_inert(tmp_path):
         encoding="utf-8",
     )
 
-    catalog = SkillRegistry(search_paths=[skills_root])
+    catalog = SkillCatalog()
+    catalog.add_search_path(path=str(skills_root))
     assert catalog.get("scripted") is not None
-    assert not hasattr(catalog.get("scripted"), "tools")
-    catalog.activate_current("scripted")
+    catalog.activate("scripted")
     assert not marker.exists()
 
-    catalog.add_search_path(skills_root)
+    catalog.add_search_path(path=str(skills_root))
     assert not marker.exists()
 
 
@@ -219,11 +220,10 @@ def test_skill_catalog_ignores_python_tools_file(tmp_path):
         encoding="utf-8",
     )
 
-    registry = SkillRegistry()
+    registry = SkillCatalog()
     try:
-        registry.add_search_path(skill_dir)
-        skill = registry.get("single-skill")
-        assert not hasattr(skill, "tools")
+        registry.add_search_path(path=str(skill_dir))
+        assert registry.get("single-skill") == "Instructions."
         assert not marker.exists()
         registry.get("single-skill")
         assert not marker.exists()
@@ -232,7 +232,7 @@ def test_skill_catalog_ignores_python_tools_file(tmp_path):
 
 
 def test_catalog_rust_management_surface_returns_loads_and_removes_skills(tmp_path):
-    registry = SkillRegistry()
+    registry = SkillCatalog()
     skill_dir = tmp_path / "field-guide"
     references = skill_dir / "references"
     references.mkdir(parents=True)
@@ -240,35 +240,33 @@ def test_catalog_rust_management_surface_returns_loads_and_removes_skills(tmp_pa
     (skill_dir / "SKILL.md").write_text(markdown, encoding="utf-8")
     (references / "trace.md").write_text("trace-id: span-7\n", encoding="utf-8")
 
-    loaded = registry.add_search_path(tmp_path)
-    assert loaded.loaded == ["field-guide"]
-    assert loaded.diagnostics == []
-    repeated = registry.add_search_path(tmp_path)
-    assert repeated.loaded == ["field-guide"]
-    assert repeated.diagnostics == []
-    assert registry.list_files(skill_dir) == ["references/trace.md"]
+    loaded = registry.add_search_path(path=str(tmp_path))
+    assert loaded == {"loaded": ["field-guide"], "diagnostics": []}
+    repeated = registry.add_search_path(path=str(tmp_path))
+    assert repeated == {"loaded": ["field-guide"], "diagnostics": []}
+    assert registry.list_files(skill_dir=str(skill_dir)) == ["references/trace.md"]
     assert (
-        registry.read_reference(skill_dir, "field-guide", "references/trace.md")
+        registry.read_reference(skill_dir=str(skill_dir), skill_name="field-guide", relative_path="references/trace.md")
         == "trace-id: span-7\n"
     )
-    assert registry.parse_markdown(markdown) == {
+    assert registry.parse_markdown(content=markdown) == {
         "frontmatter": {"name": "field-guide", "description": "Read trace detail"},
         "body": "# Field Guide\nUse trace ids.",
     }
 
-    registry.register("retire-me", "Temporary", "Remove this skill")
-    assert registry.remove("retire-me") is True
-    assert registry.remove("retire-me") is False
+    registry.register(name="retire-me", description="Temporary", content="Remove this skill")
+    assert registry.remove(name="retire-me") is True
+    assert registry.remove(name="retire-me") is False
     assert registry.get("retire-me") is None
 
 
 def test_catalog_does_not_cache_skill_state_outside_rust():
     from ish.abi import abi_invoke
 
-    registry = SkillRegistry()
+    registry = SkillCatalog()
     try:
-        registry.register(Skill(name="one-source", description="Rust owns this", content="body"))
-        assert registry.get("one-source").content == "body"
+        registry.register(name="one-source", description="Rust owns this", content="body")
+        assert registry.get("one-source") == "body"
         abi_invoke(
             "skills.remove", {"handle": registry._handle, "name": "one-source"}
         )
@@ -331,20 +329,22 @@ See references/cve_rules.md for the scoring policy.
         ]
     )
 
-    registry = SkillRegistry(search_paths=[skills_dir])
+    registry = SkillCatalog()
+    registry.add_search_path(path=str(skills_dir))
     agent = Agent(
         name="sec_bot",
         model=mock_model,
         skills=registry,
     )
 
-    # 1. Level 1 check: Catalog injected in system prompt
-    assert "## Available Skills" in agent.instructions
-    assert "- **sec-audit**: Security auditing" in agent.instructions
+    # 1. Level 1 check: Rust's plan injects the catalog into the system prompt
+    planned = agent._assemble_instructions()
+    assert "## Available Skills" in planned
+    assert "- **sec-audit**: Security auditing" in planned
     assert "read_skill" in agent.primitives
 
     # 2. Execution check: Model progressively activates skill and references
-    result = await agent.run("Please perform a security audit.")
+    result = await agent.run_async("Please perform a security audit.")
     assert "Audit complete" in result.content
     assert result.tool_calls_count == 2
 
@@ -381,12 +381,10 @@ Run the enrichment pipeline defined in scripts/pipeline.py.
     assert result == {"id": "rec_999", "status": "enriched"}
 
     # And the skill documentation cleanly references it
-    registry = SkillRegistry()
+    registry = SkillCatalog()
     try:
-        registry.add_search_path(skill_dir)
-        skill = registry.get("data-enricher")
-        assert skill.name == "data-enricher"
-        assert "scripts/pipeline.py" in skill.content
+        registry.add_search_path(path=str(skill_dir))
+        assert "scripts/pipeline.py" in registry.get("data-enricher")
     finally:
         registry.close()
 
@@ -418,20 +416,19 @@ Follow the guidelines in references/REFERENCE.md and forms in references/FORMS.m
         "# Form Templates\nForm ADV-W template format.", encoding="utf-8"
     )
 
-    registry = SkillRegistry()
+    registry = SkillCatalog()
     try:
-        registry.add_search_path(skill_dir)
-        skill = registry.get("compliance-review")
+        registry.add_search_path(path=str(skill_dir))
 
         # Catalog file operations invoke Rust directly.
-        refs = registry.list_files(skill_dir)
+        refs = registry.list_files(skill_dir=str(skill_dir))
         assert "references/REFERENCE.md" in refs
         assert "references/FORMS.md" in refs
         ref_doc = registry.read_reference(
-            skill_dir, skill.name, "references/REFERENCE.md"
+            skill_dir=str(skill_dir), skill_name="compliance-review", relative_path="references/REFERENCE.md"
         )
         assert "SEC Rule 17a-4" in ref_doc
-        forms_doc = registry.read_reference(skill_dir, skill.name, "FORMS.md")
+        forms_doc = registry.read_reference(skill_dir=str(skill_dir), skill_name="compliance-review", relative_path="FORMS.md")
         assert "Form ADV-W" in forms_doc
 
         read_skill = next(t for t in registry.agent_tools() if t.name == "read_skill")
@@ -460,7 +457,7 @@ def test_skill_and_agent_expose_no_python_only_skill_bundles():
 @pytest.mark.asyncio
 async def test_hundreds_of_skills_progressive_search_and_load():
     """Verifies that an agent with 150+ skills does not bloat its prompt, searches dynamically, and loads the target skill on-demand."""
-    registry = SkillRegistry()
+    registry = SkillCatalog()
 
     # Generate 150 diverse skills
     for i in range(150):
@@ -469,7 +466,7 @@ async def test_hundreds_of_skills_progressive_search_and_load():
             description=f"Automated handler for cloud component {i:03d}",
             content=f"# Guide for Component {i:03d}\nStep 1: Check health.\nStep 2: Apply patch {i:03d}.",
         )
-        registry.register(skill)
+        registry.register(name=skill.name, description=skill.description, content=skill.content)
 
     # Add a targeted specialized skill
     target_skill = Skill(
@@ -477,9 +474,9 @@ async def test_hundreds_of_skills_progressive_search_and_load():
         description="Troubleshoot and recover CrashLoopBackOff pods in Kubernetes clusters.",
         content="# Kubernetes Pod Recovery Protocol\n1. Run kubectl logs.\n2. Inspect exit code.\n3. Roll back deployment if exit code is 137 (OOMKilled).",
     )
-    registry.register(target_skill)
+    registry.register(name=target_skill.name, description=target_skill.description, content=target_skill.content)
 
-    assert len(registry.list_skills()) == 151
+    assert len(registry.list()) == 151
 
     # 1. Level 1 Catalog Check: Does not dump all 151 skills into prompt
     catalog = registry.get_catalog_prompt(max_items=40)
@@ -528,6 +525,6 @@ async def test_hundreds_of_skills_progressive_search_and_load():
     assert "search_skills" in agent.primitives
     assert "read_skill" in agent.primitives
 
-    result = await agent.run("Pod prod-api is in CrashLoopBackOff. Help me recover it.")
+    result = await agent.run_async("Pod prod-api is in CrashLoopBackOff. Help me recover it.")
     assert "Recovery plan executed" in result.content
     assert result.tool_calls_count == 2
