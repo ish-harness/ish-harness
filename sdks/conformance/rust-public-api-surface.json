@@ -4818,9 +4818,9 @@
     {
       "crate": "ish_caps",
       "documentation_present": false,
-      "id": "9d2dec4bf73f17eeb4bdc68b18002ee584a4eeb4cd34cfe5ca8e6feaed6dd121",
+      "id": "e6bd37c53143f7715c57426f44097eefc2d0e10e602e529ef28123251e19c90c",
       "kind": "function",
-      "line": 826,
+      "line": 825,
       "name": "delete",
       "signature": {
         "default_unstable": null,
@@ -4904,9 +4904,9 @@
     {
       "crate": "ish_caps",
       "documentation_present": false,
-      "id": "70af7be3ea258efba1b2461bbed9ad6085a6eb8ef2be58ae55ce6ace19fd7af5",
+      "id": "8c50076b94aa379d263cd8d7c5e189c97f69c2aa3448dd1df686e474fce4818c",
       "kind": "function",
-      "line": 735,
+      "line": 734,
       "name": "edit_file",
       "signature": {
         "default_unstable": null,
@@ -5291,9 +5291,9 @@
     {
       "crate": "ish_caps",
       "documentation_present": true,
-      "id": "5450a1a6348d74c0a895b7c436df016d4d87b712db2513a5bb8455ca703f1bf2",
+      "id": "b4264e2dfd7f796cf94b93c21b8d75f6e8d87e4408a5d6908d8632d96a7743fb",
       "kind": "function",
-      "line": 584,
+      "line": 583,
       "name": "execute_process",
       "signature": {
         "default_unstable": null,
@@ -5389,9 +5389,9 @@
     {
       "crate": "ish_caps",
       "documentation_present": true,
-      "id": "a311cbebe30871ae887396d3417c677d261a97988f623ebaba7d1a87404c6c6c",
+      "id": "708ae95a4019f11e46d67e7ed45028f2433d08421506cc6412755e1797ea3dc8",
       "kind": "function",
-      "line": 615,
+      "line": 614,
       "name": "execute_process_async",
       "signature": {
         "default_unstable": null,
@@ -5593,9 +5593,9 @@
     {
       "crate": "ish_caps",
       "documentation_present": false,
-      "id": "1653c2a6f9473a792cb5c715876f98b379519a60cc598601b7dfa7cd7f2db090",
+      "id": "f134394e26175689aec2bd7e5811a19dc88244fc546b714b20653e28925da097",
       "kind": "function",
-      "line": 902,
+      "line": 901,
       "name": "glob",
       "signature": {
         "default_unstable": null,
@@ -5685,9 +5685,9 @@
     {
       "crate": "ish_caps",
       "documentation_present": false,
-      "id": "596eb234b8ba4e2964527cb96e9098fff7677aff692267654f0a32859bd435a6",
+      "id": "93fb59386ec35025bd8665cd1b278e16331b80f12c212808d0f2cc7dc94b84e5",
       "kind": "function",
-      "line": 950,
+      "line": 949,
       "name": "grep",
       "signature": {
         "default_unstable": null,
@@ -5991,9 +5991,9 @@
     {
       "crate": "ish_caps",
       "documentation_present": false,
-      "id": "fecf1ad2cebd7cca115cb2fab64742c34569e4288ef89cb079a242d2b59a33db",
+      "id": "28f07622a776d7c479a19aa964b6d224c49f1fba3899855b6ab7f1734a8a455a",
       "kind": "function",
-      "line": 859,
+      "line": 858,
       "name": "ls",
       "signature": {
         "default_unstable": null,
@@ -6268,9 +6268,9 @@
     {
       "crate": "ish_caps",
       "documentation_present": false,
-      "id": "56dd268523ab5cc282729c27fa9b8aba57da56ebde028ec9fd86fe982f443dfc",
+      "id": "3e6d3b1c41bd9155375f2dae2d81592a6051fce23f0a627d46f81e44243c5582",
       "kind": "function",
-      "line": 667,
+      "line": 666,
       "name": "read_file",
       "signature": {
         "default_unstable": null,
@@ -6588,9 +6588,9 @@
     {
       "crate": "ish_caps",
       "documentation_present": false,
-      "id": "3da8b9d2be5f120b8f19f5a0f2eb6bf7f174a6bfd39b9844fddae810f3eecad3",
+      "id": "ebbe73d794649dfa5c304c08f55e9c583bbc17c7c204b40a61369f02d4bd2c68",
       "kind": "function",
-      "line": 709,
+      "line": 708,
       "name": "write_file",
       "signature": {
         "default_unstable": null,
@@ -37909,9 +37909,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": true,
-      "id": "a4c43cb8c9c6c9f53a07da1f1780e6b1955241fd204649de408e8f6b786fd18d",
+      "id": "6f62f4588fc76ed43fc86b7f78a1b78c0c9920ac50b9e82e4ec8e5f4052cf7fb",
       "kind": "function",
-      "line": 425,
+      "line": 421,
       "name": "cache_capacity_bytes",
       "signature": {
         "default_unstable": null,
@@ -37952,9 +37952,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": true,
-      "id": "b1926d0d7e8488d4d8dc11b9cbfa529a7314ba88f277305ea3f7adf6d248ba82",
+      "id": "13ee1301cf9ede312ce323fb61f5268a6da1c43468a95f5fbad07a3640cabdc9",
       "kind": "function",
-      "line": 420,
+      "line": 416,
       "name": "cached_bytes",
       "signature": {
         "default_unstable": null,
@@ -37995,9 +37995,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": true,
-      "id": "0a0777b6a7fc39cc9d4abbd83d1ca2fd36e7e7dd3045d26032d0aff0d671ca73",
+      "id": "0b9b7674bd7fb0c415edc4129fda28198307f32ffbeb802f1a67609e0621a5f2",
       "kind": "function",
-      "line": 457,
+      "line": 453,
       "name": "clear",
       "signature": {
         "default_unstable": null,
@@ -38036,9 +38036,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": true,
-      "id": "a3e1e4ad271f9dd04b277f211d4e837d18e3583884c907a5062b421c0c3bedea",
+      "id": "65a9e98ea444cfce94cafe9efa989511af005c6455a48b33fb0b38087a7bd651",
       "kind": "function",
-      "line": 437,
+      "line": 433,
       "name": "clear_cache",
       "signature": {
         "default_unstable": null,
@@ -38077,9 +38077,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "2f48d983141e3c089efffa67ed4264a63688b98c291748fef7134d5d3c4bcbbb",
+      "id": "eef115aa2ccff8a10790ab6fbfb5dbf8a594cded000ca90bd209b8d710695d4a",
       "kind": "function",
-      "line": 429,
+      "line": 425,
       "name": "contains",
       "signature": {
         "default_unstable": null,
@@ -38132,9 +38132,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "56f656d41883fd1d80f74038c501a4eefc0d95996adcf6f94b21faa0328315c4",
+      "id": "1334dbb5d6a959b20cff206fc0f531b0ecb94103598cf3ff0f6d304717e72fe0",
       "kind": "function",
-      "line": 392,
+      "line": 388,
       "name": "delete",
       "signature": {
         "default_unstable": null,
@@ -38187,9 +38187,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "d34c7eb4881fa9c56f984ef04dee0c1e559a3066e5b691fcfde9a095be0c1d4a",
+      "id": "f940e004db3ad3bb94f98729700dfbd3440cd141c0a7242f10f19acd74435cc0",
       "kind": "function",
-      "line": 353,
+      "line": 349,
       "name": "get",
       "signature": {
         "default_unstable": null,
@@ -38270,9 +38270,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "f1688a153eee8a8cfb6708c8e07102f24bc4537f9564897988c85766fd8fd3c2",
+      "id": "d4fb914e4391726c5f2a70cc1dba9d1971c2f17896ea4186e1cd181f2d38423c",
       "kind": "function",
-      "line": 387,
+      "line": 383,
       "name": "get_str",
       "signature": {
         "default_unstable": null,
@@ -38342,9 +38342,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "c845fc192287efc1cf5271173e198741a4d2f1e0cb01ed8c680f7a2e0b176ab6",
+      "id": "1545d820387f65d98403652e9f96229d53937fae46919f2c132f9fbe27407cb8",
       "kind": "function",
-      "line": 415,
+      "line": 411,
       "name": "is_empty",
       "signature": {
         "default_unstable": null,
@@ -38385,9 +38385,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "cdde06f5be5a8a9dd4910889fb31b6acd378a63148661287a3a092647d7977f1",
+      "id": "f14b4546300ebafbf88ce54efcaef5d4df209efd245e6f4f2787d53a1bf31fd7",
       "kind": "function",
-      "line": 411,
+      "line": 407,
       "name": "len",
       "signature": {
         "default_unstable": null,
@@ -38428,9 +38428,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "5114ebdbd931fb92ef4f43271cc256dda3ebaaeaab28df88b8b9605c76f232d6",
+      "id": "45bcd01d7297b2f2ed93338fb35bab1021fbb9fbbb2c9b04e11dcc3539de0a8b",
       "kind": "function",
-      "line": 334,
+      "line": 330,
       "name": "metadata",
       "signature": {
         "default_unstable": null,
@@ -38726,9 +38726,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": true,
-      "id": "7bd3bd0411cf86df3b7851393539c43e6d7b763020cb2f70df88cf81469fbb54",
+      "id": "929118d70041a67ec6ebdc8e4dc001fc5451a4da085edb2e8bc8761e61181369",
       "kind": "function",
-      "line": 442,
+      "line": 438,
       "name": "purge_all",
       "signature": {
         "default_unstable": null,
@@ -47644,7 +47644,7 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "99dcdc34e211d82385435d21652c820618ab4b46d9bf3a0cf0be91100282a0e4",
+      "id": "10b2e3e40da012923791b7c2c907bf809cac650756405cfae8d1e3e07721deaa",
       "kind": "module",
       "line": 1,
       "name": "ish_data_plane",
@@ -47665,17 +47665,12 @@
           913,
           1275,
           1315,
-          1417,
-          1684,
-          1687,
-          1873,
-          2173,
-          2175,
-          2176,
-          2177,
-          2178,
+          1321,
+          1423,
+          1690,
+          1693,
+          1879,
           2179,
-          2180,
           2181,
           2182,
           2183,
@@ -47696,7 +47691,13 @@
           2198,
           2199,
           2200,
-          2201
+          2201,
+          2202,
+          2203,
+          2204,
+          2205,
+          2206,
+          2207
         ]
       },
       "source": "crates/ish-data-plane/src/lib.rs"
@@ -47704,15 +47705,15 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "97235d5cc0a20c7eecbb6691ec859b6ddc2ec9b3196b92284010449882c37bb7",
+      "id": "f52bf356d6b8cb54d6209753e07a0866380dcf7ad418f227657271c16675dc79",
       "kind": "module",
-      "line": 24,
+      "line": 25,
       "name": "runner",
       "signature": {
         "is_crate": false,
         "is_stripped": false,
         "items": [
-          2174
+          2180
         ]
       },
       "source": "crates/ish-data-plane/src/lib.rs"
@@ -47720,261 +47721,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "03a45bf6e33711d3f70eeb249a2fef8f3be9e375fc98ff0253a1dcd69367a9aa",
+      "id": "1d1b6c9633aede0c6d0e5acfe1f1791da7efdb6c516c05c8c95fe95ed2366585",
       "kind": "use",
-      "line": 30,
-      "name": null,
-      "signature": {
-        "is_glob": false,
-        "name": "MAX_CROSS_SDK_BLOB_CACHE_CAPACITY_BYTES",
-        "source": "blob_table::MAX_CROSS_SDK_BLOB_CACHE_CAPACITY_BYTES"
-      },
-      "source": "crates/ish-data-plane/src/lib.rs"
-    },
-    {
-      "crate": "ish_data_plane",
-      "documentation_present": false,
-      "id": "0e74b551ee0b0855ed786ab28c42e486cbb7a1c2e0f4d04467740034363239a0",
-      "kind": "use",
-      "line": 29,
-      "name": null,
-      "signature": {
-        "is_glob": false,
-        "name": "normalize_blob_cache_capacity_bytes",
-        "source": "blob_table::normalize_blob_cache_capacity_bytes"
-      },
-      "source": "crates/ish-data-plane/src/lib.rs"
-    },
-    {
-      "crate": "ish_data_plane",
-      "documentation_present": false,
-      "id": "120560c577d4ea8019682d903f727ba158bab69d6cd90c63d169e88041cee20a",
-      "kind": "use",
-      "line": 38,
-      "name": null,
-      "signature": {
-        "is_glob": false,
-        "name": "ArgumentPath",
-        "source": "masking::ArgumentPath"
-      },
-      "source": "crates/ish-data-plane/src/lib.rs"
-    },
-    {
-      "crate": "ish_data_plane",
-      "documentation_present": false,
-      "id": "122464ad4b9663af1542747b44788c28837e7187d5eb064f76aa42145a4d708e",
-      "kind": "use",
-      "line": 34,
-      "name": null,
-      "signature": {
-        "is_glob": false,
-        "name": "DataPlaneAccessControl",
-        "source": "guardrails::DataPlaneAccessControl"
-      },
-      "source": "crates/ish-data-plane/src/lib.rs"
-    },
-    {
-      "crate": "ish_data_plane",
-      "documentation_present": false,
-      "id": "14c0014641679e920714f9c9b1cd28d61798a0ff8ccf51b98d11b4957bd14f36",
-      "kind": "use",
-      "line": 25,
-      "name": null,
-      "signature": {
-        "is_glob": true,
-        "name": "tool_backend",
-        "source": "crate::tool_backend"
-      },
-      "source": "crates/ish-data-plane/src/lib.rs"
-    },
-    {
-      "crate": "ish_data_plane",
-      "documentation_present": false,
-      "id": "2584c2b34d861158267575ad7c8591ff5c3432c6ed3559fefa88d26c684774f4",
-      "kind": "use",
-      "line": 41,
-      "name": null,
-      "signature": {
-        "is_glob": false,
-        "name": "DEFAULT_OBJECT_TABLE_CAPACITY_BYTES",
-        "source": "object_table::DEFAULT_OBJECT_TABLE_CAPACITY_BYTES"
-      },
-      "source": "crates/ish-data-plane/src/lib.rs"
-    },
-    {
-      "crate": "ish_data_plane",
-      "documentation_present": false,
-      "id": "27bd63875aa9b8f7320417423b1c8dfed8900406d82af0d323003d4286667fc4",
-      "kind": "use",
-      "line": 33,
-      "name": null,
-      "signature": {
-        "is_glob": false,
-        "name": "sanitize_data_plane",
-        "source": "guardrails::sanitize_data_plane"
-      },
-      "source": "crates/ish-data-plane/src/lib.rs"
-    },
-    {
-      "crate": "ish_data_plane",
-      "documentation_present": false,
-      "id": "3669455c18acb1b84c20f71641b31da7243e65e7e2248329bce19084565f4cdb",
-      "kind": "use",
-      "line": 34,
-      "name": null,
-      "signature": {
-        "is_glob": false,
-        "name": "PolicyCallbackAction",
-        "source": "guardrails::PolicyCallbackAction"
-      },
-      "source": "crates/ish-data-plane/src/lib.rs"
-    },
-    {
-      "crate": "ish_data_plane",
-      "documentation_present": false,
-      "id": "3b8146662a9aff535e86c5013de44c27bbcbd097f5e0d8bfd0a244eae446711f",
-      "kind": "use",
-      "line": 38,
-      "name": null,
-      "signature": {
-        "is_glob": false,
-        "name": "CanonicalToolId",
-        "source": "masking::CanonicalToolId"
-      },
-      "source": "crates/ish-data-plane/src/lib.rs"
-    },
-    {
-      "crate": "ish_data_plane",
-      "documentation_present": false,
-      "id": "41e1de47a3e8f839b5502733b3e70bf13f678bbb51e65d1b566e13791a307707",
-      "kind": "use",
-      "line": 35,
-      "name": null,
-      "signature": {
-        "is_glob": false,
-        "name": "RegisterAccessRule",
-        "source": "guardrails::RegisterAccessRule"
-      },
-      "source": "crates/ish-data-plane/src/lib.rs"
-    },
-    {
-      "crate": "ish_data_plane",
-      "documentation_present": false,
-      "id": "493a93255ef236603f8eb94770bb6f5c3db03ca7e61790a02a17f2f51ec46272",
-      "kind": "use",
-      "line": 34,
-      "name": null,
-      "signature": {
-        "is_glob": false,
-        "name": "NativeDataPlanePolicy",
-        "source": "guardrails::NativeDataPlanePolicy"
-      },
-      "source": "crates/ish-data-plane/src/lib.rs"
-    },
-    {
-      "crate": "ish_data_plane",
-      "documentation_present": false,
-      "id": "4bab9e297537c10afd3c79a986589d3ae835e567dbf2f98fecda29f810a2f3c7",
-      "kind": "use",
-      "line": 41,
-      "name": null,
-      "signature": {
-        "is_glob": false,
-        "name": "ObjectTable",
-        "source": "object_table::ObjectTable"
-      },
-      "source": "crates/ish-data-plane/src/lib.rs"
-    },
-    {
-      "crate": "ish_data_plane",
-      "documentation_present": false,
-      "id": "699eba32c35ee9f7d0cb4b0010827bd3c797156df02c54b231743a16ddd126fa",
-      "kind": "use",
-      "line": 29,
-      "name": null,
-      "signature": {
-        "is_glob": false,
-        "name": "BlobTable",
-        "source": "blob_table::BlobTable"
-      },
-      "source": "crates/ish-data-plane/src/lib.rs"
-    },
-    {
-      "crate": "ish_data_plane",
-      "documentation_present": false,
-      "id": "7b161e2fa27d60ac9cf04e1c6995c44e0a5289c77328e4d50c3d951389c464e4",
-      "kind": "use",
-      "line": 30,
-      "name": null,
-      "signature": {
-        "is_glob": false,
-        "name": "DEFAULT_BLOB_CACHE_CAPACITY_BYTES",
-        "source": "blob_table::DEFAULT_BLOB_CACHE_CAPACITY_BYTES"
-      },
-      "source": "crates/ish-data-plane/src/lib.rs"
-    },
-    {
-      "crate": "ish_data_plane",
-      "documentation_present": false,
-      "id": "873beb89fad15bbe29589bde7a3b63ab30e30536c9d68db08cece90f6227d4f4",
-      "kind": "use",
-      "line": 33,
-      "name": null,
-      "signature": {
-        "is_glob": false,
-        "name": "normalize_policy_callback_result",
-        "source": "guardrails::normalize_policy_callback_result"
-      },
-      "source": "crates/ish-data-plane/src/lib.rs"
-    },
-    {
-      "crate": "ish_data_plane",
-      "documentation_present": false,
-      "id": "8bafe93a4cc6b8f20aca78abdf0f189c9ee5d10a054e0e0298a366365da56274",
-      "kind": "use",
-      "line": 29,
-      "name": null,
-      "signature": {
-        "is_glob": false,
-        "name": "BlobMetadata",
-        "source": "blob_table::BlobMetadata"
-      },
-      "source": "crates/ish-data-plane/src/lib.rs"
-    },
-    {
-      "crate": "ish_data_plane",
-      "documentation_present": false,
-      "id": "8dcc82187997959345f0bfd9538dd39aa3cfc9d8f45ecceed7fe6c38c569f698",
-      "kind": "use",
-      "line": 38,
-      "name": null,
-      "signature": {
-        "is_glob": false,
-        "name": "SecretMetadata",
-        "source": "masking::SecretMetadata"
-      },
-      "source": "crates/ish-data-plane/src/lib.rs"
-    },
-    {
-      "crate": "ish_data_plane",
-      "documentation_present": false,
-      "id": "acaa45a30a155294132194b71360dfe877d2008b30ce507172d1a33c04c48d97",
-      "kind": "use",
-      "line": 33,
-      "name": null,
-      "signature": {
-        "is_glob": false,
-        "name": "AsyncDataPlaneAccessControl",
-        "source": "guardrails::AsyncDataPlaneAccessControl"
-      },
-      "source": "crates/ish-data-plane/src/lib.rs"
-    },
-    {
-      "crate": "ish_data_plane",
-      "documentation_present": false,
-      "id": "b3b5b7adfa141591da4c0af9b50193cc50f14dc815cd1befca661fb89cbfaa5f",
-      "kind": "use",
-      "line": 39,
+      "line": 40,
       "name": null,
       "signature": {
         "is_glob": false,
@@ -47986,9 +47735,23 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "b667955cede199268fefff9b849d4ca6e9666e4f87ae510b6181414aecf13d37",
+      "id": "274c26e0183a1d832111d334f8675e94d1121ec832e7497a3ef0dede1de89b01",
       "kind": "use",
-      "line": 39,
+      "line": 34,
+      "name": null,
+      "signature": {
+        "is_glob": false,
+        "name": "AsyncDataPlaneAccessControl",
+        "source": "guardrails::AsyncDataPlaneAccessControl"
+      },
+      "source": "crates/ish-data-plane/src/lib.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": false,
+      "id": "2d2f10dbd5275cf337f85a0270844172926e83781676903a921ba9a94e24945d",
+      "kind": "use",
+      "line": 40,
       "name": null,
       "signature": {
         "is_glob": false,
@@ -48000,23 +47763,51 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "b71e9122d16095c4df34ded9db6e592446f3376628f0699026d72888cc83c7d2",
+      "id": "2dd4aeed1a472d3f2de63aa95935d4230fc81ac2517782469b0804d7ab1bc306",
       "kind": "use",
-      "line": 35,
+      "line": 36,
       "name": null,
       "signature": {
         "is_glob": false,
-        "name": "PolicyCallbackDecision",
-        "source": "guardrails::PolicyCallbackDecision"
+        "name": "RegisterAccessRule",
+        "source": "guardrails::RegisterAccessRule"
       },
       "source": "crates/ish-data-plane/src/lib.rs"
     },
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "bec9a8fdbcc27cec72c1ae7a1a414956d6a4521bcb1aac501e2c66d51f3e05be",
+      "id": "30f749e1074af5aaa610862db76663ad06183d46b243a04cdbaff342a9e1fc44",
       "kind": "use",
-      "line": 34,
+      "line": 26,
+      "name": null,
+      "signature": {
+        "is_glob": true,
+        "name": "tool_backend",
+        "source": "crate::tool_backend"
+      },
+      "source": "crates/ish-data-plane/src/lib.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": false,
+      "id": "32410e27ac2eaf80e2bc6db80ea7af97e48965c821df2ac2b1f30d128a753e37",
+      "kind": "use",
+      "line": 39,
+      "name": null,
+      "signature": {
+        "is_glob": false,
+        "name": "ArgumentPath",
+        "source": "masking::ArgumentPath"
+      },
+      "source": "crates/ish-data-plane/src/lib.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": false,
+      "id": "443de1e0609b921c660ea55891b9677fdeb9ca4d72a4b1a94431ffbf3d0dec2b",
+      "kind": "use",
+      "line": 35,
       "name": null,
       "signature": {
         "is_glob": false,
@@ -48028,23 +47819,9 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "c80b7989fb1675e18a95627d7474d798c9b03eea3422a23bd94c0b99bbebde4d",
+      "id": "44dfe451a79097eea38fbb7bf2caaa1c0451c47553d98f5a42dce5e9b4c9ab67",
       "kind": "use",
-      "line": 38,
-      "name": null,
-      "signature": {
-        "is_glob": false,
-        "name": "SecretRef",
-        "source": "masking::SecretRef"
-      },
-      "source": "crates/ish-data-plane/src/lib.rs"
-    },
-    {
-      "crate": "ish_data_plane",
-      "documentation_present": false,
-      "id": "e0948d5a7ec1fa976fe4548762022a89beb53b19bb49ce89149b0cbfed4db818",
-      "kind": "use",
-      "line": 38,
+      "line": 39,
       "name": null,
       "signature": {
         "is_glob": false,
@@ -48056,9 +47833,65 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "e2e58da874388e07fcb911d9132431d19cb80b3c01696a4cd7d8f832ff1b8485",
+      "id": "465b4d33743542aa5e943f2c0b2e354b024035025d2fe7a5b5fa9f6890f73d14",
       "kind": "use",
-      "line": 38,
+      "line": 39,
+      "name": null,
+      "signature": {
+        "is_glob": false,
+        "name": "SecretValue",
+        "source": "masking::SecretValue"
+      },
+      "source": "crates/ish-data-plane/src/lib.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": false,
+      "id": "643aa323ebf0bf0c7afb4ac50237841fe2fdb27c536b40666b2d35ad41580b78",
+      "kind": "use",
+      "line": 35,
+      "name": null,
+      "signature": {
+        "is_glob": false,
+        "name": "DataPlaneAccessControl",
+        "source": "guardrails::DataPlaneAccessControl"
+      },
+      "source": "crates/ish-data-plane/src/lib.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": false,
+      "id": "74729fce1021f268dd19619c43bdcc24218ec3e4a8e530c100e40d8046966ecf",
+      "kind": "use",
+      "line": 31,
+      "name": null,
+      "signature": {
+        "is_glob": false,
+        "name": "MAX_CROSS_SDK_BLOB_CACHE_CAPACITY_BYTES",
+        "source": "blob_table::MAX_CROSS_SDK_BLOB_CACHE_CAPACITY_BYTES"
+      },
+      "source": "crates/ish-data-plane/src/lib.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": false,
+      "id": "79056bcbccbb24f4a9d491457792015f69d5f45ab0f86b9eb45616cf3df00b1f",
+      "kind": "use",
+      "line": 42,
+      "name": null,
+      "signature": {
+        "is_glob": false,
+        "name": "DEFAULT_OBJECT_TABLE_CAPACITY_BYTES",
+        "source": "object_table::DEFAULT_OBJECT_TABLE_CAPACITY_BYTES"
+      },
+      "source": "crates/ish-data-plane/src/lib.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": false,
+      "id": "91f931a52fbaf50fdd922a683a5fa597221a509196333a3a1349d878fe2161a2",
+      "kind": "use",
+      "line": 39,
       "name": null,
       "signature": {
         "is_glob": false,
@@ -48070,14 +47903,182 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "f7cbea5d2a01514c503bb73b63290bde54a60f6e9dd9a259b454b93284c47cb1",
+      "id": "9a4e6cbf2beec114af6163fa88e8158a7d7e47138fa651303e8b07d571d28f26",
       "kind": "use",
-      "line": 38,
+      "line": 31,
       "name": null,
       "signature": {
         "is_glob": false,
-        "name": "SecretValue",
-        "source": "masking::SecretValue"
+        "name": "DEFAULT_BLOB_CACHE_CAPACITY_BYTES",
+        "source": "blob_table::DEFAULT_BLOB_CACHE_CAPACITY_BYTES"
+      },
+      "source": "crates/ish-data-plane/src/lib.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": false,
+      "id": "9e20b113481d90a7e7b6559781b38e589f3a6bb29708a6a3e44b6f7ddcb1ac5c",
+      "kind": "use",
+      "line": 39,
+      "name": null,
+      "signature": {
+        "is_glob": false,
+        "name": "SecretRef",
+        "source": "masking::SecretRef"
+      },
+      "source": "crates/ish-data-plane/src/lib.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": false,
+      "id": "a45af8a67ca1c75857837ac28e62ec634e8381bfa61c4e8ab06726eaffe9ae27",
+      "kind": "use",
+      "line": 30,
+      "name": null,
+      "signature": {
+        "is_glob": false,
+        "name": "BlobTable",
+        "source": "blob_table::BlobTable"
+      },
+      "source": "crates/ish-data-plane/src/lib.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": false,
+      "id": "adfd3649586cf122b0d20915f0f302df9f0f3c3560629c5ccd4a4041ecec5877",
+      "kind": "use",
+      "line": 34,
+      "name": null,
+      "signature": {
+        "is_glob": false,
+        "name": "sanitize_data_plane",
+        "source": "guardrails::sanitize_data_plane"
+      },
+      "source": "crates/ish-data-plane/src/lib.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": false,
+      "id": "bb867b6dd8bdc8ceae719b3e3e3967217dc98ca0f5ca0901e75fb61d9b135ed8",
+      "kind": "use",
+      "line": 36,
+      "name": null,
+      "signature": {
+        "is_glob": false,
+        "name": "PolicyCallbackDecision",
+        "source": "guardrails::PolicyCallbackDecision"
+      },
+      "source": "crates/ish-data-plane/src/lib.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": false,
+      "id": "ce4e67f66ef1bb3d0978144707f240712839094e735410ab100798b062730335",
+      "kind": "use",
+      "line": 34,
+      "name": null,
+      "signature": {
+        "is_glob": false,
+        "name": "normalize_policy_callback_result",
+        "source": "guardrails::normalize_policy_callback_result"
+      },
+      "source": "crates/ish-data-plane/src/lib.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": false,
+      "id": "da75b8a2c93380da0d67b0fda3f70a83d7e0372e741f6f7bba1ee4e178f2d095",
+      "kind": "use",
+      "line": 35,
+      "name": null,
+      "signature": {
+        "is_glob": false,
+        "name": "NativeDataPlanePolicy",
+        "source": "guardrails::NativeDataPlanePolicy"
+      },
+      "source": "crates/ish-data-plane/src/lib.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": false,
+      "id": "db4a475043a3886e62d25b806f0f3d899fcd697263076a46d0eb6ff408218fb9",
+      "kind": "use",
+      "line": 39,
+      "name": null,
+      "signature": {
+        "is_glob": false,
+        "name": "CanonicalToolId",
+        "source": "masking::CanonicalToolId"
+      },
+      "source": "crates/ish-data-plane/src/lib.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": false,
+      "id": "dd742eb986ef034ba612776e8ad058e34a6beaf77a1dc2c0f08fa3424d5b63da",
+      "kind": "use",
+      "line": 42,
+      "name": null,
+      "signature": {
+        "is_glob": false,
+        "name": "ObjectTable",
+        "source": "object_table::ObjectTable"
+      },
+      "source": "crates/ish-data-plane/src/lib.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": false,
+      "id": "ec71512f8d64e2a02712d221ad799dc61f341972f54c3ba11b62fa0a1f3e1a11",
+      "kind": "use",
+      "line": 30,
+      "name": null,
+      "signature": {
+        "is_glob": false,
+        "name": "BlobMetadata",
+        "source": "blob_table::BlobMetadata"
+      },
+      "source": "crates/ish-data-plane/src/lib.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": false,
+      "id": "ee6cd13fe37a0d6abdc41dc40400d751cd694c11ea37b3be7d3fb89cbf0feba6",
+      "kind": "use",
+      "line": 35,
+      "name": null,
+      "signature": {
+        "is_glob": false,
+        "name": "PolicyCallbackAction",
+        "source": "guardrails::PolicyCallbackAction"
+      },
+      "source": "crates/ish-data-plane/src/lib.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": false,
+      "id": "f9bbfd6c7389c2b6c08a394d7ce9bb04be52734f0fdbfb82d129c105d86c999c",
+      "kind": "use",
+      "line": 39,
+      "name": null,
+      "signature": {
+        "is_glob": false,
+        "name": "SecretMetadata",
+        "source": "masking::SecretMetadata"
+      },
+      "source": "crates/ish-data-plane/src/lib.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": false,
+      "id": "fdd8bf148f5991c5142ca94c692186562aaa2e18ec50ebb728d6699301ff1578",
+      "kind": "use",
+      "line": 30,
+      "name": null,
+      "signature": {
+        "is_glob": false,
+        "name": "normalize_blob_cache_capacity_bytes",
+        "source": "blob_table::normalize_blob_cache_capacity_bytes"
       },
       "source": "crates/ish-data-plane/src/lib.rs"
     },
@@ -51355,6 +51356,336 @@
     },
     {
       "crate": "ish_data_plane",
+      "documentation_present": true,
+      "id": "b8fcfeb2a119539fbd6d22d2eb97bea00fb1cb432c224c7f7d82f405d923901b",
+      "kind": "function",
+      "line": 21,
+      "name": "canonicalize",
+      "signature": {
+        "default_unstable": null,
+        "generics": {
+          "params": [
+            {
+              "kind": {
+                "type": {
+                  "bounds": [
+                    {
+                      "trait_bound": {
+                        "generic_params": [],
+                        "modifier": "none",
+                        "trait": {
+                          "args": {
+                            "angle_bracketed": {
+                              "args": [
+                                {
+                                  "type": {
+                                    "resolved_path": {
+                                      "args": null,
+                                      "path": "std::path::Path"
+                                    }
+                                  }
+                                }
+                              ],
+                              "constraints": []
+                            }
+                          },
+                          "path": "AsRef"
+                        }
+                      }
+                    }
+                  ],
+                  "default": null,
+                  "is_synthetic": true
+                }
+              },
+              "name": "impl AsRef<Path>"
+            }
+          ],
+          "where_predicates": []
+        },
+        "has_body": true,
+        "header": {
+          "abi": "Rust",
+          "is_async": false,
+          "is_const": false,
+          "is_unsafe": false
+        },
+        "sig": {
+          "inputs": [
+            [
+              "path",
+              {
+                "impl_trait": [
+                  {
+                    "trait_bound": {
+                      "generic_params": [],
+                      "modifier": "none",
+                      "trait": {
+                        "args": {
+                          "angle_bracketed": {
+                            "args": [
+                              {
+                                "type": {
+                                  "resolved_path": {
+                                    "args": null,
+                                    "path": "std::path::Path"
+                                  }
+                                }
+                              }
+                            ],
+                            "constraints": []
+                          }
+                        },
+                        "path": "AsRef"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          ],
+          "is_c_variadic": false,
+          "output": {
+            "resolved_path": {
+              "args": {
+                "angle_bracketed": {
+                  "args": [
+                    {
+                      "type": {
+                        "resolved_path": {
+                          "args": null,
+                          "path": "std::path::PathBuf"
+                        }
+                      }
+                    }
+                  ],
+                  "constraints": []
+                }
+              },
+              "path": "io::Result"
+            }
+          }
+        }
+      },
+      "source": "crates/ish-data-plane/src/paths.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": true,
+      "id": "cfca2ba1966ef2cb1feb797ee50a738cb27098c0e4ee74e84a6b36599e35ee63",
+      "kind": "function",
+      "line": 36,
+      "name": "simplify_windows_verbatim_path",
+      "signature": {
+        "default_unstable": null,
+        "generics": {
+          "params": [],
+          "where_predicates": []
+        },
+        "has_body": true,
+        "header": {
+          "abi": "Rust",
+          "is_async": false,
+          "is_const": false,
+          "is_unsafe": false
+        },
+        "sig": {
+          "inputs": [
+            [
+              "path",
+              {
+                "resolved_path": {
+                  "args": null,
+                  "path": "std::path::PathBuf"
+                }
+              }
+            ]
+          ],
+          "is_c_variadic": false,
+          "output": {
+            "resolved_path": {
+              "args": null,
+              "path": "std::path::PathBuf"
+            }
+          }
+        }
+      },
+      "source": "crates/ish-data-plane/src/paths.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": true,
+      "id": "3c94dd1d2680331dfbb467c45506021c7b7c54a9c49dad60940979f02a553ee7",
+      "kind": "function",
+      "line": 50,
+      "name": "simplify_windows_verbatim_str",
+      "signature": {
+        "default_unstable": null,
+        "generics": {
+          "params": [],
+          "where_predicates": []
+        },
+        "has_body": true,
+        "header": {
+          "abi": "Rust",
+          "is_async": false,
+          "is_const": false,
+          "is_unsafe": false
+        },
+        "sig": {
+          "inputs": [
+            [
+              "path",
+              {
+                "borrowed_ref": {
+                  "is_mutable": false,
+                  "lifetime": null,
+                  "type": {
+                    "primitive": "str"
+                  }
+                }
+              }
+            ]
+          ],
+          "is_c_variadic": false,
+          "output": {
+            "resolved_path": {
+              "args": {
+                "angle_bracketed": {
+                  "args": [
+                    {
+                      "lifetime": "'_"
+                    },
+                    {
+                      "type": {
+                        "primitive": "str"
+                      }
+                    }
+                  ],
+                  "constraints": []
+                }
+              },
+              "path": "std::borrow::Cow"
+            }
+          }
+        }
+      },
+      "source": "crates/ish-data-plane/src/paths.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": true,
+      "id": "495667518cbdf1a7332ae5560d3bb4efc79f91385fbc9df918f470e0b8237839",
+      "kind": "function",
+      "line": 87,
+      "name": "strip_canonical_prefix",
+      "signature": {
+        "default_unstable": null,
+        "generics": {
+          "params": [
+            {
+              "kind": {
+                "lifetime": {
+                  "outlives": []
+                }
+              },
+              "name": "'a"
+            }
+          ],
+          "where_predicates": []
+        },
+        "has_body": true,
+        "header": {
+          "abi": "Rust",
+          "is_async": false,
+          "is_const": false,
+          "is_unsafe": false
+        },
+        "sig": {
+          "inputs": [
+            [
+              "path",
+              {
+                "borrowed_ref": {
+                  "is_mutable": false,
+                  "lifetime": "'a",
+                  "type": {
+                    "resolved_path": {
+                      "args": null,
+                      "path": "std::path::Path"
+                    }
+                  }
+                }
+              }
+            ],
+            [
+              "root",
+              {
+                "borrowed_ref": {
+                  "is_mutable": false,
+                  "lifetime": null,
+                  "type": {
+                    "resolved_path": {
+                      "args": null,
+                      "path": "std::path::Path"
+                    }
+                  }
+                }
+              }
+            ]
+          ],
+          "is_c_variadic": false,
+          "output": {
+            "resolved_path": {
+              "args": {
+                "angle_bracketed": {
+                  "args": [
+                    {
+                      "type": {
+                        "borrowed_ref": {
+                          "is_mutable": false,
+                          "lifetime": "'a",
+                          "type": {
+                            "resolved_path": {
+                              "args": null,
+                              "path": "std::path::Path"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "constraints": []
+                }
+              },
+              "path": "Option"
+            }
+          }
+        }
+      },
+      "source": "crates/ish-data-plane/src/paths.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": true,
+      "id": "5e68126264c12d1979aef251ccc9d62552deb523e60650fa45b278b7984c920c",
+      "kind": "module",
+      "line": 1,
+      "name": "paths",
+      "signature": {
+        "is_crate": false,
+        "is_stripped": false,
+        "items": [
+          1316,
+          1318,
+          1319,
+          1320
+        ]
+      },
+      "source": "crates/ish-data-plane/src/paths.rs"
+    },
+    {
+      "crate": "ish_data_plane",
       "documentation_present": false,
       "id": "093c687216629898837304a0b0326444a7c425fd4524e5fe3b08f48b7b30fd57",
       "kind": "function",
@@ -51842,7 +52173,7 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "8e92d6f1c732fd80babe15f849cc2e6617c83ca9d7985c39e9421d1da39f672f",
+      "id": "21992a8e3a15f3e4ec62e3b3435e973789d322393fceab2bb78de5c6e6d384ca",
       "kind": "module",
       "line": 1,
       "name": "permissions",
@@ -51850,15 +52181,15 @@
         "is_crate": false,
         "is_stripped": false,
         "items": [
-          1316,
-          1320,
-          1344,
-          1348,
-          1412,
-          1413,
-          1414,
-          1415,
-          1416
+          1322,
+          1326,
+          1350,
+          1354,
+          1418,
+          1419,
+          1420,
+          1421,
+          1422
         ]
       },
       "source": "crates/ish-data-plane/src/permissions.rs"
@@ -51866,7 +52197,7 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": true,
-      "id": "e6347d2521b6099d362224cf8c67e0a378458e47f8e69638cf1b6691e22efa1e",
+      "id": "e059d611136d8cf08d336ad7ad7d3b81676611a31cb77e283d8d4fa45da6a895",
       "kind": "struct",
       "line": 46,
       "name": "PermissionDecision",
@@ -51876,12 +52207,6 @@
           "where_predicates": []
         },
         "impls": [
-          1380,
-          1381,
-          1382,
-          1383,
-          1384,
-          1385,
           1386,
           1387,
           1388,
@@ -51896,24 +52221,30 @@
           1397,
           1398,
           1399,
+          1400,
           1401,
+          1402,
           1403,
           1404,
-          1406,
+          1405,
           1407,
           1409,
-          1411
+          1410,
+          1412,
+          1413,
+          1415,
+          1417
         ],
         "kind": {
           "plain": {
             "fields": [
-              1373,
-              1374,
-              1375,
-              1376,
-              1377,
-              1378,
-              1379
+              1379,
+              1380,
+              1381,
+              1382,
+              1383,
+              1384,
+              1385
             ],
             "has_stripped_fields": false
           }
@@ -51924,7 +52255,7 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "35abf53f328d15f10007ae9954c17c66edbe18955b1695709164a89dc02c6f77",
+      "id": "bd783625758081aefc0d30cfe12b3dafc0201d3b78946eb7f921939865ad8b6d",
       "kind": "struct",
       "line": 31,
       "name": "PermissionRule",
@@ -51934,12 +52265,6 @@
           "where_predicates": []
         },
         "impls": [
-          1321,
-          1322,
-          1323,
-          1324,
-          1325,
-          1326,
           1327,
           1328,
           1329,
@@ -51951,15 +52276,21 @@
           1335,
           1336,
           1337,
+          1338,
           1339,
-          1341
+          1340,
+          1341,
+          1342,
+          1343,
+          1345,
+          1347
         ],
         "kind": {
           "plain": {
             "fields": [
-              1317,
-              1318,
-              1319
+              1323,
+              1324,
+              1325
             ],
             "has_stripped_fields": false
           }
@@ -51970,7 +52301,7 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "eeb2e937c22f3ce3e37ee82bae8d2e8dd17c05f48dcca8f318f9825643baee0f",
+      "id": "a1408823ce2c79f8ca9466af4e544d739ad7ad7a2fed0496ce90ab60cc7fca2a",
       "kind": "struct",
       "line": 38,
       "name": "PermissionsManager",
@@ -51980,12 +52311,6 @@
           "where_predicates": []
         },
         "impls": [
-          1351,
-          1352,
-          1353,
-          1354,
-          1355,
-          1356,
           1357,
           1358,
           1359,
@@ -51998,14 +52323,20 @@
           1366,
           1367,
           1368,
+          1369,
           1370,
-          1372
+          1371,
+          1372,
+          1373,
+          1374,
+          1376,
+          1378
         ],
         "kind": {
           "plain": {
             "fields": [
-              1342,
-              1343
+              1348,
+              1349
             ],
             "has_stripped_fields": false
           }
@@ -53837,7 +54168,7 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "d9b33653b6228aaf8f716fa2e2f20b8418a3eddb9dfcc29c7db9cde3710fbab8",
+      "id": "19799af87282399286d5b07f7ceca811821c0cd82497d02ddccfa51a01da7f66",
       "kind": "module",
       "line": 1,
       "name": "protocols",
@@ -53845,12 +54176,6 @@
         "is_crate": false,
         "is_stripped": false,
         "items": [
-          1593,
-          1594,
-          1595,
-          1596,
-          1597,
-          1598,
           1599,
           1600,
           1601,
@@ -53865,12 +54190,18 @@
           1610,
           1611,
           1612,
+          1613,
+          1614,
+          1615,
           1616,
-          1653,
-          1654,
-          1655,
-          1656,
-          1658
+          1617,
+          1618,
+          1622,
+          1659,
+          1660,
+          1661,
+          1662,
+          1664
         ]
       },
       "source": "crates/ish-data-plane/src/protocols.rs"
@@ -53878,7 +54209,7 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "8a22df9522fb3973dfc4c18c3afb1856be1684d938f811b1876c30d9d7e6c9a5",
+      "id": "1fe691f8bdc79059092279e84834dd44479db2bb2f399b3c2dafa608d0450c0f",
       "kind": "struct",
       "line": 55,
       "name": "A2AMessageLog",
@@ -53888,12 +54219,6 @@
           "where_predicates": []
         },
         "impls": [
-          1631,
-          1632,
-          1633,
-          1634,
-          1635,
-          1636,
           1637,
           1638,
           1639,
@@ -53906,8 +54231,14 @@
           1646,
           1647,
           1648,
+          1649,
           1650,
-          1652
+          1651,
+          1652,
+          1653,
+          1654,
+          1656,
+          1658
         ],
         "kind": {
           "plain": {
@@ -53921,7 +54252,7 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "9eb8e0f4c0ede440e1bf22b20e897cc596c58305c023fd14eaa9f290f8518320",
+      "id": "93e3899572be162d96011101c9b964f42473df4f7e4245a493548cc449fb56d5",
       "kind": "struct",
       "line": 552,
       "name": "AcpSessionManager",
@@ -53931,12 +54262,6 @@
           "where_predicates": []
         },
         "impls": [
-          1662,
-          1663,
-          1664,
-          1665,
-          1666,
-          1667,
           1668,
           1669,
           1670,
@@ -53949,8 +54274,14 @@
           1677,
           1678,
           1679,
+          1680,
           1681,
-          1683
+          1682,
+          1683,
+          1684,
+          1685,
+          1687,
+          1689
         ],
         "kind": {
           "plain": {
@@ -54710,7 +55041,7 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": true,
-      "id": "1f9059e60a5b7e2dcad95cbad32f53b609b5489eff3caa913315decac0d73ca6",
+      "id": "cd209213752042a459265f66e81fd5655a74558a8f357032b2e8847b88341ebf",
       "kind": "enum",
       "line": 15,
       "name": "AsyncJobStoreError",
@@ -54721,12 +55052,6 @@
         },
         "has_stripped_variants": false,
         "impls": [
-          1465,
-          1466,
-          1467,
-          1468,
-          1469,
-          1470,
           1471,
           1472,
           1473,
@@ -54737,21 +55062,24 @@
           1478,
           1479,
           1480,
+          1481,
           1482,
+          1483,
           1484,
-          1486
+          1485,
+          1486,
+          1488,
+          1490,
+          1492
         ],
         "variants": [
-          1426,
-          1428,
-          1431,
-          1433,
-          1435,
+          1432,
+          1434,
           1437,
           1439,
-          1442,
-          1444,
-          1446,
+          1441,
+          1443,
+          1445,
           1448,
           1450,
           1452,
@@ -54759,7 +55087,10 @@
           1456,
           1458,
           1460,
-          1462
+          1462,
+          1464,
+          1466,
+          1468
         ]
       },
       "source": "crates/ish-data-plane/src/protocols/async_jobs.rs"
@@ -58627,7 +58958,7 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "c79d04f2a7ac6cb57e84bbed2f1160b1e9e11068c2708e15a5d0b89f51291f31",
+      "id": "09646663c4c62d5ecd330e8ef9d43222cba06e543f64d07907e2480409747c3d",
       "kind": "struct",
       "line": 162,
       "name": "AsyncJobStore",
@@ -58637,12 +58968,6 @@
           "where_predicates": []
         },
         "impls": [
-          1529,
-          1530,
-          1531,
-          1532,
-          1533,
-          1534,
           1535,
           1536,
           1537,
@@ -58655,8 +58980,14 @@
           1544,
           1545,
           1546,
+          1547,
           1548,
-          1550
+          1549,
+          1550,
+          1551,
+          1552,
+          1554,
+          1556
         ],
         "kind": {
           "plain": {
@@ -58670,231 +59001,10 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "7aad2b97531e53895d54a7de122537ff47de1e2cc41d4f67b10bb20f850703e8",
+      "id": "d486ae40f81fdf6ecae6acce8890dffbeb27dc3f25525916172b38c5885e1efb",
       "kind": "variant",
       "line": 23,
       "name": "ConfigureDatabase",
-      "signature": {
-        "discriminant": null,
-        "kind": {
-          "tuple": [
-            1432
-          ]
-        }
-      },
-      "source": "crates/ish-data-plane/src/protocols/async_jobs.rs"
-    },
-    {
-      "crate": "ish_data_plane",
-      "documentation_present": false,
-      "id": "907f8b7e9681a1858e5838d2915473f8f2371c7b8bf3529a3cfc35136111de0e",
-      "kind": "variant",
-      "line": 35,
-      "name": "Deserialize",
-      "signature": {
-        "discriminant": null,
-        "kind": {
-          "tuple": [
-            1445
-          ]
-        }
-      },
-      "source": "crates/ish-data-plane/src/protocols/async_jobs.rs"
-    },
-    {
-      "crate": "ish_data_plane",
-      "documentation_present": false,
-      "id": "4900ce3e8d92cacd645361c75f4ef7074f440dee4d4f63b04d9ce1cd1591ddf4",
-      "kind": "variant",
-      "line": 25,
-      "name": "InitializeSchema",
-      "signature": {
-        "discriminant": null,
-        "kind": {
-          "tuple": [
-            1434
-          ]
-        }
-      },
-      "source": "crates/ish-data-plane/src/protocols/async_jobs.rs"
-    },
-    {
-      "crate": "ish_data_plane",
-      "documentation_present": false,
-      "id": "6764b400f522e606caf3b4752eb7079a4a79f1284e0bf1c200762cf4057be74d",
-      "kind": "variant",
-      "line": 37,
-      "name": "InvalidLease",
-      "signature": {
-        "discriminant": null,
-        "kind": {
-          "tuple": [
-            1447
-          ]
-        }
-      },
-      "source": "crates/ish-data-plane/src/protocols/async_jobs.rs"
-    },
-    {
-      "crate": "ish_data_plane",
-      "documentation_present": false,
-      "id": "f7058a8825777a9c8342256203a79887d13178afbc2c4ae59d9d6d2066494fed",
-      "kind": "variant",
-      "line": 47,
-      "name": "InvalidName",
-      "signature": {
-        "discriminant": null,
-        "kind": {
-          "tuple": [
-            1457
-          ]
-        }
-      },
-      "source": "crates/ish-data-plane/src/protocols/async_jobs.rs"
-    },
-    {
-      "crate": "ish_data_plane",
-      "documentation_present": false,
-      "id": "c488ea7172a59386e9ca34463a44fccd28aff80c795c4005179a81cce7b75b0d",
-      "kind": "variant",
-      "line": 45,
-      "name": "InvalidOutcome",
-      "signature": {
-        "discriminant": null,
-        "kind": {
-          "tuple": [
-            1455
-          ]
-        }
-      },
-      "source": "crates/ish-data-plane/src/protocols/async_jobs.rs"
-    },
-    {
-      "crate": "ish_data_plane",
-      "documentation_present": false,
-      "id": "a75cb22938c14505096d203eada9a178b2822c8ce4569ec8609ac0573239b04e",
-      "kind": "variant",
-      "line": 17,
-      "name": "InvalidPath",
-      "signature": {
-        "discriminant": null,
-        "kind": {
-          "tuple": [
-            1425
-          ]
-        }
-      },
-      "source": "crates/ish-data-plane/src/protocols/async_jobs.rs"
-    },
-    {
-      "crate": "ish_data_plane",
-      "documentation_present": false,
-      "id": "f705d7fed2ffb29b532d406b203f2bd9a4b5208fa30139b7f116d479fe4c98c5",
-      "kind": "variant",
-      "line": 51,
-      "name": "InvalidUpdatedState",
-      "signature": {
-        "discriminant": null,
-        "kind": {
-          "tuple": [
-            1461
-          ]
-        }
-      },
-      "source": "crates/ish-data-plane/src/protocols/async_jobs.rs"
-    },
-    {
-      "crate": "ish_data_plane",
-      "documentation_present": false,
-      "id": "dc69fd51f19042c052e466a11998e83db150a85a28af7f3de029e8c9ea751fbc",
-      "kind": "variant",
-      "line": 41,
-      "name": "LeaseConflict",
-      "signature": {
-        "discriminant": null,
-        "kind": {
-          "tuple": [
-            1451
-          ]
-        }
-      },
-      "source": "crates/ish-data-plane/src/protocols/async_jobs.rs"
-    },
-    {
-      "crate": "ish_data_plane",
-      "documentation_present": false,
-      "id": "50042d017a655095852b59323db25c961561790dcd67798ee39974a051fe74e9",
-      "kind": "variant",
-      "line": 27,
-      "name": "Migration",
-      "signature": {
-        "discriminant": null,
-        "kind": {
-          "tuple": [
-            1436
-          ]
-        }
-      },
-      "source": "crates/ish-data-plane/src/protocols/async_jobs.rs"
-    },
-    {
-      "crate": "ish_data_plane",
-      "documentation_present": false,
-      "id": "fe3fb6bdea9a7e6127d177dd493c3656cd52f739fa704d76f20bab4179d6f6d5",
-      "kind": "variant",
-      "line": 21,
-      "name": "OpenDatabase",
-      "signature": {
-        "discriminant": null,
-        "kind": {
-          "tuple": [
-            1429
-          ]
-        }
-      },
-      "source": "crates/ish-data-plane/src/protocols/async_jobs.rs"
-    },
-    {
-      "crate": "ish_data_plane",
-      "documentation_present": false,
-      "id": "8cab58c005b4c21a4610744befd73b8b2618895ddc89d1ef2633c54185b16b30",
-      "kind": "variant",
-      "line": 19,
-      "name": "PathIo",
-      "signature": {
-        "discriminant": null,
-        "kind": {
-          "tuple": [
-            1427
-          ]
-        }
-      },
-      "source": "crates/ish-data-plane/src/protocols/async_jobs.rs"
-    },
-    {
-      "crate": "ish_data_plane",
-      "documentation_present": false,
-      "id": "a8bafe88b9e2d449e94f802027f5ba1a781253e5773dd32fad00aaef5b80a8a2",
-      "kind": "variant",
-      "line": 33,
-      "name": "Query",
-      "signature": {
-        "discriminant": null,
-        "kind": {
-          "tuple": [
-            1443
-          ]
-        }
-      },
-      "source": "crates/ish-data-plane/src/protocols/async_jobs.rs"
-    },
-    {
-      "crate": "ish_data_plane",
-      "documentation_present": false,
-      "id": "05c534666dea12c462c476354d65cbb26a341564db227509c66e87a7a63fd22f",
-      "kind": "variant",
-      "line": 29,
-      "name": "Recovery",
       "signature": {
         "discriminant": null,
         "kind": {
@@ -58908,15 +59018,15 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "f186ec2a280dfa484af3177dcdba1a1a5327c8d022f51332a70f8db5a5954d91",
+      "id": "52b6bce02bbc3e31e1d001a13528915d269b8c07ad248f3c21dbcd8c46509840",
       "kind": "variant",
-      "line": 39,
-      "name": "RequiresDurable",
+      "line": 35,
+      "name": "Deserialize",
       "signature": {
         "discriminant": null,
         "kind": {
           "tuple": [
-            1449
+            1451
           ]
         }
       },
@@ -58925,10 +59035,10 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "40de17a168a7d4fa0ee84ab25064ee3940b29bd599d398a8a9ad782f538e42da",
+      "id": "3932a1b78aa269dbed600b86fcd10804a9c645b1919c4906607bfb1253a20a8d",
       "kind": "variant",
-      "line": 31,
-      "name": "Serialize",
+      "line": 25,
+      "name": "InitializeSchema",
       "signature": {
         "discriminant": null,
         "kind": {
@@ -58942,15 +59052,15 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "1ff26551c10ad6afe14acd14b011699dacca02c47dc5e3df480a6c874f172ac5",
+      "id": "668bb7d490013279798f41072ee349ee173e36d94aa27134cb88082cc349785f",
       "kind": "variant",
-      "line": 49,
-      "name": "StateConflict",
+      "line": 37,
+      "name": "InvalidLease",
       "signature": {
         "discriminant": null,
         "kind": {
           "tuple": [
-            1459
+            1453
           ]
         }
       },
@@ -58959,7 +59069,228 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "1b16b01f5e7f85f7c91183a80fcd672db6cb62ca77c8ec841d85aa403ffa6e8f",
+      "id": "6c3e827f16d1db2467cc5ac4b6bcb5fa0d9904931c68f43919dd6604f79b17e4",
+      "kind": "variant",
+      "line": 47,
+      "name": "InvalidName",
+      "signature": {
+        "discriminant": null,
+        "kind": {
+          "tuple": [
+            1463
+          ]
+        }
+      },
+      "source": "crates/ish-data-plane/src/protocols/async_jobs.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": false,
+      "id": "8ce34a63f85ee03e98e44f2810665da8e606fe01feb54ce8feb79766b4939669",
+      "kind": "variant",
+      "line": 45,
+      "name": "InvalidOutcome",
+      "signature": {
+        "discriminant": null,
+        "kind": {
+          "tuple": [
+            1461
+          ]
+        }
+      },
+      "source": "crates/ish-data-plane/src/protocols/async_jobs.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": false,
+      "id": "42a00e0c838c4c5f0eb9a5575c388f6342f180d71abfd370f32f3175cc44a280",
+      "kind": "variant",
+      "line": 17,
+      "name": "InvalidPath",
+      "signature": {
+        "discriminant": null,
+        "kind": {
+          "tuple": [
+            1431
+          ]
+        }
+      },
+      "source": "crates/ish-data-plane/src/protocols/async_jobs.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": false,
+      "id": "cedf0e41cd32f2defe3ade1fe1d6067ac557218fe27787cbd41ef8730560bcfa",
+      "kind": "variant",
+      "line": 51,
+      "name": "InvalidUpdatedState",
+      "signature": {
+        "discriminant": null,
+        "kind": {
+          "tuple": [
+            1467
+          ]
+        }
+      },
+      "source": "crates/ish-data-plane/src/protocols/async_jobs.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": false,
+      "id": "61e8b3dcc129081c70542e1496b91647fb98a20da1b1e202c86f4971b441ffaa",
+      "kind": "variant",
+      "line": 41,
+      "name": "LeaseConflict",
+      "signature": {
+        "discriminant": null,
+        "kind": {
+          "tuple": [
+            1457
+          ]
+        }
+      },
+      "source": "crates/ish-data-plane/src/protocols/async_jobs.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": false,
+      "id": "b6d589e91da9b05fea045058e4ee9b4faf3e91a71ae9c693f25bb4ca832f5c9d",
+      "kind": "variant",
+      "line": 27,
+      "name": "Migration",
+      "signature": {
+        "discriminant": null,
+        "kind": {
+          "tuple": [
+            1442
+          ]
+        }
+      },
+      "source": "crates/ish-data-plane/src/protocols/async_jobs.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": false,
+      "id": "9b0d5b7c34ad51b6fb8535ff2149f341ccffea2a350b7f2901afedb81209423c",
+      "kind": "variant",
+      "line": 21,
+      "name": "OpenDatabase",
+      "signature": {
+        "discriminant": null,
+        "kind": {
+          "tuple": [
+            1435
+          ]
+        }
+      },
+      "source": "crates/ish-data-plane/src/protocols/async_jobs.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": false,
+      "id": "e2187dc88c1526cbfc80414ccd44401df368f0a2e3d115ef4ca6c200a297261b",
+      "kind": "variant",
+      "line": 19,
+      "name": "PathIo",
+      "signature": {
+        "discriminant": null,
+        "kind": {
+          "tuple": [
+            1433
+          ]
+        }
+      },
+      "source": "crates/ish-data-plane/src/protocols/async_jobs.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": false,
+      "id": "078b5cf7eeb636633ea844761c4af6fe282169155f6fd36d8c0bbf4b318a0423",
+      "kind": "variant",
+      "line": 33,
+      "name": "Query",
+      "signature": {
+        "discriminant": null,
+        "kind": {
+          "tuple": [
+            1449
+          ]
+        }
+      },
+      "source": "crates/ish-data-plane/src/protocols/async_jobs.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": false,
+      "id": "2c1b652d8e9673ac09ffe79f1ce689340f7cbf4b1b540a481c595bc108be7760",
+      "kind": "variant",
+      "line": 29,
+      "name": "Recovery",
+      "signature": {
+        "discriminant": null,
+        "kind": {
+          "tuple": [
+            1444
+          ]
+        }
+      },
+      "source": "crates/ish-data-plane/src/protocols/async_jobs.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": false,
+      "id": "038379d9eadabc5fa9f2577ba9c3a45b031b37edd95f267e30d37274087fea99",
+      "kind": "variant",
+      "line": 39,
+      "name": "RequiresDurable",
+      "signature": {
+        "discriminant": null,
+        "kind": {
+          "tuple": [
+            1455
+          ]
+        }
+      },
+      "source": "crates/ish-data-plane/src/protocols/async_jobs.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": false,
+      "id": "6c00afccfe47bbdc92c1afdf977736b2d2ef27b5ad93bb7ebc8caa18ed78f825",
+      "kind": "variant",
+      "line": 31,
+      "name": "Serialize",
+      "signature": {
+        "discriminant": null,
+        "kind": {
+          "tuple": [
+            1446
+          ]
+        }
+      },
+      "source": "crates/ish-data-plane/src/protocols/async_jobs.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": false,
+      "id": "8bc13455fbed21686531857828a43c9749f2c5ae81215f4e59c10510de50cb83",
+      "kind": "variant",
+      "line": 49,
+      "name": "StateConflict",
+      "signature": {
+        "discriminant": null,
+        "kind": {
+          "tuple": [
+            1465
+          ]
+        }
+      },
+      "source": "crates/ish-data-plane/src/protocols/async_jobs.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": false,
+      "id": "6dc1cd3364f5f4487cfead299b349b0fc28cb5d37c9f75902f6ae9dce053617b",
       "kind": "variant",
       "line": 43,
       "name": "UnknownJob",
@@ -58967,7 +59298,7 @@
         "discriminant": null,
         "kind": {
           "tuple": [
-            1453
+            1459
           ]
         }
       },
@@ -59976,7 +60307,7 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": true,
-      "id": "60332c845cbae1e98b8a8f0b95ed22e8ff572cdfe72fe5aeeef4b3f5d80490f0",
+      "id": "f3d830db8424a12e819c3d9a91b09d68ecbd214a0814cfba00727373ddbc46a8",
       "kind": "struct",
       "line": 9,
       "name": "ExpectedToolCall",
@@ -59986,12 +60317,6 @@
           "where_predicates": []
         },
         "impls": [
-          1555,
-          1556,
-          1557,
-          1558,
-          1559,
-          1560,
           1561,
           1562,
           1563,
@@ -60004,18 +60329,24 @@
           1570,
           1571,
           1572,
+          1573,
           1574,
+          1575,
           1576,
+          1577,
           1578,
           1580,
-          1581,
-          1583
+          1582,
+          1584,
+          1586,
+          1587,
+          1589
         ],
         "kind": {
           "plain": {
             "fields": [
-              1552,
-              1553
+              1558,
+              1559
             ],
             "has_stripped_fields": false
           }
@@ -60176,7 +60507,7 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": true,
-      "id": "27d8be3e24261646af68a9bfeb785dd01ba84dcff2dd076fadf1fd3d881b4a87",
+      "id": "6904d4239b79ebfd8aeb811feedd153d69e17af90e46b664ee0f04055d4ef932",
       "kind": "module",
       "line": 1,
       "name": "schema",
@@ -60184,8 +60515,8 @@
         "is_crate": false,
         "is_stripped": false,
         "items": [
-          1685,
-          1686
+          1691,
+          1692
         ]
       },
       "source": "crates/ish-data-plane/src/schema.rs"
@@ -60193,7 +60524,7 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": true,
-      "id": "aaf71264692f4a665ddde62424a83aad95b6c0f3cdd930e3fc1fd587ddfac1f6",
+      "id": "07a8662c32a8f9a737f6ca6553d9beb903864a157583e9b2c53bd1cfb75db099",
       "kind": "enum",
       "line": 378,
       "name": "ToolCallError",
@@ -60204,12 +60535,6 @@
         },
         "has_stripped_variants": false,
         "impls": [
-          1845,
-          1846,
-          1847,
-          1848,
-          1849,
-          1850,
           1851,
           1852,
           1853,
@@ -60224,16 +60549,22 @@
           1862,
           1863,
           1864,
+          1865,
           1866,
+          1867,
           1868,
           1869,
-          1871,
-          1872
+          1870,
+          1872,
+          1874,
+          1875,
+          1877,
+          1878
         ],
         "variants": [
-          1839,
-          1841,
-          1843
+          1845,
+          1847,
+          1849
         ]
       },
       "source": "crates/ish-data-plane/src/tool_backend.rs"
@@ -60241,7 +60572,7 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": true,
-      "id": "7b719f2fc14e1b0f7360a0758f22179b7ca357a9f239f3a1583e20ce10240f48",
+      "id": "49a168b312522e7071b5cca250c34467b902c43ecea8d49822eff8b0557efbcf",
       "kind": "enum",
       "line": 366,
       "name": "ToolHandleResolutionMode",
@@ -60252,12 +60583,6 @@
         },
         "has_stripped_variants": false,
         "impls": [
-          1808,
-          1809,
-          1810,
-          1811,
-          1812,
-          1813,
           1814,
           1815,
           1816,
@@ -60271,17 +60596,23 @@
           1824,
           1825,
           1826,
+          1827,
           1828,
           1829,
+          1830,
           1831,
-          1833,
+          1832,
           1834,
-          1836,
-          1837
+          1835,
+          1837,
+          1839,
+          1840,
+          1842,
+          1843
         ],
         "variants": [
-          1806,
-          1807
+          1812,
+          1813
         ]
       },
       "source": "crates/ish-data-plane/src/tool_backend.rs"
@@ -64029,7 +64360,7 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "31ae491a9c7947ba8fa4a767abe043b4a76018f01181eba0977f1b634f20dc41",
+      "id": "25ff2a53faced4c81a09d2c1e48a26b8e5f6e9c1ef1531b96e5b389757a95ee2",
       "kind": "module",
       "line": 1,
       "name": "tool_backend",
@@ -64037,18 +64368,18 @@
         "is_crate": false,
         "is_stripped": false,
         "items": [
-          1691,
-          1720,
-          1721,
-          1722,
-          1723,
+          1697,
           1726,
-          1753,
+          1727,
+          1728,
+          1729,
+          1732,
+          1759,
           1249,
-          1804,
-          1805,
-          1792,
-          1773
+          1810,
+          1811,
+          1798,
+          1779
         ]
       },
       "source": "crates/ish-data-plane/src/tool_backend.rs"
@@ -64056,7 +64387,7 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": true,
-      "id": "e64bb1c3ae178ac37841d685d28420d9fb573f6cfb1373728e6caa969760a8d9",
+      "id": "f3c86b49647427d796dc672315c5ccb6e7852b0c9014e2058f229b4c13ddd574",
       "kind": "struct",
       "line": 141,
       "name": "PreparedToolInvocation",
@@ -64066,12 +64397,6 @@
           "where_predicates": []
         },
         "impls": [
-          1727,
-          1728,
-          1729,
-          1730,
-          1731,
-          1732,
           1733,
           1734,
           1735,
@@ -64083,14 +64408,20 @@
           1741,
           1742,
           1743,
+          1744,
           1745,
-          1747
+          1746,
+          1747,
+          1748,
+          1749,
+          1751,
+          1753
         ],
         "kind": {
           "plain": {
             "fields": [
-              1724,
-              1725
+              1730,
+              1731
             ],
             "has_stripped_fields": false
           }
@@ -64101,7 +64432,7 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": true,
-      "id": "1811652a892ef1502726e2271f79688d969f946e6c1e4d3917f0e492b6c6a74b",
+      "id": "7c0ac64f423153478af790bb2655408e887edb394809b3a974e6a00f46a46c41",
       "kind": "struct",
       "line": 148,
       "name": "ToolCallContext",
@@ -64120,12 +64451,6 @@
           "where_predicates": []
         },
         "impls": [
-          1754,
-          1755,
-          1756,
-          1757,
-          1758,
-          1759,
           1760,
           1761,
           1762,
@@ -64134,15 +64459,21 @@
           1765,
           1766,
           1767,
-          1768
+          1768,
+          1769,
+          1770,
+          1771,
+          1772,
+          1773,
+          1774
         ],
         "kind": {
           "plain": {
             "fields": [
-              1748,
-              1749,
-              1751,
-              1752
+              1754,
+              1755,
+              1757,
+              1758
             ],
             "has_stripped_fields": false
           }
@@ -64153,7 +64484,7 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "63d7363e6504ef0e776c4cae9464df06556a47707f479b993d0ea4f35cd63755",
+      "id": "19472fec312b20d20f237c746703a5ff7fda4dee8ac91da04dbadd1df281ddb9",
       "kind": "struct",
       "line": 6,
       "name": "ToolExecutionMetadata",
@@ -64163,12 +64494,6 @@
           "where_predicates": []
         },
         "impls": [
-          1692,
-          1693,
-          1694,
-          1695,
-          1696,
-          1697,
           1698,
           1699,
           1700,
@@ -64182,19 +64507,25 @@
           1708,
           1709,
           1710,
+          1711,
           1712,
           1713,
+          1714,
           1715,
           1716,
           1718,
-          1719
+          1719,
+          1721,
+          1722,
+          1724,
+          1725
         ],
         "kind": {
           "plain": {
             "fields": [
-              1688,
-              1689,
-              1690
+              1694,
+              1695,
+              1696
             ],
             "has_stripped_fields": false
           }
@@ -64455,7 +64786,7 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "df6e9dbc38c70b1f3cd5e59502e6c99da8e9e0797e5ca8b0c9e70a82fdf47635",
+      "id": "8e8e64b685fb3420b90605e6743b4fd5eecaff4421e66bea2b89442625f88784",
       "kind": "trait",
       "line": 156,
       "name": "ToolBackend",
@@ -64491,16 +64822,10 @@
         "is_dyn_compatible": true,
         "is_unsafe": false,
         "items": [
-          1769,
-          1770,
-          1771,
-          1772,
-          1774,
           1775,
           1776,
           1777,
           1778,
-          1779,
           1780,
           1781,
           1782,
@@ -64513,17 +64838,23 @@
           1789,
           1790,
           1791,
+          1792,
           1793,
           1794,
           1795,
           1796,
           1797,
-          1798,
           1799,
           1800,
           1801,
           1802,
-          1803
+          1803,
+          1804,
+          1805,
+          1806,
+          1807,
+          1808,
+          1809
         ]
       },
       "source": "crates/ish-data-plane/src/tool_backend.rs"
@@ -64544,7 +64875,7 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "4c3a76da074cc11b6a17f9260e13e82f134736c903fbc6e2a29f547163dc8e46",
+      "id": "dad1c150c6c0bf4ce6bb0806bde0f03ebf13c0c2ca2ac1b89fd36277efd3463b",
       "kind": "variant",
       "line": 383,
       "name": "Fatal",
@@ -64552,7 +64883,7 @@
         "discriminant": null,
         "kind": {
           "tuple": [
-            1842
+            1848
           ]
         }
       },
@@ -64574,7 +64905,7 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "294d9afb39fd24f42c823d4d498db07bb13e882bb7c5a504bef66fa5c4e6c8ff",
+      "id": "70166763138e626dc5f305796b96b96bad7e4197317948e2355af6a025435958",
       "kind": "variant",
       "line": 379,
       "name": "Recoverable",
@@ -64582,7 +64913,7 @@
         "discriminant": null,
         "kind": {
           "tuple": [
-            1838
+            1844
           ]
         }
       },
@@ -64591,7 +64922,7 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": true,
-      "id": "500d975078f33407113056039ff092b01fd33204eb1ab4338916d642f4d53c7b",
+      "id": "7e5a3e9cd6bc58349b05cab15b0566e75658e475725532fbf3c006a16b999d33",
       "kind": "variant",
       "line": 382,
       "name": "RecoverableObservation",
@@ -64599,7 +64930,7 @@
         "discriminant": null,
         "kind": {
           "tuple": [
-            1840
+            1846
           ]
         }
       },
@@ -65190,7 +65521,7 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "b248f6ac705027e489e5be451b56a6413a44465a44c42650057324e056d09c31",
+      "id": "ae04d25b9983ccb7be26d29c5ad85e16288053f4176c4e45edbc488f5a1b94e7",
       "kind": "module",
       "line": 1,
       "name": "types",
@@ -65198,15 +65529,15 @@
         "is_crate": false,
         "is_stripped": false,
         "items": [
-          1586,
+          1592,
           97,
-          1959,
-          1958,
-          2031,
-          2076,
-          2103,
-          2075,
-          2144
+          1965,
+          1964,
+          2037,
+          2082,
+          2109,
+          2081,
+          2150
         ]
       },
       "source": "crates/ish-data-plane/src/types.rs"
@@ -65214,7 +65545,7 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "09c028bc2bce1f692ec266d00390d2aff3bd9b080aba137d5d76ec65965c5d6a",
+      "id": "ee564a8094a4a33ad4094c1a147c873ae2c58330895e0cf303ec49b30671a3ad",
       "kind": "struct",
       "line": 144,
       "name": "AgentResult",
@@ -65224,12 +65555,6 @@
           "where_predicates": []
         },
         "impls": [
-          2077,
-          2078,
-          2079,
-          2080,
-          2081,
-          2082,
           2083,
           2084,
           2085,
@@ -65242,20 +65567,20 @@
           2092,
           2093,
           2094,
+          2095,
           2096,
+          2097,
           2098,
+          2099,
           2100,
-          2102
+          2102,
+          2104,
+          2106,
+          2108
         ],
         "kind": {
           "plain": {
             "fields": [
-              2060,
-              2061,
-              2062,
-              2063,
-              2064,
-              2065,
               2066,
               2067,
               2068,
@@ -65264,7 +65589,13 @@
               2071,
               2072,
               2073,
-              2074
+              2074,
+              2075,
+              2076,
+              2077,
+              2078,
+              2079,
+              2080
             ],
             "has_stripped_fields": false
           }
@@ -65275,7 +65606,7 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "e086cf51fd7031982f6b67f03ac46448f311276aa71bb3b95df2838d8ded9b6c",
+      "id": "5c37a3704c51a19660bf91fd76630793d8c42783b4a18023a72af3664f04540e",
       "kind": "struct",
       "line": 11,
       "name": "ChatMessage",
@@ -65285,12 +65616,6 @@
           "where_predicates": []
         },
         "impls": [
-          1915,
-          1916,
-          1917,
-          1918,
-          1919,
-          1920,
           1921,
           1922,
           1923,
@@ -65304,21 +65629,27 @@
           1931,
           1932,
           1933,
+          1934,
           1935,
+          1936,
           1937,
+          1938,
           1939,
           1941,
-          1942,
-          1944
+          1943,
+          1945,
+          1947,
+          1948,
+          1950
         ],
         "kind": {
           "plain": {
             "fields": [
-              1906,
-              1907,
-              1908,
-              1909,
-              1910
+              1912,
+              1913,
+              1914,
+              1915,
+              1916
             ],
             "has_stripped_fields": false
           }
@@ -65329,7 +65660,7 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": true,
-      "id": "a4a647e1aa42466acbfc77e8b3b0f1b7ca7ec5bcbe38a0e023e6b03c2dab6b00",
+      "id": "599712c1696175076fdba561e8e655d999bc265ddc2c95e3cf260c3d63313bef",
       "kind": "struct",
       "line": 99,
       "name": "CostRateProvenance",
@@ -65339,12 +65670,6 @@
           "where_predicates": []
         },
         "impls": [
-          1990,
-          1991,
-          1992,
-          1993,
-          1994,
-          1995,
           1996,
           1997,
           1998,
@@ -65358,19 +65683,25 @@
           2006,
           2007,
           2008,
+          2009,
           2010,
+          2011,
           2012,
+          2013,
           2014,
           2016,
-          2017,
-          2019
+          2018,
+          2020,
+          2022,
+          2023,
+          2025
         ],
         "kind": {
           "plain": {
             "fields": [
-              1986,
-              1987,
-              1988
+              1992,
+              1993,
+              1994
             ],
             "has_stripped_fields": false
           }
@@ -65381,7 +65712,7 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "01a037735f3fc11b867a9e1071f6a6709b1ba992579bcad80e050e0fa20adef2",
+      "id": "5ac96328683669eed55d665f3139896266a3fa61425a14bd2da4e6264a8c81b4",
       "kind": "struct",
       "line": 70,
       "name": "ModelResponse",
@@ -65391,12 +65722,6 @@
           "where_predicates": []
         },
         "impls": [
-          1960,
-          1961,
-          1962,
-          1963,
-          1964,
-          1965,
           1966,
           1967,
           1968,
@@ -65409,27 +65734,33 @@
           1975,
           1976,
           1977,
+          1978,
           1979,
+          1980,
           1981,
+          1982,
           1983,
-          1985
+          1985,
+          1987,
+          1989,
+          1991
         ],
         "kind": {
           "plain": {
             "fields": [
-              1945,
-              1946,
-              1947,
-              1948,
-              1949,
-              1950,
               1951,
               1952,
               1953,
               1954,
               1955,
               1956,
-              1957
+              1957,
+              1958,
+              1959,
+              1960,
+              1961,
+              1962,
+              1963
             ],
             "has_stripped_fields": false
           }
@@ -65440,7 +65771,7 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "e339e0bce943b3451b78ac898f968027851017424df95091897d890c3927a5d0",
+      "id": "ded29ebe319829d8b8c9e0e4fe4e1985062d29e302c23a98fa1fc395e52f9a51",
       "kind": "struct",
       "line": 121,
       "name": "ModelUsage",
@@ -65450,12 +65781,6 @@
           "where_predicates": []
         },
         "impls": [
-          2032,
-          2033,
-          2034,
-          2035,
-          2036,
-          2037,
           2038,
           2039,
           2040,
@@ -65468,26 +65793,32 @@
           2047,
           2048,
           2049,
+          2050,
           2051,
+          2052,
           2053,
+          2054,
           2055,
           2057,
-          2059
+          2059,
+          2061,
+          2063,
+          2065
         ],
         "kind": {
           "plain": {
             "fields": [
-              2020,
-              2021,
-              2022,
-              2023,
-              2024,
-              2025,
               2026,
               2027,
               2028,
               2029,
-              2030
+              2030,
+              2031,
+              2032,
+              2033,
+              2034,
+              2035,
+              2036
             ],
             "has_stripped_fields": false
           }
@@ -65498,7 +65829,7 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "2c0c5873afea4eabcd8ef97a9b6f657779128a92076ed36a943be28822ed89aa",
+      "id": "39f60a27acf3f2df2e39d01e754841252f795066ae0ece42529197ec1195afc3",
       "kind": "struct",
       "line": 190,
       "name": "StreamEvent",
@@ -65508,12 +65839,6 @@
           "where_predicates": []
         },
         "impls": [
-          2145,
-          2146,
-          2147,
-          2148,
-          2149,
-          2150,
           2151,
           2152,
           2153,
@@ -65526,22 +65851,28 @@
           2160,
           2161,
           2162,
+          2163,
           2164,
+          2165,
           2166,
+          2167,
           2168,
           2170,
-          2172
+          2172,
+          2174,
+          2176,
+          2178
         ],
         "kind": {
           "plain": {
             "fields": [
-              2137,
-              2138,
-              2139,
-              2140,
-              2141,
-              2142,
-              2143
+              2143,
+              2144,
+              2145,
+              2146,
+              2147,
+              2148,
+              2149
             ],
             "has_stripped_fields": false
           }
@@ -65552,7 +65883,7 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "8552f73c73ed7b5c8c1e4fc8f4add6b305f90b1dc1cf71feb58c190b6f208956",
+      "id": "36c42939b2ecde170e3644d43d6fdfea31f6ef7638d152e70632ec075c75fe16",
       "kind": "struct",
       "line": 4,
       "name": "ToolCall",
@@ -65562,12 +65893,6 @@
           "where_predicates": []
         },
         "impls": [
-          1877,
-          1878,
-          1879,
-          1880,
-          1881,
-          1882,
           1883,
           1884,
           1885,
@@ -65580,19 +65905,25 @@
           1892,
           1893,
           1894,
+          1895,
           1896,
+          1897,
           1898,
+          1899,
           1900,
           1902,
-          1903,
-          1905
+          1904,
+          1906,
+          1908,
+          1909,
+          1911
         ],
         "kind": {
           "plain": {
             "fields": [
-              1874,
-              1875,
-              1876
+              1880,
+              1881,
+              1882
             ],
             "has_stripped_fields": false
           }
@@ -65603,7 +65934,7 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
-      "id": "8086c225fc4530346518b3d7e859ace1cea9125557d50c982b9fe8cf49d26d0c",
+      "id": "70f860d068621459e0502cbefc4d7312601addc61d4bbfdbe91e335815f99ec8",
       "kind": "struct",
       "line": 176,
       "name": "VerificationReport",
@@ -65613,12 +65944,6 @@
           "where_predicates": []
         },
         "impls": [
-          2109,
-          2110,
-          2111,
-          2112,
-          2113,
-          2114,
           2115,
           2116,
           2117,
@@ -65631,20 +65956,26 @@
           2124,
           2125,
           2126,
+          2127,
           2128,
+          2129,
           2130,
+          2131,
           2132,
           2134,
-          2136
+          2136,
+          2138,
+          2140,
+          2142
         ],
         "kind": {
           "plain": {
             "fields": [
-              2104,
-              2105,
-              2106,
-              2107,
-              2108
+              2110,
+              2111,
+              2112,
+              2113,
+              2114
             ],
             "has_stripped_fields": false
           }
@@ -127505,8 +127836,8 @@
   "kind_counts": {
     "constant": 59,
     "enum": 43,
-    "function": 930,
-    "module": 105,
+    "function": 934,
+    "module": 106,
     "struct": 165,
     "struct_field": 689,
     "trait": 15,
@@ -127514,7 +127845,7 @@
     "use": 362,
     "variant": 212
   },
-  "mapped_item_count": 2606,
+  "mapped_item_count": 2611,
   "mapping_note": "Every Rust declaration must map to portable contracts or an explicitly Rust-specific API.",
   "packages": [
     "ish_caps",
@@ -127530,8 +127861,8 @@
     "ish_testkit",
     "ish_workflows"
   ],
-  "public_item_count": 2606,
+  "public_item_count": 2611,
   "schema_version": 1,
-  "surface_fingerprint": "9d7be04a3cdc6097cd69f4b9f7082d262d1135e44d417e9fae60f60bb819f987",
+  "surface_fingerprint": "643b272af3a2155dac48aff96e1c8e779e1a7bc8a5cc2f561fbc11405520a204",
   "unmapped_item_count": 0
 }
