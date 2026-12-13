@@ -1957,6 +1957,7 @@
         "temperature_minimum",
         "temperature_maximum",
         "rust_default_system_prompt",
+        "model_given_by_name",
         "provider_retry_default",
         "fractional_model_options_rejected",
         "provider_retry_one_override",
@@ -3069,11 +3070,11 @@
     "mapping_file": "rust-public-api-map.json",
     "required_for_surface_complete": true,
     "package_count": 12,
-    "public_item_count": 2614,
-    "mapped_item_count": 2614,
+    "public_item_count": 2616,
+    "mapped_item_count": 2616,
     "unmapped_item_count": 0,
     "note": "Rust is the behavioral authority, but its own exported workspace surface must also be mapped to portable capability contracts or explicitly Rust-specific APIs before claiming complete cross-language surface parity.",
-    "surface_fingerprint": "c8865b6923d9fb06e613664cf48145abeb33bc28177618df90907a940ac05591"
+    "surface_fingerprint": "e11a4f91668a6fdd13eb13676cda9dcfce947c963e40cfdf476d15d39faded76"
   },
   "abi_version": "1.122",
   "case_inventory": []

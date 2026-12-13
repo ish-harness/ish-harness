@@ -41,7 +41,7 @@ A plain function or an `@tool` function becomes a tool; the agent runs the model
 
 ```python
 import asyncio
-from ish import Agent, tool
+from ish import Agent, AgentRequest, tool
 
 
 def get_weather(city: str, days: int = 3) -> str:
@@ -55,12 +55,12 @@ async def calculate_discount(price: float, discount_percent: float) -> float:
     return price * (1.0 - (discount_percent / 100.0))
 
 
-agent = Agent(
-    name="pricing_assistant",
-    model="gemini-2.5-flash",
+agent = Agent(request=AgentRequest(
+    agent_name="pricing_assistant",
+    model="gpt-4o-mini",
     instructions="You are a pricing assistant that computes accurate figures.",
     tools=[calculate_discount, get_weather],
-)
+))
 
 
 async def main():
@@ -85,6 +85,9 @@ hooks. A handler that answers with an awaitable ends the call with `AsyncHandler
 running an asyncio event loop raises `BlockingCallInAsyncContextError` (code `blocking_call_in_async_context`).
 
 ```python
+from ish import Agent, AgentRequest
+
+agent = Agent(request=AgentRequest(model="gpt-4o-mini"))
 result = agent.run("What is 15% off $240?")  # blocking, from synchronous code
 for event in agent.stream("Explain event loops"):
     print(event.event_type)
@@ -104,7 +107,7 @@ def lookup_price(item: str) -> float:
     return 240.0
 
 
-request = AgentRequest(user_prompt="What is 15% off the lamp?", model="gemini-2.5-flash").add_tools([lookup_price])
+request = AgentRequest(user_prompt="What is 15% off the lamp?", model="gpt-4o-mini").add_tools([lookup_price])
 result = IshClient().stream_to(request, lambda event: print(event.event_type))
 ```
 
@@ -143,7 +146,7 @@ A plain function, `tool(fn)`, or a bare `@tool` infers the tool from the functio
 | `list[...]`, `dict` | yes |
 | no annotation | treated as a string |
 
-Python only reads these facts off the function. The rules are Rust's `tool.schema_from_signature` operation, shared by every SDK. Explicit `name=`, `description=` and `parameters_schema=` always win.
+Python only reads these facts off the function. The rules are Rust's `tool.schema_from_signature` operation, shared by every SDK. Explicit `name=`, `description=` and `parameters=` always win.
 
 ```python
 from ish import tool
@@ -157,7 +160,7 @@ def get_weather(city: str, days: int = 3) -> str:
 weather = tool(get_weather)
 print(weather.name)               # get_weather
 print(weather.description)        # Get weather for a city.
-print(weather.parameters_schema)
+print(weather.parameters)
 # {'properties': {'city': {'type': 'string'}, 'days': {'default': 3, 'type': 'integer'}},
 #  'required': ['city'], 'type': 'object'}
 ```
@@ -173,16 +176,17 @@ print(weather.parameters_schema)
 Their names, schemas, descriptions, and operation mappings come from the shared Rust catalog used by the other SDKs. `WebTools().agent_tools()` (the `fetch_page` tool) and `CodeEvaluator().agent_tools()` (the `eval_code` tool) are the same Rust-run tools in every SDK.
 
 ```python
-from ish import Agent, CodeEvaluator, filesystem_tools
+from ish import Agent, AgentRequest, CodeEvaluator, filesystem_tools
 
-agent = Agent(
-    name="developer",
+workspace = filesystem_tools(root_dir=".")  # a SandboxToolSet: its `.tools` are the filesystem tools
+agent = Agent(request=AgentRequest(
+    agent_name="developer",
     model="gpt-4o-mini",
     tools=[
-        *filesystem_tools(root_dir="./workspace"),
+        *workspace.tools,
         *CodeEvaluator().agent_tools(),  # Rust-run deterministic evaluator for quick calculations and data transforms
     ],
-)
+))
 ```
 
 How execution is bounded:
@@ -214,11 +218,13 @@ Completion budget reserved:
 The default `None` leaves current compaction behavior unchanged.
 
 ```python
-agent = Agent(
-    model=my_model,
+from ish import Agent, AgentRequest
+
+agent = Agent(request=AgentRequest(
+    model="gpt-4o-mini",
     context_window_tokens=32_000,
     context_offload=True,
-)
+))
 ```
 
 `context_offload` is applied by the shared Rust runner and is available across all six SDKs:
@@ -243,6 +249,15 @@ Pass `lifecycle` to `Agent` to use the shared Rust lifecycle contract:
 This is the shared lifecycle callback API. Python does not add a separate interceptor registry or agent-level permission interceptor.
 
 ```python
+from ish import Agent, AgentRequest, tool
+
+
+@tool
+def my_tool(value: str) -> str:
+    """Echo a value."""
+    return value
+
+
 async def lifecycle(request):
     if request["event"] == "before_tool":
         context = request["context"]
@@ -250,7 +265,7 @@ async def lifecycle(request):
         return context
 
 
-agent = Agent(tools=[my_tool], lifecycle=lifecycle)
+agent = Agent(request=AgentRequest(model="gpt-4o-mini", tools=[my_tool], lifecycle=lifecycle))
 ```
 
 ### Dialogue, context, and memory
@@ -280,7 +295,7 @@ Recreate either store with the same persistence backend and namespace to load it
 Keep scoped memories available during the current process and load domain skills on demand:
 
 ```python
-from ish import Agent, MemoryStore, SkillCatalog
+from ish import Agent, AgentRequest, MemoryStore, SkillCatalog
 
 # In-memory scoped memory backed by Rust
 memory = MemoryStore()
@@ -289,12 +304,13 @@ memory = MemoryStore()
 skills = SkillCatalog()
 skills.add_search_path(path="./skills")
 
-agent = Agent(
-    name="lead_engineer",
+agent = Agent(request=AgentRequest(
+    agent_name="lead_engineer",
+    model="gpt-4o-mini",
     instructions=memory.get_system_prompt_block(),
-    tools=memory.agent_tools(),
-    skills=skills,
-)
+    tools=[*memory.agent_tools(), *skills.agent_tools()],
+    skill_catalog_handle=skills.handle,
+))
 ```
 
 `MemoryStore.recall_formatted()` and `get_system_prompt_block()` use the same Rust recall formatting and compact memory index exposed by the other SDKs.
@@ -337,7 +353,7 @@ Pause destructive or sensitive actions for human approval:
 
 ```python
 import asyncio
-from ish import Agent, tool
+from ish import Agent, AgentRequest, tool
 from ish.errors import ApprovalRequiredError
 
 
@@ -345,7 +361,7 @@ from ish.errors import ApprovalRequiredError
     name="drop_database",
     description="Drop a database after human approval.",
     requires_approval=True,
-    parameters_schema={
+    parameters={
         "type": "object",
         "properties": {"db_name": {"type": "string"}},
         "required": ["db_name"],
@@ -357,7 +373,7 @@ async def drop_database(db_name: str) -> str:
     return f"Database '{db_name}' dropped."
 
 
-agent = Agent(name="dba", model="gpt-4o-mini", tools=[drop_database])
+agent = Agent(request=AgentRequest(agent_name="dba", model="gpt-4o-mini", tools=[drop_database]))
 
 
 async def main():
@@ -379,10 +395,11 @@ To resume over HTTP, see [Approval endpoints](#approval-endpoints).
 ### Isolated subagents
 
 ```python
-from ish import Agent, SubagentDefinition
+from ish import Agent, AgentRequest, SubagentDefinition
 
-portable_manager = Agent(
-    name="portable-manager",
+portable_manager = Agent(request=AgentRequest(
+    agent_name="portable-manager",
+    model="gpt-4o-mini",
     subagents=[
         SubagentDefinition(
             name="analyst",
@@ -394,7 +411,7 @@ portable_manager = Agent(
             model={"provider": "anthropic", "model": "claude-sonnet"},
         )
     ],
-)
+))
 ```
 
 A delegation that would re-enter an agent already in the chain, or go deeper than an agent's `max_depth`, is refused
@@ -432,9 +449,9 @@ cancels the handler of a client that leaves. Python supplies the callbacks in an
 
 ```python
 import asyncio
-from ish import Agent, AgentHttpServer, HttpAgentAdapter, IshClient
+from ish import Agent, AgentHttpServer, AgentRequest, HttpAgentAdapter, IshClient
 
-agent = Agent(name="api_agent", model="gpt-4o-mini")
+agent = Agent(request=AgentRequest(agent_name="api_agent", model="gpt-4o-mini"))
 
 
 async def main():
@@ -443,17 +460,17 @@ async def main():
         if event.event_type == "token":
             print(event.data, end="", flush=True)
 
-    # 2. The Rust HTTP & SSE server; options are Rust's (unset: 127.0.0.1, port 8000, ...)
+    # 2. The Rust HTTP & SSE server; options are Rust's (unset: 127.0.0.1, port 8000, ...; `0` picks a free port)
     server = AgentHttpServer(
         IshClient(),
         HttpAgentAdapter(run=agent.run_async, stream=agent.stream_async),
-        {"port": 8000, "stream_events": True},
+        {"port": 0, "stream_events": True},
     )
     print(server.start()["url"])  # GET /health, POST /run, GET|POST /stream (SSE), GET /events, approvals
     try:
         await asyncio.sleep(3600)
     finally:
-        await server.stop()  # off the event loop; stopping again is a no-op
+        await server.stop_async()  # off the event loop; stopping again is a no-op
 
 
 asyncio.run(main())

@@ -33030,9 +33030,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "f52d0a61ba2e10aba90d33c4fc10ed190e87948bc216a5282c4ab2eb1c2fccd7",
+      "id": "d49ef4d634d9ccc72e9f9c7b17be404b4a9fa018030f227402178a08007a85f1",
       "kind": "function",
-      "line": 141,
+      "line": 159,
       "name": "ish_ffi_pump_create",
       "signature": {
         "default_unstable": null,
@@ -33064,9 +33064,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "b23f84c85c65127388386da86372ec734b94fcc8651a8b70b2406f5db01be16a",
+      "id": "0d588eb90680078e554064218464c5a6379afa16ca355305d0ec1532cb170d0e",
       "kind": "function",
-      "line": 219,
+      "line": 238,
       "name": "ish_ffi_pump_next",
       "signature": {
         "default_unstable": null,
@@ -33113,9 +33113,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "bb78d0c247d15fdb26b0086a6dc2692060e46af63ebd05ac6de8c03586b4bae8",
+      "id": "a0e8bc9223313be554dc6f09acac4a88293c637b1c9695da056bb3a534333310",
       "kind": "function",
-      "line": 240,
+      "line": 265,
       "name": "ish_ffi_pump_release",
       "signature": {
         "default_unstable": null,
@@ -33154,9 +33154,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "267ec6e59bb38018359e7abfe55c9aae9bfd617fc2a17734fe44d35f20f6ecc1",
+      "id": "637d8281900592a5878060b39a958da36490910ede06eb6870a45347b8c5d407",
       "kind": "function",
-      "line": 198,
+      "line": 216,
       "name": "ish_ffi_pump_route",
       "signature": {
         "default_unstable": null,
@@ -33232,9 +33232,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "28fb0ea70b56f6cbdd9818af46e6f24bdc8106cbc0de8837c46689d7498b79a2",
+      "id": "d3676ef05846f35fbc6c9d57f6d1e6a8c04bbdc3536997069978b067713ed781",
       "kind": "function",
-      "line": 157,
+      "line": 175,
       "name": "ish_ffi_pump_spawn",
       "signature": {
         "default_unstable": null,
@@ -86123,9 +86123,9 @@
     {
       "crate": "ish_models",
       "documentation_present": true,
-      "id": "aa6d2cb90e424e4287ed206af9f510964d6d860159e9f67e887e4e87f3b8b60e",
+      "id": "40cf098ef2dcdecf7aa6f829673b7da1178f41333f6781880844f733601684ba",
       "kind": "function",
-      "line": 50,
+      "line": 70,
       "name": "api_key_env_names",
       "signature": {
         "default_unstable": null,
@@ -86180,9 +86180,66 @@
     {
       "crate": "ish_models",
       "documentation_present": true,
-      "id": "dd85a23f894131c9b9b4db9067ddb9bb56cccb722833567972194a580a501a8a",
+      "id": "9b5ec6048a5261226eb57d5031506a504702a682383a2cf6c6d63c65e1032ae4",
       "kind": "function",
-      "line": 73,
+      "line": 42,
+      "name": "base_url_env_names",
+      "signature": {
+        "default_unstable": null,
+        "generics": {
+          "params": [],
+          "where_predicates": []
+        },
+        "has_body": true,
+        "header": {
+          "abi": "Rust",
+          "is_async": false,
+          "is_const": false,
+          "is_unsafe": false
+        },
+        "sig": {
+          "inputs": [
+            [
+              "provider",
+              {
+                "borrowed_ref": {
+                  "is_mutable": false,
+                  "lifetime": null,
+                  "type": {
+                    "primitive": "str"
+                  }
+                }
+              }
+            ]
+          ],
+          "is_c_variadic": false,
+          "output": {
+            "borrowed_ref": {
+              "is_mutable": false,
+              "lifetime": "'static",
+              "type": {
+                "slice": {
+                  "borrowed_ref": {
+                    "is_mutable": false,
+                    "lifetime": "'static",
+                    "type": {
+                      "primitive": "str"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "source": "crates/ish-models/src/config.rs"
+    },
+    {
+      "crate": "ish_models",
+      "documentation_present": true,
+      "id": "f17d6ab80d6ee52e3926a6d47711dd722e950d0cf28778f03176cd494360f592",
+      "kind": "function",
+      "line": 93,
       "name": "default_api_key",
       "signature": {
         "default_unstable": null,
@@ -86226,9 +86283,9 @@
     {
       "crate": "ish_models",
       "documentation_present": false,
-      "id": "b34c1bf0c64047819f9363b1cc91b046b240cc10216415d2c2234efa1c8d866f",
+      "id": "801290fd09066726eff6be184e4707b9a7757753bb2d5efc839be69eded31836",
       "kind": "function",
-      "line": 41,
+      "line": 61,
       "name": "default_base_url",
       "signature": {
         "default_unstable": null,
@@ -86266,6 +86323,52 @@
               "type": {
                 "primitive": "str"
               }
+            }
+          }
+        }
+      },
+      "source": "crates/ish-models/src/config.rs"
+    },
+    {
+      "crate": "ish_models",
+      "documentation_present": true,
+      "id": "d19402d6fd2f505a2c91991b18a531808133fb65d1ebabe09d46b75c3068c6dc",
+      "kind": "function",
+      "line": 53,
+      "name": "default_base_url_from_env",
+      "signature": {
+        "default_unstable": null,
+        "generics": {
+          "params": [],
+          "where_predicates": []
+        },
+        "has_body": true,
+        "header": {
+          "abi": "Rust",
+          "is_async": false,
+          "is_const": false,
+          "is_unsafe": false
+        },
+        "sig": {
+          "inputs": [
+            [
+              "provider",
+              {
+                "borrowed_ref": {
+                  "is_mutable": false,
+                  "lifetime": null,
+                  "type": {
+                    "primitive": "str"
+                  }
+                }
+              }
+            ]
+          ],
+          "is_c_variadic": false,
+          "output": {
+            "resolved_path": {
+              "args": null,
+              "path": "String"
             }
           }
         }
@@ -86350,9 +86453,9 @@
     {
       "crate": "ish_models",
       "documentation_present": true,
-      "id": "c0822316a5e2a39c07b95aef74f91865510aa13b4f71f41a2eaabc2c4004d76d",
+      "id": "8fdba0e52f153c1586025c3e98a5451de7da58a3997f69e67668abcc58a046f3",
       "kind": "function",
-      "line": 60,
+      "line": 80,
       "name": "missing_api_key_error",
       "signature": {
         "default_unstable": null,
@@ -86434,9 +86537,9 @@
     {
       "crate": "ish_models",
       "documentation_present": true,
-      "id": "6767070727691c5a09b2bb8c046adf30f05c05fff708c10aac73e53dbdcb5c5c",
+      "id": "13d84393cfc796e38f3528a5292ea004f6199417925fde3d4fa12ef499cf0d00",
       "kind": "function",
-      "line": 85,
+      "line": 105,
       "name": "model_backend_from_config",
       "signature": {
         "default_unstable": null,
@@ -86670,7 +86773,7 @@
     {
       "crate": "ish_models",
       "documentation_present": false,
-      "id": "2638514c7ff64653aabe294e32ca7596c23650a2f4226a819753e77b75d88dd6",
+      "id": "849341ea7eca200f8b37c6416d8b1989768e972344ce94a98bd99314d1db1be9",
       "kind": "module",
       "line": 1,
       "name": "config",
@@ -86684,7 +86787,9 @@
           84,
           85,
           86,
-          87
+          87,
+          88,
+          89
         ]
       },
       "source": "crates/ish-models/src/config.rs"
@@ -86692,7 +86797,7 @@
     {
       "crate": "ish_models",
       "documentation_present": false,
-      "id": "01cba8de4f3fd2148c2973e8c25953d808fb3e5989a58dba9b4fbfb7ce7b9d1a",
+      "id": "ebf5136be86ed59c4ef034f535f6d3c9eb13c7f31e197561142abe2e65cdae72",
       "kind": "enum",
       "line": 11,
       "name": "DecisionQuestion",
@@ -86703,8 +86808,6 @@
         },
         "has_stripped_variants": false,
         "impls": [
-          103,
-          104,
           105,
           106,
           107,
@@ -86713,29 +86816,31 @@
           110,
           111,
           112,
+          113,
           114,
-          117,
-          118,
+          116,
           119,
           120,
           121,
-          125,
+          122,
+          123,
           127,
-          130,
-          131,
+          129,
           132,
           133,
-          137,
-          140,
-          141,
-          144,
-          148,
-          152
+          134,
+          135,
+          139,
+          142,
+          143,
+          146,
+          150,
+          154
         ],
         "variants": [
-          91,
-          95,
-          99
+          93,
+          97,
+          101
         ]
       },
       "source": "crates/ish-models/src/decisions.rs"
@@ -87626,7 +87731,7 @@
     {
       "crate": "ish_models",
       "documentation_present": false,
-      "id": "401852749d79a3a5135bcd5a1167c244c7099b736dbadedbc28b9db48b7a8d76",
+      "id": "25227d8144d61a3c410fcaed6be9deab1a8c904d024361c45e78a3ba5a33242b",
       "kind": "module",
       "line": 1,
       "name": "decisions",
@@ -87634,11 +87739,11 @@
         "is_crate": false,
         "is_stripped": false,
         "items": [
-          100,
-          158,
-          197,
-          246,
-          280
+          102,
+          160,
+          199,
+          248,
+          282
         ]
       },
       "source": "crates/ish-models/src/decisions.rs"
@@ -87646,7 +87751,7 @@
     {
       "crate": "ish_models",
       "documentation_present": false,
-      "id": "4298f15a3c339510d84f6070656154aba9992be20ae723aca4886e8cc6fcb7a0",
+      "id": "d8a6efbf3ead64ca5a3d86c7f00763133f8abee3dedcff2bd9993199e047af0d",
       "kind": "struct",
       "line": 47,
       "name": "DecisionAnswer",
@@ -87656,8 +87761,6 @@
           "where_predicates": []
         },
         "impls": [
-          159,
-          160,
           161,
           162,
           163,
@@ -87677,20 +87780,22 @@
           177,
           178,
           179,
+          180,
           181,
           183,
-          184,
+          185,
           186,
           188,
-          190
+          190,
+          192
         ],
         "kind": {
           "plain": {
             "fields": [
-              153,
-              154,
               155,
-              156
+              156,
+              157,
+              158
             ],
             "has_stripped_fields": false
           }
@@ -87701,7 +87806,7 @@
     {
       "crate": "ish_models",
       "documentation_present": false,
-      "id": "480ba26d7742796ed2eecbf9d2fc8f5cf6cb912f8b818156b397a6d42f0df71e",
+      "id": "73b146ebd01f21f999957d53300393102131112dceecb5801e278ee22507cfe7",
       "kind": "struct",
       "line": 55,
       "name": "DecisionResponse",
@@ -87711,8 +87816,6 @@
           "where_predicates": []
         },
         "impls": [
-          198,
-          199,
           200,
           201,
           202,
@@ -87732,22 +87835,24 @@
           216,
           217,
           218,
+          219,
           220,
           222,
-          223,
+          224,
           225,
           227,
-          229
+          229,
+          231
         ],
         "kind": {
           "plain": {
             "fields": [
-              191,
-              192,
               193,
               194,
               195,
-              196
+              196,
+              197,
+              198
             ],
             "has_stripped_fields": false
           }
@@ -87758,7 +87863,7 @@
     {
       "crate": "ish_models",
       "documentation_present": false,
-      "id": "d23a3058de60fa1e48fba8cc1f31aa169bb05caf7604cab120b06622c79260a8",
+      "id": "9c2cabce99adf00881c73204c0e22d6ea37b5785eb7bb2bac95bd588fde38c2d",
       "kind": "struct",
       "line": 65,
       "name": "DecisionsClient",
@@ -87768,8 +87873,6 @@
           "where_predicates": []
         },
         "impls": [
-          255,
-          256,
           257,
           258,
           259,
@@ -87789,24 +87892,26 @@
           273,
           274,
           275,
+          276,
           277,
-          279
+          279,
+          281
         ],
         "kind": {
           "plain": {
             "fields": [
-              230,
-              231,
               232,
               233,
               234,
+              235,
               236,
-              237,
               238,
               239,
               240,
+              241,
               242,
-              244
+              244,
+              246
             ],
             "has_stripped_fields": false
           }
@@ -88187,7 +88292,7 @@
     {
       "crate": "ish_models",
       "documentation_present": false,
-      "id": "30529aed1112173a94b7690f4401818a3e47d86bc22b6cfe5ce8ddfebb6f052d",
+      "id": "b1294a1ebc659375850fb420131ca013af13fe76e37c30d7f864830fa31c9db4",
       "kind": "variant",
       "line": 16,
       "name": "Choice",
@@ -88196,9 +88301,9 @@
         "kind": {
           "struct": {
             "fields": [
-              92,
-              93,
-              94
+              94,
+              95,
+              96
             ],
             "has_stripped_fields": false
           }
@@ -88209,7 +88314,7 @@
     {
       "crate": "ish_models",
       "documentation_present": false,
-      "id": "c4fc41a89f1a2e2d61960e706b32cca0a9458045adab9f1be60fe5ca25f4c488",
+      "id": "ed56249c223ff3c14cfd8fb4e9f8026b2d75d9dd6b89fb401e8c986c6a4f645d",
       "kind": "variant",
       "line": 12,
       "name": "Predicate",
@@ -88218,8 +88323,8 @@
         "kind": {
           "struct": {
             "fields": [
-              89,
-              90
+              91,
+              92
             ],
             "has_stripped_fields": false
           }
@@ -88230,7 +88335,7 @@
     {
       "crate": "ish_models",
       "documentation_present": false,
-      "id": "225ab82342d1ae33525792c8470318dfaa2861916ec036681c9ff56f387eaa1e",
+      "id": "e5f14f524395dc39f11fd923587040e23a840a087b9c4942179d47ecac9ae047",
       "kind": "variant",
       "line": 21,
       "name": "Score",
@@ -88239,9 +88344,9 @@
         "kind": {
           "struct": {
             "fields": [
-              96,
-              97,
-              98
+              98,
+              99,
+              100
             ],
             "has_stripped_fields": false
           }
@@ -88252,7 +88357,7 @@
     {
       "crate": "ish_models",
       "documentation_present": true,
-      "id": "724e5e37d041b93ae1c924e2346e4b8aac3c108f9202322e6c83189675a47e81",
+      "id": "1a24a4529c2bfbf6d564927a99211da02d6ed35f1060ffabe0a89c7737ad20dd",
       "kind": "module",
       "line": 1,
       "name": "gateway",
@@ -88260,9 +88365,9 @@
         "is_crate": false,
         "is_stripped": false,
         "items": [
-          282,
           284,
-          286
+          286,
+          288
         ]
       },
       "source": "crates/ish-models/src/gateway.rs"
@@ -88875,7 +88980,7 @@
     {
       "crate": "ish_models",
       "documentation_present": false,
-      "id": "513525697d06ad3dfa550d3ffe73a3744699e25657f00704ad0ca5214077bfb6",
+      "id": "62f42eec6a12dd8c9aed00711371eeda7169bf4b52dcf25013b52a7d26623d6e",
       "kind": "module",
       "line": 1,
       "name": "host",
@@ -88883,9 +88988,9 @@
         "is_crate": false,
         "is_stripped": false,
         "items": [
-          293,
-          328,
-          331
+          295,
+          330,
+          333
         ]
       },
       "source": "crates/ish-models/src/host.rs"
@@ -88893,7 +88998,7 @@
     {
       "crate": "ish_models",
       "documentation_present": true,
-      "id": "ebdc4f6377053589e05fe7e296ed3d21d64f37ee1d461a26f3f04e9400306eb7",
+      "id": "9168fdfff82fc0c2fa012a60c4be13c2eea32215fd9fbe7de34085d0276e29c3",
       "kind": "struct",
       "line": 45,
       "name": "HostModelBackend",
@@ -88903,8 +89008,6 @@
           "where_predicates": []
         },
         "impls": [
-          334,
-          335,
           336,
           337,
           338,
@@ -88922,7 +89025,9 @@
           350,
           351,
           352,
-          360
+          353,
+          354,
+          362
         ],
         "kind": {
           "plain": {
@@ -88936,7 +89041,7 @@
     {
       "crate": "ish_models",
       "documentation_present": true,
-      "id": "bf926dd13324d64013ad57754efb140530b5047b3ec675cf138690a295841bc6",
+      "id": "b93d77dee586899d0b8e82ab56bab9aecefdf019b189d6a23d529f1dfca55b3d",
       "kind": "struct",
       "line": 9,
       "name": "HostModelRequest",
@@ -88946,8 +89051,6 @@
           "where_predicates": []
         },
         "impls": [
-          294,
-          295,
           296,
           297,
           298,
@@ -88967,20 +89070,22 @@
           312,
           313,
           314,
+          315,
           316,
           318,
           320,
           322,
-          323,
-          325
+          324,
+          325,
+          327
         ],
         "kind": {
           "plain": {
             "fields": [
-              289,
-              290,
               291,
-              292
+              292,
+              293,
+              294
             ],
             "has_stripped_fields": false
           }
@@ -89093,7 +89198,7 @@
     {
       "crate": "ish_models",
       "documentation_present": true,
-      "id": "c6d5f83f4c68b4cda68fcee7566d425648a71a169b4a70ac3ae75e9d6d46484e",
+      "id": "16bfc4fb8188b780d44b45c1a28058cde0a24cbc44f22ab899a9dd62e3331ed2",
       "kind": "trait",
       "line": 25,
       "name": "HostModelCallback",
@@ -89129,8 +89234,8 @@
         "is_dyn_compatible": true,
         "is_unsafe": false,
         "items": [
-          326,
-          327
+          328,
+          329
         ]
       },
       "source": "crates/ish-models/src/host.rs"
@@ -89138,7 +89243,7 @@
     {
       "crate": "ish_models",
       "documentation_present": false,
-      "id": "9f7db9904f33b44d3671650ea04cb5fe204cb58ba7323cd60c112ab133adc811",
+      "id": "faac619993be3c0602050fa9e782dafd52be86d49f718ea6f9da8bf006cacf85",
       "kind": "enum",
       "line": 270,
       "name": "CostRateRequirement",
@@ -89149,8 +89254,6 @@
         },
         "has_stripped_variants": false,
         "impls": [
-          621,
-          622,
           623,
           624,
           625,
@@ -89169,12 +89272,14 @@
           638,
           639,
           640,
+          641,
           642,
-          644
+          644,
+          646
         ],
         "variants": [
-          617,
-          620
+          619,
+          622
         ]
       },
       "source": "crates/ish-models/src/lib.rs"
@@ -89182,7 +89287,7 @@
     {
       "crate": "ish_models",
       "documentation_present": true,
-      "id": "f46aa11c6393cb94368ce3aa004ca4b8e5dfe76c342a297c167a1fc64f86c073",
+      "id": "22e752cd7fb228f812ad6e636c1675f1f5408e8b5e0ad49419e1481a9b85c62f",
       "kind": "enum",
       "line": 57,
       "name": "ModelError",
@@ -89193,8 +89298,6 @@
         },
         "has_stripped_variants": false,
         "impls": [
-          548,
-          549,
           550,
           551,
           552,
@@ -89209,30 +89312,32 @@
           561,
           562,
           563,
+          564,
           565,
-          569,
-          572,
+          567,
+          571,
           574,
-          577,
+          576,
           579,
-          580,
           581,
+          582,
           583,
           585,
-          586,
+          587,
           588,
-          589,
+          590,
           591,
-          592,
-          595,
-          597
+          593,
+          594,
+          597,
+          599
         ],
         "variants": [
-          538,
           540,
-          543,
+          542,
           545,
-          547
+          547,
+          549
         ]
       },
       "source": "crates/ish-models/src/lib.rs"
@@ -92806,7 +92911,7 @@
     {
       "crate": "ish_models",
       "documentation_present": false,
-      "id": "d363407bfc1d3b061a971479ca82423b102d5a93f42c7a182660e9345b263ab6",
+      "id": "0a8dfd79e2d683932ddb07bb62957a41b8461c5c91664baf4b8d8ddee8549d6e",
       "kind": "module",
       "line": 1,
       "name": "ish_models",
@@ -92815,19 +92920,17 @@
         "is_stripped": false,
         "items": [
           80,
-          88,
-          281,
-          288,
-          361,
-          386,
-          394,
-          398,
-          445,
-          446,
+          90,
+          283,
+          290,
+          363,
+          388,
+          396,
+          400,
           447,
           448,
-          522,
-          523,
+          449,
+          450,
           524,
           525,
           526,
@@ -92841,13 +92944,15 @@
           534,
           535,
           536,
+          537,
+          538,
           74,
           3,
           61,
-          650,
-          651,
           652,
-          616
+          653,
+          654,
+          618
         ]
       },
       "source": "crates/ish-models/src/lib.rs"
@@ -92855,7 +92960,7 @@
     {
       "crate": "ish_models",
       "documentation_present": true,
-      "id": "5134898d872399a4a23b49d52295b9358b9af826def2d3070fb1b572b420161d",
+      "id": "ccd44252ce3d3d5e72993c5ee2f8df9b6dc412547a10ce2b47c8f252a9873271",
       "kind": "struct",
       "line": 306,
       "name": "ProviderModel",
@@ -92865,8 +92970,6 @@
           "where_predicates": []
         },
         "impls": [
-          692,
-          693,
           694,
           695,
           696,
@@ -92884,20 +92987,22 @@
           708,
           709,
           710,
-          615
+          711,
+          712,
+          617
         ],
         "kind": {
           "plain": {
             "fields": [
-              653,
-              654,
               655,
               656,
               657,
               658,
               659,
               660,
-              661
+              661,
+              662,
+              663
             ],
             "has_stripped_fields": true
           }
@@ -93059,7 +93164,7 @@
     {
       "crate": "ish_models",
       "documentation_present": false,
-      "id": "4e5a8867da57dc4fa11d5cf00ed3f122eb492724ce0531c422c02b4cb15060ae",
+      "id": "f8534c1bc47976a31448bf8579433267a019c34053a833a11023fdd15183b729",
       "kind": "trait",
       "line": 182,
       "name": "ModelBackend",
@@ -93092,24 +93197,24 @@
         },
         "implementations": [
           79,
-          360,
-          385,
-          491,
-          615
+          362,
+          387,
+          493,
+          617
         ],
         "is_auto": false,
         "is_dyn_compatible": true,
         "is_unsafe": false,
         "items": [
-          598,
-          599,
           600,
           601,
           602,
           603,
           604,
           605,
-          606
+          606,
+          607,
+          608
         ]
       },
       "source": "crates/ish-models/src/lib.rs"
@@ -93117,7 +93222,7 @@
     {
       "crate": "ish_models",
       "documentation_present": false,
-      "id": "ff6c35167ca2819ae985b7ac268928b643e635928c0e55b82fdbd2e0f79296b2",
+      "id": "6c794f56fb34fe64354ab5d3ab5b0f64e98457071182b2887dbbb49f6aa5b815",
       "kind": "trait",
       "line": 275,
       "name": "ModelObserver",
@@ -93153,11 +93258,11 @@
         "is_dyn_compatible": true,
         "is_unsafe": false,
         "items": [
-          645,
-          646,
           647,
           648,
-          649
+          649,
+          650,
+          651
         ]
       },
       "source": "crates/ish-models/src/lib.rs"
@@ -93374,7 +93479,7 @@
     {
       "crate": "ish_models",
       "documentation_present": false,
-      "id": "52b3049ecacb30c7e4d67d7f0f22199a0a3b8e6dd68253d595c860fcfb996800",
+      "id": "339873431471f502811333bec491ac12cef46f1b1976be57bbd90c6d39672416",
       "kind": "variant",
       "line": 58,
       "name": "Configuration",
@@ -93382,7 +93487,7 @@
         "discriminant": null,
         "kind": {
           "tuple": [
-            537
+            539
           ]
         }
       },
@@ -93391,27 +93496,10 @@
     {
       "crate": "ish_models",
       "documentation_present": false,
-      "id": "4ae358ed309e9f6afbf1b0381b36c384e563eabc8debabcb11240a3bfab5a064",
+      "id": "27c9ad75aa93e12ca6c4ddc225196bb6edf50f3d9e3917fae8adcb0fe975afdb",
       "kind": "variant",
       "line": 64,
       "name": "InvalidProviderAccounting",
-      "signature": {
-        "discriminant": null,
-        "kind": {
-          "tuple": [
-            544
-          ]
-        }
-      },
-      "source": "crates/ish-models/src/lib.rs"
-    },
-    {
-      "crate": "ish_models",
-      "documentation_present": false,
-      "id": "2a9c958757880b83386b021b9cba28760fe6ae0793b38e70334fd3ff80e7fe98",
-      "kind": "variant",
-      "line": 65,
-      "name": "Other",
       "signature": {
         "discriminant": null,
         "kind": {
@@ -93425,7 +93513,24 @@
     {
       "crate": "ish_models",
       "documentation_present": false,
-      "id": "ba4c016224f6031080a4c5d24315c7d8ba9f805be8c28df070e7407a608254f8",
+      "id": "e9e9b21dace8854a0c1b9c4316ea7ba5fc98c5145cbfcdb810be9fb6147cd947",
+      "kind": "variant",
+      "line": 65,
+      "name": "Other",
+      "signature": {
+        "discriminant": null,
+        "kind": {
+          "tuple": [
+            548
+          ]
+        }
+      },
+      "source": "crates/ish-models/src/lib.rs"
+    },
+    {
+      "crate": "ish_models",
+      "documentation_present": false,
+      "id": "8ee09a11de6f12a829c5eb36a9f1f76bf89becf0c2b6560857d39618e25ca3a0",
       "kind": "variant",
       "line": 60,
       "name": "ProviderResponse",
@@ -93434,8 +93539,8 @@
         "kind": {
           "struct": {
             "fields": [
-              541,
-              542
+              543,
+              544
             ],
             "has_stripped_fields": false
           }
@@ -93446,7 +93551,7 @@
     {
       "crate": "ish_models",
       "documentation_present": false,
-      "id": "d55aba84b7937f3e61a7a91dbfa4084de1a6c350f2415aeed5b3acd40921a693",
+      "id": "7233cab668ec76971f9586c295fd9d845841dcace1c812d7d40de1d3f6586d50",
       "kind": "variant",
       "line": 272,
       "name": "ProviderSpecific",
@@ -93454,7 +93559,7 @@
         "discriminant": null,
         "kind": {
           "tuple": [
-            618
+            620
           ]
         }
       },
@@ -93463,7 +93568,7 @@
     {
       "crate": "ish_models",
       "documentation_present": false,
-      "id": "1a0984efb569a7142a167277a844710ba54598b6532616548baed40f1f3960f8",
+      "id": "7967bae51f1b63d3f0511580cc64d6b2fd2f9c7414733616488540c696a6fb98",
       "kind": "variant",
       "line": 59,
       "name": "RequestTransport",
@@ -93471,7 +93576,7 @@
         "discriminant": null,
         "kind": {
           "tuple": [
-            539
+            541
           ]
         }
       },
@@ -93534,7 +93639,7 @@
     {
       "crate": "ish_models",
       "documentation_present": false,
-      "id": "515669fdaac4e7ce35ae33dbfd8369c9b0ea797bc3296d296d830a7bfe0fae0f",
+      "id": "f2d6ad1d26632ec7219efbc0415861418a4e3ab03b4f456b47f84ee7802a25b6",
       "kind": "module",
       "line": 1,
       "name": "mock",
@@ -93542,7 +93647,7 @@
         "is_crate": false,
         "is_stripped": false,
         "items": [
-          363
+          365
         ]
       },
       "source": "crates/ish-models/src/mock.rs"
@@ -93550,7 +93655,7 @@
     {
       "crate": "ish_models",
       "documentation_present": true,
-      "id": "8e606f48763a002978e75e66479a37c97450c2741d0d7316c89a3b4491efd5ab",
+      "id": "b5fa30843dd4611e73a3f60826566ff09c57d401a9643fae3780e1242c695253",
       "kind": "struct",
       "line": 6,
       "name": "MockModel",
@@ -93560,8 +93665,6 @@
           "where_predicates": []
         },
         "impls": [
-          365,
-          366,
           367,
           368,
           369,
@@ -93579,7 +93682,9 @@
           381,
           382,
           383,
-          385
+          384,
+          385,
+          387
         ],
         "kind": {
           "plain": {
@@ -93943,7 +94048,7 @@
     {
       "crate": "ish_models",
       "documentation_present": false,
-      "id": "9bc4e96d44d2d8d5ae6910cfb1cdfdd99d858e92ae93275a29042a2ae443abe3",
+      "id": "dd1c6f67402fefcb6fad61c8400bdcc086e618e47d8677c986dccd2866c39a7d",
       "kind": "module",
       "line": 1,
       "name": "openai",
@@ -93951,9 +94056,9 @@
         "is_crate": false,
         "is_stripped": false,
         "items": [
-          391,
-          492,
-          393
+          393,
+          494,
+          395
         ]
       },
       "source": "crates/ish-models/src/openai.rs"
@@ -93961,7 +94066,7 @@
     {
       "crate": "ish_models",
       "documentation_present": false,
-      "id": "a645b9c8f703a11a5a1a7fbd5eb1a7ec0c48f3a677e04d23468e734fa14e84ea",
+      "id": "0ac200ca2fe6f72f11a0b9304fb499ad713bb2c7a808c65f290fd8a3751fc940",
       "kind": "struct",
       "line": 19,
       "name": "OpenAIModel",
@@ -93971,8 +94076,6 @@
           "where_predicates": []
         },
         "impls": [
-          465,
-          466,
           467,
           468,
           469,
@@ -93990,19 +94093,21 @@
           481,
           482,
           483,
-          491
+          484,
+          485,
+          493
         ],
         "kind": {
           "plain": {
             "fields": [
-              449,
-              450,
               451,
               452,
               453,
               454,
               455,
-              457
+              456,
+              457,
+              459
             ],
             "has_stripped_fields": true
           }
@@ -94013,7 +94118,7 @@
     {
       "crate": "ish_models",
       "documentation_present": false,
-      "id": "defc86823b0c20ccb17f34c293fa4b4ab4384b7ede1e443721afc98bfb445b80",
+      "id": "c7093ed9e7dbae1de0925b226b70a4942415c82241abb028fde294bd6e23002c",
       "kind": "struct",
       "line": 424,
       "name": "OpenAIResponsesStreamState",
@@ -94023,8 +94128,6 @@
           "where_predicates": []
         },
         "impls": [
-          501,
-          502,
           503,
           504,
           505,
@@ -94042,15 +94145,17 @@
           517,
           518,
           519,
-          521
+          520,
+          521,
+          523
         ],
         "kind": {
           "plain": {
             "fields": [
-              493,
-              494,
               495,
-              496
+              496,
+              497,
+              498
             ],
             "has_stripped_fields": true
           }
@@ -94251,7 +94356,7 @@
     {
       "crate": "ish_models",
       "documentation_present": true,
-      "id": "d59386f5ac6c13055402539cf3d3a68a20bc23cc65c5c46d78cefdf239b47a61",
+      "id": "da5b7cc10eb187f436a3bdcadc54576945b8134bf771eb5f4213b3ffc78bded0",
       "kind": "module",
       "line": 1,
       "name": "providers",
@@ -94259,9 +94364,9 @@
         "is_crate": false,
         "is_stripped": false,
         "items": [
-          389,
-          390,
-          392
+          391,
+          392,
+          394
         ]
       },
       "source": "crates/ish-models/src/providers/mod.rs"
@@ -94419,7 +94524,7 @@
     {
       "crate": "ish_models",
       "documentation_present": true,
-      "id": "e5fd17e2d0ea372adb4863234310de60f31063f567f8d7eb88744f449250b3fa",
+      "id": "b21eb6a446319789facae8f34e381fc12bffae710cd287e3fc5a4c67a41e9c2e",
       "kind": "module",
       "line": 1,
       "name": "schema_annotations",
@@ -94427,8 +94532,8 @@
         "is_crate": false,
         "is_stripped": false,
         "items": [
-          396,
-          397
+          398,
+          399
         ]
       },
       "source": "crates/ish-models/src/schema_annotations.rs"
@@ -94887,7 +94992,7 @@
     {
       "crate": "ish_models",
       "documentation_present": false,
-      "id": "fdaac61f8db9cdd7675c6766b4d63ecc06c1bb005e2247167865f87efc83c353",
+      "id": "b03ab224d34070e5c3b60bfa351563dbb9250e84abeba75ab571af83ac100cbc",
       "kind": "module",
       "line": 1,
       "name": "transport",
@@ -94895,13 +95000,13 @@
         "is_crate": false,
         "is_stripped": false,
         "items": [
-          399,
-          400,
           401,
           402,
-          285,
-          245,
-          283
+          403,
+          404,
+          287,
+          247,
+          285
         ]
       },
       "source": "crates/ish-models/src/transport.rs"
@@ -94909,7 +95014,7 @@
     {
       "crate": "ish_models",
       "documentation_present": true,
-      "id": "6b228bddbeaef9e02f978d40a85eda5e2cd5954c5c89dc10cbdf585323ac9c18",
+      "id": "f7377221bd059040969a991e895185612cb8f1f62a5e3cd562bcec3f027798d1",
       "kind": "struct",
       "line": 31,
       "name": "TransportOptions",
@@ -94919,8 +95024,6 @@
           "where_predicates": []
         },
         "impls": [
-          412,
-          413,
           414,
           415,
           416,
@@ -94940,20 +95043,22 @@
           430,
           431,
           432,
+          433,
           434,
-          435,
-          438,
+          436,
+          437,
           440,
           442,
-          444
+          444,
+          446
         ],
         "kind": {
           "plain": {
             "fields": [
-              403,
-              404,
               405,
-              406
+              406,
+              407,
+              408
             ],
             "has_stripped_fields": false
           }
@@ -95179,7 +95284,7 @@
     {
       "crate": "ish_models",
       "documentation_present": false,
-      "id": "1e50a893b5c9fe89a5e98879073d4e8f4598e6cd80eb30e404a33b3ce38eb97e",
+      "id": "5737fa9b71d915cc875caa60c9572b4828cdc744804e41baa12fa57fa8e59b3c",
       "kind": "module",
       "line": 1,
       "name": "usage",
@@ -95187,7 +95292,7 @@
         "is_crate": false,
         "is_stripped": false,
         "items": [
-          287
+          289
         ]
       },
       "source": "crates/ish-models/src/usage.rs"
@@ -128150,7 +128255,7 @@
   "kind_counts": {
     "constant": 59,
     "enum": 43,
-    "function": 937,
+    "function": 939,
     "module": 106,
     "struct": 165,
     "struct_field": 689,
@@ -128159,7 +128264,7 @@
     "use": 362,
     "variant": 212
   },
-  "mapped_item_count": 2614,
+  "mapped_item_count": 2616,
   "mapping_note": "Every Rust declaration must map to portable contracts or an explicitly Rust-specific API.",
   "packages": [
     "ish_caps",
@@ -128175,8 +128280,8 @@
     "ish_testkit",
     "ish_workflows"
   ],
-  "public_item_count": 2614,
+  "public_item_count": 2616,
   "schema_version": 1,
-  "surface_fingerprint": "c8865b6923d9fb06e613664cf48145abeb33bc28177618df90907a940ac05591",
+  "surface_fingerprint": "e11a4f91668a6fdd13eb13676cda9dcfce947c963e40cfdf476d15d39faded76",
   "unmapped_item_count": 0
 }

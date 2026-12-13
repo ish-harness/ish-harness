@@ -159,11 +159,6 @@ jobs:
       - name: Check published README formatting
         if: matrix.platform == 'linux-x86_64'
         run: python3 sdks/conformance/check_readme_format.py
-      - name: Check README quickstarts against SDK APIs
-        if: matrix.platform == 'linux-x86_64'
-        run: |
-          npm ci --prefix sdks/typescript
-          python3 sdks/conformance/check_readme_quickstarts.py
       - name: Check Rust formatting
         if: matrix.platform == 'linux-x86_64'
         run: |
@@ -171,6 +166,11 @@ jobs:
           cargo fmt --manifest-path sdks/conformance/rust/Cargo.toml -- --check
       - run: cargo test --workspace --locked
       - run: cargo build --workspace --locked
+      - name: Check README code blocks compile or run against the SDKs
+        if: matrix.platform == 'linux-x86_64'
+        run: |
+          npm ci --prefix sdks/typescript
+          python3 sdks/conformance/check_readme_quickstarts.py
       - name: Build and test ish-core without the server feature (control_plane.* report feature_disabled)
         run: |
           cargo build -p ish-core --no-default-features --locked

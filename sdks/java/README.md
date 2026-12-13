@@ -32,10 +32,10 @@ Run an agent. This needs a configured model provider:
 import io.github.ishharness.Agent;
 import io.github.ishharness.IshClient;
 
-try (IshClient ish = new IshClient();
-     IshClient.AgentRequest request = new IshClient.AgentRequest("Say hello in one sentence.")
-         .model("gpt-4o-mini");
-     Agent agent = new Agent(ish, request)) {
+IshClient.AgentRequest request = new IshClient.AgentRequest("Say hello in one sentence.")
+    .model("gpt-4o-mini");
+try (IshClient ish = new IshClient()) {
+    Agent agent = new Agent(ish, request);
     System.out.println(agent.run().path("content").asText());
 }
 ```

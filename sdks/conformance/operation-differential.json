@@ -60,6 +60,26 @@
       ]
     }
   },
+  "agent_calls_have_blocking_and_async_forms": {
+    "agent.request.compose": {
+      "csharp": [
+        "<non-json>",
+        "request"
+      ],
+      "go": [
+        "request"
+      ],
+      "java": [
+        "request"
+      ],
+      "python": [
+        "request"
+      ],
+      "typescript": [
+        "request"
+      ]
+    }
+  },
   "agent_checkpoint_resumes_completed_run_without_model_replay": {
     "persistence.create": {
       "csharp": [
@@ -142,40 +162,6 @@
         "host_model_provider",
         "model_config",
         "model_timeout_override"
-      ]
-    }
-  },
-  "agent_sse_every_stream_form": {
-    "agent.stream.advance": {
-      "csharp": [
-        "<non-json>",
-        "stream"
-      ],
-      "go": [
-        "stream"
-      ],
-      "java": [
-        "stream"
-      ],
-      "python": [
-        "stream"
-      ],
-      "typescript": [
-        "stream"
-      ]
-    }
-  },
-  "agent_streams_have_every_form_on_agent_and_client": {
-    "handle.close": {
-      "go": [
-        "<non-json>",
-        "handle"
-      ],
-      "java": [
-        "handle"
-      ],
-      "python": [
-        "handle"
       ]
     }
   },

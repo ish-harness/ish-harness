@@ -1274,6 +1274,10 @@ mod tests {
         // The job runs until its cancel reached the host, so the cancel always finds it running.
         let cancel_seen = Arc::new(AtomicBool::new(false));
         let seen = cancel_seen.clone();
+        // Cancel only once the job is inside the host: a job cancelled before it starts never
+        // calls the host's cancel handler, and the test would wait for a helper that never comes.
+        let job_started = Arc::new(AtomicBool::new(false));
+        let started = job_started.clone();
         let fixture = open(json!({"subagents": ["slow"]}), move |name, _| {
             if name == CANCEL_HANDLER {
                 seen.store(true, Ordering::SeqCst);
@@ -1285,6 +1289,7 @@ mod tests {
                 }
                 return Ok(json!(null));
             }
+            started.store(true, Ordering::SeqCst);
             while !seen.load(Ordering::SeqCst) {
                 std::thread::sleep(Duration::from_millis(5));
             }
@@ -1292,6 +1297,14 @@ mod tests {
         })
         .unwrap();
         let id = fixture.launch("slow", "long");
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while !job_started.load(Ordering::SeqCst) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the job reached the host"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
         let fleet = fixture
             .reg
             .async_fleets

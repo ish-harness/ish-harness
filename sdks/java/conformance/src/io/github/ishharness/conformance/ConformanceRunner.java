@@ -186,7 +186,10 @@ public final class ConformanceRunner {
         duplicateToolError = error.getMessage();
       }
     }
-    if (testCase.has("providers")) {
+    if (testCase.path("model_by_name").asBoolean()) {
+      // A model given by name (the schema's string shorthand): Rust resolves the endpoint and key from the environment.
+      request.model(testCase.path("root_model").asText("gpt-4.1"));
+    } else if (testCase.has("providers")) {
       List<JsonNode> cascadeProviders = new ArrayList<>();
       testCase
           .path("providers")

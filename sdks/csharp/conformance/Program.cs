@@ -55,7 +55,10 @@ if (testCase["model_options"] is JsonObject modelOptions)
         AnthropicPromptCaching = modelOptions["anthropic_prompt_caching"]?.GetValue<bool>(),
     };
 }
-var configuredModel = testCase["providers"] is JsonArray cascadeProviders
+// A model given by name: the string converts to the ModelConfig naming only it; Rust resolves the endpoint and key from the environment.
+var configuredModel = testCase["model_by_name"]?.GetValue<bool>() == true
+    ? (ModelConfig)(testCase["root_model"]?.GetValue<string>() ?? "gpt-4.1")
+    : testCase["providers"] is JsonArray cascadeProviders
     ? new ModelCascade(cascadeProviders.Select(provider => new ModelConfig
     {
         Provider = JsonSerializer.Deserialize<Ish.Harness.ModelConfigProvider>(JsonSerializer.Serialize(provider!["provider"]!.GetValue<string>()), Ish.Harness.IshJson.Options),
