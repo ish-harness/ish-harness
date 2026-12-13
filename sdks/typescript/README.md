@@ -31,12 +31,12 @@ try {
 Run an agent with a TypeScript tool. This needs a configured model provider (here OpenAI):
 
 ```typescript
-import { Agent, IshClient } from "ish-harness";
+import { Agent, IshClient, Tool } from "ish-harness";
 
 const ish = new IshClient();
 const agent = new Agent(ish, {
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
-  tools: [{
+  tools: [new Tool({
     name: "double",
     description: "Double an integer",
     parameters: {
@@ -45,7 +45,7 @@ const agent = new Agent(ish, {
       required: ["value"],
     },
     execute: async (args) => (args as { value: number }).value * 2,
-  }],
+  })],
 });
 
 const result = await agent.runAsync("Double 21", AbortSignal.timeout(30_000));
@@ -163,6 +163,7 @@ A cancelled call throws `CancelledError` (code `stream_cancelled`), also when th
 import { Agent, ApprovalRequiredError, BudgetExceededError, IshClient } from "ish-harness";
 
 const ish = new IshClient();
+const options = { model: "gpt-4o-mini" };
 try {
   await new Agent(ish, options).runAsync("Refund order 42");
 } catch (error) {
@@ -228,7 +229,7 @@ Portable child agents use the same Rust schema, context scoping, recursion guard
 This example needs a model provider:
 
 ```typescript
-import { Agent, IshClient, type AgentRequest, Tool } from "ish-harness";
+import { Agent, IshClient, SubagentDefinition, Tool, type AgentRequest } from "ish-harness";
 
 const lookupTool = new Tool({
   name: "lookup",
@@ -240,14 +241,14 @@ const ish = new IshClient();
 const reviewRequest: Partial<AgentRequest> = {
   model: "gpt-4o-mini",
   tools: [lookupTool],
-  subagents: [{
+  subagents: [new SubagentDefinition({
     name: "reviewer",
     description: "Review records",
     instructions: "Check the supplied records and report discrepancies.",
     tools: ["lookup"],
     max_turns: 6,
     return_direct: true,
-  }],
+  })],
 };
 const reviewer = new Agent(ish, reviewRequest);
 const review = await reviewer.runAsync("Review the records");

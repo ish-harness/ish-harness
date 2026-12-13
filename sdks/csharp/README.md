@@ -31,7 +31,7 @@ using Ish.Harness;
 
 using var ish = new IshClient();
 
-var result = ish.Run(new AgentRunRequest
+var result = ish.Run(new AgentRequest
 {
     Model = new ModelProviders(ish).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     SystemPrompt = "Answer concisely.",
@@ -63,7 +63,7 @@ Tool errors (`AgentRunRequest.ToolErrors = "raise"`: `tool_errors`, the same set
 using Ish.Harness;
 
 using var ish = new IshClient();
-var request = new AgentRunRequest
+var request = new AgentRequest
 {
     Model = new ModelProviders(ish).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     UserPrompt = "Look up the key.",

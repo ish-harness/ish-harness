@@ -982,7 +982,7 @@ func runCase() (map[string]any, error) {
 	}
 
 	isHostModel := kind == "host_model_callback"
-	var modelValue map[string]any
+	var modelValue any
 	if isHostModel {
 		modelValue = map[string]any{"temperature": 0.25}
 	} else if providers, hasProviders := testCase["providers"]; hasProviders && providers != nil {
@@ -992,6 +992,13 @@ func runCase() (map[string]any, error) {
 			mapped = append(mapped, normalizeProviderEntry(p, mockURL))
 		}
 		modelValue = map[string]any{"providers": mapped}
+	} else if byName, _ := asBool(testCase["model_by_name"]); byName {
+		// A model given by name (the schema's string shorthand): Rust resolves the endpoint and key from the environment.
+		rootModel := asString(testCase["root_model"])
+		if rootModel == "" {
+			rootModel = "gpt-4.1"
+		}
+		modelValue = gen.ModelConfigFromName(rootModel)
 	} else {
 		m := cloneMap(asMap(testCase["model_options"]))
 		provider := asString(testCase["provider"])

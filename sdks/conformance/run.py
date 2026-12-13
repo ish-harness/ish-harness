@@ -878,6 +878,9 @@ def run_one(sdk, case):
         "ISH_CONFORMANCE_MCP_SERVER_SCRIPT": str(HERE / "fixtures" / "mcp_stdio_server.py"),
         "ISH_ABI_TRACE_FILE": str(trace_file),
     })
+    # A case may set the environment Rust reads for model defaults (OPENAI_BASE_URL, OPENAI_API_KEY, ...).
+    for name, value in case.get("environment", {}).items():
+        env[name] = env[value[1:]] if value.startswith("$") else value
     # Linux limits each environment string to roughly 128 KiB. The full ABI
     # probe case exceeds that limit, so transport large case payloads by file.
     if len(case_json.encode("utf-8")) > 64 * 1024:

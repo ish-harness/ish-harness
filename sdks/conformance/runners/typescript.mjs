@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { connect } from "node:net";
 import { join } from "node:path";
 import { Readable, Writable } from "node:stream";
-import { ACPServer, A2ARouter, AGUIEvent, Agent, AgentRequest, AgentsMdMemory, BlobTable, BM25Index, BoundedMailbox, captureEnvironmentFingerprint, ContextOffloader, ContextStore, DataPlanePolicy, DecisionsClient, DurableWorkflow, EvaluationClient, EventBus, HostSubagent, HttpServerPolicy, IshClient, Scratchpad, McpClient, McpServer, McpToolSet, MemoryStore, MetricsInterceptor, ModelCascade, ModelProviders, ObjectTable, OTelInterceptor, PermissionsManager, PersistenceStore, RunnerCheckpointStore, Plan, PromptAssembler, Sandbox, SecretMasker, SecurityClient, SkillCatalog, SubagentDefinition, verifyEnvironmentIntegrity, WebTools, markPromptCacheable, ApprovalRequiredError, ApprovalResumeSession, ToolDefinitions, Condition, HostModelProvider } from "../../typescript/dist/index.js";
+import { ACPServer, A2ARouter, AGUIEvent, Agent, AgentRequest, AgentsMdMemory, BlobTable, BM25Index, BoundedMailbox, captureEnvironmentFingerprint, ContextOffloader, ContextStore, DataPlanePolicy, DecisionsClient, DurableWorkflow, EvaluationClient, EventBus, HostSubagent, HttpServerPolicy, IshClient, Scratchpad, McpClient, McpServer, McpToolSet, MemoryStore, MetricsInterceptor, ModelCascade, ModelConfig, ModelProviders, ObjectTable, OTelInterceptor, PermissionsManager, PersistenceStore, RunnerCheckpointStore, Plan, PromptAssembler, Sandbox, SecretMasker, SecurityClient, SkillCatalog, SubagentDefinition, verifyEnvironmentIntegrity, WebTools, markPromptCacheable, ApprovalRequiredError, ApprovalResumeSession, ToolDefinitions, Condition, HostModelProvider } from "../../typescript/dist/index.js";
 import { AgentHttpServer, AGUIStream, AsyncJobStore, CodeEvaluator, ContextCompactor, CycleDetector, DurableMailbox, GuardrailChecker, SubagentSupport, TransactionalSideEffect, WorkflowGraphBuilder, delegationFromContext, withDelegation } from "../../typescript/dist/index.js";
 // The bytes every runner serves through McpServer's stdio loop (cases.json mcp_acp_a2a_agui_portable_adapters):
 // CRLF framing, a blank line, a malformed line, a notification and a final line without a newline.
@@ -93,7 +93,10 @@ const durableWorkflowOn = (store, workflowId) =>
   new DurableWorkflow(new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY }), workflowId, { persistence: store });
 // A request-based model object ({ generate(request, signal), options? }) as the HostModelProvider a run takes.
 const asHostModel = (m) => (m instanceof HostModelProvider ? m : new HostModelProvider((request, signal) => m.generate(request, signal), m.options));
-const model = testCase.kind === "model_providers_facade"
+// A model given by name (the schema's string shorthand): Rust resolves the endpoint and key from the environment.
+const model = testCase.model_by_name
+  ? ModelConfig.fromName(testCase.root_model ?? "gpt-4.1")
+  : testCase.kind === "model_providers_facade"
   // The run's model is what ModelProviders builds, passed to the agent unchanged.
   ? new ModelProviders(new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY })).openaiChat({
     model: "gpt-4.1", baseUrl: process.env.ISH_CONFORMANCE_MOCK_URL, apiKey: "conformance-test-key", temperature: testCase.temperature,

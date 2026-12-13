@@ -77,13 +77,11 @@ func main() {
 	name, system, user := "gpt-4o-mini", "Use the blackboard context store when needed.", "Summarize goal"
 	turns := int64(8)
 	res, err := client.Run(context.Background(), ish.AgentRequest{
-		Context: store,
-		Request: ish.AgentRunRequest{
-			Model:        &ish.ModelConfig{Provider: &provider, Name: &name},
-			MaxTurns:     &turns,
-			SystemPrompt: &system,
-			UserPrompt:   &user,
-		},
+		Context:      store,
+		Model:        &ish.ModelConfig{Provider: &provider, Name: &name},
+		MaxTurns:     &turns,
+		SystemPrompt: &system,
+		UserPrompt:   &user,
 	})
 	if err != nil {
 		panic(err)
@@ -121,7 +119,7 @@ An `Async` form returns an `*ish.Future[*ish.AgentRunResponse]` at once (`Wait`,
 - Every call that serves handlers has an `Async` form, which awaits their futures. A blocking call serves its handlers synchronously: a future that is not yet done when the handler returns is rejected, and Rust ends the call with code `async_handler_in_sync_call` (`*ish.AsyncHandlerInSyncCallError`), the same rule in every SDK.
 - `Subagents` are `*SubagentDefinition` (a portable Rust child agent: `NewSubagentDefinition(name, options)`), `*HostSubagent` (`NewHostSubagent(name, description, handler, options)`: Rust plans the `task` tool and calls the handler with the task and its context through the reserved `__ish_host_subagent` callback) or `*Subagent` (`NewSubagent(handler, agent, options)`: a handler, or an `*Agent` whose run answers the task) values; `AddSubagent` and `AddSubagents` take any of them.
 - `DraftModel`/`DraftModelAsync` serve Rust's speculative-decoding draft model on the host.
-- MCP server tools: `transport.AgentTools(ish.McpTransportAgentToolsRequest{})` on an `McpTransportHandle` returns `agent.run` tool descriptors (`operation` `mcp.transport.call`). Put them in `Request.Tools` (no `Execute`): Rust calls the MCP server itself.
+- MCP server tools: `transport.AgentTools(ish.McpTransportAgentToolsRequest{})` on an `McpTransportHandle` returns `agent.run` tool descriptors (`operation` `mcp.transport.call`). Put them in `Tools` (no `Execute`): Rust calls the MCP server itself.
 
 ### Delegation
 
@@ -133,7 +131,7 @@ Use `ish.WithDelegation` (a `*DelegationScope`, itself a `context.Context`; `Clo
 
 - `PolicyDecision` (a bool allows or denies), `Lifecycle` and `Model` serve the matching Rust callbacks.
 - A `*DataPlanePolicy` named by the request's `DataPolicyHandle` (or a Runner's `DataPlanePolicy` option) answers a run's policy requests with its engine (`policy.WithEngine(fn)`) when the run has no policy handler: Rust keeps and asks the engine.
-- `Context` fills `Request.ContextHandle` from a `ContextStore`.
+- `Context` fills `ContextHandle` from a `ContextStore`.
 - Cancel the `context.Context` to cancel the run natively. `Model` and tool `Execute` functions receive that context. Rust abandons an in-flight model call and an in-flight read-only (`ReadOnly`, not `Staged`) tool at once; a mutating or staged tool is awaited.
 - Every host callback goes through Rust's completion ABI. Each host request (tool, model, lifecycle, policy decision, workflow step, storage, fleet job, server handler) runs on its own goroutine with a context derived from the run's; Rust's cancel notice for that request cancels it. A cancelled run fails with code `stream_cancelled` (`ish.ErrCancelled`), also when the context was cancelled before the call.
 - `Client.EventsPollContext(ctx, req)` passes `ctx` to Rust as the poll's `cancellation_token`, so cancelling it ends a waiting poll with `stream_cancelled`.
@@ -148,7 +146,7 @@ Use `ish.WithDelegation` (a `*DelegationScope`, itself a `context.Context`; `Clo
 - `GetSessionHistory` returns the session's earlier messages (or `nil`).
 - A stream cancelled through its context ends the trace with `Status` `"cancelled"`.
 - Hooks get a context that is not cancelled with the run.
-- Not combinable with `Request.PersistenceHandle`.
+- Not combinable with `PersistenceHandle`.
 
 `Client.PersistenceResolve` / `PersistenceResolveHandle` apply the 0.1.2 `resolve_persistence` rule in Rust: an existing handle is returned as is (`Created` false); a path (or none) creates a SQLite store.
 
@@ -158,11 +156,11 @@ Use `ish.WithDelegation` (a `*DelegationScope`, itself a `context.Context`; `Clo
 - `Stream` is a loop over `StreamEvents` calling `onEvent(event) error` for each event; a non-nil return is `Fail(err)`.
 - `RunRaw` and `StreamRaw` return the response JSON unparsed.
 - `NewModelCascade(providers)` has Rust normalize an ordered provider list; `cascade.ToModelConfig()` gives a request model.
-- `ish.NewAgent(client, request)` has every client call. Its forms take a prompt (`agent.Run(ctx, "...")`) and run the agent's request (its registrations, host handlers and `agent.run` options) with that prompt as the user prompt; the client forms take an `AgentRequest`. The request's `Request.PersistenceHandle` is the store of every run of the agent and of `GetResumeClaim` and `ReconcileResume`.
+- `ish.NewAgent(client, request)` has every client call. Its forms take a prompt (`agent.Run(ctx, "...")`) and run the agent's request (its registrations, host handlers and `agent.run` options) with that prompt as the user prompt; the client forms take an `AgentRequest`. The request's `PersistenceHandle` is the store of every run of the agent and of `GetResumeClaim` and `ReconcileResume`.
 
 ### Errors
 
-Tool errors (`Request.ToolErrors`, `ish.AgentRunRequestToolErrorsRaise`: `tool_errors`, the same setting in every SDK): by default (`"report"`, Rust's default) a failed host tool becomes the tool result the model sees, and the run continues; an unfolded call counts the child as a failed call. With `"raise"`, the first failed host tool ends the run and you get the error your tool raised, as for any failed callback (below). In both modes Rust still ends the run for a fatal failure, such as a policy or approval error.
+Tool errors (`ToolErrors`, `ish.AgentRunRequestToolErrorsRaise`: `tool_errors`, the same setting in every SDK): by default (`"report"`, Rust's default) a failed host tool becomes the tool result the model sees, and the run continues; an unfolded call counts the child as a failed call. With `"raise"`, the first failed host tool ends the run and you get the error your tool raised, as for any failed callback (below). In both modes Rust still ends the run for a fatal failure, such as a policy or approval error.
 
 Errors from Rust are `*ish.Error`: `Error()` is Rust's message, `Code` and `Details` the envelope's code and details,
 `CallbackID()`, `CallbackKind()` and `CallbackName()` the failed host callback, `Unwrap()` its cause; use `errors.As`.
@@ -173,13 +171,15 @@ Every code of Rust's error catalogue (`crates/ish-core/schemas/error-codes.json`
 `DetailMessage`) plus `CallbackID`, `CallbackKind` and `CallbackName`. The error you get is still the `*ish.Error`; `errors.Is` and `errors.As` map its code:
 
 ```go
-var budget *ish.BudgetExceededError
-if errors.As(err, &budget) {
-	fmt.Println(budget.Reason, budget.TotalTokens)
-}
-var approval *ish.ApprovalRequiredError
-if errors.Is(err, ish.ErrApprovalRequired) && errors.As(err, &approval) {
-	fmt.Println(approval.SnapshotID, approval.Reason, approval.Action, len(approval.History))
+func report(err error) {
+	var budget *ish.BudgetExceededError
+	if errors.As(err, &budget) {
+		fmt.Println(budget.Reason, budget.TotalTokens)
+	}
+	var approval *ish.ApprovalRequiredError
+	if errors.Is(err, ish.ErrApprovalRequired) && errors.As(err, &approval) {
+		fmt.Println(approval.SnapshotID, approval.Reason, approval.Action, len(approval.History))
+	}
 }
 ```
 

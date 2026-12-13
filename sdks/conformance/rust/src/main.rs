@@ -2776,6 +2776,12 @@ fn run_case() -> Result<Value, InvokeError> {
             }),
         )?["config"]
             .clone()
+    } else if test_case.get("model_by_name").and_then(Value::as_bool) == Some(true) {
+        // A model given by name (the schema's string shorthand): Rust resolves the endpoint and key from the environment.
+        json!(test_case
+            .get("root_model")
+            .and_then(Value::as_str)
+            .unwrap_or("gpt-4.1"))
     } else if let Some(providers) = test_case.get("providers").and_then(Value::as_array) {
         let mapped: Vec<Value> = providers
             .iter()

@@ -17,6 +17,21 @@
       }
     },
     {
+      "id": "model_given_by_name",
+      "kind": "single_response",
+      "temperature": null,
+      "model_by_name": true,
+      "environment": {
+        "OPENAI_BASE_URL": "$ISH_CONFORMANCE_MOCK_URL",
+        "OPENAI_API_KEY": "conformance-test-key"
+      },
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1
+      }
+    },
+    {
       "id": "rust_default_system_prompt",
       "kind": "single_response",
       "temperature": null,

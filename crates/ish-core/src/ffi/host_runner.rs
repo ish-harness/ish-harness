@@ -76,13 +76,19 @@ fn object_or_empty(value: Option<&Value>, name: &str) -> Result<Map<String, Valu
 /// serve the model itself. `config` is what the object reported (`None` when it reported nothing
 /// usable); a timeout override applies to a single-provider or default configuration only.
 pub fn resolve_host_model_config(config: Option<&Value>, timeout: Option<&Value>) -> Option<Value> {
-    let Some(Value::Object(config)) = config else {
-        return None;
+    // A model given by name is the schema's string shorthand for `{"name": ...}`: Rust's model.
+    let mut config = match config {
+        Some(Value::Object(config)) => config.clone(),
+        Some(Value::String(name)) if !name.is_empty() => {
+            Map::from_iter([("name".to_string(), Value::String(name.clone()))])
+        }
+        _ => return None,
     };
-    let mut config = config.clone();
     if let Some(timeout) = timeout.filter(|value| !value.is_null()) {
-        let single =
-            config.is_empty() || config.contains_key("provider") || config.contains_key("model");
+        let single = config.is_empty()
+            || ["provider", "model", "name"]
+                .iter()
+                .any(|key| config.contains_key(*key));
         if !config.contains_key("providers") && single {
             config.insert("timeout".into(), timeout.clone());
         }
@@ -377,6 +383,11 @@ mod tests {
             None
         );
         assert_eq!(resolve_host_model_config(None, Some(&json!(1.0))), None);
+        assert_eq!(
+            resolve_host_model_config(Some(&json!("gpt-4o-mini")), Some(&json!(3))),
+            Some(json!({"name": "gpt-4o-mini", "timeout": 3}))
+        );
+        assert_eq!(resolve_host_model_config(Some(&json!("")), None), None);
     }
 
     #[test]

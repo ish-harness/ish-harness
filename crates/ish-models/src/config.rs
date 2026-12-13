@@ -38,6 +38,26 @@ pub fn resolve_provider(
     }
 }
 
+/// The environment variables that point a provider's calls at another endpoint, in lookup order.
+pub fn base_url_env_names(provider: &str) -> &'static [&'static str] {
+    match provider {
+        "anthropic" => &["ANTHROPIC_BASE_URL"],
+        "gemini" => &["GEMINI_BASE_URL"],
+        _ => &["OPENAI_BASE_URL", "AZURE_AI_ENDPOINT"],
+    }
+}
+
+/// The endpoint of a model given no base_url: the provider's environment variable (the first one
+/// set and not empty), else the provider's own endpoint. Read when the model is built for a run,
+/// so every SDK sees the same default.
+pub fn default_base_url_from_env(provider: &str) -> String {
+    base_url_env_names(provider)
+        .iter()
+        .find_map(|name| std::env::var(name).ok().filter(|value| !value.is_empty()))
+        .map(|url| url.trim_end_matches('/').to_owned())
+        .unwrap_or_else(|| default_base_url(provider).to_owned())
+}
+
 pub fn default_base_url(provider: &str) -> &'static str {
     match provider {
         "anthropic" => "https://api.anthropic.com/v1",
@@ -142,8 +162,8 @@ fn provider_from_config(
     let base_url = config
         .get("base_url")
         .and_then(Value::as_str)
-        .unwrap_or_else(|| default_base_url(&provider))
-        .to_string();
+        .map(str::to_owned)
+        .unwrap_or_else(|| default_base_url_from_env(&provider));
     let api_key = config
         .get("api_key")
         .and_then(Value::as_str)
@@ -224,8 +244,8 @@ fn provider_from_config(
 #[cfg(test)]
 mod tests {
     use super::{
-        api_key_env_names, default_base_url, infer_provider, missing_api_key_error,
-        provider_from_config,
+        api_key_env_names, base_url_env_names, default_base_url, infer_provider,
+        missing_api_key_error, provider_from_config,
     };
     use serde_json::json;
 
@@ -288,6 +308,16 @@ mod tests {
 
         let clamped = json!({"model":"gpt-4.1", "retry_attempts":11});
         assert!(provider_from_config(&clamped, None).is_ok());
+    }
+
+    #[test]
+    fn a_model_given_no_base_url_reads_the_providers_endpoint_variables() {
+        assert_eq!(
+            base_url_env_names("openai_chat"),
+            ["OPENAI_BASE_URL", "AZURE_AI_ENDPOINT"]
+        );
+        assert_eq!(base_url_env_names("anthropic"), ["ANTHROPIC_BASE_URL"]);
+        assert_eq!(base_url_env_names("gemini"), ["GEMINI_BASE_URL"]);
     }
 
     #[test]

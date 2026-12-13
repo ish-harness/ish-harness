@@ -837,6 +837,9 @@ async def main():
         configured_model = ModelCascade(cascade_providers)
     else:
         configured_model = {"provider": provider_name, **model_args}
+    if CASE.get("model_by_name"):
+        # The model is its name only; Rust resolves the endpoint and key from the environment.
+        configured_model = model_args["model"]
     if CASE["kind"] == "model_providers_facade":
         # The run's model is what ModelProviders builds, passed to the agent unchanged.
         configured_model = ModelProviders().openai_chat(

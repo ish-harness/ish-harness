@@ -9,13 +9,24 @@ Two layers:
    field, keyword argument or import fails. Names from the language's standard library are listed in ``STDLIB``;
    names the snippet declares itself are accepted.
 2. Compile check: the six root-README quickstarts are compiled against the current SDKs.
+3. Block check (every block of every document above, in every language): a TypeScript, Go, C# and Java block is
+   compiled against the current SDK, so a wrong constructor form or keyword argument fails; a Python block is run
+   against a scripted OpenAI-compatible endpoint (``OPENAI_BASE_URL``), so it constructs and runs offline. A block is a
+   whole program or a fragment; a fragment defines the context it needs, except the names the checker supplies: Go
+   ``client`` (an ``*ish.Client``), C# ``ish`` (an ``IshClient``) and ``request`` (an ``AgentRequest``).
+   ``--blocks-only`` runs layer 3 alone, ``--lang python`` (or ts, go, csharp, java) narrows it.
 """
 
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+import json
+import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import threading
 
 ROOT = Path(__file__).resolve().parents[2]
 README = ROOT / "README.md"
@@ -361,6 +372,279 @@ def compile_java_quickstart(snippet: str) -> None:
             pass
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# Layer 3: every block of every document, compiled (TypeScript, Go, C#, Java) or run offline (Python).
+# ---------------------------------------------------------------------------------------------------------------
+
+BLOCK_LANGUAGES = ("python", "typescript", "go", "csharp", "java")
+BLOCK_LANGUAGE_ALIASES = {"ts": "typescript", "cs": "csharp"}
+BLOCK_TIMEOUT_SECONDS = 90
+
+
+def all_blocks(language: str) -> list[tuple[str, int, str]]:
+    """(document, starting line, code) of every block of `language` in the checked documents."""
+    return [(relative, line, code) for relative in SNIPPET_DOCS
+            for block_language, line, code in code_blocks((ROOT / relative).read_text(encoding="utf-8"))
+            if block_language == language]
+
+
+def _dummy_arguments(schema: dict) -> dict:
+    values = {"string": "x", "integer": 1, "number": 1.0, "boolean": True, "array": [], "object": {}}
+    properties = schema.get("properties", {})
+    return {name: values.get(properties.get(name, {}).get("type"), "x") for name in schema.get("required", [])}
+
+
+class ScriptedModel(BaseHTTPRequestHandler):
+    """An OpenAI-compatible chat endpoint with a fixed script: the first model call of a run that offers tools calls the
+    first tool with placeholder arguments; the next answers "ok". Answers streaming requests as server-sent events."""
+
+    def log_message(self, *_args) -> None:
+        pass
+
+    def do_POST(self) -> None:  # noqa: N802
+        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+        if not self.path.rstrip("/").endswith("/chat/completions"):
+            self.send_error(404, f"the scripted model serves chat completions only, not {self.path}")
+            return
+        tools = body.get("tools") or []
+        called = any(message.get("role") == "tool" for message in body.get("messages", []))
+        call = None
+        if tools and not called:
+            function = tools[0]["function"]
+            call = {"id": "call_1", "type": "function", "function": {
+                "name": function["name"], "arguments": json.dumps(_dummy_arguments(function.get("parameters", {})))}}
+        usage = {"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5}
+        if body.get("stream"):
+            delta = {"tool_calls": [{"index": 0, **call}]} if call else {"content": "ok"}
+            events = [{"choices": [{"index": 0, "delta": delta}]},
+                      {"choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls" if call else "stop"}], "usage": usage}]
+            payload = "".join(f"data: {json.dumps(event)}\n\n" for event in events) + "data: [DONE]\n\n"
+            content_type = "text/event-stream"
+        else:
+            message = {"role": "assistant", "content": None if call else "ok", **({"tool_calls": [call]} if call else {})}
+            payload = json.dumps({"choices": [{"index": 0, "message": message,
+                                                "finish_reason": "tool_calls" if call else "stop"}], "usage": usage})
+            content_type = "application/json"
+        data = payload.encode()
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+def scripted_model_server() -> tuple[ThreadingHTTPServer, str]:
+    server = ThreadingHTTPServer(("127.0.0.1", 0), ScriptedModel)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, f"http://127.0.0.1:{server.server_address[1]}/v1"
+
+
+def native_library() -> Path:
+    """The Rust core library the Python SDK loads: ISH_NATIVE_LIBRARY, else the newest local cargo build."""
+    configured = os.environ.get("ISH_NATIVE_LIBRARY", "").strip()
+    if configured:
+        return Path(configured)
+    names = ("libish_core.so", "libish_core.dylib", "ish_core.dll")
+    found = [path for profile in ("release", "debug") for name in names
+             if (path := ROOT / "target" / profile / name).is_file()]
+    if not found:
+        raise ValueError("no Rust core library: run `cargo build -p ish-core` or set ISH_NATIVE_LIBRARY")
+    return max(found, key=lambda path: path.stat().st_mtime)
+
+
+PYTHON_DRIVER = """\
+import asyncio, sys
+_sleep = asyncio.sleep
+async def sleep(delay, *args, **kwargs):  # a documented "serve until stopped" wait does not hold the check up
+    return await _sleep(0 if delay >= 60 else delay, *args, **kwargs)
+asyncio.sleep = sleep
+exec(compile(open(sys.argv[1], encoding="utf-8").read(), sys.argv[1], "exec"), {"__name__": "__main__"})
+"""
+
+
+def run_python_blocks(blocks: list[tuple[str, int, str]]) -> list[str]:
+    server, base_url = scripted_model_server()
+    library = native_library()
+    errors = []
+    try:
+        with tempfile.TemporaryDirectory() as scratch:
+            driver = Path(scratch) / "driver.py"
+            driver.write_text(PYTHON_DRIVER, encoding="utf-8")
+            for index, (relative, line, code) in enumerate(blocks):
+                directory = Path(scratch) / f"block{index}"
+                directory.mkdir()
+                source = directory / "block.py"
+                source.write_text(code, encoding="utf-8")
+                env = {**os.environ, "ISH_NATIVE_LIBRARY": str(library), "OPENAI_BASE_URL": base_url,
+                       "OPENAI_API_KEY": "readme-check", "PYTHONPATH": str(ROOT / "sdks/python/src")}
+                try:
+                    done = subprocess.run([sys.executable, str(driver), str(source)], cwd=directory, env=env,
+                                          text=True, capture_output=True, timeout=BLOCK_TIMEOUT_SECONDS)
+                except subprocess.TimeoutExpired:
+                    errors.append(f"{relative}:{line} (python): did not finish in {BLOCK_TIMEOUT_SECONDS}s")
+                    continue
+                if done.returncode != 0:
+                    detail = "\n    ".join(done.stderr.strip().splitlines()[-4:])
+                    errors.append(f"{relative}:{line} (python): {detail}")
+    finally:
+        server.shutdown()
+    return errors
+
+
+def _fail(errors: list[str], language: str) -> None:
+    if errors:
+        raise ValueError(f"README {language} blocks do not run or compile against the current SDK:\n  "
+                         + "\n  ".join(errors))
+
+
+def compile_typescript_blocks(blocks: list[tuple[str, int, str]]) -> None:
+    written = []
+    try:
+        for index, (_relative, _line, code) in enumerate(blocks):
+            source = ROOT / f"sdks/typescript/src/__readme_block_{index}.ts"
+            source.write_text(code + "\n", encoding="utf-8")
+            written.append(source)
+        done = run_tool(["npm", "exec", "tsc", "--", "--noEmit", "-p", "tsconfig.json"],
+                        cwd=ROOT / "sdks/typescript", text=True, capture_output=True)
+    finally:
+        for source in written:
+            source.unlink(missing_ok=True)
+    if done.returncode != 0:
+        where = {f"__readme_block_{index}.ts": f"{relative}:{line}" for index, (relative, line, _) in enumerate(blocks)}
+        report = re.sub(r"src/(__readme_block_\d+\.ts)", lambda m: where[m.group(1)], done.stdout + done.stderr)
+        _fail([report.strip()], "typescript")
+
+
+GO_IMPORTS = {"context": "context", "errors": "errors", "fmt": "fmt", "log": "log", "os": "os", "time": "time",
+              "strings": "strings", "json": "encoding/json"}
+GO_SDK = "github.com/ish-harness/ish-harness/sdks/go/ish"
+
+
+def go_source(code: str) -> tuple[str, str]:
+    """(package name, source) of a Go block: a program as it is, a fragment wrapped in a package."""
+    if re.search(r"^package\s+main\b", code, re.MULTILINE):
+        return "main", code
+    group = re.search(r"(?ms)^import\s*\(.*?^\)", code)
+    body = code[:group.start()] + code[group.end():] if group else code
+    if group:
+        imports = group.group(0)
+    else:
+        names = [path for name, path in GO_IMPORTS.items() if re.search(rf"\b{name}\.", body)]
+        names += [GO_SDK] if re.search(r"\bish\.", body) else []
+        imports = "import (\n" + "".join(f'\t"{name}"\n' for name in names) + ")" if names else ""
+    body = body.strip()
+    if not re.match(r"(func|type|var|const)\b", body):
+        params = "client *ish.Client" if re.search(r"\bclient\b", body) and not re.search(r"\bclient\s*(?:,\s*\w+\s*)?:?=", body) else ""
+        body = f"func readmeFragment({params}) {{\n{body}\n}}"
+    return "readme", f"package readme\n\n{imports}\n\n{body}\n"
+
+
+def compile_go_blocks(blocks: list[tuple[str, int, str]]) -> None:
+    root = ROOT / "sdks/go/tests/readme_blocks"
+    if root.exists():
+        raise ValueError(f"refusing to overwrite existing Go samples: {root}")
+    errors = []
+    try:
+        for index, (relative, line, code) in enumerate(blocks):
+            directory = root / f"block{index}"
+            directory.mkdir(parents=True)
+            _package, source = go_source(code)
+            (directory / "block.go").write_text(source, encoding="utf-8")
+            done = run_tool(["go", "build", "-o", os.devnull, f"./tests/readme_blocks/block{index}"],
+                            cwd=ROOT / "sdks/go", text=True, capture_output=True)
+            if done.returncode != 0:
+                errors.append(f"{relative}:{line} (go): " + "\n    ".join((done.stdout + done.stderr).strip().splitlines()[:6]))
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    _fail(errors, "go")
+
+
+def csharp_source(index: int, code: str) -> str:
+    lines = code.strip().splitlines()
+    usings = []
+    while lines and re.match(r"^using\s+[A-Za-z0-9_.]+\s*;\s*$", lines[0]):
+        usings.append(lines.pop(0))
+    body = "\n".join(lines)
+    context = ""
+    if re.search(r"\bish\b", body) and not re.search(r"\b(?:var|IshClient)\s+(?:ish\b)", body):
+        context += "        using var ish = new IshClient();\n"
+    if re.search(r"\brequest\b", body) and not re.search(r"\b(?:var|AgentRequest)\s+request\b", body):
+        context += "        var request = new AgentRequest { UserPrompt = \"go\" };\n"
+    header = ["using System;", "using System.Threading;", "using System.Threading.Tasks;", "using Ish.Harness;"]
+    header += [use for use in usings if use not in header]
+    return ("#pragma warning disable\n" + "\n".join(header)
+            + f"\n\ninternal static class ReadmeBlock{index}\n{{\n    internal static async Task CompileOnly()\n    {{\n"
+            + context + "\n".join("        " + line for line in body.splitlines()) + "\n    }\n}\n")
+
+
+def compile_csharp_blocks(blocks: list[tuple[str, int, str]]) -> None:
+    written = []
+    try:
+        for index, (_relative, _line, code) in enumerate(blocks):
+            source = ROOT / f"sdks/csharp/tests/ReadmeBlock{index}.cs"
+            source.write_text(csharp_source(index, code), encoding="utf-8")
+            written.append(source)
+        done = run_tool(["dotnet", "build", "tests/Ish.Harness.Tests.csproj", "--nologo", "-v", "q"],
+                        cwd=ROOT / "sdks/csharp", text=True, capture_output=True)
+    finally:
+        for source in written:
+            source.unlink(missing_ok=True)
+    if done.returncode != 0:
+        where = {f"ReadmeBlock{index}.cs": f"{relative}:{line}" for index, (relative, line, _) in enumerate(blocks)}
+        errors = sorted({re.sub(r"^.*?(ReadmeBlock\d+\.cs)\((\d+),\d+\)", lambda m: where[m.group(1)] + f" (generated line {m.group(2)})", row)
+                         for row in done.stdout.splitlines() if "error" in row and "ReadmeBlock" in row})
+        _fail([re.sub(r"\s*\[/.*$", "", error) for error in errors] or [done.stdout[-2000:]], "csharp")
+
+
+def java_source(index: int, code: str) -> str:
+    imports = [line for line in code.splitlines() if line.startswith("import ")]
+    body = "\n".join(line for line in code.splitlines() if not line.startswith("import ")).strip()
+    if re.match(r"(?:public\s+)?(?:final\s+)?(?:class|record|interface)\b", body):
+        raise ValueError("a Java README block is a fragment of statements, not a type declaration")
+    wildcard = ["import io.github.ishharness.*;", "import java.util.*;"]
+    return ("package io.github.ishharness;\n\n" + "\n".join(dict.fromkeys(imports + wildcard))
+            + f"\n\nfinal class ReadmeBlock{index} {{\n  void compileOnly() throws Exception {{\n"
+            + "\n".join("    " + line for line in body.splitlines()) + "\n  }\n}\n")
+
+
+def compile_java_blocks(blocks: list[tuple[str, int, str]]) -> None:
+    directory = ROOT / "sdks/java/src/test/java/io/github/ishharness"
+    written = []
+    try:
+        for index, (_relative, _line, code) in enumerate(blocks):
+            source = directory / f"ReadmeBlock{index}.java"
+            source.write_text(java_source(index, code), encoding="utf-8")
+            written.append(source)
+        done = run_tool(["mvn", "-q", "-U", "test-compile"], cwd=ROOT / "sdks/java", text=True, capture_output=True)
+    finally:
+        for source in written:
+            source.unlink(missing_ok=True)
+    if done.returncode != 0:
+        where = {f"ReadmeBlock{index}.java": f"{relative}:{line}" for index, (relative, line, _) in enumerate(blocks)}
+        errors = sorted({re.sub(r".*?(ReadmeBlock\d+\.java):\[(\d+),\d+\]", lambda m: where[m.group(1)] + f" (generated line {m.group(2)})", row)
+                         for row in (done.stdout + done.stderr).splitlines() if "ERROR" in row and "ReadmeBlock" in row})
+        _fail(errors or [(done.stdout + done.stderr)[-2000:]], "java")
+
+
+BLOCK_CHECKS = {
+    "python": run_python_blocks,
+    "typescript": compile_typescript_blocks,
+    "go": compile_go_blocks,
+    "csharp": compile_csharp_blocks,
+    "java": compile_java_blocks,
+}
+
+
+def check_blocks(languages: tuple[str, ...]) -> None:
+    for language in languages:
+        blocks = all_blocks(language)
+        result = BLOCK_CHECKS[language](blocks)
+        if language == "python":
+            _fail(result, "python")
+        print(f"PASS: {len(blocks)} README {language} blocks "
+              + ("run against a scripted model" if language == "python" else "compile against the current SDK"))
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     symbol_errors = check_readme_symbols()
@@ -369,6 +653,15 @@ def main(argv: list[str] | None = None) -> int:
                          + "\n  ".join(symbol_errors))
     print(f"PASS: README code blocks use only symbols in the API locks ({len(SNIPPET_DOCS)} documents)")
     if "--symbols-only" in argv:
+        return 0
+    languages = BLOCK_LANGUAGES
+    if "--lang" in argv:
+        wanted = argv[argv.index("--lang") + 1]
+        languages = (BLOCK_LANGUAGE_ALIASES.get(wanted, wanted),)
+        if languages[0] not in BLOCK_LANGUAGES:
+            raise ValueError(f"--lang takes one of {BLOCK_LANGUAGES}")
+    if "--blocks-only" in argv:
+        check_blocks(languages)
         return 0
     snippets = {name: snippet_for(name) for name in
                 ("Rust", "Python", "TypeScript", "Go", "C#", "Java")}
@@ -398,6 +691,7 @@ def main(argv: list[str] | None = None) -> int:
         for symbol in symbols:
             if symbol not in source:
                 raise ValueError(f"README quickstart API is absent from {relative}: {symbol}")
+    check_blocks(languages)
     print("PASS: all six README quickstarts match current SDK entry points")
     print("go, csharp and java: quickstarts compile against the generated SDKs (sdks/go/ish, sdks/csharp/ish, "
           "sdks/java); the entry points are generated, see sdks/generator/check_generated.py")
