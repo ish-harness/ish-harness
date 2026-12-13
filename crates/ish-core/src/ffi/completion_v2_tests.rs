@@ -529,11 +529,20 @@ unsafe extern "C" fn answer_until_done(
     }
 }
 
+/// `user_data` for `answer_until_done`. The `__ish_done` notification wakes the test through the
+/// channel and then returns into Rust, still holding the sender's mutex guard. The test may finish
+/// (and its thread stack be freed or reused) before the guard is released, so the state must
+/// outlive the test: it is leaked instead of living on the test's stack.
+fn done_user_data(sender: std::sync::mpsc::Sender<String>) -> *mut c_void {
+    let done: &'static std::sync::Mutex<std::sync::mpsc::Sender<String>> =
+        Box::leak(Box::new(std::sync::Mutex::new(sender)));
+    done as *const _ as *mut c_void
+}
+
 #[test]
 fn a_spawned_call_returns_at_once_and_reports_its_response_through_notify() {
     let (sender, receiver) = std::sync::mpsc::channel::<String>();
-    let done = std::sync::Mutex::new(sender);
-    let user = &done as *const _ as *mut c_void;
+    let user = done_user_data(sender);
     let spawn = |entry: &std::ffi::CStr, payload: &CString| unsafe {
         ish_ffi_spawn_completion(
             entry.as_ptr(),
@@ -607,8 +616,7 @@ fn token_ids_are_checked_and_a_spawned_call_holds_its_token() {
     assert_eq!(ish_ffi_cancellation_token_cancel_id(id), TOKEN_UNKNOWN);
 
     let (sender, receiver) = std::sync::mpsc::channel::<String>();
-    let done = std::sync::Mutex::new(sender);
-    let user = &done as *const _ as *mut c_void;
+    let user = done_user_data(sender);
     let payload = payload();
     let spawn = |token: u64| unsafe {
         ish_ffi_spawn_completion(
